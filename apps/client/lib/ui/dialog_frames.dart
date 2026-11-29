@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../web/dom_focus.dart';
+
 /// Window-level dialogs: a dialog opens over the frame it belongs to (one
 /// session pane, or the Home area), never over the whole application window.
 ///
@@ -220,12 +222,16 @@ class _DialogFrameObserver extends NavigatorObserver {
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (!routes.remove(route)) return;
     controller._noteClosed(frame.id);
+    // Web semantics: the dialog's focused button is about to leave the DOM.
+    keepDomFocusInFlutterView();
     _changed();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (routes.remove(route)) _changed();
+    if (!routes.remove(route)) return;
+    keepDomFocusInFlutterView();
+    _changed();
   }
 
   @override
