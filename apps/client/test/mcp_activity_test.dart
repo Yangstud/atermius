@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/mcp/mcp_access_policy.dart';
 import 'package:aterm_client/mcp/mcp_activity.dart';
@@ -22,6 +20,8 @@ Map<String, Object?> _call(
 Map<String, dynamic> _content(McpReply reply) =>
     ((reply.body!['result'] as Map)['structuredContent'] as Map)
         .cast<String, dynamic>();
+
+const _tint = CellColor.rgb | McpActivity.tint;
 
 class _Connection implements SshConnection {
   String stdout = 'one\ntwo\n', stderr = '';
@@ -51,27 +51,19 @@ class _Connection implements SshConnection {
 }
 
 class _Harness {
+  _Harness({int columns = 80}) : terminal = Terminal(maxLines: 4000) {
+    terminal.resize(columns, 24);
+  }
+
   bool write = true;
   final input = <String>[];
   final notices = <String>[];
-  final focused = <String>[];
-  final terminal = Terminal(maxLines: 4000);
+  final Terminal terminal;
   final connection = _Connection();
-  bool connectAdds = false, opened = false;
 
-  McpSession _terminalSession(String id, {SshConnection? ssh}) => McpSession(
-    id: id,
-    name: 'test',
-    kind: 'ssh',
-    hostId: 'h1',
-    state: 'connected',
-    isAlive: () => true,
-    focus: () => focused.add(id),
-    close: () async {},
-    input: input.add,
-    terminal: terminal,
-    connection: ssh,
-  );
+  /// What the "remote" writes back when it receives input; null echoes
+  /// nothing (a password prompt).
+  String Function(String text)? remote = (text) => text.replaceAll('\r', '\r\n');
 
   late final workspace = McpWorkspace(
     scope: () => 'fixture:one',
@@ -86,8 +78,23 @@ class _Harness {
       ),
     ],
     sessions: () => [
-      _terminalSession('s1', ssh: connection),
-      _terminalSession('telnet'),
+      McpSession(
+        id: 's1',
+        name: 'test',
+        kind: 'ssh',
+        hostId: 'h1',
+        state: 'connected',
+        isAlive: () => true,
+        focus: () {},
+        close: () async {},
+        input: (text) {
+          input.add(text);
+          final back = remote?.call(text);
+          if (back != null) terminal.write(back);
+        },
+        terminal: terminal,
+        connection: connection,
+      ),
       McpSession(
         id: 'desk',
         name: 'desk',
@@ -95,28 +102,13 @@ class _Harness {
         hostId: 'h2',
         state: 'connected',
         isAlive: () => true,
-        focus: () => focused.add('desk'),
+        focus: () {},
         close: () async {},
         input: (_) {},
         notice: notices.add,
       ),
-      if (opened)
-        McpSession(
-          id: 'new',
-          name: 'desk',
-          kind: 'rdp',
-          hostId: 'h2',
-          state: 'connecting',
-          isAlive: () => true,
-          focus: () {},
-          close: () async {},
-          input: (_) {},
-          notice: notices.add,
-        ),
     ],
-    connect: (_) async {
-      if (connectAdds) opened = true;
-    },
+    connect: (_) async {},
     openConsole: () async {},
   );
   late final protocol = McpProtocol(
@@ -129,163 +121,231 @@ class _Harness {
         : McpAccessMode.readOnly,
   );
 
+  BufferLine row(int index) => terminal.buffer.lines[index];
+
   /// Non-empty lines of the terminal scrollback.
   List<String> get screen => [
     for (var i = 0; i < terminal.buffer.lines.length; i++)
-      terminal.buffer.lines[i].getText().trimRight(),
+      row(i).getText().trimRight(),
   ].where((line) => line.isNotEmpty).toList();
+
+  /// The columns of [index] whose text is tinted as AI input.
+  String tinted(int index) {
+    final line = row(index);
+    final text = StringBuffer();
+    for (var column = 0; column < line.length; column++) {
+      if (line.getForeground(column) == _tint && line.getCodePoint(column) != 0) {
+        text.writeCharCode(line.getCodePoint(column));
+      }
+    }
+    return text.toString();
+  }
 }
 
 void main() {
-  test('every tool that reaches a terminal session is shown in it', () async {
+  test('a typed command looks like the user typed it, tinted orange', () async {
     final h = _Harness();
     h.terminal.write('user@host:~\$ ');
+    h.remote = (text) => '${text.replaceAll('\r', '\r\n')}total 0\r\nuser@host:~\$ ';
 
-    await h.protocol.handle(
-      _call('terminal_write', {'session_id': 's1', 'text': 'ls -la\n'}),
+    final run = _content(
+      await h.protocol.handle(
+        _call('terminal_run', {
+          'session_id': 's1',
+          'command': 'ls -la',
+          'idle_ms': 100,
+        }),
+      ),
     );
-    expect(h.input, ['ls -la\n']);
-    expect(h.screen.last, r'[MCP] terminal_write ls -la\n');
-
-    await h.protocol.handle(
-      _call('ssh_exec', {'session_id': 's1', 'command': 'cat /etc/hosts'}),
-    );
-    expect(h.connection.commands, ['cat /etc/hosts']);
-    expect(h.screen.sublist(h.screen.length - 4), [
-      '[MCP] ssh_exec cat /etc/hosts',
-      '[MCP] ssh_exec → exit 0',
-      '  one',
-      '  two',
-    ]);
-    // The prompt the user had is still there, above the first line.
-    expect(h.screen.first, r'user@host:~$');
-
-    await h.protocol.handle(_call('session_focus', {'session_id': 's1'}));
-    expect(h.focused, ['s1']);
-    expect(h.screen.last, '[MCP] session_focus');
-    await h.protocol.handle(_call('session_close', {'session_id': 's1'}));
-    expect(h.screen.last, '[MCP] session_close');
+    expect(h.input, ['ls -la\r']);
+    // Nothing but what the shell itself wrote.
+    expect(h.screen, [r'user@host:~$ ls -la', 'total 0', r'user@host:~$']);
+    expect(run['output'], contains('total 0'));
+    // The command is tinted; the prompt and the output are not.
+    expect(h.tinted(0), 'ls -la');
+    expect(h.tinted(1), isEmpty);
+    expect(h.tinted(2), isEmpty);
   });
 
-  test('a failed or refused step is shown as failed, a denied one not at '
-      'all', () async {
-    final h = _Harness();
-    h.connection
-      ..stdout = ''
-      ..stderr = 'permission denied\n'
-      ..exitCode = 1;
+  test('typed text is tinted as it is echoed, also across a wrapped line', () async {
+    final h = _Harness(columns: 20);
+    h.terminal.write(r'$ ');
+    const command = 'echo abcdefghijklmnopqrstuvwxyz';
     await h.protocol.handle(
-      _call('ssh_exec', {'session_id': 's1', 'command': 'rm /x'}),
+      _call('terminal_write', {'session_id': 's1', 'text': command}),
     );
+    expect(h.input, [command]);
+    expect(h.row(1).isWrapped, isTrue);
+    expect(h.tinted(0) + h.tinted(1), command);
+  });
+
+  test('input that is not echoed tints nothing', () async {
+    final h = _Harness();
+    h.terminal.write('Password: ');
+    h.remote = null;
+    await h.protocol.handle(
+      _call('terminal_write', {'session_id': 's1', 'text': 'hunter2\n'}),
+    );
+    expect(h.input, ['hunter2\n']);
+    expect(h.screen, ['Password:']);
+    // Output that arrives later on the same row is not AI input.
+    h.terminal.write('\r\nLast login: today\r\n');
+    for (var i = 0; i < 3; i++) {
+      expect(h.tinted(i), isEmpty);
+    }
+  });
+
+  test('only the part the shell really echoed is tinted', () async {
+    final h = _Harness();
+    h.terminal.write(r'$ ');
+    // The remote shows something else after the first word.
+    h.remote = (_) => 'make XXXX';
+    await h.protocol.handle(
+      _call('terminal_write', {'session_id': 's1', 'text': 'make test'}),
+    );
+    expect(h.tinted(0), 'make ');
+  });
+
+  test('a shell that redraws the line keeps the tint', () async {
+    final h = _Harness();
+    h.terminal.write(r'$ ');
+    await h.protocol.handle(
+      _call('terminal_write', {'session_id': 's1', 'text': 'git status'}),
+    );
+    expect(h.tinted(0), 'git status');
+    // Syntax highlighting: the shell paints the line again in its own
+    // colours.
+    h.terminal.write('\r\x1b[K\$ \x1b[32mgit\x1b[0m status');
+    expect(h.tinted(0), 'git status');
+  });
+
+  test('full-screen programs are left alone', () async {
+    final h = _Harness();
+    h.terminal.write('\x1b[?1049h');
+    await h.protocol.handle(
+      _call('terminal_write', {'session_id': 's1', 'text': ':wq'}),
+    );
+    expect(h.input, [':wq']);
+    expect(h.tinted(0), isEmpty);
+  });
+
+  test('a command on its own channel is shown as the shell would show it',
+      () async {
+    final h = _Harness();
+    h.terminal.write('\x1b[32muser@host\x1b[0m:~\$ ');
+    final promptColour = h.row(0).getForeground(0);
+
+    final exec = _content(
+      await h.protocol.handle(
+        _call('ssh_exec', {'session_id': 's1', 'command': 'uname -a'}),
+      ),
+    );
+    expect(exec['stdout'], 'one\ntwo\n');
     expect(h.screen, [
-      '[MCP] ssh_exec rm /x',
-      '[MCP] ssh_exec → exit 1',
-      '  permission denied',
+      r'user@host:~$ uname -a',
+      'one',
+      'two',
+      r'user@host:~$',
     ]);
-
-    // Telnet has no SSH channel: the attempt is on screen with its outcome.
-    final failed = await h.protocol.handle(
-      _call('ssh_exec', {'session_id': 'telnet', 'command': 'id'}),
-    );
-    expect(_content(failed)['error'], 'ssh_required');
-    expect(h.screen.last, '[MCP] ssh_exec → failed: ssh_required');
-
-    // Read-only: nothing reached the session, so nothing is drawn in it.
-    final before = h.screen.length;
-    h.write = false;
-    final denied = await h.protocol.handle(
-      _call('terminal_write', {'session_id': 's1', 'text': 'reboot\n'}),
-    );
-    expect(_content(denied)['error'], 'read_only');
+    expect(h.tinted(0), 'uname -a');
+    expect(h.tinted(1), isEmpty);
+    // The prompt is drawn again as it was and the cursor is back after it,
+    // where the shell believes it is.
+    expect(h.row(3).getForeground(0), promptColour);
+    expect(h.terminal.buffer.cursorX, r'user@host:~$ '.length);
+    expect(h.terminal.buffer.absoluteCursorY, 3);
+    // Later output of the shell is not tinted.
+    h.terminal.write('ls\r\n');
+    expect(h.tinted(3), isEmpty);
     expect(h.input, isEmpty);
-    expect(h.screen.length, before);
   });
 
-  test('tool arguments cannot drive the terminal', () async {
+  test('nothing a command printed can drive the terminal', () async {
     final h = _Harness();
+    h.terminal.write(r'$ ');
+    h.connection.stdout = 'ok\x1b[2J\x1b]52;c;AAAA\x07\rgone\n';
     await h.protocol.handle(
       _call('ssh_exec', {
         'session_id': 's1',
-        'command': 'echo \x1b[2J\x1b]0;title\x07 \r\nnext',
+        'command': 'printf "\x1b[2J"; cat /tmp/x',
       }),
     );
-    final line = h.screen.firstWhere(
-      (l) => l.startsWith('[MCP] ssh_exec echo'),
-    );
-    expect(line, r'[MCP] ssh_exec echo \e[2J\e]0;title\x07 \r\nnext');
-    expect(
-      McpActivity.printable('a' * 500).length,
-      McpActivity.maxValueLength + 1,
-    );
-    expect(McpActivity.printable('密码\t✓'), r'密码\t✓');
-
-    // Long command output is echoed up to a bound; the client got all of it.
-    h.connection.stdout = List.generate(500, (i) => 'line $i').join('\n');
-    await h.protocol.handle(
-      _call('ssh_exec', {'session_id': 's1', 'command': 'seq'}),
-    );
-    expect(h.screen.last, '  … (more output was returned to the client)');
-    expect(
-      h.screen.where((l) => l.startsWith('  line ')).length,
-      McpActivity.maxEchoLines,
-    );
+    expect(h.screen.first, r'$ printf "\e[2J"; cat /tmp/x');
+    expect(h.screen[1], r'ok\e[2J\e]52;c;AAAA\x07gone');
+    expect(h.screen.last, r'$');
   });
 
-  test(
-    'a read never contains its own line and polling does not flood',
-    () async {
-      final h = _Harness();
-      h.terminal.write('output\r\n');
-      final first = _content(
-        await h.protocol.handle(_call('terminal_read', {'session_id': 's1'})),
-      );
-      expect(first['text'], isNot(contains('[MCP]')));
-      expect(h.screen.last, startsWith('[MCP] terminal_read · '));
-      final shown = h.screen.length;
-      for (var i = 0; i < 5; i++) {
-        await h.protocol.handle(_call('terminal_read', {'session_id': 's1'}));
-      }
-      expect(h.screen.length, shown, reason: 'one line per interval');
-      // What MCP did earlier is part of the text a later read returns.
-      final later = _content(
-        await h.protocol.handle(_call('terminal_read', {'session_id': 's1'})),
-      );
-      expect(later['text'], contains('[MCP] terminal_read'));
-    },
-  );
+  test('long output is shown in part and says how much is left out', () async {
+    final h = _Harness();
+    h.terminal.write(r'$ ');
+    h.connection.stdout = [for (var i = 0; i < 500; i++) 'line $i'].join('\n');
+    final exec = _content(
+      await h.protocol.handle(
+        _call('ssh_exec', {'session_id': 's1', 'command': 'seq'}),
+      ),
+    );
+    // The client gets everything.
+    expect((exec['stdout'] as String).split('\n'), hasLength(500));
+    expect(h.screen, hasLength(McpActivity.maxEchoLines + 3));
+    expect(h.screen[h.screen.length - 2], '… +300 lines');
+  });
 
-  test('a full-screen program is not drawn over; lines appear when it '
+  test('a full-screen program is not drawn over; the command appears when it '
       'exits', () async {
     final h = _Harness();
-    h.terminal.write('\x1b[?1049h'); // vim, htop, ...
-    expect(h.terminal.isUsingAltBuffer, isTrue);
+    h.terminal.write(r'$ ');
+    h.terminal.write('\x1b[?1049h');
+    h.terminal.write('editor');
     await h.protocol.handle(
-      _call('terminal_write', {'session_id': 's1', 'text': ':q\n'}),
+      _call('ssh_exec', {'session_id': 's1', 'command': 'uptime'}),
     );
-    expect(h.input, [':q\n']);
-    expect(h.screen, isEmpty);
+    expect(h.screen, ['editor']);
     h.terminal.write('\x1b[?1049l');
-    await h.protocol.handle(_call('session_focus', {'session_id': 's1'}));
-    expect(h.screen, [r'[MCP] terminal_write :q\n', '[MCP] session_focus']);
+    await Future<void>.delayed(Duration.zero);
+    expect(h.screen, [r'$ uptime', 'one', 'two', r'$']);
+  });
+
+  test('reading, waiting and focusing leave the terminal untouched', () async {
+    final h = _Harness();
+    h.terminal.write('user@host:~\$ make\r\ndone\r\nuser@host:~\$ ');
+    final before = h.screen;
+    for (final call in [
+      _call('terminal_read', {'session_id': 's1'}),
+      _call('terminal_screen', {'session_id': 's1'}),
+      _call('terminal_search', {'session_id': 's1', 'pattern': 'done'}),
+      _call('terminal_wait', {'session_id': 's1', 'idle_ms': 100}),
+      _call('session_focus', {'session_id': 's1'}),
+      _call('terminal_send_keys', {
+        'session_id': 's1',
+        'keys': ['ctrl_c'],
+      }),
+      _call('ui_notify', {'session_id': 's1', 'message': 'hello'}),
+    ]) {
+      h.remote = null;
+      expect((await h.protocol.handle(call)).status, 200);
+    }
+    expect(h.screen, before);
+    for (var i = 0; i < 3; i++) {
+      expect(h.tinted(i), isEmpty);
+    }
+  });
+
+  test('a refused step writes nothing', () async {
+    final h = _Harness()..write = false;
+    h.terminal.write(r'$ ');
+    final refused = _content(
+      await h.protocol.handle(
+        _call('terminal_run', {'session_id': 's1', 'command': 'rm -rf /'}),
+      ),
+    );
+    expect(refused['error'], 'read_only');
+    expect(h.input, isEmpty);
+    expect(h.screen, [r'$']);
   });
 
   test('a remote desktop shows what MCP does as a notice', () async {
     final h = _Harness();
     await h.protocol.handle(_call('session_focus', {'session_id': 'desk'}));
-    expect(h.focused, ['desk']);
-    expect(h.notices, ['[MCP] session_focus']);
-    await h.protocol.handle(_call('session_close', {'session_id': 'desk'}));
-    expect(h.notices.last, '[MCP] session_close');
-
-    h.connectAdds = true;
-    final opened = _content(
-      await h.protocol.handle(_call('host_connect', {'host_id': 'h2'})),
-    );
-    expect((opened['sessions'] as List).single['id'], 'new');
-    expect(
-      h.notices.last,
-      '[MCP] host_connect · opened by an external AI client',
-    );
-    expect(jsonEncode(opened), isNot(contains('MCP]')));
+    expect(h.notices, ['session_focus']);
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:aterm_client/console/local_console.dart';
+import 'package:aterm_client/mcp/mcp_activity.dart';
 import 'package:aterm_client/mcp/mcp_protocol.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
 import 'package:aterm_client/mcp/mcp_workspace.dart';
@@ -90,8 +91,26 @@ void main() {
       });
       expect(run['matched'], isTrue);
       expect(run['timed_out'], isFalse);
-      expect(run['output'], contains(r'echo $((6*7))'));
+      expect(run['output'], startsWith(r'echo $((6*7))'));
       expect((run['output'] as String).split('\n'), contains('42'));
+      // The real shell's echo of what was typed is tinted as AI input; the
+      // prompt before it and the output below are not.
+      String tinted(BufferLine line) => String.fromCharCodes([
+        for (var column = 0; column < line.length; column++)
+          if (line.getForeground(column) == (CellColor.rgb | McpActivity.tint) &&
+              line.getCodePoint(column) != 0)
+            line.getCodePoint(column),
+      ]);
+      final lines = terminal.buffer.lines;
+      final typed = [
+        for (var i = 0; i < lines.length; i++)
+          if (lines[i].getText().contains(r'echo $((6*7))')) lines[i],
+      ].single;
+      expect(tinted(typed), r'echo $((6*7))');
+      expect(typed.getText().trimRight(), isNot(startsWith('echo')));
+      for (var i = 0; i < lines.length; i++) {
+        if (!identical(lines[i], typed)) expect(tinted(lines[i]), isEmpty);
+      }
 
       // `until` must not match the echoed command line itself.
       final slow = await call('terminal_run', {
@@ -118,13 +137,6 @@ void main() {
       });
       expect(waited['matched'], isTrue);
       expect(waited['waited_ms'] as int, greaterThanOrEqualTo(400));
-      final literal = await call('terminal_wait', {
-        'since_cursor': cursor,
-        'pattern': '[MCP] terminal_write',
-        'timeout_seconds': 1,
-      });
-      expect(literal['matched'], isFalse);
-      expect(literal['timed_out'], isTrue);
       final increment = await call('terminal_read', {'since_cursor': cursor});
       expect(increment['first_line'], cursor);
       expect((increment['text'] as String).split('\n'), contains('later-line'));
@@ -155,10 +167,11 @@ void main() {
       expect(screen['columns'], 100);
       expect(screen['text'], contains('back-at-prompt'));
 
-      // What the user saw: every step is announced in the terminal.
+      // What the user saw: the commands as if typed by hand, and nothing
+      // written by Atermius around them.
       final all = (await call('terminal_read', {'lines': 2000}))['text'];
-      expect(all, contains(r'[MCP] terminal_run echo $((6*7))'));
-      expect(all, contains('[MCP] terminal_send_keys ctrl_c'));
+      expect(all, contains(r'echo $((6*7))'));
+      expect(all, isNot(contains('[MCP]')));
     },
     skip: skip,
     timeout: const Timeout(Duration(seconds: 90)),

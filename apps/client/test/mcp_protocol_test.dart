@@ -161,14 +161,16 @@ void main() {
       call('ssh_exec', {'session_id': 's1', 'command': 'sleep 60'}),
     );
     await Future<void>.delayed(Duration.zero);
+    // A command on its own channel holds nothing else up.
     expect(
       content(
         await h.protocol.handle(
           rpc('tools/call', id: 2, params: {'name': 'console_open'}),
         ),
       )['error'],
-      'busy',
+      'console_unavailable',
     );
+    expect(h.consoleOpens, 1);
     await h.protocol.handle({
       'jsonrpc': '2.0',
       'method': 'notifications/cancelled',
@@ -259,11 +261,8 @@ void main() {
         for (var i = 0; i < h.terminal.buffer.lines.length; i++)
           h.terminal.buffer.lines[i].getText().trimRight(),
       ].where((line) => line.isNotEmpty).toList();
-      expect(screen, [
-        '[MCP] ssh_exec uname -a',
-        '[MCP] ssh_exec → exit 0',
-        '  test',
-      ]);
+      // Shown as the shell would have shown it: the command, its output.
+      expect(screen, ['uname -a', 'test']);
 
       // The bridge refuses names and public addresses before sending a token.
       for (final url in ['http://evil.example:1/mcp', 'http://8.8.8.8:1/mcp']) {

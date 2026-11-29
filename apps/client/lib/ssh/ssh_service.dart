@@ -125,6 +125,15 @@ class SshExecCancellation {
   void _unbind() => _closeExecChannel = null;
 }
 
+/// A cancellation that is also told about output as it arrives, for callers
+/// that show or return it before the command ends. [onOutput] receives the
+/// bytes that count towards the output budget, in the order they arrived.
+class SshExecWatch extends SshExecCancellation {
+  SshExecWatch({required this.onOutput});
+
+  final void Function(List<int> bytes, {required bool stderr}) onOutput;
+}
+
 /// Cancels SSH connection establishment for one terminal tab. Each retry
 /// creates an independent attempt, so a failed host-key handshake can be
 /// cleaned up without poisoning the tab's later approved retry.
@@ -774,10 +783,18 @@ class SshConnection {
       final remaining = maxOutputBytes - retainedBytes;
       final retained = bytes.length <= remaining ? bytes.length : remaining;
       if (retained > 0) {
-        destination.add(
-          retained == bytes.length ? bytes : bytes.sublist(0, retained),
-        );
+        final kept = retained == bytes.length
+            ? bytes
+            : bytes.sublist(0, retained);
+        destination.add(kept);
         retainedBytes += retained;
+        if (cancellation case final SshExecWatch watch) {
+          try {
+            watch.onOutput(kept, stderr: identical(destination, stderrBytes));
+          } catch (_) {
+            // A listener must not disturb the command.
+          }
+        }
       }
       if (retained < bytes.length) {
         outputTruncated = true;

@@ -25,7 +25,9 @@ Android 使用带“停止 MCP”按钮的前台通知；切换到其他应用�
 | `terminal_write` | 向交互终端输入文本（换行可能执行命令） | 是 |
 | `terminal_send_keys` | 发送命名按键：回车、方向键、F1–F12、Ctrl+C 等，跟随终端的光标键模式 | 是 |
 | `terminal_run` | 在用户看得见的交互终端里输入一行命令并回车，等输出结束后返回输出（没有退出码） | 是 |
-| `ssh_exec` | 在已有 SSH 连接的独立通道执行命令，返回退出码和 stdout/stderr | 是 |
+| `ssh_run` | 像 `ssh 主机 '命令'` 那样在一台已保存的主机上执行命令：`host` 填主机的 ID、名称或地址（也可给 `session_id`），已有连接就复用，没有就先打开；返回合并的输出和退出码。超过 `wait_seconds` 还没结束时先返回 `run_id` | 是 |
+| `ssh_run_output` / `ssh_run_kill` | 继续读取 / 终止一条还在运行的 `ssh_run` 命令 | 否 / 是 |
+| `ssh_exec` | 在已有 SSH 连接的独立通道执行命令，返回退出码和 stdout/stderr（`ssh_run` 的旧形式，上限 64 KiB、120 秒） | 是 |
 | `ssh_system_overview` | 只读采集远端主机 OS、内核、负载、CPU、内存与根分区概览 | 否 |
 | `ssh_network_probe` | 只读检查远端监听端口（`listening_ports`）或 TCP 连通性（`tcp_check`） | 否 |
 | `ssh_process_snapshot` | 只读快照远端 CPU / 内存占用 Top 进程列表 | 否 |
@@ -83,17 +85,37 @@ MCP 正在监听、有调用正在执行，或最近 2 分钟内有过调用时�
 
 「设置 → AI / MCP → 最近调用」显示同样的内容。这些记录只在内存里保留最近 50 条，停止服务后清空。iPhone 布局没有顶栏，看设置页即可。
 
-### 终端里的 `[MCP]` 行
+### 终端里的显示
 
-- SSH、Telnet、Console：在该终端的滚动记录里插入一行暗青色的 `[MCP] 工具名 参数`。这是本地显示，不会发送到远端。`ssh_exec` 先显示命令，结束后显示退出码和命令输出（最多 60 行或 4 KiB，更多内容只返回给客户端）；`terminal_run` 在输入命令前显示一行，命令和输出本身就在终端里；`terminal_send_keys` 显示按键名；`sftp_*` 显示路径和结果（修改类在动手前显示）；`terminal_write` 显示写入的文本；`session_focus`、`session_close`、`host_connect`、`console_open` 各显示一行；失败的调用显示 `→ failed: 错误码`。
-- `terminal_read`、`terminal_screen`、`terminal_wait` 每个会话每 10 秒最多显示一行，避免轮询刷屏；读取结果不包含它自己的那一行。`terminal_search` 和 `terminal_wait` 只显示结果（匹配数、等了多久），不显示搜索词。以 `[MCP] ` 开头的行会出现在读取结果里，但搜索、等待和 `terminal_run` 的 `until` 都不会匹配它们，所以等待刚用 `terminal_write` 输入的文字时，等到的是远端的输出，而不是这条提示。
-- RDP、VNC 没有终端，改为在远程桌面画面上弹出同样内容的提示。
-- 参数里的控制字符显示为 `\n`、`\e` 这类转义，不能借此操纵终端。全屏程序（vim、htop 等）运行期间不在其画面上写字，等它退出后补写。
-- 这些行属于终端文本，之后的 `terminal_read` 会读到它们。被权限拒绝的调用没有到达会话，因此不显示。
+AI 的操作在终端里和用户自己操作时一样，不再插入 `[MCP]` 提示行：
 
-调用顺序示例：`sessions_list`（没有合适的会话时 `hosts_list {query}` → `host_connect {host_id}`）→ `terminal_run {session_id,command}`（用户能看到）或 `ssh_exec {session_id,command,timeout_seconds}`（需要退出码时）。跟踪输出用 `terminal_read` 返回的 `cursor` 作为下一次的 `since_cursor`，或用 `terminal_wait` 等待。文件替换先 `sftp_read_text`，再以返回的 `sha256` 作为 `sftp_write_text` 的 `expected_sha256`，`mode` 设为 `replace`；新建使用 `create`。文件路径必须绝对路径。超时后的远程结果可能不确定，不自动重试有副作用的调用。
+- `terminal_run`、`terminal_write` 输入的内容就是敲在提示符后面的命令，由远端 shell 回显；回显出来的这段文字染成橙色（Claude 的橙色，`#D97757`），用来区分是 AI 输入的。只给真正回显出来的字符上色：密码这类不回显的输入不会有任何变化，全屏程序（vim、htop 等）里也不上色。
+- `ssh_run`、`ssh_exec` 在独立通道执行，命令结束后按 shell 本来会显示的样子写进该会话的终端：提示符后面是命令（橙色），下面是输出，最后再画一次提示符，光标回到 shell 认为它所在的位置。这是本地显示，不会发送到远端；输出最多显示 200 行或 16 KiB（客户端拿到的不受这个限制），其中的控制字符显示为 `\e`、`\x07` 这类转义，不能借此操纵终端。全屏程序运行期间不在其画面上写字，等它退出后补写。
+- 读取、搜索、等待、切换标签、按键和 SFTP 操作不往终端里写任何东西；每一次调用都在顶栏的 AI 活动面板里。
+- RDP、VNC 没有终端，仍在远程桌面画面上弹出一条提示。
 
-每次仅执行一个工具请求；命令、`terminal_wait`、`terminal_run` 最长 120 秒，工具总截止时间 130 秒。文本文件和命令输出上限 64 KiB，终端读取最多 2000 行，搜索覆盖最新 20 000 行，列表一页最多 200 项。搜索和等待默认按字面、不区分大小写匹配；`regex: true` 时用正则，超过 3 秒的正则会被中止（在独立的 isolate 里执行，不会卡住应用）。
+## 像 `ssh 主机 命令` 一样执行命令
+
+`ssh_run` 是给 AI 干活用的主要入口，用法和 Claude Code、Codex 这类工具里直接跑 `ssh host 'command'` 一样，一次调用完成：
+
+- `host` 填已保存主机的 ID、名称或地址（`用户@地址`、`地址:端口` 也能匹配，不区分大小写）；也可以改用 `session_id` 指定一个已打开的 SSH 会话。重名时报 `ambiguous_host` 并列出候选 ID。
+- 该主机已有连接就直接复用；没有就先在标签里打开它，最多等约 25 秒。到时还没连上（比如正等着回答主机密钥确认）返回 `connecting`，命令没有执行，处理完再调一次即可。
+- `command` 可以是一整段脚本（多行、管道、here-document），在独立通道经远端登录 shell 执行，不影响交互终端，也不继承它的当前目录；`stdin` 作为标准输入。
+- 返回 `output`（标准输出和标准错误按到达顺序合并）和 `exit_code`。输出超过 `max_output_chars`（默认 30000）时保留开头和结尾、省略中间。
+- 调用最多等 `wait_seconds`（默认 30，上限 100）。命令还没结束就返回 `running: true` 和 `run_id`，之后用 `ssh_run_output {run_id}` 接着读（只返回新增的输出，命令结束时带上退出码），用 `ssh_run_kill {run_id}` 终止。`timeout_seconds`（默认 120，上限 3600）是命令本身的时限。
+- 多条 `ssh_run` 可以同时执行，同一台主机上也可以；最多同时 16 条，未读输出最多保留 1 MiB，结束后的命令保留 10 分钟。停止 MCP、锁定工作区或收回该主机的读写权限会终止还在运行的命令。
+
+需要命令发生在用户正在看的交互终端里（依赖它的目录、环境或里面正在运行的程序）时才用 `terminal_run`。
+
+跟踪终端输出用 `terminal_read` 返回的 `cursor` 作为下一次的 `since_cursor`，或用 `terminal_wait` 等待。文件替换先 `sftp_read_text`，再以返回的 `sha256` 作为 `sftp_write_text` 的 `expected_sha256`，`mode` 设为 `replace`；新建使用 `create`。文件路径必须绝对路径。超时后的远程结果可能不确定，不自动重试有副作用的调用。
+
+## 并发与限制
+
+- 调用可以并行：读取、搜索、等待和 `ssh_run` / `ssh_exec` 从不排队，不同会话、不同主机上的调用互不影响，AI 可以同时处理多台机器。只有改动同一个目标的调用才互相等待：往同一个终端输入、通过同一个会话改文件、打开同一台主机。后到的那个返回 `busy`，消息里写明是哪个调用占着。
+- 请求 ID 按客户端区分：`initialize` 的响应带 `Mcp-Session-Id`，客户端之后带上这个头，不同客户端即使用了相同的请求 ID 也不会冲突。
+- 客户端断开连接时，它那次还没返回的工具调用会被取消，不会一直占着目标直到超时。
+- 参数不合法时，错误信息会写明是哪个参数、哪里不对（不会回显参数值）。
+- 同时处理最多 16 个请求；`terminal_wait`、`terminal_run` 最长 120 秒，`ssh_run` 单次最多等 100 秒，工具总截止时间 130 秒。`ssh_exec`、文本文件上限 64 KiB，终端读取最多 2000 行，搜索覆盖最新 20 000 行，列表一页最多 200 项。搜索和等待默认按字面、不区分大小写匹配；`regex: true` 时用正则，超过 3 秒的正则会被中止（在独立的 isolate 里执行，不会卡住应用）。
 
 ## 内置文档（给 AI 读）
 

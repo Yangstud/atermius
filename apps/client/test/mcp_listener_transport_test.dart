@@ -373,16 +373,91 @@ void main() {
     await expectSlotsFree();
   });
 
-  test('more than four in-flight requests are refused with 429', () async {
+  group('tool calls', () {
+    const toolCall =
+        '{"jsonrpc":"2.0","id":7,"method":"tools/call",'
+        '"params":{"name":"sessions_list","arguments":{}}}';
+
+    test('are answered with a complete response and the reply headers', () async {
+      reply = (_) async => const McpReply(
+        200,
+        {
+          'jsonrpc': '2.0',
+          'id': 7,
+          'result': {'text': 'héllo'},
+        },
+        {'Mcp-Session-Id': 'abc123'},
+      );
+      final r = await _raw(
+        port,
+        _post(port, extra: {'Mcp-Session-Id': 'client-1'}),
+        body: toolCall,
+      );
+      expect(r.status, 200);
+      expect(r.headers['content-type'], startsWith('application/json'));
+      expect(r.headers['cache-control'], 'no-store');
+      expect(r.headers['mcp-session-id'], 'abc123');
+      expect(jsonDecode(r.body)['result']['text'], 'héllo');
+      expect(
+        int.parse(r.headers['content-length']!),
+        utf8.encode(r.body).length,
+      );
+      // The client's session reaches the handler.
+      expect(headerLog.single['mcp-session-id'], 'client-1');
+    });
+
+    test('a client that goes away cancels its call', () async {
+      final gate = Completer<void>();
+      reply = (body) async {
+        if ((body as Map)['method'] == 'tools/call') await gate.future;
+        return const McpReply(200, {'jsonrpc': '2.0', 'id': 7});
+      };
+      final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+      final bytes = utf8.encode(toolCall);
+      socket
+        ..write(_post(port, extra: {'Mcp-Session-Id': 'client-1'}))
+        ..write('Content-Length: ${bytes.length}\r\n\r\n')
+        ..add(bytes);
+      await socket.flush();
+      while (bodies.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      socket.destroy();
+      for (var i = 0; i < 200 && bodies.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(bodies, hasLength(2));
+      expect(bodies.last, {
+        'jsonrpc': '2.0',
+        'method': 'notifications/cancelled',
+        'params': {'requestId': 7},
+      });
+      // Under the same client session as the call it cancels.
+      expect(headerLog.last['mcp-session-id'], 'client-1');
+      gate.complete();
+    });
+
+    test('a client that waits is not cancelled', () async {
+      reply = (_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        return const McpReply(200, {'jsonrpc': '2.0', 'id': 7});
+      };
+      final r = await _raw(port, _post(port), body: toolCall);
+      expect(r.status, 200);
+      expect(bodies, hasLength(1));
+    });
+  });
+
+  test('more than sixteen in-flight requests are refused with 429', () async {
     final gate = Completer<void>();
     reply = (_) async {
       await gate.future;
       return const McpReply(200, {'jsonrpc': '2.0', 'id': 1});
     };
     final pending = [
-      for (var i = 0; i < 4; i++) _raw(port, _post(port), body: _rpc),
+      for (var i = 0; i < 16; i++) _raw(port, _post(port), body: _rpc),
     ];
-    while (bodies.length < 4) {
+    while (bodies.length < 16) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect((await _raw(port, _post(port), body: _rpc)).status, 429);
@@ -395,7 +470,7 @@ void main() {
   test('unauthenticated socket floods cannot exhaust the listener', () async {
     final idle = <Socket>[];
     try {
-      for (var i = 0; i < 16; i++) {
+      for (var i = 0; i < 48; i++) {
         idle.add(await Socket.connect(InternetAddress.loopbackIPv4, port));
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));

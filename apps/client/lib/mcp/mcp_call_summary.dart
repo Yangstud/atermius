@@ -11,11 +11,16 @@ const mcpSummaryLength = 160;
 const _identifiers = {'session_id', 'host_id'};
 
 /// Arguments that say nothing a person needs to see.
-const _noise = {'expected_sha256', 'timeout_seconds'};
+const _noise = {
+  'expected_sha256',
+  'timeout_seconds',
+  'wait_seconds',
+  'max_output_chars',
+};
 
 /// Arguments that carry file or document contents: only their size is
 /// shown. `terminal_write` text is what the AI types, so it is shown.
-const _contents = {'text', 'content', 'contents', 'data', 'body'};
+const _contents = {'text', 'content', 'contents', 'data', 'body', 'stdin'};
 
 /// Shown first and bare (without `name=`), in this order.
 const _primary = [
@@ -87,6 +92,8 @@ String? summarizeResult(String tool, Map<String, Object?>? output) {
     return printableSummary('signal $signal', max: 40);
   }
   if (output['exit_code'] case final int code) return 'exit $code';
+  if (output['running'] == true) return 'running';
+  if (output['stopped'] == true) return 'stopped';
   if (output['matched'] == true) return 'matched';
   if (output['idle'] == true) return 'idle';
   if (output['items'] case final List items) {

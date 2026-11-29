@@ -164,7 +164,7 @@ udp   UNCONN 0      0      0.0.0.0:5353       0.0.0.0:*
   });
 
   group('MCP integration for live SSH diagnostic tools', () {
-    test('all 4 diagnostic tools work under read_only access and are visible in terminal', () async {
+    test('all 4 diagnostic tools work under read_only access and leave the terminal alone', () async {
       final h = _LiveToolsHarness()..accessMode = McpAccessMode.readOnly;
       final resOverview = _resultOf(
         await h.protocol.handle(_callTool('ssh_system_overview', {'session_id': 's1'})),
@@ -217,8 +217,8 @@ udp   UNCONN 0      0      0.0.0.0:5353       0.0.0.0:*
         for (var i = 0; i < h.terminal.buffer.lines.length; i++)
           h.terminal.buffer.lines[i].getText().trimRight(),
       ].join('\n');
-      expect(terminalText, contains('[MCP] ssh_system_overview'));
-      expect(terminalText, contains('[MCP] ssh_network_probe'));
+      // Diagnostics read; they write nothing into the user's terminal.
+      expect(terminalText.trim(), isEmpty);
     });
 
     test('denied machine and invalid arguments are rejected safely', () async {

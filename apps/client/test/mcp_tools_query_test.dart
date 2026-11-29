@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'package:aterm_client/domain/host_operating_system.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/mcp/mcp_access_policy.dart';
-import 'package:aterm_client/mcp/mcp_activity.dart';
 import 'package:aterm_client/mcp/mcp_notices.dart';
 import 'package:aterm_client/mcp/mcp_protocol.dart';
 import 'package:aterm_client/mcp/mcp_terminal_text.dart';
@@ -266,7 +265,6 @@ class _Harness {
       protocol.handle(_rpc(tool, args, _ids++));
 
   /// Uses up this interval's `terminal_read` line, so reads are exact.
-  void quietReads() => McpActivity.readDue(workspace.sessions().first);
 
   /// Non-empty lines of the terminal.
   List<String> get screen => [
@@ -489,7 +487,7 @@ void main() {
   group('terminal reading', () {
     test('terminal_read continues from a cursor and re-reads the line being '
         'written', () async {
-      final h = _Harness()..quietReads();
+      final h = _Harness();
       h.terminal.write('one\r\ntwo\r\nthr');
       final first = await h.call('terminal_read', {'session_id': 's1'});
       expect(first['text'], 'one\ntwo\nthr');
@@ -555,7 +553,7 @@ void main() {
         access: (_) => McpAccessMode.readOnly,
       );
       small.write(List.generate(100, (i) => 'line $i\r\n').join());
-      // Taken first: the read's own announcement scrolls this short buffer.
+      // Taken first.
       final oldest = small.buffer.lines.absoluteStartIndex;
       final oldestText = mcpRowText(small.buffer.lines[0]);
       final cursor = McpTerminalView(small).cursor;
@@ -575,7 +573,7 @@ void main() {
     });
 
     test('wrapped lines are returned as one line; gaps are spaces', () async {
-      final h = _Harness()..quietReads();
+      final h = _Harness();
       h.terminal.write('${'x' * 100}\r\na\tb\r\n');
       final read = await h.call('terminal_read', {'session_id': 's1'});
       expect((read['text'] as String).split('\n'), [
@@ -596,14 +594,14 @@ void main() {
       expect(screen['cursor'], {'row': 1, 'column': 5});
       expect([screen['columns'], screen['rows']], [80, 24]);
       expect(screen['alternate_screen'], isFalse);
-      expect(h.screen.last, '[MCP] terminal_screen');
-      // first_line numbers the top row as terminal_read does; the
-      // announcement is part of what is read afterwards.
+      // Looking at the screen leaves it as it is.
+      expect(h.screen.last, '  mid');
+      // first_line numbers the top row as terminal_read does.
       final read = await h.call('terminal_read', {
         'session_id': 's1',
         'since_cursor': screen['first_line'],
       });
-      expect(read['text'], 'top\n  mid\n[MCP] terminal_screen\n');
+      expect(read['text'], 'top\n  mid');
 
       h.terminal.write('\x1b[?1049h\x1b[Hvim buffer');
       final full = await h.call('terminal_screen', {'session_id': 's1'});
@@ -644,8 +642,6 @@ void main() {
       ]);
       expect(found['more'], isFalse);
       expect(found['truncated'], isFalse);
-      // The announcement names the count, never the pattern.
-      expect(h.screen.last, '[MCP] terminal_search → 2 matches');
 
       final exact = await h.call('terminal_search', {
         'session_id': 's1',
@@ -724,38 +720,23 @@ void main() {
     });
   });
 
-  group('own [MCP] lines are never matches', () {
-    test('a wait does not end on the announcement of the input it '
-        'waits for, and a search skips announcements', () async {
+  group('text that looks like an old announcement', () {
+    test('is ordinary terminal text: found by a search and by a wait',
+        () async {
       final h = _Harness();
-      h.terminal.write(r'$ ');
-      final start = McpTerminalView(h.terminal).cursor;
-      await h.call('terminal_write', {
-        'session_id': 's1',
-        'text': 'make deploy-done\r',
-      });
-      expect(h.screen.any((l) => l.contains('deploy-done')), isTrue);
-      final early = await h.call('terminal_wait', {
-        'session_id': 's1',
-        'since_cursor': start,
-        'pattern': 'deploy-done',
-        'timeout_seconds': 1,
-      });
-      expect(early['matched'], isFalse);
-      expect(early['timed_out'], isTrue);
+      h.terminal.write('\$ cat log\r\n[MCP] deploy-done\r\n\$ ');
       final found = await h.call('terminal_search', {
         'session_id': 's1',
         'pattern': 'deploy-done',
       });
-      expect(found['matches'], isEmpty);
-      h.terminal.write('\r\ndeploy-done\r\n\$ ');
-      final later = await h.call('terminal_wait', {
+      expect((found['matches'] as List).single['text'], '[MCP] deploy-done');
+      final waited = await h.call('terminal_wait', {
         'session_id': 's1',
-        'since_cursor': start,
+        'since_cursor': McpTerminalView(h.terminal).start,
         'pattern': 'deploy-done',
-        'timeout_seconds': 5,
+        'timeout_seconds': 2,
       });
-      expect(later['matched'], isTrue);
+      expect(waited['matched'], isTrue);
     });
   });
 
@@ -816,8 +797,8 @@ void main() {
       expect(waited['matched'], isFalse);
       expect(waited['waited_ms'], greaterThanOrEqualTo(400));
       expect(waited['text'], 'late');
-      // The announcement comes afterwards and is not part of the result.
-      expect(h.screen.last, startsWith('[MCP] terminal_wait → quiet after'));
+      // Waiting writes nothing.
+      expect(h.screen.last, 'late');
     });
 
     test('a running wait is cancelled at once, and stops when the session '
@@ -866,14 +847,9 @@ void main() {
 
   group('terminal_send_keys', () {
     test(
-      'named keys become the sequences xterm sends, announced first',
+      'named keys become the sequences xterm sends',
       () async {
         final h = _Harness();
-        h.onInput = (_) => expect(
-          h.screen.last,
-          '[MCP] terminal_send_keys ctrl_c enter up f5 shift_tab ctrl_at '
-          'ctrl_backslash',
-        );
         final sent = await h.call('terminal_send_keys', {
           'session_id': 's1',
           'keys': [
@@ -946,13 +922,13 @@ void main() {
   });
 
   group('terminal_run', () {
-    test('announces, then types, then waits; the echoed command never '
-        'matches', () async {
+    test('types, then waits; the echoed command never matches', () async {
       final h = _Harness();
       h.terminal.write(r'user@host:~$ ');
-      var announcedFirst = false;
+      var typedAtPrompt = false;
       h.onInput = (text) {
-        announcedFirst = h.screen.last == '[MCP] terminal_run echo DONE';
+        // Nothing was written before the command is typed.
+        typedAtPrompt = h.screen.last == r'user@host:~$';
         // The remote echoes the command at once and answers later.
         h.terminal.write('echo DONE\r\n');
         Timer(const Duration(milliseconds: 300), () {
@@ -965,7 +941,7 @@ void main() {
         'until': 'done',
         'timeout_seconds': 10,
       });
-      expect(announcedFirst, isTrue);
+      expect(typedAtPrompt, isTrue);
       expect(h.input, ['echo DONE\r']);
       expect(run['matched'], isTrue);
       expect(run['waited_ms'], greaterThanOrEqualTo(250));
@@ -1083,7 +1059,8 @@ void main() {
           {'path': '/nope', 'exists': false},
         );
         expect(h.sftp.calls, everyElement(endsWith(' nofollow')));
-        expect(h.screen.last, '[MCP] sftp_stat /nope → not found');
+        // File operations write nothing into the terminal.
+        expect(h.screen, isEmpty);
         expect(
           (await h.call('sftp_stat', {
             'session_id': 's1',
@@ -1105,7 +1082,7 @@ void main() {
     );
 
     test(
-      'mkdir and rename never overwrite; changes are announced first',
+      'mkdir and rename never overwrite',
       () async {
         final h = _Harness();
         h.sftp.entries['/srv/a'] = _attrs(_file);
@@ -1125,10 +1102,6 @@ void main() {
           await h.call('sftp_mkdir', {'session_id': 's1', 'path': '/srv/new'}),
           {'created': true, 'path': '/srv/new'},
         );
-        expect(h.screen.sublist(h.screen.length - 2), [
-          '[MCP] sftp_mkdir /srv/new',
-          '[MCP] sftp_mkdir → created',
-        ]);
 
         final taken = await h.call('sftp_rename', {
           'session_id': 's1',
@@ -1137,7 +1110,6 @@ void main() {
         });
         expect(taken['error'], 'already_exists');
         expect(h.sftp.calls.where((c) => c.startsWith('rename')), isEmpty);
-        expect(h.screen.last, '[MCP] sftp_rename → failed: already_exists');
         expect(
           (await h.call('sftp_rename', {
             'session_id': 's1',
@@ -1155,10 +1127,7 @@ void main() {
           {'renamed': true, 'from': '/srv/a', 'to': '/srv/c'},
         );
         expect(h.sftp.calls.last, 'rename /srv/a /srv/c');
-        expect(h.screen.sublist(h.screen.length - 2), [
-          '[MCP] sftp_rename /srv/a → /srv/c',
-          '[MCP] sftp_rename → renamed',
-        ]);
+        expect(h.screen, isEmpty);
       },
     );
 
@@ -1333,7 +1302,8 @@ void main() {
         'session_id': 's1',
       });
       expect(shown['posted'], isTrue);
-      expect(h.screen.last, r'[MCP] ui_notify warning: Check\e[2J this');
+      // The message goes to the application, not into the terminal.
+      expect(h.screen, isEmpty);
       await pumpEventQueue();
       expect(received.single.source, 's1');
       expect(received.single.level, McpNoticeLevel.warning);

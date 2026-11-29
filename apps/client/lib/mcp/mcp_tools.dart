@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../domain/sftp_transfer.dart';
@@ -20,6 +21,7 @@ import 'mcp_access_policy.dart';
 import 'mcp_activity.dart';
 import 'mcp_docs.dart';
 import 'mcp_notices.dart';
+import 'mcp_runs.dart';
 import 'mcp_terminal_text.dart';
 import 'mcp_workspace.dart';
 
@@ -73,58 +75,93 @@ class McpToolDefinition {
     },
   };
 
+  /// Throws a [FormatException] whose message names the argument and what
+  /// is wrong with it (never its value), so a client can correct the call.
   void validate(Map<String, dynamic> args) {
-    if (args.keys.any((key) => !properties.containsKey(key)) ||
-        required.any((key) => !args.containsKey(key))) {
-      throw const FormatException('Unknown or missing tool argument.');
+    final unknown = [
+      for (final key in args.keys)
+        if (!properties.containsKey(key)) key,
+    ];
+    if (unknown.isNotEmpty) {
+      throw FormatException(
+        '$name has no argument ${_names(unknown)}. '
+        'Arguments: ${properties.isEmpty ? 'none' : properties.keys.join(', ')}.',
+      );
+    }
+    final missing = [
+      for (final key in required)
+        if (!args.containsKey(key)) key,
+    ];
+    if (missing.isNotEmpty) {
+      throw FormatException('$name requires ${_names(missing)}.');
     }
     for (final entry in args.entries) {
-      _validateValue(properties[entry.key]! as Map, entry.value);
+      final problem = _problem(properties[entry.key]! as Map, entry.value);
+      if (problem != null) {
+        throw FormatException('${entry.key} $problem.');
+      }
     }
   }
 
-  static void _validateValue(Map schema, Object? value) {
+  static String _names(List<String> keys) {
+    final shown = keys.take(6).map((key) {
+      final safe = key.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '?');
+      return safe.length > 40 ? '${safe.substring(0, 40)}…' : safe;
+    });
+    return shown.join(', ');
+  }
+
+  /// What is wrong with [value] for [schema], or null when it fits.
+  static String? _problem(Map schema, Object? value) {
     switch (schema['type']) {
       case 'string':
-        if (value is! String ||
-            value.length > (schema['maxLength'] as int? ?? 4096) ||
-            value.length < (schema['minLength'] as int? ?? 0)) {
-          throw const FormatException('Invalid string argument.');
+        if (value is! String) return 'must be a string';
+        final longest = schema['maxLength'] as int? ?? 4096;
+        final shortest = schema['minLength'] as int? ?? 0;
+        if (value.length > longest) {
+          return 'is longer than $longest characters';
+        }
+        if (value.length < shortest) {
+          return shortest == 1
+              ? 'must not be empty'
+              : 'is shorter than $shortest characters';
         }
         if (schema['enum'] case final List choices) {
           if (!choices.contains(value)) {
-            throw const FormatException('Invalid choice.');
+            return 'must be one of ${choices.join(', ')}';
           }
         }
+        return null;
       case 'integer':
-        if (value is! int ||
-            value < (schema['minimum'] as int) ||
-            value > (schema['maximum'] as int)) {
-          throw const FormatException(
-            'Integer argument is outside its bounds.',
-          );
+        if (value is! int) return 'must be an integer';
+        final lowest = schema['minimum'] as int, highest = schema['maximum'] as int;
+        if (value < lowest || value > highest) {
+          return 'must be between $lowest and $highest';
         }
+        return null;
       case 'boolean':
-        if (value is! bool) {
-          throw const FormatException('Invalid boolean argument.');
-        }
+        return value is bool ? null : 'must be true or false';
       case 'array':
-        if (value is! List ||
-            value.length > (schema['maxItems'] as int) ||
-            value.length < (schema['minItems'] as int? ?? 0)) {
-          throw const FormatException('Invalid array argument.');
+        if (value is! List) return 'must be an array';
+        final most = schema['maxItems'] as int;
+        final least = schema['minItems'] as int? ?? 0;
+        if (value.length > most || value.length < least) {
+          return 'must have between $least and $most items';
         }
         final items = schema['items']! as Map;
         for (final item in value) {
-          _validateValue(items, item);
+          final problem = _problem(items, item);
+          if (problem != null) return 'items: each $problem';
         }
+        return null;
       default:
-        throw const FormatException('Unsupported argument type.');
+        return 'has an unsupported type';
     }
   }
 }
 
 const _id = {'type': 'string', 'minLength': 1, 'maxLength': 200};
+const _maxOutputChars = {'type': 'integer', 'minimum': 1000, 'maximum': 200000};
 const _path = {'type': 'string', 'minLength': 1, 'maxLength': 4096};
 const _page = {
   'offset': {'type': 'integer', 'minimum': 0, 'maximum': 1000000},
@@ -303,7 +340,7 @@ const mcpTools = [
   ),
   McpToolDefinition(
     'ssh_exec',
-    'Execute a command in a separate channel on an existing SSH connection. Returns bounded stdout/stderr and exit status; does not change the interactive shell directory. Never retry automatically.',
+    'Execute a command in a separate channel on an existing SSH connection. Returns bounded stdout/stderr (64 KiB) and exit status; does not change the interactive shell directory. Prefer ssh_run, which also takes a host name, larger output and long-running commands. Never retry automatically.',
     {
       'session_id': _id,
       'command': {'type': 'string', 'minLength': 1, 'maxLength': 16384},
@@ -312,6 +349,41 @@ const mcpTools = [
     required: ['session_id', 'command'],
     mutating: true,
     title: 'Run a command (separate SSH channel)',
+  ),
+  McpToolDefinition(
+    'ssh_run',
+    'Run a shell command on a saved SSH host, the way `ssh host \'command\'` does, in one call. host is a host id, name or address from hosts_list (or pass session_id of an open SSH session instead); an open connection to it is reused, otherwise the host is opened in a tab first. The command runs through the remote login shell on a channel of its own, so it may be a whole script (several lines, pipes, here-documents), does not disturb the interactive terminal and does not change its directory; start with cd when you need one. Returns output (standard output and standard error together, in the order they arrived) and exit_code. The call waits up to wait_seconds (default 30, max 100) for the command to end; a longer command keeps running and the result has running: true and a run_id: continue with ssh_run_output, stop it with ssh_run_kill. timeout_seconds (default 120, max 3600) ends the command itself. Output over max_output_chars (default 30000) has its middle left out (truncated, omitted_chars). stdin is given to the command as its standard input. Commands on different hosts, or several on one host, may run at the same time. If the host is not connected yet and connecting takes longer than about 25 seconds or waits for an answer in Atermius, the error is connecting and the command was not run: resolve it and call again. Requires read_write access. Executes arbitrary commands; never retry automatically.',
+    {
+      'host': {'type': 'string', 'minLength': 1, 'maxLength': 255},
+      'session_id': _id,
+      'command': {'type': 'string', 'minLength': 1, 'maxLength': 100000},
+      'stdin': {'type': 'string', 'maxLength': 262144},
+      'timeout_seconds': {'type': 'integer', 'minimum': 1, 'maximum': 3600},
+      'wait_seconds': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+      'max_output_chars': _maxOutputChars,
+    },
+    required: ['command'],
+    mutating: true,
+    title: 'Run a command on a host',
+  ),
+  McpToolDefinition(
+    'ssh_run_output',
+    'Read on from a command started with ssh_run that was still running: waits up to wait_seconds (default 15, max 100) for it to end, then returns the output that arrived since the previous read (output), whether it is still running, and exit_code once it ended. missed_chars counts output that was produced and dropped before it was read (more than 1 MiB unread). A finished command stays readable for ten minutes.',
+    {
+      'run_id': _id,
+      'wait_seconds': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+      'max_output_chars': _maxOutputChars,
+    },
+    required: ['run_id'],
+    title: 'Read a running command',
+  ),
+  McpToolDefinition(
+    'ssh_run_kill',
+    'Stop a command started with ssh_run by closing its channel, and return its remaining output. The SSH connection and the terminal stay open. Requires read_write access.',
+    {'run_id': _id},
+    required: ['run_id'],
+    mutating: true,
+    title: 'Stop a running command',
   ),
   McpToolDefinition(
     'sftp_list',
@@ -444,7 +516,7 @@ const mcpTools = [
   ),
   McpToolDefinition(
     'ui_notify',
-    'Show the user a short plain-text message in Atermius, for example that a long task finished or needs their decision; level is info (default), success, warning or error. With session_id the message is also shown in that session, which must be one sessions_list returns. Needs no access to any machine. At most one message every 2 seconds (rate_limited). Not a way to ask for credentials.',
+    'Show the user a short plain-text message in Atermius, for example that a long task finished or needs their decision; level is info (default), success, warning or error. With session_id (one that sessions_list returns) the message is attributed to that session; a remote desktop also shows it over its view. Needs no access to any machine. At most one message every 2 seconds (rate_limited). Not a way to ask for credentials.',
     {
       'message': {'type': 'string', 'minLength': 1, 'maxLength': 500},
       'level': {
@@ -496,6 +568,10 @@ const _alreadyExists = McpToolException(
   'already_exists',
   'The remote path already exists. Nothing was changed.',
 );
+const _runUnavailable = McpToolException(
+  'run_unavailable',
+  'No such command. It ended more than ten minutes ago, or MCP was restarted.',
+);
 const _accessRevoked = McpToolException(
   'access_revoked',
   'Access to this machine was changed in Atermius while the request was running. Its outcome may be unknown; inspect the application before retrying.',
@@ -511,10 +587,25 @@ McpAccessMode mcpRequiredAccess(String tool) =>
 /// Most rows of a terminal that `terminal_search` looks at.
 const mcpSearchRows = 20000;
 
+/// Standard output followed by standard error, each ending its last line.
+String mcpMergedOutput(String stdout, String stderr) => [
+  stdout,
+  if (stderr.isNotEmpty) stderr,
+].join(stdout.isEmpty || stdout.endsWith('\n') ? '' : '\n');
+
 class McpToolRunner {
-  const McpToolRunner(this.workspace, {required this.access});
+  McpToolRunner(this.workspace, {required this.access, McpRuns? runs})
+    : runs = runs ?? McpRuns();
   final McpWorkspace workspace;
   final McpAccessResolver access;
+
+  /// Commands started with `ssh_run`; they outlive the call (and this
+  /// runner), so the owner of the listener keeps them.
+  final McpRuns runs;
+
+  /// How long `ssh_run` waits for a host it had to open first. Shorter in
+  /// tests.
+  static Duration connectWait = const Duration(seconds: 25);
 
   /// Shortest time between two `ui_notify` messages, across all clients
   /// (a runner lives for one call, so the last time is kept statically).
@@ -870,6 +961,14 @@ class McpToolRunner {
         }
         return {'sessions': added.map(_sessionJson).toList()};
     }
+    switch (name) {
+      case 'ssh_run':
+        return _run(args, context);
+      case 'ssh_run_output':
+        return _runOutput(args, context);
+      case 'ssh_run_kill':
+        return _runKill(args, context);
+    }
     final session = _session(args['session_id'] as String, name, context);
     void checkSession() {
       context.check();
@@ -884,7 +983,7 @@ class McpToolRunner {
     try {
       return await _sessionCall(name, args, context, session, checkSession);
     } on McpToolException catch (error) {
-      // What was attempted is on screen already; so is how it ended.
+      // A remote desktop shows how the step ended; terminals stay as is.
       if (session.isAlive()) {
         McpActivity.show(session, name, detail: '→ failed: ${error.code}');
       }
@@ -897,8 +996,8 @@ class McpToolRunner {
     }
   }
 
-  /// One tool on one live session. Every step that reaches the session is
-  /// announced in it first (see [McpActivity]).
+  /// One tool on one live session. What reaches a terminal looks like the
+  /// user's own work there (see [McpActivity]).
   Future<Map<String, Object?>> _sessionCall(
     String name,
     Map<String, dynamic> args,
@@ -936,14 +1035,6 @@ class McpToolRunner {
           'alternate_screen': terminal.isUsingAltBuffer,
           'total_retained_lines': terminal.buffer.lines.length,
         };
-        // After the text was taken, so a read never contains its own line.
-        if (McpActivity.readDue(session)) {
-          McpActivity.show(
-            session,
-            name,
-            detail: '· ${end - slice.first} lines',
-          );
-        }
         return result;
       case 'terminal_screen':
         final terminal = session.terminal ?? (throw _notATerminal);
@@ -968,9 +1059,6 @@ class McpToolRunner {
           'rows': terminal.viewHeight,
           'alternate_screen': terminal.isUsingAltBuffer,
         };
-        if (McpActivity.readDue(session)) {
-          McpActivity.show(session, name);
-        }
         return result;
       case 'terminal_search':
         final terminal = session.terminal ?? (throw _notATerminal);
@@ -1008,22 +1096,14 @@ class McpToolRunner {
             onCancel: context.onCancel,
             maxBytes: mcpTextBytes,
           );
-          final result = _waitJson(waited, terminal, 'text');
-          // Afterwards, so a pattern can never match the line itself.
-          if (McpActivity.readDue(session)) {
-            McpActivity.show(session, name, detail: _waitOutcome(waited));
-          }
-          return result;
+          return _waitJson(waited, terminal, 'text');
         } finally {
           pattern?.close();
         }
       case 'terminal_write':
         _connectedTerminal(session);
-        McpActivity.show(
-          session,
-          name,
-          detail: McpActivity.printable(args['text'] as String),
-        );
+        // Typed like the user's own input; its echo is tinted.
+        McpActivity.typed(session, args['text'] as String);
         session.input(args['text'] as String);
         return {'sent': true};
       case 'terminal_send_keys':
@@ -1035,7 +1115,6 @@ class McpToolRunner {
                   mcpKeySequence(key, cursorKeysMode: terminal.cursorKeysMode),
             )
             .join();
-        McpActivity.show(session, name, detail: keys.join(' '));
         session.input(sequence);
         return {'sent': true, 'keys': keys.length};
       case 'terminal_run':
@@ -1068,14 +1147,13 @@ class McpToolRunner {
                 caseSensitive: args['case_sensitive'] == true,
               );
         try {
-          McpActivity.show(
-            session,
-            name,
-            detail: McpActivity.printable(command),
-          );
-          // Taken after the announcement, so the output starts with the
-          // command line and never contains the announcement.
-          final since = McpTerminalView(terminal).cursor;
+          final view = McpTerminalView(terminal);
+          final since = view.cursor;
+          // What already stands on the cursor's row (the prompt): the
+          // output starts with the command, not with it.
+          final prompt = mcpRowText(view.row(since));
+          // Typed like the user's own command; its echo is tinted.
+          McpActivity.typed(session, command);
           session.input('$command\r');
           final waited = await mcpWaitForTerminal(
             terminal,
@@ -1088,7 +1166,14 @@ class McpToolRunner {
             onCancel: context.onCancel,
             maxBytes: mcpTextBytes,
           );
-          return _waitJson(waited, terminal, 'output');
+          final result = _waitJson(waited, terminal, 'output');
+          final output = result['output'];
+          if (prompt.isNotEmpty &&
+              output is String &&
+              output.startsWith(prompt)) {
+            result['output'] = output.substring(prompt.length);
+          }
+          return result;
         } finally {
           pattern?.close();
         }
@@ -1100,40 +1185,21 @@ class McpToolRunner {
             'A connected SSH session is required.',
           );
         }
-        McpActivity.show(
-          session,
-          name,
-          detail: McpActivity.printable(args['command'] as String),
-        );
         final cancellation = SshExecCancellation();
         context.onCancel(cancellation.cancel);
-        final result = await connection.executeRemoteCommand(
+        final result = await mcpExecute(
+          connection,
           args['command'] as String,
           cancellation: cancellation,
           timeout: Duration(seconds: args['timeout_seconds'] as int? ?? 30),
           maxOutputBytes: mcpTextBytes,
         );
         checkSession();
-        McpActivity.show(
+        // Shown the way the shell would have shown it.
+        McpActivity.ran(
           session,
-          name,
-          detail: [
-            if (result.timedOut)
-              '→ timed out'
-            else if (result.cancelled)
-              '→ cancelled'
-            else if (result.exitSignal != null)
-              '→ signal ${McpActivity.printable('${result.exitSignal}', max: 24)}'
-            else
-              '→ exit ${result.exitCode ?? '?'}',
-            if (result.outputTruncated) '(output truncated)',
-          ].join(' '),
-          output: [result.stdout, if (result.stderr.isNotEmpty) result.stderr]
-              .join(
-                result.stdout.isEmpty || result.stdout.endsWith('\n')
-                    ? ''
-                    : '\n',
-              ),
+          args['command'] as String,
+          output: mcpMergedOutput(result.stdout, result.stderr),
         );
         return {
           'stdout': result.stdout,
@@ -1169,14 +1235,12 @@ class McpToolRunner {
         try {
           switch (name) {
             case 'ssh_system_overview':
-              McpActivity.show(session, name);
               final res = await SshLiveTools.systemOverview(
                 connection,
                 cancellation: cancellation,
                 timeout: timeout,
               );
               checkSession();
-              McpActivity.show(session, name, detail: '→ ok');
               return res;
             case 'ssh_network_probe':
               final mode = args['mode'] as String;
@@ -1187,10 +1251,6 @@ class McpToolRunner {
                 host: host,
                 port: port,
               );
-              final probeDetail = mode == 'tcp_check'
-                  ? '$mode ${McpActivity.printable('${host ?? ''}:${port ?? ''}')}'
-                  : mode;
-              McpActivity.show(session, name, detail: probeDetail);
               final res = await SshLiveTools.networkProbe(
                 connection,
                 mode: mode,
@@ -1200,7 +1260,6 @@ class McpToolRunner {
                 timeout: timeout,
               );
               checkSession();
-              McpActivity.show(session, name, detail: '→ ok');
               return res;
             case 'ssh_process_snapshot':
               final sortBy = args['sort_by'] as String? ?? 'cpu';
@@ -1208,11 +1267,6 @@ class McpToolRunner {
               SshLiveTools.buildProcessSnapshotCommand(
                 sortBy: sortBy,
                 limit: limit,
-              );
-              McpActivity.show(
-                session,
-                name,
-                detail: 'sort=$sortBy limit=$limit',
               );
               final res = await SshLiveTools.processSnapshot(
                 connection,
@@ -1222,11 +1276,6 @@ class McpToolRunner {
                 timeout: timeout,
               );
               checkSession();
-              McpActivity.show(
-                session,
-                name,
-                detail: '→ ${res['count']} processes',
-              );
               return res;
             case 'ssh_service_logs':
               final source = args['source'] as String;
@@ -1240,8 +1289,6 @@ class McpToolRunner {
                 path: logPath,
                 lines: lines,
               );
-              final target = McpActivity.printable(unit ?? logPath ?? '');
-              McpActivity.show(session, name, detail: '$source $target');
               final res = await SshLiveTools.serviceLogs(
                 connection,
                 source: source,
@@ -1253,11 +1300,6 @@ class McpToolRunner {
                 timeout: timeout,
               );
               checkSession();
-              McpActivity.show(
-                session,
-                name,
-                detail: '→ ${res['line_count']} lines',
-              );
               return res;
           }
         } on FormatException catch (e) {
@@ -1278,18 +1320,6 @@ class McpToolRunner {
     }
     final path = args['path'] as String;
     _checkPath(path);
-    final shownPath = McpActivity.printable(path);
-    if (name == 'sftp_write_text') {
-      // A write is announced before anything reaches the remote.
-      final text = args['text'];
-      McpActivity.show(
-        session,
-        name,
-        detail:
-            '$shownPath (${args['mode'] == 'create' ? 'create' : 'replace'}, '
-            '${text is String ? utf8.encode(text).length : 0} bytes)',
-      );
-    }
     final sftp = await connection.client.sftp();
     context.onCancel(sftp.close);
     try {
@@ -1319,12 +1349,6 @@ class McpToolRunner {
           }
           if (more) break;
         }
-        McpActivity.show(
-          session,
-          name,
-          detail:
-              '$shownPath → ${items.length} entries${more ? ' (more)' : ''}',
-        );
         return {'items': items, if (more) 'next_offset': offset + items.length};
       }
 
@@ -1348,11 +1372,6 @@ class McpToolRunner {
           checkSession();
           final bytes = doc.originalBytes;
           try {
-            McpActivity.show(
-              session,
-              name,
-              detail: '$shownPath → ${bytes.length} bytes',
-            );
             return {
               'path': path,
               'text': doc.text,
@@ -1419,7 +1438,6 @@ class McpToolRunner {
       if (result is SftpTextSaveSuccess) {
         try {
           checkSession();
-          McpActivity.show(session, name, detail: '$shownPath → saved');
           return {
             'saved': true,
             'path': path,
@@ -1437,6 +1455,249 @@ class McpToolRunner {
     } finally {
       sftp.close();
     }
+  }
+
+  /// The saved SSH host [reference] names: its id, or else its name or
+  /// address (also `user@address` and `address:port`), ignoring case. Only
+  /// hosts available to external AI are considered.
+  HostRecord _resolveHost(String reference) {
+    final hosts = _visibleHosts();
+    final wanted = reference.trim().toLowerCase();
+    var matches = hosts.where((host) => host.id == reference).toList();
+    if (matches.isEmpty) {
+      matches = hosts.where((host) {
+        final address = host.address.toLowerCase();
+        final user = host.username.toLowerCase();
+        return host.name.toLowerCase() == wanted ||
+            address == wanted ||
+            '$address:${host.port}' == wanted ||
+            (user.isNotEmpty &&
+                ('$user@$address' == wanted ||
+                    '$user@$address:${host.port}' == wanted));
+      }).toList();
+    }
+    // A name shared with a Telnet or desktop entry still means the SSH one.
+    final ssh = matches
+        .where((host) => host.protocol == HostProtocol.ssh)
+        .toList();
+    if (ssh.length == 1) return ssh.single;
+    if (matches.isEmpty) {
+      throw const McpToolException(
+        'host_unavailable',
+        'No saved host has this id, name or address. Find it with hosts_list (query searches names, addresses and tags).',
+      );
+    }
+    if (ssh.isEmpty) {
+      throw const McpToolException(
+        'ssh_required',
+        'This host is not an SSH host; ssh_run needs one.',
+      );
+    }
+    final choices = ssh
+        .take(8)
+        .map(
+          (host) =>
+              '${host.id} (${McpActivity.printable(host.name, max: 40)}, '
+              '${McpActivity.printable('${host.username}@${host.address}:${host.port}', max: 80)})',
+        )
+        .join('; ');
+    throw McpToolException(
+      'ambiguous_host',
+      '${ssh.length} saved hosts match. Pass the id of the one you mean: $choices',
+    );
+  }
+
+  /// A connected SSH session of [host]: an open one, or a tab opened now.
+  Future<McpSession> _sshSessionFor(
+    HostRecord host,
+    McpCallContext context,
+  ) async {
+    Iterable<McpSession> ofHost() => workspace.sessions().where(
+      (session) =>
+          session.hostId == host.id &&
+          session.accessHostId == host.id &&
+          session.isAlive(),
+    );
+    McpSession? connected() => ofHost()
+        .where(
+          (session) =>
+              session.connection != null && session.state == 'connected',
+        )
+        .firstOrNull;
+    var session = connected();
+    if (session != null) return session;
+    final before = workspace.sessions().map((s) => s.id).toSet();
+    var settled = false;
+    // Not awaited: connecting may wait for an answer in the application.
+    unawaited(
+      workspace
+          .connect(host)
+          .then<void>((_) {}, onError: (Object _) {})
+          .whenComplete(() => settled = true),
+    );
+    McpSession? opened() =>
+        ofHost().where((s) => !before.contains(s.id)).firstOrNull;
+    final deadline = DateTime.now().add(connectWait);
+    while (true) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      context.check();
+      session = connected();
+      if (session != null) return session;
+      if (DateTime.now().isAfter(deadline)) break;
+      // Opening returned: unless a tab is still on its way to connected
+      // there is nothing left to wait for.
+      if (settled &&
+          !const {'connecting', 'reconnecting'}.contains(opened()?.state)) {
+        break;
+      }
+    }
+    final tab = opened();
+    if (tab == null) {
+      throw const McpToolException(
+        'connection_not_opened',
+        'The command was not run: the connection was not opened. Check the application for trust, authentication or connection errors.',
+      );
+    }
+    if (!const {'connecting', 'reconnecting'}.contains(tab.state)) {
+      throw McpToolException(
+        'connection_not_opened',
+        'The command was not run: session ${tab.id} to this host is ${tab.state}. Check the application for trust, authentication or connection errors.',
+      );
+    }
+    throw McpToolException(
+      'connecting',
+      'The command was not run: session ${tab.id} to this host is still ${tab.state}. '
+          'It may be waiting for an answer in Atermius (see sessions_list). Call ssh_run again once it is connected.',
+    );
+  }
+
+  Map<String, Object?> _runJson(
+    McpRun run,
+    ({String text, int missed}) piece,
+    int maxChars,
+  ) {
+    final shown = mcpElide(piece.text, maxChars);
+    return {
+      ...run.statusJson(),
+      'output': shown.text,
+      if (shown.omitted > 0) ...{
+        'truncated': true,
+        'omitted_chars': shown.omitted,
+      },
+      if (piece.missed > 0) 'missed_chars': piece.missed,
+      'session_id': run.session.id,
+      'host_id': run.hostId,
+      if (run.running)
+        'next':
+            'Still running. Read on with ssh_run_output run_id=${run.id}; stop it with ssh_run_kill.',
+    };
+  }
+
+  Future<Map<String, Object?>> _run(
+    Map<String, dynamic> args,
+    McpCallContext context,
+  ) async {
+    final sessionId = args['session_id'] as String?;
+    final reference = args['host'] as String?;
+    if ((sessionId == null) == (reference == null)) {
+      throw const McpToolException(
+        'invalid_arguments',
+        'Give either host (id, name or address of a saved host) or session_id, not both.',
+      );
+    }
+    final McpSession session;
+    if (sessionId != null) {
+      session = _session(sessionId, 'ssh_run', context);
+      if (session.connection == null || session.state != 'connected') {
+        throw _sshRequired;
+      }
+    } else {
+      final host = _resolveHost(reference!);
+      _authorize(
+        context,
+        host.id,
+        McpAccessMode.readWrite,
+        denied: _hostUnavailable,
+      );
+      session = await _sshSessionFor(host, context);
+    }
+    final hostKey = session.accessHostId;
+    if (hostKey == null) throw _sessionUnavailable;
+    final command = args['command'] as String;
+    final stdin = args['stdin'] as String?;
+    final run = runs.start(
+      session: session,
+      hostId: hostKey,
+      command: command,
+      timeout: Duration(seconds: args['timeout_seconds'] as int? ?? 120),
+      stdin: stdin == null ? null : utf8.encode(stdin),
+      guard: () {
+        if (!access(hostKey).atLeast(McpAccessMode.readWrite)) {
+          throw _accessRevoked;
+        }
+      },
+      // Shown the way the shell would have shown it, once it is complete.
+      onEnd: (run) {
+        if (!session.isAlive() || run.failed) return;
+        final output = run.output;
+        McpActivity.ran(
+          session,
+          command,
+          output: output
+              .since(math.max(output.first, output.end - mcpTextBytes))
+              .text,
+        );
+      },
+    );
+    // Until this call returns nobody else knows the command: a client that
+    // cancels or goes away takes it along.
+    context.onCancel(run.cancel);
+    await run.wait(Duration(seconds: args['wait_seconds'] as int? ?? 30));
+    context.check();
+    if (run.failed) {
+      throw const McpToolException(
+        'operation_failed',
+        'The command could not be run on this connection. Inspect the session in Atermius. Do not automatically retry side effects.',
+      );
+    }
+    final piece = run.output.since(0);
+    run.readOffset = run.output.end;
+    return _runJson(run, piece, args['max_output_chars'] as int? ?? 30000);
+  }
+
+  McpRun _knownRun(Map<String, dynamic> args, McpAccessMode required) {
+    final run = runs[args['run_id'] as String];
+    // A command on a machine that is no longer readable does not exist.
+    if (run == null || !access(run.hostId).canRead) throw _runUnavailable;
+    if (!access(run.hostId).atLeast(required)) throw _readOnly;
+    return run;
+  }
+
+  Future<Map<String, Object?>> _runOutput(
+    Map<String, dynamic> args,
+    McpCallContext context,
+  ) async {
+    final run = _knownRun(args, McpAccessMode.readOnly);
+    await run.wait(Duration(seconds: args['wait_seconds'] as int? ?? 15));
+    context.check();
+    if (!access(run.hostId).canRead) throw _runUnavailable;
+    final piece = run.output.since(run.readOffset);
+    run.readOffset = run.output.end;
+    return _runJson(run, piece, args['max_output_chars'] as int? ?? 30000);
+  }
+
+  Future<Map<String, Object?>> _runKill(
+    Map<String, dynamic> args,
+    McpCallContext context,
+  ) async {
+    final run = _knownRun(args, McpAccessMode.readWrite);
+    final wasRunning = run.running;
+    run.cancel();
+    await run.wait(const Duration(seconds: 5));
+    context.check();
+    final piece = run.output.since(run.readOffset);
+    run.readOffset = run.output.end;
+    return {..._runJson(run, piece, 30000), 'stopped': wasRunning};
   }
 
   Terminal _connectedTerminal(McpSession session) {
@@ -1469,10 +1730,10 @@ class McpToolRunner {
     final lines = view.logicalLines(from, end);
     final texts = lines.texts;
     final context = args['context_lines'] as int? ?? 0;
-    // Atermius's own [MCP] lines are context, never matches.
-    final found = await pattern.newest([
-      for (final text in texts) McpActivity.isAnnouncement(text) ? '' : text,
-    ], args['max_results'] as int? ?? 50);
+    final found = await pattern.newest(
+      texts,
+      args['max_results'] as int? ?? 50,
+    );
     checkSession();
     // The newest matches are kept when the output budget runs out.
     var budget = mcpTextBytes;
@@ -1512,13 +1773,6 @@ class McpToolRunner {
       'cursor': view.cursor,
       'alternate_screen': terminal.isUsingAltBuffer,
     };
-    McpActivity.show(
-      session,
-      'terminal_search',
-      detail:
-          '→ ${matches.length} ${matches.length == 1 ? 'match' : 'matches'}'
-          '${more ? ' (more)' : ''}',
-    );
     return result;
   }
 
@@ -1549,17 +1803,8 @@ class McpToolRunner {
     'alternate_screen': terminal.isUsingAltBuffer,
   };
 
-  static String _waitOutcome(McpWaitResult waited) {
-    final seconds = (waited.waitedMs / 1000).toStringAsFixed(1);
-    return waited.matched
-        ? '→ matched after $seconds s'
-        : waited.idle
-        ? '→ quiet after $seconds s'
-        : '→ timed out after $seconds s';
-  }
-
-  /// Path operations over SFTP. Changes are announced before anything
-  /// reaches the remote; nothing is ever replaced or removed recursively.
+  /// Path operations over SFTP. Nothing is ever replaced or removed
+  /// recursively.
   Future<Map<String, Object?>> _sftpPathCall(
     String name,
     Map<String, dynamic> args,
@@ -1576,24 +1821,7 @@ class McpToolRunner {
     final target = rename ? args['to'] as String : null;
     _checkPath(path);
     if (target != null) _checkPath(target);
-    final shown = McpActivity.printable(path);
     final directory = args['type'] == 'directory';
-    switch (name) {
-      case 'sftp_mkdir':
-        McpActivity.show(session, name, detail: shown);
-      case 'sftp_rename':
-        McpActivity.show(
-          session,
-          name,
-          detail: '$shown → ${McpActivity.printable(target!)}',
-        );
-      case 'sftp_remove':
-        McpActivity.show(
-          session,
-          name,
-          detail: '$shown (${directory ? 'directory' : 'file'})',
-        );
-    }
     final sftp = await connection.client.sftp();
     context.onCancel(sftp.close);
     Future<SftpFileAttrs?> lstat(String path) async {
@@ -1614,11 +1842,6 @@ class McpToolRunner {
         case 'sftp_stat':
           final attrs = await lstat(path);
           final type = attrs == null ? null : _fileType(attrs);
-          McpActivity.show(
-            session,
-            name,
-            detail: '$shown → ${type ?? 'not found'}',
-          );
           if (attrs == null) return {'path': path, 'exists': false};
           final mode = attrs.mode;
           return {
@@ -1638,7 +1861,6 @@ class McpToolRunner {
           if (await lstat(path) != null) throw _alreadyExists;
           await sftp.mkdir(path);
           checkSession();
-          McpActivity.show(session, name, detail: '→ created');
           return {'created': true, 'path': path};
         case 'sftp_rename':
           if (await lstat(path) == null) throw _notFound;
@@ -1647,7 +1869,6 @@ class McpToolRunner {
           // replaces a destination that appeared in the meantime.
           await sftp.renameNoReplace(path, target);
           checkSession();
-          McpActivity.show(session, name, detail: '→ renamed');
           return {'renamed': true, 'from': path, 'to': target};
         case 'sftp_remove':
           final attrs = await lstat(path);
@@ -1666,7 +1887,6 @@ class McpToolRunner {
             await sftp.remove(path);
           }
           checkSession();
-          McpActivity.show(session, name, detail: '→ removed');
           return {
             'removed': true,
             'path': path,

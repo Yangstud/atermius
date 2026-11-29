@@ -284,22 +284,22 @@ void main() {
       );
     });
 
-    test('the dimmed [MCP] activity lines are explicitly colored', () {
+    test('a command an AI client ran keeps its tint; its output is '
+        'highlighted like any other', () {
       final highlighter = TerminalKeywordHighlighter();
       final terminal = _terminal();
-      McpActivity.show(
+      McpActivity.ran(
         _session(terminal),
-        'ssh_exec',
-        detail: 'ping 10.0.0.1',
+        'ping 10.0.0.1 || echo error',
         output: 'error: connection refused\n',
       );
       final lines = terminal.buffer.lines;
       final row = [
         for (var i = 0; i < lines.length; i++)
-          if (lines[i].getText().startsWith('[MCP]')) i,
+          if (lines[i].getText().startsWith('ping')) i,
       ].single;
-      // The text would match, but none of its cells is plain, so the painter
-      // skips every span (see TerminalForegroundDecorator).
+      // The command would match, but none of its cells is plain, so the
+      // painter skips every span (see TerminalForegroundDecorator).
       final spans = highlighter.spansFor(lines[row])!;
       expect(spans, isNotEmpty);
       for (final span in spans) {
@@ -308,12 +308,14 @@ void main() {
           isFalse,
         );
       }
+      // The output is ordinary text.
       final echoed = highlighter.spansFor(lines[row + 1])!;
       expect(lines[row + 1].getText(), contains('error: connection refused'));
+      expect(echoed, isNotEmpty);
       for (final span in echoed) {
         expect(
           terminalCellsArePlain(lines[row + 1], span.start, span.end),
-          isFalse,
+          isTrue,
         );
       }
     });

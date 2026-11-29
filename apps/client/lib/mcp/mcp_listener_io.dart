@@ -22,12 +22,16 @@ bool mcpListenerPlatformSupported(String operatingSystem) => const {
 bool get supported => mcpListenerPlatformSupported(Platform.operatingSystem);
 
 const _maxRequestBytes = 512 * 1024;
-const _maxActiveRequests = 4;
+
+/// Requests being handled at once. Reads, commands on their own channel and
+/// calls on different sessions run side by side, and a wait can hold a
+/// request open for two minutes.
+const _maxActiveRequests = 16;
 
 /// Upper bound on simultaneously open HTTP connections, authenticated or not.
 /// On Android every installed app may reach 127.0.0.1, so unauthenticated
 /// peers must not be able to hold an unbounded number of sockets.
-const _maxOpenConnections = 16;
+const _maxOpenConnections = 48;
 const _minTokenLength = 32;
 
 /// A peer other than this device that keeps presenting a wrong token is
@@ -355,19 +359,57 @@ class _Listener
           return;
         }
         final headers = <String, String>{};
-        for (final name in ['mcp-protocol-version', 'mcp-method', 'mcp-name']) {
+        for (final name in [
+          'mcp-protocol-version',
+          'mcp-method',
+          'mcp-name',
+          'mcp-session-id',
+        ]) {
           final value = request.headers.value(name);
-          if (value != null) headers[name] = value;
+          if (value != null && value.length <= 200) headers[name] = value;
         }
-        final reply = await handler(body, headers: headers);
+        // A tool call can run for minutes (a command, a wait). dart:io only
+        // notices that the client went away when something is written, so
+        // such a request is answered on its own socket: when the client
+        // closes it first, the call is cancelled instead of holding its
+        // target until it times out.
+        final call = _toolCallId(body);
+        final detached = call == null ? null : await _DetachedReply.take(request);
+        if (detached != null) {
+          unawaited(
+            detached.gone.then((_) {
+              if (detached.answered || _closed) return null;
+              return handler({
+                'jsonrpc': '2.0',
+                'method': 'notifications/cancelled',
+                'params': {'requestId': call},
+              }, headers: headers).then<void>((_) {}, onError: (Object _) {});
+            }),
+          );
+        }
+        McpReply reply;
+        try {
+          reply = await handler(body, headers: headers);
+        } catch (_) {
+          detached?.close();
+          rethrow;
+        }
         if (_closed || !identical(token, _token)) {
           // Revoked or reset while the tool ran: the result must not be
           // delivered under a token that is no longer valid.
+          if (detached != null) {
+            await detached.write(const McpReply(503));
+            return;
+          }
           try {
             request.response.statusCode = 503;
             request.response.persistentConnection = false;
             await request.response.close();
           } catch (_) {}
+          return;
+        }
+        if (detached != null) {
+          await detached.write(reply);
           return;
         }
         await _write(request, reply);
@@ -403,8 +445,16 @@ class _Listener
     }
   }
 
+  /// The ID of a `tools/call` request, or null for anything else.
+  static Object? _toolCallId(Object? body) {
+    if (body is! Map || body['method'] != 'tools/call') return null;
+    final id = body['id'];
+    return id is String || id is int ? id : null;
+  }
+
   Future<void> _write(HttpRequest request, McpReply reply) async {
     request.response.statusCode = reply.status;
+    reply.headers.forEach(request.response.headers.set);
     if (reply.body != null) {
       request.response.headers.contentType = ContentType.json;
       request.response.write(jsonEncode(reply.body));
@@ -415,4 +465,95 @@ class _Listener
 
 class _BodyTooLarge {
   const _BodyTooLarge();
+}
+
+/// The connection of one request, taken from the HTTP server so that the
+/// client closing it is seen while the reply is still being worked out.
+/// The reply is written as a complete HTTP/1.1 response and the connection
+/// is closed after it.
+class _DetachedReply {
+  _DetachedReply._(this._socket);
+
+  final Socket _socket;
+  final _gone = Completer<void>();
+  bool answered = false;
+
+  /// Completes when the client closed the connection.
+  Future<void> get gone => _gone.future;
+
+  /// Null when the connection could not be taken over; the request is then
+  /// answered the ordinary way.
+  static Future<_DetachedReply?> take(HttpRequest request) async {
+    final Socket socket;
+    try {
+      socket = await request.response.detachSocket(writeHeaders: false);
+    } catch (_) {
+      return null;
+    }
+    final reply = _DetachedReply._(socket);
+    socket.listen(
+      (_) {},
+      onDone: reply._lost,
+      onError: (Object _) => reply._lost(),
+      cancelOnError: true,
+    );
+    // A reset can also surface on the write side only.
+    unawaited(socket.done.then((_) {}, onError: (Object _) => reply._lost()));
+    return reply;
+  }
+
+  void _lost() {
+    if (!_gone.isCompleted) _gone.complete();
+  }
+
+  static const _reasons = {
+    200: 'OK',
+    202: 'Accepted',
+    400: 'Bad Request',
+    403: 'Forbidden',
+    404: 'Not Found',
+    500: 'Internal Server Error',
+    503: 'Service Unavailable',
+  };
+
+  Future<void> write(McpReply reply) async {
+    if (answered) return;
+    answered = true;
+    final body = reply.body == null
+        ? const <int>[]
+        : utf8.encode(jsonEncode(reply.body));
+    final head = StringBuffer()
+      ..write('HTTP/1.1 ${reply.status} ${_reasons[reply.status] ?? 'OK'}\r\n')
+      ..write('Cache-Control: no-store\r\n')
+      ..write('X-Content-Type-Options: nosniff\r\n');
+    reply.headers.forEach((name, value) {
+      // Header values come from this process, never from the request.
+      if (!value.contains('\r') && !value.contains('\n')) {
+        head.write('$name: $value\r\n');
+      }
+    });
+    if (reply.body != null) {
+      head.write('Content-Type: application/json; charset=utf-8\r\n');
+    }
+    head
+      ..write('Content-Length: ${body.length}\r\n')
+      ..write('Connection: close\r\n\r\n');
+    try {
+      _socket.add(latin1.encode(head.toString()));
+      if (body.isNotEmpty) _socket.add(body);
+      await _socket.flush();
+      // Ends the response in order; destroying right away could drop it.
+      await _socket.close().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // The client is gone; nothing to deliver to.
+    }
+    close();
+  }
+
+  void close() {
+    answered = true;
+    try {
+      _socket.destroy();
+    } catch (_) {}
+  }
 }
