@@ -215,4 +215,41 @@ void main() {
     );
     expect(await repository.getHost(original.id), isNull);
   });
+
+  test(
+    'a banner observation only identifies a Host whose system is unknown',
+    () async {
+      final banner = HostOperatingSystem(
+        family: HostOperatingSystemFamily.cisco,
+        displayName: 'Cisco',
+        detectedAt: DateTime.utc(2026, 11, 16),
+      );
+      final identified = await HostOperatingSystemPersistence.saveLocal(
+        repository: repository,
+        connectedHost: original,
+        observation: banner,
+        bannerFallback: true,
+        isCurrentConnection: () => true,
+      );
+      expect(identified?.detectedOperatingSystem?.family, banner.family);
+      expect(identified?.revisionId, isNot(original.revisionId));
+      // An exec observation replaces it; a later banner never overwrites that.
+      final probed = await HostOperatingSystemPersistence.saveLocal(
+        repository: repository,
+        connectedHost: identified!,
+        observation: observed,
+        isCurrentConnection: () => true,
+      );
+      expect(probed?.detectedOperatingSystem?.sameSystem(observed), isTrue);
+      final kept = await HostOperatingSystemPersistence.saveLocal(
+        repository: repository,
+        connectedHost: probed!,
+        observation: banner,
+        bannerFallback: true,
+        isCurrentConnection: () => true,
+      );
+      expect(kept?.detectedOperatingSystem?.sameSystem(observed), isTrue);
+      expect(kept?.revisionId, probed.revisionId);
+    },
+  );
 }

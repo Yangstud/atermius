@@ -48,4 +48,29 @@ void main() {
       }
     },
   );
+  testWidgets('network devices share the router icon', (tester) async {
+    for (final family in [
+      HostOperatingSystemFamily.cisco,
+      HostOperatingSystemFamily.juniper,
+      HostOperatingSystemFamily.arista,
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HostSystemIcon(
+              host: host.copyWithDetectedOperatingSystem(
+                HostOperatingSystem(
+                  family: family,
+                  displayName: family.name,
+                  detectedAt: DateTime.utc(2026, 11, 16),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(Icons.router_outlined), findsOneWidget);
+      expect(find.byTooltip(family.name), findsOneWidget);
+    }
+  });
 }

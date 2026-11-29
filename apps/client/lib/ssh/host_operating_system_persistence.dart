@@ -19,12 +19,17 @@ class HostOperatingSystemPersistence {
       current.username == connected.username &&
       current.jumpHostId == connected.jumpHostId;
 
+  /// A [bannerFallback] observation is low confidence (the SSH banner names
+  /// the server software, not the whole system): it only identifies a Host
+  /// whose system is still unknown and never replaces an observation.
   static bool _keepExisting(
     HostOperatingSystem? current,
-    HostOperatingSystem observation,
-  ) =>
+    HostOperatingSystem observation, {
+    bool bannerFallback = false,
+  }) =>
       current != null &&
-      (current.sameSystem(observation) ||
+      (bannerFallback ||
+          current.sameSystem(observation) ||
           (current.family == observation.family &&
               current.distributionId != null &&
               observation.distributionId == null));
@@ -33,6 +38,7 @@ class HostOperatingSystemPersistence {
     required LocalHostRepository repository,
     required HostRecord connectedHost,
     required HostOperatingSystem? observation,
+    bool bannerFallback = false,
     required bool Function() isCurrentConnection,
   }) async {
     if (observation == null || !isCurrentConnection()) return null;
@@ -44,7 +50,11 @@ class HostOperatingSystemPersistence {
           !isCurrentConnection()) {
         return null;
       }
-      if (_keepExisting(current.detectedOperatingSystem, observation)) {
+      if (_keepExisting(
+        current.detectedOperatingSystem,
+        observation,
+        bannerFallback: bannerFallback,
+      )) {
         return current;
       }
       return await repository.updateHost(
@@ -60,6 +70,7 @@ class HostOperatingSystemPersistence {
     required AppController controller,
     required HostRecord connectedHost,
     required HostOperatingSystem? observation,
+    bool bannerFallback = false,
     required String vaultId,
     required bool Function() isCurrentConnection,
   }) async {
@@ -82,7 +93,11 @@ class HostOperatingSystemPersistence {
           !isCurrentConnection()) {
         return null;
       }
-      if (_keepExisting(current.detectedOperatingSystem, observation)) {
+      if (_keepExisting(
+        current.detectedOperatingSystem,
+        observation,
+        bannerFallback: bannerFallback,
+      )) {
         return current;
       }
       // saveHostAtRevision also checks the cached head inside its serialized

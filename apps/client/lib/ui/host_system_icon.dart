@@ -62,6 +62,8 @@ class HostSystemIcon extends StatelessWidget {
             size: size,
             color: fallbackColor ?? color,
           )
+        : _networkDevices.containsKey(system.family)
+        ? Icon(Icons.router_outlined, size: size, color: color)
         : {
             HostOperatingSystemFamily.solaris,
             HostOperatingSystemFamily.aix,
@@ -86,8 +88,20 @@ class HostSystemIcon extends StatelessWidget {
   }
 }
 
+/// Network device systems -> vendor colour. They share one router icon (no
+/// vendor outlines are bundled), told apart by this colour and the tooltip.
+/// The colours are in the lightness range of the outline marks
+/// (tool/host_system_marks.dart), so they read on light and dark surfaces.
+const _networkDevices = <HostOperatingSystemFamily, Color>{
+  HostOperatingSystemFamily.cisco: Color(0xff25b0e4),
+  HostOperatingSystemFamily.juniper: Color(0xff87bf4b),
+  HostOperatingSystemFamily.arista: Color(0xffe42542),
+};
+
 Color _systemColor(HostOperatingSystem? system, Color fallback) {
   if (system == null) return fallback;
+  final device = _networkDevices[system.family];
+  if (device != null) return device;
   if (system.family == HostOperatingSystemFamily.windows) {
     return const Color(0xff42a5f5);
   }

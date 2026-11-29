@@ -11,6 +11,12 @@ enum HostOperatingSystemFamily {
   solaris,
   aix,
   unix,
+  // Network device systems. They are named by the SSH banner (the exec
+  // probe usually yields nothing on this gear), and only ever observed
+  // there; keep the existing names stable for stored manifests.
+  cisco,
+  juniper,
+  arista,
 }
 
 const hostOperatingSystemManifestKey = 'host_os_v1';

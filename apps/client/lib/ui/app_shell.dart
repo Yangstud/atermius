@@ -811,7 +811,8 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
           await HostOperatingSystemPersistence.saveCloud(
             controller: app,
             connectedHost: host,
-            observation: observation,
+            observation: observation.system,
+            bannerFallback: observation.fromBanner,
             vaultId: vaultId,
             isCurrentConnection: current,
           );

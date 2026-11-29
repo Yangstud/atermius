@@ -300,4 +300,53 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     },
   );
+
+  test('banner fallback names devices and distribution suffixes', () {
+    final at = DateTime.utc(2026, 11, 16);
+    HostOperatingSystem? parse(String banner) =>
+        parseHostOperatingSystemBanner(banner, detectedAt: at);
+
+    final cisco = parse('SSH-2.0-Cisco-1.25');
+    expect(cisco?.family, HostOperatingSystemFamily.cisco);
+    expect(cisco?.displayName, 'Cisco');
+    expect(cisco?.version, isNull); // SSH software version, not OS version.
+    expect(parse('SSH-2.0-bssh')?.family, HostOperatingSystemFamily.cisco);
+    expect(
+      parse('SSH-2.0-Junos-18.4R1-S4.6')?.family,
+      HostOperatingSystemFamily.juniper,
+    );
+    expect(parse('SSH-2.0-AristaEOS_8.10p1')?.displayName, 'Arista EOS');
+    expect(
+      parse('SSH-2.0-OpenSSH_for_Windows_8.1p1')?.family,
+      HostOperatingSystemFamily.windows,
+    );
+    final ubuntu = parse('SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10');
+    expect(ubuntu?.family, HostOperatingSystemFamily.linux);
+    expect(ubuntu?.distributionId, 'ubuntu');
+    expect(ubuntu?.displayName, 'Ubuntu');
+    // The distribution's own outline, as for an exec observation.
+    expect(ubuntu?.markId, 'ubuntu');
+    final debian = parse('SSH-2.0-OpenSSH_8.4p1 Debian-5+deb11u2');
+    expect(debian?.distributionId, 'debian');
+    expect(debian?.displayName, 'Debian');
+    // Plain OpenSSH and noisy banners identify nothing.
+    expect(parse('SSH-2.0-OpenSSH_8.9p1'), isNull);
+    expect(parse('SSH-2.0-SomeRouterOS'), isNull);
+    expect(parse('SSH-2.0-dropbear_2022.83 Ubuntu'), isNull);
+    expect(parse(''), isNull);
+    expect(parse('SSH-2.0-Cisco-1.25\x07'), isNull);
+    // Conflicting device markers trust none of them.
+    expect(parse('SSH-2.0-OpenSSH cisco juniper'), isNull);
+  });
+
+  test('a device family survives the stored manifest', () {
+    final stored = HostOperatingSystem.read({
+      hostOperatingSystemManifestKey: parseHostOperatingSystemBanner(
+        'SSH-2.0-Cisco-1.25',
+        detectedAt: DateTime.utc(2026, 11, 16),
+      )!.toJson(),
+    });
+    expect(stored?.family, HostOperatingSystemFamily.cisco);
+    expect(stored?.markId, isNull);
+  });
 }

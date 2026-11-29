@@ -32,6 +32,16 @@ typedef HostOperatingSystemExecutor = Future<SshExecResult> Function(
   required int maxOutputBytes,
 });
 
+/// Outcome of [HostOperatingSystemProbe.detect].
+///
+/// A [fromBanner] observation is a low-confidence fallback: the SSH
+/// identification names the server software, not the whole host system.
+class HostOperatingSystemObservation {
+  const HostOperatingSystemObservation(this.system, {this.fromBanner = false});
+  final HostOperatingSystem? system;
+  final bool fromBanner;
+}
+
 class HostOperatingSystemProbe {
   HostOperatingSystemProbe({this.timeout = deadline}) {
     if (timeout <= Duration.zero || timeout > deadline) {
@@ -42,20 +52,32 @@ class HostOperatingSystemProbe {
   static const maxOutputBytes = 8192;
   static const deadline = Duration(seconds: 6);
 
-  Future<HostOperatingSystem?> detect(SshConnection connection) =>
-      detectWithExecutor(
-        (
-          command, {
-          required cancellation,
-          required timeout,
-          required maxOutputBytes,
-        }) => connection.executeRemoteCommand(
-          command,
-          cancellation: cancellation,
-          timeout: timeout,
-          maxOutputBytes: maxOutputBytes,
-        ),
-      );
+  Future<HostOperatingSystemObservation> detect(
+    SshConnection connection,
+  ) async {
+    final observed = await detectWithExecutor(
+      (
+        command, {
+        required cancellation,
+        required timeout,
+        required maxOutputBytes,
+      }) => connection.executeRemoteCommand(
+        command,
+        cancellation: cancellation,
+        timeout: timeout,
+        maxOutputBytes: maxOutputBytes,
+      ),
+    );
+    if (observed != null) return HostOperatingSystemObservation(observed);
+    // Network gear (Cisco/Juniper/Arista) and other devices without a
+    // working exec shell still name themselves in the SSH identification
+    // exchanged before authentication. Used only when the exec probe
+    // observed nothing.
+    return HostOperatingSystemObservation(
+      parseHostOperatingSystemBanner(connection.client.remoteVersion ?? ''),
+      fromBanner: true,
+    );
+  }
 
   /// Invoke only after SSH authentication succeeds. Failure remains local and
   /// never prevents the terminal or file workspace from opening.
@@ -244,4 +266,66 @@ HostOperatingSystem? parseHostOperatingSystem(
   } on Object {
     return null;
   }
+}
+
+/// Identifies a host from the SSH identification string (RFC 4253), the
+/// low-confidence fallback when the exec probe yields nothing. The banner
+/// names the SSH server software, so only unambiguous device markers and
+/// the Debian/Ubuntu/OpenSSH_for_Windows packaging suffixes are trusted;
+/// a plain `OpenSSH_…` banner identifies nothing. The SSH software version
+/// is deliberately not reported as an operating-system version.
+HostOperatingSystem? parseHostOperatingSystemBanner(
+  String identification, {
+  DateTime? detectedAt,
+}) {
+  final text = identification.trim();
+  if (text.isEmpty ||
+      text.length > 255 ||
+      RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(text)) {
+    return null;
+  }
+  final lower = text.toLowerCase();
+  final hasJuniper = lower.contains('juniper') || lower.contains('junos');
+  final hasCisco =
+      lower.contains('cisco') ||
+      RegExp(r'\b(?:bssh|ios_sshd)\b').hasMatch(lower);
+  final hasArista = lower.contains('arista');
+  if ((hasJuniper ? 1 : 0) + (hasCisco ? 1 : 0) + (hasArista ? 1 : 0) > 1) {
+    // Conflicting device markers: trust none of them.
+    return null;
+  }
+  final now = detectedAt ?? DateTime.now().toUtc();
+  HostOperatingSystem system(
+    HostOperatingSystemFamily family,
+    String name, [
+    String? distribution,
+  ]) => HostOperatingSystem(
+    family: family,
+    displayName: name,
+    distributionId: distribution,
+    detectedAt: now,
+  );
+  if (hasJuniper) return system(HostOperatingSystemFamily.juniper, 'Junos');
+  if (hasCisco) return system(HostOperatingSystemFamily.cisco, 'Cisco');
+  if (hasArista) {
+    return system(HostOperatingSystemFamily.arista, 'Arista EOS');
+  }
+  if (lower.contains('openssh_for_windows')) {
+    return system(HostOperatingSystemFamily.windows, 'Windows');
+  }
+  // `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10`: the packaging comment names
+  // the distribution. Only OpenSSH servers carry these Debian/Ubuntu tags.
+  final stripped = text.replaceFirst(RegExp(r'^SSH-[0-9.]+-'), '');
+  final space = stripped.indexOf(' ');
+  final software = (space < 0 ? stripped : stripped.substring(0, space))
+      .toLowerCase();
+  final comment = space < 0 ? '' : stripped.substring(space + 1).toLowerCase();
+  if (!software.startsWith('openssh')) return null;
+  if (comment.contains('ubuntu')) {
+    return system(HostOperatingSystemFamily.linux, 'Ubuntu', 'ubuntu');
+  }
+  if (comment.contains('debian')) {
+    return system(HostOperatingSystemFamily.linux, 'Debian', 'debian');
+  }
+  return null;
 }

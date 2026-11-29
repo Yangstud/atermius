@@ -2742,7 +2742,8 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       final updated = await HostOperatingSystemPersistence.saveLocal(
         repository: repository,
         connectedHost: session.host,
-        observation: observation,
+        observation: observation.system,
+        bannerFallback: observation.fromBanner,
         isCurrentConnection: current,
       );
       if (updated != null && current()) {
