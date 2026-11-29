@@ -4,7 +4,7 @@ version: 4.0.0
 homepage: https://github.com/TerminalStudio/xterm.dart
 
 environment:
-  sdk: ">=3.0.0 <4.0.0"
+  sdk: ">=3.4.0 <4.0.0"
   flutter: ">=3.19.0"
 
 dependencies:

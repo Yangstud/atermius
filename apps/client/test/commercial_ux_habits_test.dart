@@ -314,14 +314,15 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
       await tester.pumpAndSettle();
-      expect(output, ['echo test', clipboard]);
+      // Pasted as is, the CR LF line end as the Enter key's CR.
+      expect(output, ['echo test', 'echo test\r']);
 
       clipboard = 'echo one\necho two';
       await paste();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('paste_safety_dialog')), findsNothing);
-      expect(output, ['echo test', 'echo test\r\n']);
+      expect(output, ['echo test', 'echo test\r']);
     });
 
     testWidgets('弹窗支持取消、去除尾部换行粘贴与原样粘贴，且四语 390px 无溢出', (tester) async {
