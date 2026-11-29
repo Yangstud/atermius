@@ -20648,4 +20648,8 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get recordCompareSet => 'Задано';
+
+  @override
+  String get chooseAtLeastTwoConnectedHosts =>
+      'Выберите не менее двух подключённых хостов.';
 }

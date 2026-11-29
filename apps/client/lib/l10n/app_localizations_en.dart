@@ -20558,4 +20558,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recordCompareSet => 'Set';
+
+  @override
+  String get chooseAtLeastTwoConnectedHosts =>
+      'Choose at least two connected Hosts.';
 }

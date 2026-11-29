@@ -10,8 +10,11 @@ const int workspaceLayoutSchemaVersion = 1;
 const int workspaceSplitLayoutSchemaVersion = 2;
 const int workspaceNestedSplitLayoutSchemaVersion = 3;
 const int maxTmuxSessionNameCharacters = 41;
-const int maxWorkspacePanes = 8;
-const int maxWorkspaceSplitDepth = 7;
+// A saved split Workspace holds at most this many panes, the same bound
+// the live split layout of a tab restores (SessionWorkspace.restore); the
+// number of open tabs itself is not limited.
+const int maxWorkspacePanes = 32;
+const int maxWorkspaceSplitDepth = 31;
 const int maxWorkspaceNameUtf8Bytes = 256;
 const int minWorkspaceSplitRatioBasisPoints = 2500;
 const int maxWorkspaceSplitRatioBasisPoints = 7500;

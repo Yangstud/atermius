@@ -66,7 +66,7 @@
 - 有三处现有行为不能直接套用，是本设计必须新写的改动点，后文分别说明：
   1. **沙箱票据不能走普通票据的目标判定**。`consume_ticket` 和每约 2 秒一次的 `relay_connection_active` 只按固定禁止地址判定 `target.ip/target.port`，`relay_available` 要求部署开启 Relay。沙箱终端不应依赖部署是否开启 Relay，所以沙箱票据要走单独的授权分支（§9.3）。普通票据目前不拒绝私有 Docker 网络，§7.3 要求的该网段拒绝需要另行实现。
   2. **没有授权版本**。出口、分配、模板出网模式的变更需要新的失效路径（§7.2）。
-  3. **每用户 Relay 连接数是写死的 4**（`server/src/lib.rs:688` 的 `relay_max_connections_per_user`，没有环境变量），`acquire_connection` 把该用户的 SSH、SFTP、Telnet、桌面连接一起计数。沙箱会话需要单独计数（§6.3）。
+  3. **每用户 Relay 连接数**默认 64（2026-11-29 前写死为 4），由 `ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER` 设置（1–256，全局上限 256），`acquire_connection` 把该用户的 SSH、SFTP、Telnet、桌面连接一起计数。沙箱会话需要单独计数（§6.3）。
 
 ---
 

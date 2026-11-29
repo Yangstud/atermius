@@ -383,11 +383,13 @@ void main() {
     }
   });
 
-  testWidgets('members that do not fit under the tab limit are reported on '
-      'the page; the ones that fit open in the split', (tester) async {
+  testWidgets('a Group opens completely however many tabs are already open', (
+    tester,
+  ) async {
     final fixture = await open(tester);
     try {
-      for (var i = 0; i < AppController.maxTerminalTabs - 2; i++) {
+      // More tabs than the former limit of eight.
+      for (var i = 0; i < 9; i++) {
         unawaited(fixture.app.openTerminalTab(_delta).catchError((Object _) {}));
       }
       fixture.app.showWorkspacePage(WorkspacePage.hosts);
@@ -397,37 +399,16 @@ void main() {
       await tester.tap(find.byKey(_groupButton));
       await tester.pump();
       await tester.pump();
-      expect(fixture.app.terminalTabs, hasLength(AppController.maxTerminalTabs));
+      expect(fixture.app.terminalTabs, hasLength(12));
       final alpha = tabOf(tester, 'Alpha host');
       final beta = tabOf(tester, 'Beta host');
-      expect(sessionTabs(tester), isNot(contains('Gamma host')));
-      expect(layout(tester).sessionIds, [alpha.id, beta.id]);
+      final gamma = tabOf(tester, 'Gamma host');
+      expect(layout(tester).sessionIds, [alpha.id, beta.id, gamma.id]);
       expect(tabBar(tester).groups, [
-        [alpha.id, beta.id],
+        [alpha.id, beta.id, gamma.id],
       ]);
-      await fixture.pumpUntilAttempts(tester, AppController.maxTerminalTabs);
-
-      // The signed-in workspace announces every connection in its message
-      // bar; the reason a member could not open follows once the members
-      // that did open have their result, so that it stays readable.
-      final limit = find.descendant(
-        of: find.byType(SnackBar),
-        matching: find.text(
-          'Up to 8 SSH terminal tabs can be open at once; close a tab first.',
-        ),
-      );
-      expect(limit, findsNothing);
-      fixture.attemptFor('alpha').result.complete(_Connection());
-      await tester.pump();
-      await tester.pump();
-      expect(limit, findsNothing);
-      fixture.attemptFor('beta').result.completeError(
-        StateError('The SSH server refused the connection.'),
-      );
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(limit, findsOneWidget);
+      await fixture.pumpUntilAttempts(tester, 12);
+      expect(find.textContaining('close a tab first'), findsNothing);
     } finally {
       await fixture.cleanup(tester);
     }

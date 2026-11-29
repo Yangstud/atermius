@@ -47,6 +47,7 @@ import '../storage/secure_store.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:file_picker/file_picker.dart';
@@ -1274,11 +1275,7 @@ _snack(
         // Returns as soon as the pane's tab exists; it keeps connecting (and
         // reports a failure) there.
         open: (pane) async {
-          if (automatic &&
-              (!resolvable(pane) ||
-                  app.terminalTabs.length >= AppController.maxTerminalTabs)) {
-            return null;
-          }
+          if (automatic && !resolvable(pane)) return null;
           if (pane.kind == 'console') {
             if (pane.serialPort == null
                 ? !localConsoleSupported
@@ -8897,17 +8894,29 @@ class _WorkspaceLayoutThumbnail extends StatelessWidget {
       }
       final split = layout as WorkspaceSplitNode;
       final horizontal = split.axis == WorkspaceSplitAxis.horizontal;
-      return Flex(
-        direction: horizontal ? Axis.horizontal : Axis.vertical,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(flex: split.splitRatioBasisPoints, child: node(split.first)),
-          SizedBox(width: horizontal ? 2 : 0, height: horizontal ? 0 : 2),
-          Expanded(
-            flex: 10000 - split.splitRatioBasisPoints,
-            child: node(split.second),
-          ),
-        ],
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final extent = horizontal
+              ? constraints.maxWidth
+              : constraints.maxHeight;
+          // Many nested panes leave a split a pixel or two.
+          final gap = extent.isFinite ? math.min(2.0, extent / 8) : 2.0;
+          return Flex(
+            direction: horizontal ? Axis.horizontal : Axis.vertical,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: split.splitRatioBasisPoints,
+                child: node(split.first),
+              ),
+              SizedBox(width: horizontal ? gap : 0, height: horizontal ? 0 : gap),
+              Expanded(
+                flex: 10000 - split.splitRatioBasisPoints,
+                child: node(split.second),
+              ),
+            ],
+          );
+        },
       );
     }
 
@@ -9908,12 +9917,47 @@ class _SplitPreviewHostCard extends StatelessWidget {
   final HostRecord? host;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final decoration = BoxDecoration(
+        color: _blockFill(context),
+        borderRadius: BorderRadius.circular(
+          math.min(
+            _blockRadius(context),
+            math.min(constraints.maxWidth, constraints.maxHeight) / 2,
+          ),
+        ),
+      );
+      // Too small for the labels (many panes): only the pane title, scaled
+      // down to fit.
+      if (constraints.maxWidth < 56 || constraints.maxHeight < 58) {
+        return Container(
+          decoration: decoration,
+          alignment: Alignment.center,
+          padding: EdgeInsets.all(
+            math.min(4, math.min(constraints.maxWidth, constraints.maxHeight) / 6),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              title,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: context.palette.teal,
+              ),
+            ),
+          ),
+        );
+      }
+      return _roomy(context, decoration);
+    },
+  );
+
+  Widget _roomy(BuildContext context, BoxDecoration decoration) => Container(
     padding: const EdgeInsets.all(6),
-    decoration: BoxDecoration(
-      color: _blockFill(context),
-      borderRadius: BorderRadius.circular(_blockRadius(context)),
-    ),
+    decoration: decoration,
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -10017,24 +10061,26 @@ class _SplitWorkspaceLayoutPreview extends StatelessWidget {
   final Widget secondPane;
 
   @override
-  Widget build(BuildContext context) {
-    final gap = axis == WorkspaceSplitAxis.horizontal ? 7.0 : 6.0;
-    return Flex(
-      key: ValueKey('$keyPrefix-flex-${axis.name}'),
-      direction: axis == WorkspaceSplitAxis.horizontal
-          ? Axis.horizontal
-          : Axis.vertical,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(flex: ratioBasisPoints, child: firstPane),
-        SizedBox(
-          width: axis == WorkspaceSplitAxis.horizontal ? gap : 0,
-          height: axis == WorkspaceSplitAxis.vertical ? gap : 0,
-        ),
-        Expanded(flex: 10000 - ratioBasisPoints, child: secondPane),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final horizontal = axis == WorkspaceSplitAxis.horizontal;
+      final extent = horizontal ? constraints.maxWidth : constraints.maxHeight;
+      // Deeply nested layouts (up to maxWorkspacePanes panes) leave a split
+      // only a few pixels: the gap shrinks with it instead of overflowing.
+      var gap = horizontal ? 7.0 : 6.0;
+      if (extent.isFinite) gap = math.min(gap, extent / 8);
+      return Flex(
+        key: ValueKey('$keyPrefix-flex-${axis.name}'),
+        direction: horizontal ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: ratioBasisPoints, child: firstPane),
+          SizedBox(width: horizontal ? gap : 0, height: horizontal ? 0 : gap),
+          Expanded(flex: 10000 - ratioBasisPoints, child: secondPane),
+        ],
+      );
+    },
+  );
 }
 
 Future<void> _saveCurrentWorkspace(

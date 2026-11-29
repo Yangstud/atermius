@@ -5449,5 +5449,6 @@
   "recordCompareYes": "是",
   "recordCompareNo": "否",
   "recordCompareAttachmentCount": "{count} 个附件",
-  "recordCompareSet": "已设置"
+  "recordCompareSet": "已设置",
+  "chooseAtLeastTwoConnectedHosts": "请至少选择 2 台已连接的主机。"
 }

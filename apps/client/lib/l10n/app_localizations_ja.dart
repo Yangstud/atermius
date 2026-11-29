@@ -19367,4 +19367,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get recordCompareSet => '設定あり';
+
+  @override
+  String get chooseAtLeastTwoConnectedHosts => '接続済みのホストを 2 台以上選択してください。';
 }

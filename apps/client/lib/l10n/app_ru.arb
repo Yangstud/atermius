@@ -5449,5 +5449,6 @@
   "recordCompareYes": "Да",
   "recordCompareNo": "Нет",
   "recordCompareAttachmentCount": "{count, plural, one{{count} вложение} few{{count} вложения} many{{count} вложений} other{{count} вложения}}",
-  "recordCompareSet": "Задано"
+  "recordCompareSet": "Задано",
+  "chooseAtLeastTwoConnectedHosts": "Выберите не менее двух подключённых хостов."
 }

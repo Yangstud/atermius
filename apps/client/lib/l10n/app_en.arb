@@ -17193,5 +17193,7 @@
   "recordCompareAttachmentCount": "{count, plural, =1{1 attachment} other{{count} attachments}}",
   "@recordCompareAttachmentCount": {"description": "Version history: comparison shown before restoring a version.", "placeholders": {"count": {"type": "int"}}},
   "recordCompareSet": "Set",
-  "@recordCompareSet": {"description": "Version history: comparison shown before restoring a version."}
+  "@recordCompareSet": {"description": "Version history: comparison shown before restoring a version."},
+  "chooseAtLeastTwoConnectedHosts": "Choose at least two connected Hosts.",
+  "@chooseAtLeastTwoConnectedHosts": {"description": "Batch command: fewer than two connected Hosts were chosen."}
 }

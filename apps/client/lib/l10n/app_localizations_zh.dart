@@ -18419,4 +18419,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get recordCompareSet => '已设置';
+
+  @override
+  String get chooseAtLeastTwoConnectedHosts => '请至少选择 2 台已连接的主机。';
 }

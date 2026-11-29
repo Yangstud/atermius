@@ -210,7 +210,7 @@ void main() {
         await tester.tap(addPane);
         await tester.pumpAndSettle();
 
-        expect(find.text('Terminal panes · 3/8'), findsOneWidget);
+        expect(find.text('Terminal panes · 3/32'), findsOneWidget);
         final newPaneHost = find.byKey(
           const ValueKey('workspace-split-second-host'),
         );
@@ -329,7 +329,7 @@ void main() {
   );
 
   testWidgets(
-    'caps the split creator at eight panes and allows remove then add back',
+    'caps the split creator at 32 panes and allows remove then add back',
     (tester) async {
       final sodium = await SodiumSumoInit.init();
       final database = ClientDatabase.forTesting(NativeDatabase.memory());
@@ -404,43 +404,49 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey('workspace-split-name')),
-          'maximum eight pane layout',
+          'maximum pane layout',
         );
 
         for (final paneIndex in [1, 3, 1, 4, 3, 7]) {
           await splitPane(paneIndex - 1);
         }
 
-        expect(find.text('Terminal panes · 8/8'), findsOneWidget);
+        // Eight panes are no longer the end.
+        expect(find.text('Terminal panes · 8/32'), findsOneWidget);
         final addPane = find.byKey(const ValueKey('workspace-split-add-pane'));
+        expect(tester.widget<OutlinedButton>(addPane).onPressed, isNotNull);
+        for (var panes = 8; panes < maxWorkspacePanes; panes++) {
+          await splitPane(panes - 1);
+        }
+        expect(find.text('Terminal panes · 32/32'), findsOneWidget);
         expect(tester.widget<OutlinedButton>(addPane).onPressed, isNull);
 
-        final paneEight = find.byKey(
-          const ValueKey('workspace-split-target-pane-7'),
+        final lastPane = find.byKey(
+          const ValueKey('workspace-split-target-pane-31'),
         );
-        await tester.ensureVisible(paneEight);
+        await tester.ensureVisible(lastPane);
         await tester.pumpAndSettle();
-        await tester.tap(paneEight);
+        await tester.tap(lastPane);
         await tester.pumpAndSettle();
-        final removeEight = find.byKey(
-          const ValueKey('workspace-tree-remove-pane-7'),
+        final removeLast = find.byKey(
+          const ValueKey('workspace-tree-remove-pane-31'),
         );
-        expect(tester.widget<IconButton>(removeEight).onPressed, isNotNull);
-        await tester.ensureVisible(removeEight);
-        await tester.tap(removeEight);
+        expect(tester.widget<IconButton>(removeLast).onPressed, isNotNull);
+        await tester.ensureVisible(removeLast);
+        await tester.tap(removeLast);
         await tester.pumpAndSettle();
-        expect(find.text('Terminal panes · 7/8'), findsOneWidget);
+        expect(find.text('Terminal panes · 31/32'), findsOneWidget);
 
-        await splitPane(6);
-        expect(find.text('Terminal panes · 8/8'), findsOneWidget);
+        await splitPane(30);
+        expect(find.text('Terminal panes · 32/32'), findsOneWidget);
         expect(tester.widget<OutlinedButton>(addPane).onPressed, isNull);
 
-        final hostEight = find.byKey(
-          const ValueKey('workspace-tree-host-field-7'),
+        final hostLast = find.byKey(
+          const ValueKey('workspace-tree-host-field-31'),
         );
-        await tester.ensureVisible(hostEight);
+        await tester.ensureVisible(hostLast);
         await tester.pumpAndSettle();
-        await tester.tap(hostEight);
+        await tester.tap(hostLast);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Build host · build.example.test:22').last);
         await tester.pumpAndSettle();
@@ -452,7 +458,14 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(activePane);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Pane 8 · Build host').last);
+        // The open menu builds only the entries in view.
+        await tester.scrollUntilVisible(
+          find.text('Pane 32 · Build host'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pane 32 · Build host').last);
         await tester.pumpAndSettle();
 
         final saveButton = find.byKey(const ValueKey('workspace-split-save'));
@@ -461,9 +474,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(app.savedWorkspace, isNotNull);
-        expect(app.savedWorkspace!.panes, hasLength(8));
+        expect(app.savedWorkspace!.panes, hasLength(maxWorkspacePanes));
         expect(app.savedWorkspace!.hostIds, everyElement(isNotEmpty));
-        expect(app.savedWorkspace!.activeIndex, 7);
+        expect(app.savedWorkspace!.activeIndex, maxWorkspacePanes - 1);
         expect(app.savedWorkspace!.panes.last.hostId, _hostA);
         expect(connectorCalls, 0);
         expect(app.terminalTabs, isEmpty);

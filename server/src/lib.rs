@@ -552,6 +552,22 @@ fn bounded_value(value: Option<String>, default: i64, minimum: i64, maximum: i64
         .unwrap_or(default)
 }
 
+/// Simultaneous Relay connections one account may hold by default. Each
+/// browser SSH, SFTP, Telnet or desktop session holds one, so this is the
+/// number of such sessions a person can have open at once on the Web.
+pub const DEFAULT_RELAY_MAX_CONNECTIONS_PER_USER: usize = 64;
+
+/// `ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER`: 1 up to the instance-wide Relay
+/// cap; anything else keeps [DEFAULT_RELAY_MAX_CONNECTIONS_PER_USER].
+fn relay_max_connections_per_user(value: Option<String>) -> usize {
+    bounded_value(
+        value,
+        DEFAULT_RELAY_MAX_CONNECTIONS_PER_USER as i64,
+        1,
+        relay::MAX_GLOBAL_RELAY_CONNECTIONS as i64,
+    ) as usize
+}
+
 /// Deployment Relay allowlists retired together with the Relay policy. Relay
 /// now dials any destination outside the fixed forbidden-address floor, so
 /// these are ignored; existing deployments may still set them.
@@ -664,7 +680,9 @@ impl Config {
                 "ATERMIUS_TERMINAL_COLLABORATION_ENABLED",
             )
             .is_ok_and(|s| s == "true"),
-            relay_max_connections_per_user: 4,
+            relay_max_connections_per_user: relay_max_connections_per_user(
+                std::env::var("ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER").ok(),
+            ),
             public_origin: std::env::var("ATERMIUS_PUBLIC_ORIGIN").ok(),
             web_dir: std::env::var_os("ATERMIUS_WEB_DIR").map(PathBuf::from),
             max_object_bytes: 64 * 1024 * 1024,
@@ -3881,3 +3899,23 @@ mod request_id_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod relay_connection_limit_tests {
+    use super::*;
+
+    #[test]
+    fn relay_connections_per_user_defaults_to_64_and_stays_within_the_global_cap() {
+        assert_eq!(relay_max_connections_per_user(None), 64);
+        assert_eq!(relay_max_connections_per_user(Some("8".into())), 8);
+        assert_eq!(relay_max_connections_per_user(Some("256".into())), 256);
+        for invalid in ["0", "257", "-1", "many", ""] {
+            assert_eq!(
+                relay_max_connections_per_user(Some(invalid.into())),
+                DEFAULT_RELAY_MAX_CONNECTIONS_PER_USER,
+                "{invalid}"
+            );
+        }
+    }
+}
+

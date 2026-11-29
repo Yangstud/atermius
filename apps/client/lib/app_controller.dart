@@ -1147,7 +1147,6 @@ class AppController extends ChangeNotifier {
   );
   SessionLogBook get sessionLogs => _sessionLogScope.current;
 
-  static const int maxTerminalTabs = 8;
   static const _accountControlPlaneRefreshInterval = Duration(seconds: 45);
 
   AppController({
@@ -20532,9 +20531,6 @@ class AppController extends ChangeNotifier {
     if (workspaceLocked || stage != ClientStage.workspace) {
       throw StateError(currentL10n.unlockTheWorkspaceFirst);
     }
-    if (_terminalTabs.length >= maxTerminalTabs) {
-      throw StateError(currentL10n.closeASessionTabFirst);
-    }
     final tab = _createTerminalTab(id: _uuid.v4(), host: host);
     _terminalTabs[tab.id] = tab;
     _terminalTabOrder.add(tab.id);
@@ -21509,11 +21505,6 @@ class AppController extends ChangeNotifier {
     final initialKnownHostAccountId = session?.accountId;
     final initialKnownHostDeviceId = identity?.deviceId;
     final initialKnownHostVaultId = activeVault?.id;
-    if (reuseTab == null && _terminalTabs.length >= maxTerminalTabs) {
-      throw StateError(
-        currentL10n.upToMaxterminaltabsSshTerminalTabs(maxTerminalTabs),
-      );
-    }
     final resolution = resolveHostCredential(
       host: host,
       groupId: host.groupId,
@@ -23168,13 +23159,8 @@ class AppController extends ChangeNotifier {
       targets,
     );
     final reviewedValues = Map<String, String>.unmodifiable(values);
-    if (reviewedTargets.length < 2 ||
-        reviewedTargets.length > maxTerminalTabs) {
-      throw StateError(
-        currentL10n.chooseBetweenTwoAndMaxterminaltabsConnected(
-          maxTerminalTabs,
-        ),
-      );
+    if (reviewedTargets.length < 2) {
+      throw StateError(currentL10n.chooseAtLeastTwoConnectedHosts);
     }
     final tabIds = reviewedTargets
         .map((target) => target.terminalTabId)

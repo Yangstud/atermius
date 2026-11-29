@@ -32391,6 +32391,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Set'**
   String get recordCompareSet;
+
+  /// Batch command: fewer than two connected Hosts were chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose at least two connected Hosts.'**
+  String get chooseAtLeastTwoConnectedHosts;
 }
 
 class _AppLocalizationsDelegate
