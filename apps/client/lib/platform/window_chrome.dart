@@ -23,7 +23,7 @@ class WindowChromeState {
   /// True when the native runner removed the OS title bar so Flutter should
   /// draw custom caption controls (Windows). False when native window lifecycle
   /// and close-guard control are enabled while keeping the native title bar
-  /// (macOS traffic-light title bar).
+  /// (macOS traffic-light title bar, the Linux system title bar).
   final bool customFrame;
   final bool maximized;
   final bool minimized;
@@ -125,7 +125,8 @@ class WindowChromeController extends ChangeNotifier {
            supported ??
            (!kIsWeb &&
                (defaultTargetPlatform == TargetPlatform.windows ||
-                   defaultTargetPlatform == TargetPlatform.macOS));
+                   defaultTargetPlatform == TargetPlatform.macOS ||
+                   defaultTargetPlatform == TargetPlatform.linux));
 
   static final instance = WindowChromeController();
   final MethodChannel _channel;
@@ -286,10 +287,14 @@ class WindowChromeController extends ChangeNotifier {
     }
   }
 
-  /// Puts this window's icon in the Windows notification area (or updates
-  /// its texts), with Open and Quit in its menu. [notice] is shown once as a
-  /// notification when not empty. False when no icon could be shown: the
-  /// caller must then not hide the window.
+  /// Puts this window's icon in the Windows notification area, or on Linux
+  /// in the desktop's status area (or updates its texts), with Open and Quit
+  /// in its menu. [notice] is shown once as a notification when not empty.
+  /// False when no icon could be shown: the caller must then not hide the
+  /// window. On Linux that is every desktop where nothing displays
+  /// StatusNotifierItem icons (GNOME without the AppIndicator extension).
+  /// Should what displays the icon go away later, the runner shows the
+  /// window again and reports it as [WindowTrayEvent.open].
   Future<bool> showTray({
     required String tooltip,
     required String open,

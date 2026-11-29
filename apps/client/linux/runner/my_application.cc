@@ -6,16 +6,44 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include "window_chrome.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // The window for Dart: close guard, hide and show, status-area icon.
+  WindowChrome* window_chrome;
+  // Started with --background: the window stays out of sight until Dart
+  // shows it.
+  gboolean start_hidden;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Whether the arguments ask for a main window that starts out of sight.
+// Detached session windows and file windows are always shown.
+static gboolean starts_hidden(char** arguments) {
+  gboolean background = FALSE;
+  for (char** argument = arguments; argument && *argument; argument++) {
+    if (g_str_has_prefix(*argument, "--terminal-window-port=") ||
+        g_str_has_prefix(*argument, "--desktop-window-port=") ||
+        g_str_has_prefix(*argument, "--files-window")) {
+      return FALSE;
+    }
+    if (g_strcmp0(*argument, "--background") == 0) {
+      background = TRUE;
+    }
+  }
+  return background;
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  // Dart puts an icon in the status area and leaves the window hidden, or
+  // shows the window where nothing displays such an icon.
+  if (self->start_hidden) {
+    return;
+  }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
@@ -24,6 +52,11 @@ static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+
+  // Before the Flutter view exists: a close that Dart guards is then seen
+  // here ahead of the engine's own handling of it.
+  delete self->window_chrome;
+  self->window_chrome = new WindowChrome(window);
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -74,6 +107,8 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  self->window_chrome->Attach(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -85,6 +120,7 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->start_hidden = starts_hidden(self->dart_entrypoint_arguments);
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -120,6 +156,8 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  delete self->window_chrome;
+  self->window_chrome = nullptr;
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
