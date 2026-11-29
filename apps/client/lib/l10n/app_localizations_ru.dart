@@ -13704,9 +13704,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get availableTools => 'Доступные инструменты';
 
   @override
-  String get enableMcp => 'Включить MCP';
-
-  @override
   String get externalAiAccess => 'Доступ внешнего ИИ';
 
   @override
@@ -17692,9 +17689,6 @@ class AppLocalizationsRu extends AppLocalizations {
       'Работает в фоне, но уведомление показать нельзя.';
 
   @override
-  String get mcpStop => 'Остановить MCP';
-
-  @override
   String get mcpAccessToken => 'Токен доступа (Bearer)';
 
   @override
@@ -17742,6 +17736,19 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get mcpTrayNoticeBody =>
       'Внешний ИИ может и дальше использовать MCP. Нажмите значок Atermius здесь, чтобы снова открыть окно, или щёлкните правой кнопкой, чтобы выйти.';
+
+  @override
+  String get mcpResident => 'Работа в фоне';
+
+  @override
+  String get mcpStartAtLogin => 'Запускать при входе в систему';
+
+  @override
+  String get mcpStartAtLoginFailed =>
+      'Не удалось изменить запуск при входе в систему.';
+
+  @override
+  String get mcpNotRunning => 'Не запущен';
 
   @override
   String get desktopKeyboardShow => 'Открыть клавиатуру и специальные клавиши';

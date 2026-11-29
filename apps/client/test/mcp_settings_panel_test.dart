@@ -1,16 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/mcp/mcp_bind.dart';
-import 'package:aterm_client/mcp/mcp_listen_settings_store.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/mcp_settings_panel.dart';
 import 'package:aterm_client/ui/responsive_layout.dart';
 import 'package:aterm_client/ui/settings_scaffold.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -37,7 +38,15 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   final hostCalls = <(String, McpAccessMode?)>[];
   var stopCalls = 0;
   var configurationReads = 0;
-  McpListenSettingsStore? listenStore;
+
+  /// What the device has saved (port, bind, enabled, resident, login).
+  McpListenSettings settings = const McpListenSettings();
+  bool loaded = true;
+  bool unlocked = true;
+  bool loginItems = true;
+  bool failLoginItem = false;
+  bool failReconfigure = false;
+  final reconfigureCalls = <(int, McpBind)>[];
   bool autoFailed = false;
   String? currentToken = 'A' * 43;
   bool saved = true;
@@ -53,7 +62,51 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   @override
   bool get starting => false;
   @override
-  bool get workspaceReady => true;
+  bool get workspaceReady => unlocked;
+  @override
+  McpListenSettings get listenSettings => settings;
+  @override
+  bool get settingsLoaded => loaded;
+  @override
+  bool get enabled => settings.enabled;
+  @override
+  bool get resident => settings.resident;
+  @override
+  bool get startAtLogin => settings.startAtLogin;
+  @override
+  bool residentSupported = false;
+  @override
+  bool get startAtLoginSupported => residentSupported && loginItems;
+  @override
+  Future<void> loadSettings() async {}
+
+  @override
+  Future<bool> setResident(bool value) async {
+    if (!value && settings.startAtLogin && !await setStartAtLogin(false)) {
+      return false;
+    }
+    settings = settings.copyWith(resident: value);
+    notifyListeners();
+    return true;
+  }
+
+  @override
+  Future<bool> setStartAtLogin(bool value) async {
+    if (failLoginItem) return false;
+    settings = settings.copyWith(startAtLogin: value);
+    notifyListeners();
+    return true;
+  }
+
+  @override
+  Future<void> reconfigure({required int port, required McpBind bind}) async {
+    reconfigureCalls.add((port, bind));
+    if (failReconfigure) throw StateError('port taken');
+    await start(port: port, bind: bind);
+    settings = settings.copyWith(port: port, bind: bind);
+    notifyListeners();
+  }
+
   McpBind currentBind = const McpBind.loopback();
   List<String> hostsServed = const ['127.0.0.1'];
   @override
@@ -148,16 +201,15 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   }) async {
     await start(port: port, bind: bind);
     autoFailed = false;
-    await listenStore?.write(
-      McpListenSettings(port: port, bind: bind, enabled: true).encode(),
-    );
+    settings = settings.copyWith(port: port, bind: bind, enabled: true);
+    notifyListeners();
   }
 
   @override
   Future<void> disable() async {
+    autoFailed = false;
+    settings = settings.copyWith(enabled: false);
     await stop();
-    final saved = McpListenSettings.parse(await listenStore?.read());
-    await listenStore?.write(saved.copyWith(enabled: false).encode());
   }
 
   @override
@@ -198,12 +250,9 @@ Future<void> _pump(
   Locale locale = const Locale('en'),
   TargetPlatform platform = TargetPlatform.android,
   bool settle = true,
-  McpListenSettingsStore? listenStore,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  final store = listenStore ?? MemoryMcpListenSettingsStore();
-  service.listenStore = store;
   await tester.pumpWidget(
     MaterialApp(
       locale: locale,
@@ -222,8 +271,7 @@ Future<void> _pump(
               title: 'AI / MCP',
               icon: Icons.hub_outlined,
               description: 'MCP',
-              builder: (_) =>
-                  McpSettingsPanel(service: service, listenStore: store),
+              builder: (_) => McpSettingsPanel(service: service),
             ),
           ],
         ),
@@ -245,6 +293,20 @@ Future<void> _choose(WidgetTester tester, String id, String label) async {
   await tester.tap(find.text(label).last);
   await tester.pumpAndSettle();
 }
+
+/// The listen scope the sliding control shows as chosen.
+McpBindMode? _chosenBind(WidgetTester tester) {
+  for (final mode in McpBindMode.values) {
+    final node = tester.getSemantics(
+      find.byKey(ValueKey('mcp_bind_${mode.code}')),
+    );
+    if (node.flagsCollection.isSelected == Tristate.isTrue) return mode;
+  }
+  return null;
+}
+
+Switch _switch(WidgetTester tester, String key) =>
+    tester.widget<Switch>(find.byKey(ValueKey(key)));
 
 Future<void> _tapRadio(
   WidgetTester tester,
@@ -276,26 +338,23 @@ void main() {
       tester,
     ) async {
       final service = _FakeMcpService()..isRunning = false;
-      final store = MemoryMcpListenSettingsStore();
+      final semantics = tester.ensureSemantics();
       await _pump(
         tester,
         service,
         size: const Size(900, 1400),
         platform: TargetPlatform.windows,
-        listenStore: store,
       );
-      ChoiceChip chip(String code) =>
-          tester.widget(find.byKey(ValueKey('mcp_bind_$code')));
-      expect(chip('loopback').selected, isTrue);
+      expect(_chosenBind(tester), McpBindMode.loopback);
+      semantics.dispose();
       expect(find.byKey(const ValueKey('mcp_bind_warning')), findsNothing);
       expect(find.byKey(const ValueKey('mcp_bind_address')), findsNothing);
+      expect(_switch(tester, 'mcp_toggle').value, isFalse);
       await tapKey(tester, 'mcp_toggle');
       expect(service.starts, 1);
+      expect(_switch(tester, 'mcp_toggle').value, isTrue);
       expect(service.currentBind, const McpBind.loopback());
-      expect(
-        McpListenSettings.parse(store.value).bind,
-        const McpBind.loopback(),
-      );
+      expect(service.settings.bind, const McpBind.loopback());
       expect(find.byKey(const ValueKey('mcp_endpoint')), findsOneWidget);
       expect(find.byKey(const ValueKey('mcp_endpoint_1')), findsNothing);
     });
@@ -304,13 +363,11 @@ void main() {
       tester,
     ) async {
       final service = _FakeMcpService()..isRunning = false;
-      final store = MemoryMcpListenSettingsStore();
       await _pump(
         tester,
         service,
         size: const Size(900, 1400),
         platform: TargetPlatform.windows,
-        listenStore: store,
       );
       await tapKey(tester, 'mcp_bind_lan');
       expect(find.byKey(const ValueKey('mcp_bind_warning')), findsOneWidget);
@@ -319,33 +376,93 @@ void main() {
       await tapKey(tester, 'mcp_toggle');
       expect(service.currentBind, const McpBind.lan());
       expect(service.port, 9100);
-      final saved = McpListenSettings.parse(store.value);
-      expect((saved.bind, saved.port), (const McpBind.lan(), 9100));
+      expect(
+        (service.settings.bind, service.settings.port),
+        (const McpBind.lan(), 9100),
+      );
       expect(find.text('http://192.168.1.20:9100/mcp'), findsOneWidget);
       expect(find.text('http://10.8.0.2:9100/mcp'), findsOneWidget);
       expect(find.text('http://127.0.0.1:9100/mcp'), findsOneWidget);
-      // The scope cannot change under a running listener.
-      final lan = tester.widget<ChoiceChip>(
-        find.byKey(const ValueKey('mcp_bind_loopback')),
-      );
-      expect(lan.onSelected, isNull);
       expect(find.byKey(const ValueKey('mcp_bind_warning')), findsOneWidget);
+      // Nothing to apply while the fields show where MCP listens.
+      expect(find.byKey(const ValueKey('mcp_apply_listen')), findsNothing);
+    });
+
+    testWidgets('a running MCP moves to a new port and scope with Apply', (
+      tester,
+    ) async {
+      final service = _FakeMcpService()
+        ..settings = const McpListenSettings(enabled: true);
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.windows,
+      );
+      final apply = find.byKey(const ValueKey('mcp_apply_listen'));
+      expect(apply, findsNothing);
+
+      // Editing changes nothing until it is applied.
+      await tapKey(tester, 'mcp_bind_lan');
+      await tester.enterText(find.byKey(const ValueKey('mcp_port')), '9100');
+      await tester.pump();
+      expect(apply, findsOneWidget);
+      expect(service.reconfigureCalls, isEmpty);
+      expect(find.text('http://127.0.0.1:8765/mcp'), findsOneWidget);
+      // A state change of the service leaves the edited fields alone.
+      service.changed();
+      await tester.pump();
+      expect(find.text('9100'), findsOneWidget);
+
+      await tapKey(tester, 'mcp_apply_listen');
+      expect(service.reconfigureCalls, [(9100, const McpBind.lan())]);
+      expect(find.text('http://192.168.1.20:9100/mcp'), findsOneWidget);
+      expect(service.settings.port, 9100);
+      expect(apply, findsNothing);
+      expect(_switch(tester, 'mcp_toggle').value, isTrue);
+
+      // An unusable port is refused before anything restarts.
+      await tester.enterText(find.byKey(const ValueKey('mcp_port')), '80');
+      await tester.pump();
+      await tapKey(tester, 'mcp_apply_listen');
+      expect(service.reconfigureCalls, hasLength(1));
+      expect(find.byKey(const ValueKey('mcp_error')), findsOneWidget);
+
+      // A port that cannot be bound: the error is shown, MCP stays where it
+      // was and the fields keep what was asked for.
+      service.failReconfigure = true;
+      await tester.enterText(find.byKey(const ValueKey('mcp_port')), '9200');
+      await tester.pump();
+      await tapKey(tester, 'mcp_apply_listen');
+      expect(service.reconfigureCalls.last, (9200, const McpBind.lan()));
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.couldntStartMcpMakeSureThe), findsOneWidget);
+      expect(find.text('9200'), findsOneWidget);
+      expect(find.text('http://192.168.1.20:9100/mcp'), findsOneWidget);
+      expect(apply, findsOneWidget);
+
+      // Turning MCP off instead keeps the edit for the next start.
+      await tapKey(tester, 'mcp_toggle');
+      expect(service.running, isFalse);
+      expect(find.text('9200'), findsOneWidget);
+      expect(apply, findsNothing);
+      service.failReconfigure = false;
+      await tapKey(tester, 'mcp_toggle');
+      expect(service.port, 9200);
+      expect(service.settings.port, 9200);
     });
 
     testWidgets('iPhone shows restored LAN scope and offers all addresses', (
       tester,
     ) async {
-      final service = _FakeMcpService()..isRunning = false;
-      final store = MemoryMcpListenSettingsStore();
-      await store.write(
-        const McpListenSettings(port: 9100, bind: McpBind.lan()).encode(),
-      );
+      final service = _FakeMcpService()
+        ..isRunning = false
+        ..settings = const McpListenSettings(port: 9100, bind: McpBind.lan());
       await _pump(
         tester,
         service,
         size: const Size(390, 844),
         platform: TargetPlatform.iOS,
-        listenStore: store,
       );
       expect(find.byKey(const ValueKey('mcp_bind')), findsOneWidget);
       expect(find.byKey(const ValueKey('mcp_bind_warning')), findsOneWidget);
@@ -363,13 +480,11 @@ void main() {
       tester,
     ) async {
       final service = _FakeMcpService()..isRunning = false;
-      final store = MemoryMcpListenSettingsStore();
       await _pump(
         tester,
         service,
         size: const Size(900, 1400),
         platform: TargetPlatform.windows,
-        listenStore: store,
       );
       await tapKey(tester, 'mcp_bind_custom');
       expect(find.byKey(const ValueKey('mcp_bind_address')), findsOneWidget);
@@ -391,37 +506,43 @@ void main() {
       await tapKey(tester, 'mcp_toggle');
       expect(service.currentBind, const McpBind.custom('192.168.1.20'));
       expect(find.text('http://192.168.1.20:8765/mcp'), findsOneWidget);
-      expect(
-        McpListenSettings.parse(store.value).bind,
-        const McpBind.custom('192.168.1.20'),
-      );
+      expect(service.settings.bind, const McpBind.custom('192.168.1.20'));
     });
 
     testWidgets('the last choice on this device is offered again', (
       tester,
     ) async {
-      final service = _FakeMcpService()..isRunning = false;
+      // The saved settings arrive a moment after the page opens.
+      final service = _FakeMcpService()
+        ..isRunning = false
+        ..loaded = false;
+      final semantics = tester.ensureSemantics();
       await _pump(
         tester,
         service,
         size: const Size(900, 1400),
         platform: TargetPlatform.windows,
-        listenStore: MemoryMcpListenSettingsStore(
-          const McpListenSettings(
-            port: 9200,
-            bind: McpBind.custom('10.0.0.7'),
-          ).encode(),
-        ),
       );
-      expect(
-        tester
-            .widget<ChoiceChip>(find.byKey(const ValueKey('mcp_bind_custom')))
-            .selected,
-        isTrue,
-      );
+      expect(find.text('8765'), findsOneWidget);
+      service
+        ..settings = const McpListenSettings(
+          port: 9200,
+          bind: McpBind.custom('10.0.0.7'),
+        )
+        ..loaded = true
+        ..changed();
+      await tester.pumpAndSettle();
+      expect(_chosenBind(tester), McpBindMode.custom);
+      semantics.dispose();
       expect(find.text('9200'), findsOneWidget);
       expect(find.text('10.0.0.7'), findsOneWidget);
       expect(service.starts, 0, reason: 'never started without the user');
+
+      // Filled once: a later change of state never overwrites an edit.
+      await tester.enterText(find.byKey(const ValueKey('mcp_port')), '9300');
+      service.changed();
+      await tester.pump();
+      expect(find.text('9300'), findsOneWidget);
     });
 
     for (final locale in AppLocalizationSetup.locales) {
@@ -1014,16 +1135,16 @@ void main() {
   }
 
   testWidgets(
-    'stopping from the same button on every platform keeps the token',
+    'turning the switch off on every platform keeps the token',
     (tester) async {
       final service = _FakeMcpService();
       await _pump(tester, service, size: phone);
-      final l10n = lookupAppLocalizations(const Locale('en'));
-      expect(find.text(l10n.mcpStop), findsOneWidget);
+      expect(_switch(tester, 'mcp_toggle').value, isTrue);
       await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
       await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
       await tester.pumpAndSettle();
       expect(service.stopCalls, 1);
+      expect(_switch(tester, 'mcp_toggle').value, isFalse);
       expect(find.text('A' * 43), findsOneWidget);
       expect(find.byKey(const ValueKey('mcp_endpoint')), findsNothing);
       expect(
@@ -1036,31 +1157,38 @@ void main() {
   );
 
   group('background service', () {
-    testWidgets('enabling is remembered and Stop turns it off', (tester) async {
+    testWidgets('the switch is the saved choice: on is remembered, off turns '
+        'it off', (tester) async {
       final service = _FakeMcpService()..isRunning = false;
-      final store = MemoryMcpListenSettingsStore();
       await _pump(
         tester,
         service,
         size: const Size(900, 1400),
         platform: TargetPlatform.windows,
-        listenStore: store,
       );
+      // A switch, not a button with a caption.
+      expect(find.byKey(const ValueKey('mcp_toggle')), findsOneWidget);
+      expect(_switch(tester, 'mcp_toggle').value, isFalse);
       await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
       await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
       await tester.pumpAndSettle();
-      expect(McpListenSettings.parse(store.value).enabled, isTrue);
+      expect(service.settings.enabled, isTrue);
+      expect(_switch(tester, 'mcp_toggle').value, isTrue);
       await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
       await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
       await tester.pumpAndSettle();
       expect(service.stopCalls, 1);
-      expect(McpListenSettings.parse(store.value).enabled, isFalse);
+      expect(service.settings.enabled, isFalse);
+      expect(_switch(tester, 'mcp_toggle').value, isFalse);
     });
 
-    testWidgets('a failed automatic start is shown', (tester) async {
+    testWidgets('a failed automatic start is shown with a Retry', (
+      tester,
+    ) async {
       final service = _FakeMcpService()
         ..isRunning = false
-        ..autoFailed = true;
+        ..autoFailed = true
+        ..settings = const McpListenSettings(port: 9300, enabled: true);
       await _pump(
         tester,
         service,
@@ -1069,7 +1197,209 @@ void main() {
       );
       final l10n = lookupAppLocalizations(const Locale('en'));
       expect(find.text(l10n.mcpAutoStartFailed), findsOneWidget);
+      // Still on for this device, but nothing listens.
+      expect(_switch(tester, 'mcp_toggle').value, isTrue);
+      expect(find.text(l10n.mcpNotRunning), findsOneWidget);
+      expect(find.text(l10n.off), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('mcp_retry')));
+      await tester.pumpAndSettle();
+      expect(service.starts, 1);
+      expect(service.port, 9300);
+      expect(find.text(l10n.mcpAutoStartFailed), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_retry')), findsNothing);
+      expect(find.text('http://127.0.0.1:9300/mcp'), findsOneWidget);
     });
+
+    testWidgets('on but not listening can be turned off, also while locked', (
+      tester,
+    ) async {
+      final service = _FakeMcpService()
+        ..isRunning = false
+        ..unlocked = false
+        ..currentToken = null
+        ..settings = const McpListenSettings(enabled: true);
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.linux,
+      );
+      expect(_switch(tester, 'mcp_toggle').value, isTrue);
+      expect(_switch(tester, 'mcp_toggle').onChanged, isNotNull);
+      // Nothing to retry without an unlocked workspace.
+      expect(find.byKey(const ValueKey('mcp_retry')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.pumpAndSettle();
+      expect(service.settings.enabled, isFalse);
+      // Off and locked: nothing to turn on.
+      expect(_switch(tester, 'mcp_toggle').value, isFalse);
+      expect(_switch(tester, 'mcp_toggle').onChanged, isNull);
+    });
+
+    testWidgets('resident mode and start at login are switches where they '
+        'work', (tester) async {
+      final service = _FakeMcpService()..residentSupported = true;
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.windows,
+        locale: const Locale('zh'),
+      );
+      expect(find.text('常驻模式'), findsOneWidget);
+      expect(find.text('开机自动启动'), findsOneWidget);
+      // On unless turned off; starting with the system is opt-in.
+      expect(_switch(tester, 'mcp_resident').value, isTrue);
+      expect(_switch(tester, 'mcp_start_at_login').value, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('mcp_start_at_login')));
+      await tester.pumpAndSettle();
+      expect(service.settings.startAtLogin, isTrue);
+      expect(_switch(tester, 'mcp_start_at_login').value, isTrue);
+
+      // Turning resident mode off takes start at login with it.
+      await tester.tap(find.byKey(const ValueKey('mcp_resident')));
+      await tester.pumpAndSettle();
+      expect(service.settings.resident, isFalse);
+      expect(service.settings.startAtLogin, isFalse);
+      expect(_switch(tester, 'mcp_resident').value, isFalse);
+      expect(_switch(tester, 'mcp_start_at_login').value, isFalse);
+      expect(_switch(tester, 'mcp_start_at_login').onChanged, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('mcp_resident')));
+      await tester.pumpAndSettle();
+      expect(_switch(tester, 'mcp_start_at_login').onChanged, isNotNull);
+
+      // The system refusing is reported in one line; the switch stays.
+      service.failLoginItem = true;
+      await tester.tap(find.byKey(const ValueKey('mcp_start_at_login')));
+      await tester.pumpAndSettle();
+      expect(_switch(tester, 'mcp_start_at_login').value, isFalse);
+      expect(find.byKey(const ValueKey('mcp_resident_error')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no resident or login switch where they do nothing', (
+      tester,
+    ) async {
+      // Android keeps MCP alive with its foreground service.
+      final phone = _FakeMcpService();
+      await _pump(tester, phone, size: const Size(390, 844));
+      expect(find.byKey(const ValueKey('mcp_resident')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+
+      // A desktop without a way to start with the system.
+      final desktop = _FakeMcpService()
+        ..residentSupported = true
+        ..loginItems = false;
+      await _pump(
+        tester,
+        desktop,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.linux,
+      );
+      expect(find.byKey(const ValueKey('mcp_resident')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+
+      // iPhone: the Cupertino page has neither, and its switch is the
+      // saved choice too.
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final iphone = _FakeMcpService()
+        ..residentSupported = true
+        ..isRunning = false
+        ..settings = const McpListenSettings(enabled: true);
+      await _pump(
+        tester,
+        iphone,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+      );
+      await tester.tap(find.byKey(const ValueKey('settings_category_mcp')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CupertinoSwitch>(find.byKey(const ValueKey('mcp_toggle')))
+            .value,
+        isTrue,
+      );
+      expect(find.byKey(const ValueKey('mcp_resident')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+    });
+
+    for (final (size, platform) in [
+      (const Size(360, 1900), TargetPlatform.android),
+      (const Size(900, 1400), TargetPlatform.windows),
+    ]) {
+      for (final locale in AppLocalizationSetup.locales) {
+        testWidgets('rows line up at ${size.width.toInt()} px '
+            '(${locale.languageCode})', (tester) async {
+          final service = _FakeMcpService()
+            ..residentSupported = platform == TargetPlatform.windows
+            ..currentBind = const McpBind.lan()
+            ..hostsServed = const ['192.168.1.20', '10.8.0.2', '127.0.0.1']
+            ..settings = const McpListenSettings(
+              enabled: true,
+              bind: McpBind.lan(),
+            );
+          await _pump(
+            tester,
+            service,
+            size: size,
+            locale: locale,
+            platform: platform,
+          );
+          expect(tester.takeException(), isNull);
+          Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
+          // Every control ends at the same right edge.
+          final edge = rect('mcp_bind').right;
+          for (final key in ['mcp_port', 'mcp_default_access_readWrite']) {
+            expect(rect(key).right, closeTo(edge, 4), reason: key);
+          }
+          final wells = [
+            for (final key in ['mcp_endpoint', 'mcp_endpoint_2', 'mcp_token'])
+              tester.getRect(
+                find
+                    .ancestor(
+                      of: find.byKey(ValueKey(key)),
+                      matching: find.byType(Container),
+                    )
+                    .first,
+              ),
+          ];
+          for (final well in wells) {
+            expect(well.right, closeTo(edge, 1));
+            expect(well.left, closeTo(rect('mcp_bind').left, 1));
+          }
+          // The switches sit at that edge too, level with their labels.
+          final toggle = rect('mcp_toggle');
+          expect(toggle.right, closeTo(edge, 6));
+          if (service.residentSupported) {
+            final resident = rect('mcp_resident');
+            expect(resident.right, closeTo(toggle.right, .5));
+            final l10n = lookupAppLocalizations(locale);
+            expect(
+              tester.getRect(find.text(l10n.mcpResident)).center.dy,
+              closeTo(resident.center.dy, 2),
+            );
+          }
+          // Three equal segments inside the track.
+          final segments = [
+            for (final mode in McpBindMode.values)
+              rect('mcp_bind_${mode.code}'),
+          ];
+          expect(segments[1].width, closeTo(segments[0].width, .5));
+          expect(segments[2].width, closeTo(segments[0].width, .5));
+          expect(segments.first.left, greaterThan(rect('mcp_bind').left));
+          expect(segments.last.right, lessThan(edge));
+          expect(segments[1].height, closeTo(segments[0].height, .5));
+        });
+      }
+    }
   });
 
   group('access token', () {

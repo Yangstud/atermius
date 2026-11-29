@@ -35,8 +35,9 @@ std::wstring TrayText(const flutter::EncodableMap &map, const char *name) {
 } // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject &project,
-                             WindowKind kind)
-    : taskbar_identity_(kind), project_(project) {}
+                             WindowKind kind, bool start_hidden)
+    : taskbar_identity_(kind), start_hidden_(start_hidden),
+      project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -201,7 +202,12 @@ bool FlutterWindow::OnCreate() {
         }
       });
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() { this->Show(); });
+  // Started with the system (--background): the window stays hidden; Dart
+  // calls "show", or "showTray" and keeps it hidden.
+  if (!start_hidden_) {
+    flutter_controller_->engine()->SetNextFrameCallback(
+        [&]() { this->Show(); });
+  }
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the

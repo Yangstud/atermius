@@ -2,6 +2,7 @@ import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/mcp/mcp_access_policy_store.dart';
 import 'package:aterm_client/mcp/mcp_notices.dart';
+import 'package:aterm_client/mcp/mcp_listen_settings_store.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
 import 'package:aterm_client/mcp/mcp_token_store.dart';
 import 'package:aterm_client/mcp/mcp_workspace.dart';
@@ -19,6 +20,7 @@ class _ListeningService extends McpService {
     : super(
         policyStore: MemoryMcpAccessPolicyStore(),
         tokenStore: MemoryMcpTokenStore(),
+        listenStore: MemoryMcpListenSettingsStore(),
       );
 
   bool listening = false;

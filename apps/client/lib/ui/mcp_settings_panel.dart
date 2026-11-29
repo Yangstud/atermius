@@ -6,9 +6,8 @@ import '../credential_visibility/sensitive_clipboard.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
 import '../mcp/mcp_call_summary.dart' show mcpToolTitle;
-import '../mcp/mcp_listen_settings_store.dart';
 import '../mcp/mcp_listener.dart'
-    show McpBind, McpBindMode, McpListenSettings, normalizeMcpAddress;
+    show McpBind, McpBindMode, normalizeMcpAddress;
 import '../mcp/mcp_listener_lifecycle.dart';
 import '../mcp/mcp_service.dart';
 import 'app_density.dart';
@@ -58,12 +57,8 @@ enum _HostChoice {
 /// Settings › AI / MCP. The same panel is used by the Windows, Linux, macOS
 /// and Android clients; only the arrangement adapts to the available width.
 class McpSettingsPanel extends StatefulWidget {
-  const McpSettingsPanel({this.service, this.listenStore, super.key});
+  const McpSettingsPanel({this.service, super.key});
   final McpService? service;
-
-  /// Where the port and bind address chosen here are remembered on this
-  /// device (the platform store by default).
-  final McpListenSettingsStore? listenStore;
 
   /// Machines rendered before "Show more"; keeps huge inventories responsive.
   static const machinePageSize = 50;
@@ -76,20 +71,30 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   final _port = TextEditingController(text: '8765');
   final _address = TextEditingController();
   McpBindMode _bindMode = McpBindMode.loopback;
-  late final McpListenSettingsStore _listenStore =
-      widget.listenStore ?? createMcpListenSettingsStore();
   final _query = TextEditingController();
   McpService get service => widget.service ?? McpService.instance;
   String? _error;
+  String? _copyError;
   String? _accessError;
   String? _tokenError;
+  String? _residentError;
   bool _copied = false;
   bool _copying = false;
   bool? _explanationCopied;
   bool _tokenCopied = false;
   bool _resettingToken = false;
   bool _defaultPending = false;
+  bool _applying = false;
+  bool _residentPending = false;
   final _pendingHosts = <String>{};
+
+  /// The listening address the port and scope fields were last filled from.
+  /// They follow the listener when its address changes, never while the
+  /// user is editing them.
+  ({int port, McpBind bind})? _shownListening;
+
+  /// The fields were filled once from the settings saved on this device.
+  bool _savedShown = false;
 
   /// Bumped when a save fails so every choice field is rebuilt from the
   /// value the policy actually holds instead of the rejected selection.
@@ -99,41 +104,39 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   @override
   void initState() {
     super.initState();
-    service.addListener(_syncListeningPort);
-    _syncListeningPort();
-    _restoreListenSettings();
+    service.addListener(_syncListenFields);
+    _syncListenFields();
   }
 
-  /// The last port and bind address used on this device. A running service
-  /// shows what it is actually bound to instead.
-  Future<void> _restoreListenSettings() async {
-    McpListenSettings settings;
-    try {
-      settings = McpListenSettings.parse(
-        await _listenStore.read().timeout(const Duration(seconds: 2)),
-      );
-    } on Object {
+  /// A running service shows what it is actually bound to; otherwise the
+  /// last port and bind address used on this device, once they are read.
+  void _syncListenFields() {
+    if (_applying) return;
+    final endpoint = service.endpoint;
+    if (endpoint != null) {
+      final listening = (port: endpoint.port, bind: service.bind);
+      if (listening == _shownListening) return;
+      _shownListening = listening;
+      // From here on the fields are the user's: stopping MCP must not put
+      // the saved choice back over an edit.
+      _savedShown = true;
+      _showListen(listening.port, listening.bind);
       return;
     }
-    if (!mounted || service.running || service.starting) return;
-    setState(() {
-      _port.text = '${settings.port}';
-      _bindMode = settings.bind.mode;
-      _address.text = settings.bind.address ?? '';
-    });
+    _shownListening = null;
+    if (_savedShown || service.starting || !service.settingsLoaded) return;
+    _savedShown = true;
+    final saved = service.listenSettings;
+    _showListen(saved.port, saved.bind);
   }
 
-  void _syncListeningPort() {
-    final endpoint = service.endpoint;
-    if (endpoint == null) return;
-    if (_port.text != '${endpoint.port}') _port.text = '${endpoint.port}';
-    final bind = service.bind;
-    if (bind.mode != _bindMode ||
-        (bind.address != null && bind.address != _address.text)) {
-      _bindMode = bind.mode;
-      if (bind.address != null) _address.text = bind.address!;
-      if (mounted) setState(() {});
+  void _showListen(int port, McpBind bind) {
+    if (_port.text != '$port') _port.text = '$port';
+    _bindMode = bind.mode;
+    if (bind.address case final address? when address != _address.text) {
+      _address.text = address;
     }
+    if (mounted) setState(() {});
   }
 
   /// The bind the fields describe, or null when the address is not usable.
@@ -147,6 +150,14 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
         final address = normalizeMcpAddress(_address.text);
         return address == null ? null : McpBind.custom(address);
     }
+  }
+
+  /// The fields differ from where MCP listens right now.
+  bool get _listenChanged {
+    final endpoint = service.endpoint;
+    if (endpoint == null || service.starting) return false;
+    return int.tryParse(_port.text.trim()) != endpoint.port ||
+        _chosenBind != service.bind;
   }
 
   Map<McpBindMode, String> _bindLabels(AppLocalizations l10n) => {
@@ -165,45 +176,136 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     super.didUpdateWidget(oldWidget);
     final previous = oldWidget.service ?? McpService.instance;
     if (!identical(previous, service)) {
-      previous.removeListener(_syncListeningPort);
-      service.addListener(_syncListeningPort);
-      _syncListeningPort();
+      previous.removeListener(_syncListenFields);
+      service.addListener(_syncListenFields);
+      _shownListening = null;
+      _savedShown = false;
+      _syncListenFields();
     }
   }
 
   @override
   void dispose() {
-    service.removeListener(_syncListeningPort);
+    service.removeListener(_syncListenFields);
     _port.dispose();
     _address.dispose();
     _query.dispose();
     super.dispose();
   }
 
-  Future<void> _start() async {
+  /// The port and bind address in the fields; null (with the reason shown)
+  /// when they cannot be used.
+  ({int port, McpBind bind})? _validListen() {
     final port = int.tryParse(_port.text.trim());
     if (port == null || port < 1024 || port > 65535) {
       setState(() => _error = context.l10n.portMustBe102465535);
-      return;
+      return null;
     }
     final bind = _chosenBind;
     if (bind == null) {
       setState(() => _error = context.l10n.mcpListenAddressInvalid);
-      return;
+      return null;
     }
+    return (port: port, bind: bind);
+  }
+
+  Future<void> _start() async {
+    final listen = _validListen();
+    if (listen == null) return;
     setState(() {
       _error = null;
       _copied = false;
     });
     try {
       // Also remembered on this device: MCP starts again by itself after a
-      // lock or restart until it is stopped here.
-      await service.enable(port: port, bind: bind);
+      // lock or restart until it is turned off here.
+      await service.enable(port: listen.port, bind: listen.bind);
     } catch (_) {
       if (mounted) {
         setState(() => _error = context.l10n.couldntStartMcpMakeSureThe);
       }
     }
+  }
+
+  Future<void> _stop() async {
+    setState(() => _error = null);
+    await service.disable();
+  }
+
+  void _toggle(bool on) => on ? _start() : _stop();
+
+  /// The main switch: MCP is on for this device, listening or not.
+  bool get _on => service.enabled || service.running || service.starting;
+
+  /// Off cannot be turned on without an unlocked workspace; on can always
+  /// be turned off.
+  bool get _canToggle => !service.starting && (_on || service.workspaceReady);
+
+  /// MCP is on but nothing listens (its own start failed, or it stopped).
+  bool get _canRetry =>
+      !service.running &&
+      !service.starting &&
+      service.workspaceReady &&
+      (service.enabled || service.autoStartFailed);
+
+  /// Moves a running listener to the port and scope in the fields.
+  Future<void> _applyListen() async {
+    if (_applying) return;
+    final listen = _validListen();
+    if (listen == null) return;
+    setState(() {
+      _error = null;
+      _copied = false;
+      _applying = true;
+    });
+    var failed = false;
+    try {
+      await service.reconfigure(port: listen.port, bind: listen.bind);
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted) return;
+    setState(() {
+      _applying = false;
+      if (failed) _error = context.l10n.couldntStartMcpMakeSureThe;
+    });
+    if (failed) {
+      // MCP is back where it was; the fields keep what the user asked for.
+      final endpoint = service.endpoint;
+      _shownListening = endpoint == null
+          ? null
+          : (port: endpoint.port, bind: service.bind);
+    } else {
+      _syncListenFields();
+    }
+  }
+
+  Future<void> _setResident(bool value) async {
+    if (_residentPending) return;
+    setState(() {
+      _residentPending = true;
+      _residentError = null;
+    });
+    final done = await service.setResident(value);
+    if (!mounted) return;
+    setState(() {
+      _residentPending = false;
+      if (!done) _residentError = context.l10n.mcpStartAtLoginFailed;
+    });
+  }
+
+  Future<void> _setStartAtLogin(bool value) async {
+    if (_residentPending) return;
+    setState(() {
+      _residentPending = true;
+      _residentError = null;
+    });
+    final done = await service.setStartAtLogin(value);
+    if (!mounted) return;
+    setState(() {
+      _residentPending = false;
+      if (!done) _residentError = context.l10n.mcpStartAtLoginFailed;
+    });
   }
 
   Future<void> _copyConfiguration() async {
@@ -212,7 +314,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
       _copying = true;
       // The instruction to paste into any AI only applies to the explainer.
       _explanationCopied = null;
-      _error = null;
+      _copyError = null;
     });
     var copied = false;
     try {
@@ -229,7 +331,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
       _copying = false;
       _copied = copied;
       if (!copied) {
-        _error = context.l10n.couldntCopyTheConfigurationCheckClipboard;
+        _copyError = context.l10n.couldntCopyTheConfigurationCheckClipboard;
       }
     });
   }
@@ -291,7 +393,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     setState(() {
       _copying = true;
       _explanationCopied = null;
-      _error = null;
+      _copyError = null;
     });
     var copied = false;
     try {
@@ -306,7 +408,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
       _copying = false;
       _tokenCopied = copied;
       if (!copied) {
-        _error = context.l10n.couldntCopyTheConfigurationCheckClipboard;
+        _copyError = context.l10n.couldntCopyTheConfigurationCheckClipboard;
       }
     });
   }
@@ -384,83 +486,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   }
 
   bool get _canResetToken => !_resettingToken && !service.starting;
-
-  /// The token as text on screen, with Copy and Reset.
-  Widget _tokenSection(BuildContext context) {
-    final l10n = context.l10n;
-    final token = service.token;
-    if (token == null) return const SizedBox.shrink();
-    return Column(
-      key: const ValueKey('mcp_token_section'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 12),
-        Text(
-          l10n.mcpAccessToken,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: context.palette.codeBackground,
-            borderRadius: BorderRadius.circular(_wellRadius(context)),
-          ),
-          child: SelectableText(
-            token,
-            key: const ValueKey('mcp_token'),
-            style: TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 13,
-              color: context.palette.codeText,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            OutlinedButton.icon(
-              key: const ValueKey('mcp_copy_token'),
-              onPressed: _copying ? null : _copyToken,
-              icon: const Icon(Icons.copy),
-              label: Text(_tokenCopied ? l10n.mcpTokenCopied : l10n.copyToken),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('mcp_reset_token'),
-              onPressed: _canResetToken ? _resetToken : null,
-              icon: const Icon(Icons.refresh),
-              label: Text(l10n.mcpResetToken),
-            ),
-          ],
-        ),
-        if (!service.tokenSaved)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              l10n.mcpAccessTokenNotSaved,
-              key: const ValueKey('mcp_token_hint'),
-              style: TextStyle(
-                color: context.palette.orange,
-                fontSize: 12,
-                height: 1.5,
-              ),
-            ),
-          ),
-        if (_tokenError != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              _tokenError!,
-              key: const ValueKey('mcp_token_error'),
-              style: TextStyle(color: context.palette.red),
-            ),
-          ),
-      ],
-    );
-  }
 
   Future<bool> _confirmReadWriteDefault() async {
     final l10n = context.l10n;
@@ -559,6 +584,16 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     }
   }
 
+  /// One line of state under the title.
+  String _statusText(AppLocalizations l10n, McpAccessMode defaultMode) =>
+      service.starting
+      ? l10n.starting
+      : service.running
+      ? l10n.mcpRunningDefaultAccess(mcpAccessModeLabel(l10n, defaultMode))
+      : _on
+      ? l10n.mcpNotRunning
+      : l10n.off;
+
   @override
   Widget build(BuildContext context) {
     final lifecycle = McpListenerLifecycle.installed;
@@ -592,8 +627,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     final ready = service.permissionsReady && !service.permissionsLoading;
     final defaultMode = ready ? service.defaultAccess : McpAccessMode.denied;
     final canConfigure = !service.running && !service.starting;
-    final canToggle =
-        !service.starting && (service.running || service.workspaceReady);
 
     final explanationAction = IosListActionRow(
       key: const ValueKey('mcp_copy_explanation'),
@@ -660,13 +693,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
             ),
             title: Text(l10n.externalAiAccess),
             subtitle: Text(
-              service.starting
-                  ? l10n.starting
-                  : service.running
-                  ? l10n.mcpRunningDefaultAccess(
-                      mcpAccessModeLabel(l10n, defaultMode),
-                    )
-                  : l10n.off,
+              _statusText(l10n, defaultMode),
               key: const ValueKey('mcp_status'),
               style: IosType.footnote.copyWith(
                 color: service.running ? colors.online : colors.secondaryLabel,
@@ -675,17 +702,10 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
             minHeight: 56,
             trailing: CupertinoSwitch(
               key: const ValueKey('mcp_toggle'),
-              value: service.running,
+              // On for this device, also while iOS pauses the listener.
+              value: _on,
               activeTrackColor: colors.tint,
-              onChanged: !canToggle
-                  ? null
-                  : (next) {
-                      if (next) {
-                        _start();
-                      } else {
-                        service.disable();
-                      }
-                    },
+              onChanged: _canToggle ? _toggle : null,
             ),
           ),
           separator(),
@@ -860,10 +880,10 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                     style: IosType.footnote.copyWith(color: colors.destructive),
                   ),
                 ],
-                if (_error != null) ...[
+                if (_error ?? _copyError case final error?) ...[
                   const SizedBox(height: 8),
                   Text(
-                    _error!,
+                    error,
                     key: const ValueKey('mcp_error'),
                     style: IosType.footnote.copyWith(color: colors.destructive),
                   ),
@@ -1335,224 +1355,411 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     );
   }
 
+  /// Width of the control column of a card [width] wide. Below
+  /// [AppBreakpoints.stackedRow] rows stack and a control spans the card.
+  static double _controlWidth(double width) => width < AppBreakpoints.stackedRow
+      ? width
+      : (width * .6).clamp(312.0, 480.0);
+
+  /// Horizontal padding of [_actionStyle].
+  static const _actionPadding = 10.0;
+
+  /// Compact icon + text action under a value.
+  static const _actionStyle = ButtonStyle(
+    visualDensity: VisualDensity.compact,
+    iconSize: WidgetStatePropertyAll(16),
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: _actionPadding),
+    ),
+  );
+
   Widget _serviceCard(BuildContext context) {
     final l10n = context.l10n;
-    final ready = service.permissionsReady && !service.permissionsLoading;
-    final defaultMode = ready ? service.defaultAccess : McpAccessMode.denied;
-    final endpoint = service.endpoint;
-    return SettingsCard(
-      // Holds fields and buttons: keep each control its own a11y node.
-      semanticContainer: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                l10n.externalAiAccess,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                ),
-              ),
-              TextButton.icon(
-                key: const ValueKey('mcp_copy_explanation'),
-                onPressed: _copying ? null : _copyExplanation,
-                icon: const Icon(Icons.copy_outlined),
-                label: Text(l10n.mcpCopyExplanation),
-              ),
-            ],
+    final palette = context.palette;
+    final density = AppDensity.of(context);
+    const titleStyle = TextStyle(fontWeight: FontWeight.w600, fontSize: 16);
+    final explanation = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // A text button has no fill: shifted by its padding, its icon starts
+        // at the card's content edge like every label above it.
+        Transform.translate(
+          offset: Offset(
+            Directionality.of(context) == TextDirection.rtl
+                ? _actionPadding
+                : -_actionPadding,
+            0,
           ),
-          if (_explanationCopied case final copied?)
-            _explanationFeedback(context, copied),
-          const SizedBox(height: 4),
-          if (!service.supported)
+          child: TextButton.icon(
+            key: const ValueKey('mcp_copy_explanation'),
+            style: _actionStyle,
+            onPressed: _copying ? null : _copyExplanation,
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(l10n.mcpCopyExplanation),
+          ),
+        ),
+        if (_explanationCopied case final copied?)
+          _explanationFeedback(context, copied),
+      ],
+    );
+    if (!service.supported) {
+      return SettingsCard(
+        // Holds a button: keep each control its own a11y node.
+        semanticContainer: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.externalAiAccess, style: titleStyle),
+            SizedBox(height: density.space4),
             Text(
               l10n.theBrowserAndMobileAppsDont,
               key: const ValueKey('mcp_platform_unavailable'),
-            )
-          else ...[
-            Text(
-              service.running
-                  ? l10n.mcpRunningDefaultAccess(
-                      mcpAccessModeLabel(l10n, defaultMode),
-                    )
-                  : l10n.off,
-              key: const ValueKey('mcp_status'),
-              style: TextStyle(
-                color: service.running
-                    ? context.palette.lime
-                    : context.palette.muted,
-              ),
             ),
-            if (service.autoStartFailed && !service.running)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  l10n.mcpAutoStartFailed,
-                  key: const ValueKey('mcp_auto_start_failed'),
-                  style: TextStyle(color: context.palette.red),
-                ),
-              ),
-            // Only the Android states that differ from "keeps running in the
-            // background" are worth a line.
-            if (McpListenerLifecycle.installed case final lifecycle?
-                when service.running &&
-                    identical(service, McpService.instance) &&
-                    Theme.of(context).platform == TargetPlatform.android)
-              if (switch (lifecycle.mode) {
-                    McpBackgroundMode.protected
-                        when !lifecycle.notificationsVisible =>
-                      l10n.mcpAndroidProtectedNoNotification,
-                    McpBackgroundMode.foregroundOnly =>
-                      l10n.mcpAndroidForegroundOnly,
-                    _ => null,
-                  }
-                  case final status?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    status,
-                    key: const ValueKey('mcp_android_lifecycle_status'),
-                    style: TextStyle(color: context.palette.orange),
-                  ),
-                ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.mcpListenScope,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              key: const ValueKey('mcp_bind'),
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final MapEntry(key: mode, value: label) in _bindLabels(
-                  l10n,
-                ).entries)
-                  ChoiceChip(
-                    key: ValueKey('mcp_bind_${mode.code}'),
-                    label: Text(label),
-                    selected: _bindMode == mode,
-                    onSelected: service.running || service.starting
-                        ? null
-                        : (_) => _selectBindMode(mode),
-                  ),
-              ],
-            ),
-            if (_bindMode == McpBindMode.custom) ...[
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('mcp_bind_address'),
-                controller: _address,
-                enabled: !service.running && !service.starting,
-                keyboardType: TextInputType.visiblePassword,
-                autocorrect: false,
-                enableSuggestions: false,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp('[0-9a-fA-F:.]')),
-                  LengthLimitingTextInputFormatter(45),
-                ],
-                textInputAction: TextInputAction.next,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: l10n.mcpListenAddress,
-                  hintText: '192.168.1.20',
-                ),
-              ),
-            ],
-            if (_chosenBind?.exposed ?? _bindMode != McpBindMode.loopback) ...[
-              const SizedBox(height: 10),
-              _Notice(
-                key: const ValueKey('mcp_bind_warning'),
-                icon: Icons.warning_amber_rounded,
-                color: context.palette.orange,
-                text: l10n.mcpListenExposedWarning,
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('mcp_port'),
-              controller: _port,
-              enabled: !service.running && !service.starting,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              textInputAction: TextInputAction.done,
-              decoration: InputDecoration(labelText: l10n.localListeningPort),
-            ),
-            _tokenSection(context),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                FilledButton.icon(
-                  key: const ValueKey('mcp_toggle'),
-                  onPressed:
-                      service.starting ||
-                          (!service.running && !service.workspaceReady)
-                      ? null
-                      : service.running
-                      ? () => service.disable()
-                      : _start,
-                  icon: Icon(
-                    service.running
-                        ? Icons.stop_circle_outlined
-                        : Icons.play_circle_outline,
-                  ),
-                  label: Text(
-                    service.starting
-                        ? l10n.starting
-                        : service.running
-                        ? l10n.mcpStop
-                        : l10n.enableMcp,
-                  ),
-                ),
-                if (service.running)
-                  OutlinedButton.icon(
-                    key: const ValueKey('mcp_copy_configuration'),
-                    onPressed: _copying ? null : _copyConfiguration,
-                    icon: const Icon(Icons.copy),
-                    label: Text(_copied ? l10n.copied : l10n.mcpCopyConfig),
-                  ),
-              ],
-            ),
-            if (endpoint != null) ...[
-              for (final (index, url) in service.endpoints.indexed)
-                Padding(
-                  padding: EdgeInsets.only(top: index == 0 ? 14 : 4),
-                  child: SelectableText(
-                    url.toString(),
-                    key: index == 0
-                        ? const ValueKey('mcp_endpoint')
-                        : ValueKey('mcp_endpoint_$index'),
-                  ),
-                ),
-              if (Theme.of(context).platform == TargetPlatform.android &&
-                  service.bind.mode == McpBindMode.loopback)
-                _AndroidForwardingHint(port: endpoint.port),
-            ],
-            if (Theme.of(context).platform == TargetPlatform.iOS) ...[
-              const SizedBox(height: 8),
-              Text(
-                l10n.mcpAndroidForegroundOnly,
-                style: TextStyle(color: context.palette.muted, fontSize: 12),
-              ),
-            ],
+            SizedBox(height: density.space4),
+            explanation,
           ],
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                _error!,
-                key: const ValueKey('mcp_error'),
-                style: TextStyle(color: context.palette.red),
+        ),
+      );
+    }
+
+    final ready = service.permissionsReady && !service.permissionsLoading;
+    final defaultMode = ready ? service.defaultAccess : McpAccessMode.denied;
+    final endpoints = service.endpoints;
+    final token = service.token;
+    final platform = Theme.of(context).platform;
+    final startFailed = service.autoStartFailed && !service.running;
+    final listenLocked = service.starting || _applying;
+    final gap = SizedBox(height: density.space5);
+    final sectionGap = SizedBox(height: density.space7);
+    Widget problem(String text, String key, {Color? color}) => Padding(
+      padding: EdgeInsets.only(top: density.space3),
+      child: Text(
+        text,
+        key: ValueKey(key),
+        style: TextStyle(color: color ?? palette.red, height: 1.4),
+      ),
+    );
+
+    return SettingsCard(
+      // Holds fields and buttons: keep each control its own a11y node.
+      semanticContainer: false,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final controlWidth = _controlWidth(constraints.maxWidth);
+          Widget row(
+            String label,
+            Widget control, {
+            bool top = false,
+            bool namedControl = false,
+          }) => _LabeledRow(
+            label: label,
+            control: control,
+            controlWidth: controlWidth,
+            top: top,
+            namedControl: namedControl,
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MergeSemantics(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l10n.externalAiAccess, style: titleStyle),
+                          const SizedBox(height: 2),
+                          Text(
+                            _statusText(l10n, defaultMode),
+                            key: const ValueKey('mcp_status'),
+                            style: TextStyle(
+                              color: service.running
+                                  ? palette.lime
+                                  : palette.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    _EdgeSwitch(
+                      switchKey: const ValueKey('mcp_toggle'),
+                      value: _on,
+                      onChanged: _canToggle ? _toggle : null,
+                    ),
+                  ],
+                ),
               ),
-            ),
-        ],
+              if (startFailed || _canRetry)
+                Padding(
+                  padding: EdgeInsets.only(top: density.space3),
+                  child: Row(
+                    children: [
+                      if (startFailed)
+                        Expanded(
+                          child: Text(
+                            l10n.mcpAutoStartFailed,
+                            key: const ValueKey('mcp_auto_start_failed'),
+                            style: TextStyle(color: palette.red, height: 1.4),
+                          ),
+                        ),
+                      if (startFailed && _canRetry) const SizedBox(width: 12),
+                      if (_canRetry)
+                        OutlinedButton.icon(
+                          key: const ValueKey('mcp_retry'),
+                          style: _actionStyle,
+                          onPressed: _start,
+                          icon: const Icon(Icons.refresh),
+                          label: Text(l10n.retry),
+                        ),
+                    ],
+                  ),
+                ),
+              // Only the Android states that differ from "keeps running in
+              // the background" are worth a line.
+              if (McpListenerLifecycle.installed case final lifecycle?
+                  when service.running &&
+                      identical(service, McpService.instance) &&
+                      platform == TargetPlatform.android)
+                if (switch (lifecycle.mode) {
+                      McpBackgroundMode.protected
+                          when !lifecycle.notificationsVisible =>
+                        l10n.mcpAndroidProtectedNoNotification,
+                      McpBackgroundMode.foregroundOnly =>
+                        l10n.mcpAndroidForegroundOnly,
+                      _ => null,
+                    }
+                    case final status?)
+                  problem(
+                    status,
+                    'mcp_android_lifecycle_status',
+                    color: palette.orange,
+                  ),
+              if (platform == TargetPlatform.iOS)
+                problem(
+                  l10n.mcpAndroidForegroundOnly,
+                  'mcp_ios_foreground_only',
+                  color: palette.muted,
+                ),
+              sectionGap,
+              if (service.residentSupported) ...[
+                _SwitchRow(
+                  switchKey: const ValueKey('mcp_resident'),
+                  label: l10n.mcpResident,
+                  value: service.resident,
+                  onChanged: _residentPending ? null : _setResident,
+                ),
+                if (service.startAtLoginSupported)
+                  _SwitchRow(
+                    switchKey: const ValueKey('mcp_start_at_login'),
+                    label: l10n.mcpStartAtLogin,
+                    value: service.startAtLogin,
+                    // Starting hidden needs resident mode.
+                    onChanged: service.resident && !_residentPending
+                        ? _setStartAtLogin
+                        : null,
+                  ),
+                if (_residentError case final error?)
+                  problem(error, 'mcp_resident_error'),
+                gap,
+              ],
+              row(
+                l10n.mcpListenScope,
+                KeyedSubtree(
+                  key: const ValueKey('mcp_bind'),
+                  child: _Segments<McpBindMode>(
+                    value: _bindMode,
+                    enabled: !listenLocked,
+                    onChanged: _selectBindMode,
+                    options: [
+                      for (final MapEntry(key: mode, value: label)
+                          in _bindLabels(l10n).entries)
+                        (
+                          value: mode,
+                          key: ValueKey('mcp_bind_${mode.code}'),
+                          label: label,
+                          icon: null,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_bindMode == McpBindMode.custom) ...[
+                gap,
+                row(
+                  l10n.mcpListenAddress,
+                  Semantics(
+                    label: l10n.mcpListenAddress,
+                    child: TextField(
+                      key: const ValueKey('mcp_bind_address'),
+                      controller: _address,
+                      enabled: !listenLocked,
+                      keyboardType: TextInputType.visiblePassword,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp('[0-9a-fA-F:.]'),
+                        ),
+                        LengthLimitingTextInputFormatter(45),
+                      ],
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        hintText: '192.168.1.20',
+                      ),
+                    ),
+                  ),
+                  namedControl: true,
+                ),
+              ],
+              gap,
+              row(
+                l10n.localListeningPort,
+                Semantics(
+                  label: l10n.localListeningPort,
+                  child: TextField(
+                    key: const ValueKey('mcp_port'),
+                    controller: _port,
+                    enabled: !listenLocked,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                namedControl: true,
+              ),
+              if (_chosenBind?.exposed ??
+                  _bindMode != McpBindMode.loopback) ...[
+                gap,
+                _Notice(
+                  key: const ValueKey('mcp_bind_warning'),
+                  icon: Icons.warning_amber_rounded,
+                  color: palette.orange,
+                  text: l10n.mcpListenExposedWarning,
+                ),
+              ],
+              if (_error case final error?) problem(error, 'mcp_error'),
+              if (_listenChanged) ...[
+                gap,
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: FilledButton(
+                    key: const ValueKey('mcp_apply_listen'),
+                    onPressed: _applying ? null : _applyListen,
+                    child: Text(l10n.apply),
+                  ),
+                ),
+              ],
+              if (endpoints.isNotEmpty) ...[
+                sectionGap,
+                row(
+                  l10n.address,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (index, url) in endpoints.indexed)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: index == 0 ? 0 : density.space3,
+                          ),
+                          child: _CodeWell(
+                            child: SelectableText(
+                              url.toString(),
+                              key: index == 0
+                                  ? const ValueKey('mcp_endpoint')
+                                  : ValueKey('mcp_endpoint_$index'),
+                              style: _codeStyle(context),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  top: true,
+                ),
+                if (platform == TargetPlatform.android &&
+                    service.bind.mode == McpBindMode.loopback)
+                  _AndroidForwardingHint(port: endpoints.first.port),
+              ],
+              if (token != null || service.running) ...[
+                endpoints.isEmpty ? sectionGap : gap,
+                row(
+                  l10n.mcpAccessToken,
+                  Column(
+                    key: const ValueKey('mcp_token_section'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (token != null) ...[
+                        _CodeWell(
+                          child: SelectableText(
+                            token,
+                            key: const ValueKey('mcp_token'),
+                            style: _codeStyle(context),
+                          ),
+                        ),
+                        SizedBox(height: density.space4),
+                      ],
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (service.running)
+                            OutlinedButton.icon(
+                              key: const ValueKey('mcp_copy_configuration'),
+                              style: _actionStyle,
+                              onPressed: _copying ? null : _copyConfiguration,
+                              icon: const Icon(Icons.copy),
+                              label: Text(
+                                _copied ? l10n.copied : l10n.mcpCopyConfig,
+                              ),
+                            ),
+                          if (token != null) ...[
+                            OutlinedButton.icon(
+                              key: const ValueKey('mcp_copy_token'),
+                              style: _actionStyle,
+                              onPressed: _copying ? null : _copyToken,
+                              icon: const Icon(Icons.copy),
+                              label: Text(
+                                _tokenCopied
+                                    ? l10n.mcpTokenCopied
+                                    : l10n.copyToken,
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: const ValueKey('mcp_reset_token'),
+                              style: _actionStyle,
+                              onPressed: _canResetToken ? _resetToken : null,
+                              icon: const Icon(Icons.refresh),
+                              label: Text(l10n.mcpResetToken),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (token != null && !service.tokenSaved)
+                        problem(
+                          l10n.mcpAccessTokenNotSaved,
+                          'mcp_token_hint',
+                          color: palette.orange,
+                        ),
+                      if (_tokenError case final error?)
+                        problem(error, 'mcp_token_error'),
+                      if (_copyError case final error?)
+                        problem(error, 'mcp_copy_error'),
+                    ],
+                  ),
+                  top: true,
+                ),
+              ],
+              gap,
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: explanation,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1638,28 +1845,27 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
               ),
             ),
           const SizedBox(height: 16),
-          Text(
-            l10n.mcpDefaultAccessTitle,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          RadioGroup<McpAccessMode>(
-            groupValue: ready ? defaultMode : null,
-            onChanged: (mode) {
-              if (mode != null && ready && !_defaultPending) _setDefault(mode);
-            },
-            child: Column(
-              children: [
-                for (final mode in McpAccessMode.values)
-                  RadioListTile<McpAccessMode>(
-                    key: ValueKey('mcp_default_access_${mode.name}'),
-                    value: mode,
-                    enabled: ready && !_defaultPending,
-                    contentPadding: EdgeInsets.zero,
-                    secondary: Icon(mcpAccessModeIcon(mode)),
-                    title: Text(mcpAccessModeLabel(l10n, mode)),
-                  ),
-              ],
+          LayoutBuilder(
+            builder: (context, constraints) => _LabeledRow(
+              label: l10n.mcpDefaultAccessTitle,
+              controlWidth: _controlWidth(constraints.maxWidth),
+              control: _Segments<McpAccessMode>(
+                // Nothing is chosen until the policy is known.
+                value: ready ? defaultMode : null,
+                enabled: ready && !_defaultPending,
+                onChanged: (mode) {
+                  if (ready && !_defaultPending) _setDefault(mode);
+                },
+                options: [
+                  for (final mode in McpAccessMode.values)
+                    (
+                      value: mode,
+                      key: ValueKey('mcp_default_access_${mode.name}'),
+                      label: mcpAccessModeLabel(l10n, mode),
+                      icon: mcpAccessModeIcon(mode),
+                    ),
+                ],
+              ),
             ),
           ),
           if (ready) ...[
@@ -1972,6 +2178,306 @@ class _Tag extends StatelessWidget {
     );
   }
 }
+
+/// A label on the left and its control in a column of [controlWidth] at the
+/// right edge, so the controls of one card line up; stacked, with the
+/// control spanning the card, where the card is narrow.
+class _LabeledRow extends StatelessWidget {
+  const _LabeledRow({
+    required this.label,
+    required this.control,
+    required this.controlWidth,
+    this.top = false,
+    this.namedControl = false,
+  });
+
+  final String label;
+  final Widget control;
+  final double controlWidth;
+
+  /// The control is taller than a line (a value with actions under it): the
+  /// label sits beside its first line instead of its middle.
+  final bool top;
+
+  /// The control carries [label] as its own accessible name, so the visible
+  /// label is not announced a second time.
+  final bool namedControl;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget text = namedControl
+        ? ExcludeSemantics(child: Text(label))
+        : Text(label);
+    if (!top) {
+      return ResponsiveControlRow(
+        label: text,
+        control: control,
+        controlWidth: controlWidth,
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < AppBreakpoints.stackedRow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [text, const SizedBox(height: 8), control],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              // Level with the first line of text in a code well.
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: text,
+              ),
+            ),
+            const SizedBox(width: 16),
+            SizedBox(width: controlWidth, child: control),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A [Switch] whose track ends at the right edge of its box, level with the
+/// fields and wells under it (the Material switch keeps 4 px around it).
+class _EdgeSwitch extends StatelessWidget {
+  const _EdgeSwitch({
+    required this.switchKey,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final Key switchKey;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: Offset(Directionality.of(context) == TextDirection.rtl ? -4 : 4, 0),
+    child: Switch(key: switchKey, value: value, onChanged: onChanged),
+  );
+}
+
+/// One on/off setting: its name, and a switch at the right edge.
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.switchKey,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final Key switchKey;
+  final String label;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: AppDensity.of(context).controlHeight + 8,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: onChanged == null
+                  ? TextStyle(color: context.palette.muted)
+                  : null,
+            ),
+          ),
+          const SizedBox(width: 12),
+          _EdgeSwitch(switchKey: switchKey, value: value, onChanged: onChanged),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A sliding segmented control on the app's surfaces: one filled track, the
+/// chosen segment an accent block that slides to the next choice. No lines
+/// between segments, corners concentric with the track, and labels may wrap
+/// to a second line where a phone leaves a segment little room.
+class _Segments<T extends Object> extends StatelessWidget {
+  const _Segments({
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  /// The chosen option; null shows none.
+  final T? value;
+  final List<({T value, Key key, String label, IconData? icon})> options;
+  final ValueChanged<T> onChanged;
+  final bool enabled;
+
+  /// Space between the track's edge and the block inside it.
+  static const _inset = 3.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final density = AppDensity.of(context);
+    final style = Theme.of(context).textTheme.labelLarge;
+    final radius = density.radiusMd;
+    final blockRadius = BorderRadius.circular(concentricRadius(radius, _inset));
+    final chosen = options.indexWhere((option) => option.value == value);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // An icon only where the label still fits beside it.
+        final icons = constraints.maxWidth / options.length >= 112;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.fill,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(_inset),
+            child: Stack(
+              children: [
+                if (chosen >= 0)
+                  Positioned.fill(
+                    child: AnimatedAlign(
+                      duration: AppMotion.duration(
+                        context,
+                        MotionDurations.standard,
+                      ),
+                      curve: MotionCurves.move,
+                      alignment: AlignmentDirectional(
+                        options.length < 2
+                            ? 0
+                            : 2 * chosen / (options.length - 1) - 1,
+                        0,
+                      ),
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / options.length,
+                        heightFactor: 1,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: enabled
+                                ? palette.accentContainer
+                                : palette.fill,
+                            borderRadius: blockRadius,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final option in options)
+                        Expanded(
+                          child: _segment(
+                            option,
+                            style,
+                            radius: blockRadius,
+                            minHeight: density.controlHeight - 2 * _inset,
+                            icons: icons,
+                            color: !enabled
+                                ? palette.muted.withValues(alpha: .5)
+                                : option.value == value
+                                ? palette.onAccentContainer
+                                : palette.text,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _segment(
+    ({T value, Key key, String label, IconData? icon}) option,
+    TextStyle? style, {
+    required BorderRadius radius,
+    required double minHeight,
+    required bool icons,
+    required Color color,
+  }) {
+    final selected = option.value == value;
+    return Semantics(
+      key: option.key,
+      button: true,
+      enabled: enabled,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: enabled
+            ? () {
+                if (!selected) onChanged(option.value);
+              }
+            : null,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icons)
+                  if (option.icon case final icon?) ...[
+                    Icon(icon, size: 16, color: color),
+                    const SizedBox(width: 6),
+                  ],
+                Flexible(
+                  child: Text(
+                    option.label,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: style?.copyWith(
+                      color: color,
+                      height: 1.2,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A value to read or copy (an address, the token) in a monospace well.
+class _CodeWell extends StatelessWidget {
+  const _CodeWell({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(
+      color: context.palette.codeBackground,
+      borderRadius: BorderRadius.circular(_wellRadius(context)),
+    ),
+    child: child,
+  );
+}
+
+TextStyle _codeStyle(BuildContext context) => TextStyle(
+  fontFamily: 'monospace',
+  fontSize: 13,
+  color: context.palette.codeText,
+);
 
 /// Corner radius of a code well inside a settings card: concentric with the
 /// card, never below the control radius.

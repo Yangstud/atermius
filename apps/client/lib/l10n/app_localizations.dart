@@ -21457,12 +21457,6 @@ abstract class AppLocalizations {
   /// **'Available tools'**
   String get availableTools;
 
-  /// No description provided for @enableMcp.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable MCP'**
-  String get enableMcp;
-
   /// No description provided for @externalAiAccess.
   ///
   /// In en, this message translates to:
@@ -27874,12 +27868,6 @@ abstract class AppLocalizations {
   /// **'Running in the background, but its notification can\'t be shown.'**
   String get mcpAndroidProtectedNoNotification;
 
-  /// Settings › AI / MCP: button that stops listening (the token is kept).
-  ///
-  /// In en, this message translates to:
-  /// **'Stop MCP'**
-  String get mcpStop;
-
   /// Settings › AI / MCP: the persistent bearer token.
   ///
   /// In en, this message translates to:
@@ -27963,6 +27951,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'External AI can keep using MCP. Click the Atermius icon here to open the window again; right-click it to quit.'**
   String get mcpTrayNoticeBody;
+
+  /// Settings › AI / MCP: switch. On: closing the main window keeps Atermius and MCP running behind a notification-area icon (resident mode).
+  ///
+  /// In en, this message translates to:
+  /// **'Run in background'**
+  String get mcpResident;
+
+  /// Settings › AI / MCP: switch. Atermius starts in the background when the user signs in to the computer.
+  ///
+  /// In en, this message translates to:
+  /// **'Start at login'**
+  String get mcpStartAtLogin;
+
+  /// Settings › AI / MCP: registering or removing the start with the system failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t change how Atermius starts with the system.'**
+  String get mcpStartAtLoginFailed;
+
+  /// Settings › AI / MCP: status line while MCP is switched on but nothing listens.
+  ///
+  /// In en, this message translates to:
+  /// **'Not running'**
+  String get mcpNotRunning;
 
   /// No description provided for @desktopKeyboardShow.
   ///

@@ -153,6 +153,55 @@ void main() {
       }
     });
 
+    test('resident mode and start at login', () {
+      // Files written before the settings existed: resident mode was the
+      // behaviour then, starting with the system did not exist.
+      for (final raw in [
+        '{"v":1,"port":8765,"bind":"loopback"}',
+        '{"v":1,"port":8765,"bind":"loopback","enabled":true}',
+        '{"v":1,"resident":"no"}',
+        null,
+      ]) {
+        final parsed = McpListenSettings.parse(raw);
+        expect(parsed.resident, isTrue, reason: '$raw');
+        expect(parsed.startAtLogin, isFalse, reason: '$raw');
+      }
+      // The defaults add nothing to the file.
+      expect(
+        const McpListenSettings(enabled: true).encode(),
+        '{"v":1,"port":8765,"bind":"loopback","enabled":true}',
+      );
+
+      const all = McpListenSettings(
+        port: 9000,
+        bind: McpBind.custom('10.0.0.7'),
+        enabled: true,
+        startAtLogin: true,
+      );
+      expect(McpListenSettings.parse(all.encode()), all);
+      final off = all.copyWith(resident: false, startAtLogin: false);
+      expect(McpListenSettings.parse(off.encode()), off);
+      expect(off.port, 9000);
+      expect(off.bind, const McpBind.custom('10.0.0.7'));
+      expect(off.enabled, isTrue);
+      // Starting hidden needs resident mode: never one without the other.
+      expect(
+        McpListenSettings.parse('{"v":1,"resident":false,"startAtLogin":true}')
+            .startAtLogin,
+        isFalse,
+      );
+      // The longest possible file still fits the size limit.
+      expect(
+        const McpListenSettings(
+          port: 65535,
+          bind: McpBind.custom('ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255'),
+          enabled: true,
+          resident: false,
+        ).copyWith(startAtLogin: true).encode().length,
+        lessThan(mcpListenSettingsMaxLength),
+      );
+    });
+
     test('device file store', () async {
       final directory = await Directory.systemTemp.createTemp('mcp-listen-');
       addTearDown(() => directory.delete(recursive: true));

@@ -12101,9 +12101,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get availableTools => '可用工具';
 
   @override
-  String get enableMcp => '启用 MCP';
-
-  @override
   String get externalAiAccess => '外部 AI 接入';
 
   @override
@@ -15757,9 +15754,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mcpAndroidProtectedNoNotification => '后台运行中，但无法显示通知。';
 
   @override
-  String get mcpStop => '停止 MCP';
-
-  @override
   String get mcpAccessToken => '访问令牌（Bearer）';
 
   @override
@@ -15803,6 +15797,18 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get mcpTrayNoticeBody =>
       '外部 AI 仍可通过 MCP 使用。点击这里的 Atermius 图标可重新打开窗口，右键可退出。';
+
+  @override
+  String get mcpResident => '常驻模式';
+
+  @override
+  String get mcpStartAtLogin => '开机自动启动';
+
+  @override
+  String get mcpStartAtLoginFailed => '无法更改开机自动启动。';
+
+  @override
+  String get mcpNotRunning => '未运行';
 
   @override
   String get desktopKeyboardShow => '打开键盘与特殊键';

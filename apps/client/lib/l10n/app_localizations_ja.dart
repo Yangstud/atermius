@@ -12855,9 +12855,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get availableTools => '利用可能なツール';
 
   @override
-  String get enableMcp => 'MCP を有効化';
-
-  @override
   String get externalAiAccess => '外部 AI 連携';
 
   @override
@@ -16613,9 +16610,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mcpAndroidProtectedNoNotification => 'バックグラウンドで動作中ですが、通知を表示できません。';
 
   @override
-  String get mcpStop => 'MCP を停止';
-
-  @override
   String get mcpAccessToken => 'アクセストークン（Bearer）';
 
   @override
@@ -16661,6 +16655,18 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get mcpTrayNoticeBody =>
       '外部 AI は引き続き MCP を使用できます。ここの Atermius アイコンをクリックするとウィンドウを再表示し、右クリックで終了できます。';
+
+  @override
+  String get mcpResident => '常駐モード';
+
+  @override
+  String get mcpStartAtLogin => 'ログイン時に起動';
+
+  @override
+  String get mcpStartAtLoginFailed => 'ログイン時の起動を変更できませんでした。';
+
+  @override
+  String get mcpNotRunning => '停止中';
 
   @override
   String get desktopKeyboardShow => 'キーボードと特殊キーを開く';

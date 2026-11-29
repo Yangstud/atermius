@@ -742,7 +742,7 @@ void main() {
         await settle();
         final port = service.endpoint!.port;
         final config = service.connectionConfiguration();
-        expect(config, contains(tokens.values['fixture:resume']!));
+        expect(config, contains(tokens.value!));
 
         lifecycleState(AppLifecycleState.hidden);
         await settle();

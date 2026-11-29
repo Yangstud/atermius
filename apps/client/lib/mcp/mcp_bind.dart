@@ -101,12 +101,15 @@ bool mcpPeerAllowed(List<int> raw) {
       (raw[0] == 0xfe && (raw[1] & 0xc0) == 0x80); // fe80::/10 link-local
 }
 
-/// Device-local listening choice (no secrets): port and bind address.
+/// Device-local MCP settings (no secrets): port, bind address and how MCP
+/// stays on. Never synced: they describe this computer only.
 class McpListenSettings {
   const McpListenSettings({
     this.port = mcpDefaultPort,
     this.bind = const McpBind.loopback(),
     this.enabled = false,
+    this.resident = true,
+    this.startAtLogin = false,
   });
 
   final int port;
@@ -116,11 +119,40 @@ class McpListenSettings {
   /// whenever the workspace is unlocked or Atermius starts on this device.
   final bool enabled;
 
-  McpListenSettings copyWith({bool? enabled}) => McpListenSettings(
-    port: port,
-    bind: bind,
+  /// Resident mode: while MCP is on, closing the main window keeps Atermius
+  /// running behind a notification-area icon (Windows, Linux). On unless the
+  /// user turned it off, which is what installs without the setting did.
+  final bool resident;
+
+  /// Atermius starts in the background when the user signs in to this
+  /// computer (Windows, Linux). Only meaningful with [resident].
+  final bool startAtLogin;
+
+  McpListenSettings copyWith({
+    int? port,
+    McpBind? bind,
+    bool? enabled,
+    bool? resident,
+    bool? startAtLogin,
+  }) => McpListenSettings(
+    port: port ?? this.port,
+    bind: bind ?? this.bind,
     enabled: enabled ?? this.enabled,
+    resident: resident ?? this.resident,
+    startAtLogin: startAtLogin ?? this.startAtLogin,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      other is McpListenSettings &&
+      other.port == port &&
+      other.bind == bind &&
+      other.enabled == enabled &&
+      other.resident == resident &&
+      other.startAtLogin == startAtLogin;
+
+  @override
+  int get hashCode => Object.hash(port, bind, enabled, resident, startAtLogin);
 
   /// Strict parse; anything invalid falls back to the loopback default.
   static McpListenSettings parse(String? raw) {
@@ -138,6 +170,9 @@ class McpListenSettings {
     final mode = McpBindMode.parse(decoded['bind']);
     final address = decoded['address'];
     final normalized = address is String ? normalizeMcpAddress(address) : null;
+    // Absent means on: files written before the setting existed belong to
+    // installs that already kept MCP running behind the tray icon.
+    final resident = decoded['resident'] != false;
     return McpListenSettings(
       port: port is int && port >= 1024 && port <= 65535
           ? port
@@ -152,6 +187,8 @@ class McpListenSettings {
               : McpBind.custom(normalized),
       },
       enabled: decoded['enabled'] == true,
+      resident: resident,
+      startAtLogin: resident && decoded['startAtLogin'] == true,
     );
   }
 
@@ -161,6 +198,8 @@ class McpListenSettings {
     'bind': bind.mode.code,
     'address': ?bind.address,
     if (enabled) 'enabled': true,
+    if (!resident) 'resident': false,
+    if (startAtLogin) 'startAtLogin': true,
   });
 }
 

@@ -21,6 +21,11 @@ enum class WindowKind {
 
 WindowKind WindowKindFromArguments(const std::vector<std::string> &arguments);
 
+// True for a main window started with --background (start with the system):
+// it stays hidden until Dart shows it or puts an icon in the notification
+// area.
+bool StartsInBackground(const std::vector<std::string> &arguments);
+
 // Gives remote-desktop and session windows their own taskbar icon and group
 // (a window-level AppUserModelID). The main window is left untouched.
 class TaskbarIdentity {

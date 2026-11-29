@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import '../domain/models.dart';
+import '../platform/login_item.dart';
 import 'mcp_access_policy.dart';
 import 'mcp_access_policy_store.dart';
 import 'mcp_call_summary.dart';
@@ -104,9 +105,11 @@ class McpService extends ChangeNotifier {
     McpAccessPolicyStore? policyStore,
     McpTokenStore? tokenStore,
     McpListenSettingsStore? listenStore,
+    LoginItem? loginItem,
   }) : _store = policyStore ?? createMcpAccessPolicyStore(),
        _tokens = tokenStore ?? createMcpTokenStore(),
-       _listen = listenStore ?? createMcpListenSettingsStore();
+       _listen = listenStore ?? createMcpListenSettingsStore(),
+       _loginItem = loginItem ?? createLoginItem();
 
   static final instance = McpService();
 
@@ -118,6 +121,7 @@ class McpService extends ChangeNotifier {
   final McpAccessPolicyStore _store;
   final McpTokenStore _tokens;
   final McpListenSettingsStore _listen;
+  final LoginItem _loginItem;
   McpWorkspace? _workspace;
 
   /// Start MCP by itself when a workspace is unlocked and the user left it
@@ -158,9 +162,15 @@ class McpService extends ChangeNotifier {
   final _pending = <McpAccessPolicy>[]; // intents not yet persisted
   McpAccessPolicy? _floor; // restrictions whose save failed
   McpAccessPolicy? _enforced; // meet(committed, pending..., floor)
-  // The bearer token of [_policyScope], loaded with its policy.
+  // The device's bearer token as shown for [_policyScope]: (re)read with
+  // each scope's policy, null while locked or loading.
   String? _savedToken;
   bool _tokenSaved = false;
+  // The device's token as this process last read or saved it. Kept across
+  // workspace changes: a store that cannot be read later must not change the
+  // token in the middle of a run.
+  String? _deviceToken;
+  bool _deviceTokenSaved = false;
   Future<void> _storeChain = Future.value();
 
   bool get supported => mcpListenerSupported;
@@ -259,24 +269,101 @@ class McpService extends ChangeNotifier {
     }
   }
 
-  /// Port, bind address and whether MCP is enabled, as saved on this device.
-  Future<McpListenSettings> savedListenSettings() async {
+  // ---------------------------------------------------------------------
+  // Device settings (mcp-listen-v1.json): port, bind address, enabled,
+  // resident mode, start at login. This service is their only owner; the
+  // settings page and the background host read them here.
+
+  McpListenSettings _settings = const McpListenSettings();
+  bool _settingsLoaded = false;
+  Future<void>? _settingsLoad;
+  Future<void> _settingsChain = Future.value();
+
+  /// The device settings as last read or saved. The defaults until
+  /// [loadSettings] completes; reading this starts the load.
+  McpListenSettings get listenSettings {
+    if (_settingsLoad == null && !_disposed) unawaited(loadSettings());
+    return _settings;
+  }
+
+  /// False until the saved settings were read once.
+  bool get settingsLoaded {
+    if (_settingsLoad == null && !_disposed) unawaited(loadSettings());
+    return _settingsLoaded;
+  }
+
+  /// The user turned MCP on and has not turned it off ([enable] without a
+  /// later [disable]): the saved intent, whether or not a listener runs
+  /// right now.
+  bool get enabled => listenSettings.enabled;
+
+  /// Resident mode: while MCP is on, closing the main window keeps Atermius
+  /// running behind its notification-area icon.
+  bool get resident => listenSettings.resident;
+
+  /// Atermius starts in the background when the user signs in.
+  bool get startAtLogin => listenSettings.startAtLogin;
+
+  /// Resident mode does something in this window: a background host that
+  /// can hide it to the notification area is installed (the main window on
+  /// Windows and Linux). Set by `McpBackgroundHost.install`.
+  bool residentSupported = false;
+
+  /// Whether [setStartAtLogin] can work here (Windows and Linux main
+  /// windows).
+  bool get startAtLoginSupported => residentSupported && _loginItem.supported;
+
+  /// Reads the saved settings once. Never throws; later calls return the
+  /// same future.
+  Future<void> loadSettings() =>
+      _settingsLoad ??= savedListenSettings().then<void>((_) {});
+
+  /// The device settings, read again from this device (another window may
+  /// have changed them). Never throws: unreadable settings leave what this
+  /// run already has.
+  Future<McpListenSettings> savedListenSettings() =>
+      _settingsTask(_readSettings);
+
+  /// Settings reads and writes take turns, so a read never undoes a change
+  /// that is still being saved.
+  Future<T> _settingsTask<T>(Future<T> Function() task) {
+    final next = _settingsChain.then((_) => task());
+    _settingsChain = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<McpListenSettings> _readSettings() async {
+    var next = _settings;
     try {
-      return McpListenSettings.parse(
+      next = McpListenSettings.parse(
         await _listen.read().timeout(const Duration(seconds: 2)),
       );
     } catch (_) {
-      return const McpListenSettings();
+      // Keep what this run has.
     }
+    final changed = next != _settings || !_settingsLoaded;
+    _settings = next;
+    _settingsLoaded = true;
+    if (changed && !_disposed) notifyListeners();
+    return next;
   }
 
-  Future<void> _saveListenSettings(McpListenSettings settings) async {
+  /// Applies [change] to the saved settings and saves the result. A failed
+  /// save is not reported: the choice still applies to this run, and MCP
+  /// itself is unaffected.
+  Future<void> _updateSettings(
+    McpListenSettings Function(McpListenSettings saved) change,
+  ) => _settingsTask(() async {
+    final next = change(await _readSettings());
+    if (next == _settings) return;
+    _settings = next;
+    if (!_disposed) notifyListeners();
     try {
-      await _listen.write(settings.encode());
+      await _listen.write(next.encode());
     } catch (_) {
-      // A device preference: MCP itself is unaffected.
+      // A device preference.
     }
-  }
+  });
 
   /// Starts MCP and keeps it enabled on this device: from now on it starts
   /// by itself whenever this or another workspace is unlocked and whenever
@@ -286,45 +373,142 @@ class McpService extends ChangeNotifier {
     McpBind bind = const McpBind.loopback(),
   }) async {
     await start(port: port, bind: bind);
-    await _saveListenSettings(
-      McpListenSettings(port: port, bind: bind, enabled: true),
+    await _updateSettings(
+      (saved) => saved.copyWith(port: port, bind: bind, enabled: true),
     );
   }
 
   /// Stops MCP and turns it off on this device until the next [enable].
   Future<void> disable() async {
+    _autoStartFailed = false;
     await stop();
-    final saved = await savedListenSettings();
-    if (saved.enabled) {
-      await _saveListenSettings(saved.copyWith(enabled: false));
+    await _updateSettings((saved) => saved.copyWith(enabled: false));
+  }
+
+  /// Listens on a new port and bind address. While MCP runs, the listener
+  /// restarts there with the same token and the same access settings; when
+  /// that fails, the error is thrown after MCP went back to the address it
+  /// had (if it cannot, MCP is left stopped). The new address is saved once
+  /// it is in use. While MCP is off this only saves the choice.
+  Future<void> reconfigure({required int port, required McpBind bind}) async {
+    if (_disposed) throw StateError('MCP service disposed.');
+    if (_starting) throw StateError('MCP is starting.');
+    final listener = _listener;
+    if (listener == null) {
+      await _updateSettings((saved) => saved.copyWith(port: port, bind: bind));
+      return;
+    }
+    final previousPort = listener.endpoint.port;
+    final previousBind = _bind;
+    if (previousPort == port && previousBind == bind) return;
+    // The calls made so far stay listed: this is the same service moving.
+    final calls = List.of(_audit);
+    await stop();
+    _audit.addAll(calls);
+    try {
+      await start(port: port, bind: bind);
+      if (!running) throw StateError('MCP did not start.');
+    } catch (_) {
+      if (!running && !_starting && !_disposed) {
+        try {
+          await start(port: previousPort, bind: previousBind);
+        } catch (_) {
+          // Left stopped; the caller reports the first error.
+        }
+      }
+      rethrow;
+    }
+    await _updateSettings((saved) => saved.copyWith(port: port, bind: bind));
+  }
+
+  /// Turns resident mode on or off. Turning it off also turns
+  /// [startAtLogin] off, since starting hidden needs it. False, with nothing
+  /// changed, when Atermius could not be removed from the programs that
+  /// start with the system.
+  Future<bool> setResident(bool value) async {
+    await loadSettings();
+    if (!value && _settings.startAtLogin && !await setStartAtLogin(false)) {
+      return false;
+    }
+    await _updateSettings(
+      (saved) => value
+          ? saved.copyWith(resident: true)
+          : saved.copyWith(resident: false, startAtLogin: false),
+    );
+    return true;
+  }
+
+  /// Registers Atermius to start in the background when the user signs in,
+  /// or removes that. False, with the setting unchanged, when the system
+  /// refused or resident mode is off.
+  Future<bool> setStartAtLogin(bool value) async {
+    await loadSettings();
+    if (value && (!_settings.resident || !startAtLoginSupported)) return false;
+    var done = false;
+    try {
+      done = value ? await _loginItem.enable() : await _loginItem.disable();
+    } catch (_) {
+      // Reported as a refusal.
+    }
+    if (!done) return false;
+    await _updateSettings((saved) => saved.copyWith(startAtLogin: value));
+    return true;
+  }
+
+  /// Registers this executable again when [startAtLogin] is on. The main
+  /// window calls it at every start: a new release is installed at a new
+  /// path, which the registration made by the old one does not name.
+  Future<void> refreshStartAtLogin() async {
+    await loadSettings();
+    if (_disposed || !_settings.startAtLogin || !startAtLoginSupported) return;
+    try {
+      await _loginItem.enable();
+    } catch (_) {
+      // Tried again at the next start.
     }
   }
 
-  /// The saved token of [scope], creating and saving one the first time.
-  /// When the store cannot be read, this run uses a token of its own and
-  /// leaves whatever is stored untouched.
+  // ---------------------------------------------------------------------
+  // Bearer token.
+
+  /// The device's saved token, creating and saving one the first time.
+  /// [scope] only tells the store which workspace an earlier version may
+  /// have saved a token for. When the store cannot be read, this run keeps
+  /// the token it already has (or uses one of its own) and leaves whatever
+  /// is stored untouched.
   Future<(String?, bool)> _loadToken(String scope) async {
     if (!supported) return (null, false);
+    (String?, bool) use(String token, bool saved) {
+      _deviceToken = token;
+      _deviceTokenSaved = saved;
+      return (token, saved);
+    }
+
     String? stored;
     try {
       // A keyring waiting for its password must not hold up the policy.
       stored = await _tokens.read(scope).timeout(_tokenStoreTimeout);
     } catch (_) {
-      return (newMcpToken(), false);
+      final known = _deviceToken;
+      return known == null
+          ? use(newMcpToken(), false)
+          : use(known, _deviceTokenSaved);
     }
-    if (mcpTokenValid(stored)) return (stored, true);
-    final created = newMcpToken();
+    if (mcpTokenValid(stored)) return use(stored!, true);
+    final created = _deviceToken ?? newMcpToken();
     try {
-      await _tokens.write(scope, created).timeout(_tokenStoreTimeout);
-      return (created, true);
+      // Another window may have saved one in the meantime: that one counts.
+      final saved = await _tokens.create(created).timeout(_tokenStoreTimeout);
+      return use(mcpTokenValid(saved) ? saved : created, true);
     } catch (_) {
-      return (created, false);
+      return use(created, false);
     }
   }
 
-  /// The bearer token AI clients use for the current workspace, shown in
-  /// settings. It stays the same across stops, restarts and app launches and
-  /// changes only through [resetToken]. Null while locked or loading.
+  /// The bearer token AI clients use, shown in settings: one token for the
+  /// whole device, the same in every workspace. It stays the same across
+  /// stops, restarts, app launches and workspace switches and changes only
+  /// through [resetToken]. Null while locked or loading.
   String? get token {
     _syncScope();
     return _policyScope != null && _policyScope == _liveScope
@@ -332,13 +516,15 @@ class McpService extends ChangeNotifier {
         : null;
   }
 
-  /// False when [token] could not be saved on this device (no usable secure
-  /// storage): it then lasts only until the app closes.
+  /// False when [token] could not be saved on this device (the data
+  /// directory cannot be written): it then lasts only until the app closes.
   bool get tokenSaved => token != null && _tokenSaved;
 
-  /// Replaces the current workspace's token. The old token stops working at
-  /// once, also on a running listener, which keeps its port. Throws (and
-  /// keeps the old token) when the new one cannot be saved.
+  /// Replaces the device's token, for every workspace. The old token stops
+  /// working at once, also on a running listener, which keeps its port.
+  /// Throws (and keeps the old token) when the new one cannot be saved.
+  /// Other Atermius windows that are open pick the new token up the next
+  /// time their workspace is unlocked.
   Future<void> resetToken() async {
     if (_disposed) throw StateError('MCP service disposed.');
     if (_starting) throw StateError('MCP is starting.');
@@ -351,15 +537,17 @@ class McpService extends ChangeNotifier {
     final next = newMcpToken();
     var saved = true;
     try {
-      await _enqueue(
-        () => _tokens.write(scope, next).timeout(_tokenStoreTimeout),
-      );
+      await _enqueue(() => _tokens.write(next).timeout(_tokenStoreTimeout));
     } catch (_) {
       // The saved token would come back at the next launch.
       if (_tokenSaved) rethrow;
       saved = false;
     }
-    if (_disposed || epoch != _policyEpoch) return;
+    if (_disposed) return;
+    // Device-wide: also what the next workspace is shown.
+    _deviceToken = next;
+    _deviceTokenSaved = saved;
+    if (epoch != _policyEpoch) return;
     _savedToken = next;
     _tokenSaved = saved;
     final listener = _listener;
@@ -884,7 +1072,7 @@ class McpService extends ChangeNotifier {
     await start(port: last.port, bind: last.bind);
   }
 
-  /// Stops listening. The workspace's token stays saved and is used again by
+  /// Stops listening. The device's token stays saved and is used again by
   /// the next [start].
   Future<void> stop() async {
     ++_generation;

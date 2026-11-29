@@ -18,6 +18,7 @@ namespace {
 constexpr char kDesktopWindowArgument[] = "--desktop-window-port=";
 constexpr char kTerminalWindowArgument[] = "--terminal-window-port=";
 constexpr char kFilesWindowArgument[] = "--files-window";
+constexpr char kBackgroundArgument[] = "--background";
 
 bool StartsWith(const std::string &value, const char *prefix) {
   return value.rfind(prefix, 0) == 0;
@@ -112,6 +113,18 @@ WindowKind WindowKindFromArguments(const std::vector<std::string> &arguments) {
     }
   }
   return session ? WindowKind::kSession : WindowKind::kMain;
+}
+
+bool StartsInBackground(const std::vector<std::string> &arguments) {
+  if (WindowKindFromArguments(arguments) != WindowKind::kMain) {
+    return false;
+  }
+  for (const auto &argument : arguments) {
+    if (argument == kBackgroundArgument) {
+      return true;
+    }
+  }
+  return false;
 }
 
 TaskbarIdentity::TaskbarIdentity(WindowKind kind) : kind_(kind) {}

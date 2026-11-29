@@ -528,7 +528,7 @@ class McpActivityPanel extends StatelessWidget {
                             foregroundColor: palette.red,
                             visualDensity: VisualDensity.compact,
                           ),
-                          onPressed: () => unawaited(service.stop()),
+                          onPressed: () => unawaited(service.disable()),
                           child: Text(l10n.mcpActivityStop),
                         ),
                       ],

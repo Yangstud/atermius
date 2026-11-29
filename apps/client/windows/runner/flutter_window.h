@@ -21,8 +21,11 @@ class FlutterWindow : public Win32Window {
 public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
   // |kind| selects the taskbar identity (icon and group) of the window.
+  // |start_hidden| leaves the window hidden after the first frame (a start
+  // with the system); Dart then shows it or a notification-area icon.
   explicit FlutterWindow(const flutter::DartProject &project,
-                         WindowKind kind = WindowKind::kMain);
+                         WindowKind kind = WindowKind::kMain,
+                         bool start_hidden = false);
   virtual ~FlutterWindow();
 
 protected:
@@ -50,6 +53,7 @@ private:
   TaskbarIdentity taskbar_identity_;
 
   bool close_guard_enabled_ = false;
+  const bool start_hidden_;
 
   // The project to run.
   flutter::DartProject project_;

@@ -13699,9 +13699,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get availableTools => 'Available tools';
 
   @override
-  String get enableMcp => 'Enable MCP';
-
-  @override
   String get externalAiAccess => 'External AI access';
 
   @override
@@ -17664,9 +17661,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Running in the background, but its notification can\'t be shown.';
 
   @override
-  String get mcpStop => 'Stop MCP';
-
-  @override
   String get mcpAccessToken => 'Access token (Bearer)';
 
   @override
@@ -17714,6 +17708,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mcpTrayNoticeBody =>
       'External AI can keep using MCP. Click the Atermius icon here to open the window again; right-click it to quit.';
+
+  @override
+  String get mcpResident => 'Run in background';
+
+  @override
+  String get mcpStartAtLogin => 'Start at login';
+
+  @override
+  String get mcpStartAtLoginFailed =>
+      'Couldn\'t change how Atermius starts with the system.';
+
+  @override
+  String get mcpNotRunning => 'Not running';
 
   @override
   String get desktopKeyboardShow => 'Open keyboard and special keys';

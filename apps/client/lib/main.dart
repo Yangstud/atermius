@@ -22,9 +22,10 @@ import 'package:xterm/xterm.dart' show TerminalClipboard;
 import 'app_controller.dart';
 import 'app_update/app_update_controller.dart';
 import 'app_update/app_update_platform.dart';
-import 'mcp/mcp_bind.dart' show mcpDefaultPort;
 import 'mcp/mcp_listener_lifecycle.dart';
 import 'mcp/mcp_service.dart';
+import 'platform/login_item.dart' show backgroundStartArgument;
+import 'platform/resident_beacon.dart';
 import 'platform/mcp_background_host.dart';
 import 'platform/mcp_foreground.dart';
 import 'desktop/window/desktop_window.dart';
@@ -122,6 +123,10 @@ Future<void> main(List<String> arguments) async {
   McpNativeBridge.install(McpService.instance);
   // Bounded browser-drop policy + central drop cleanup before any root runs.
   initializeFileDrop();
+  // Resident mode: Atermius may already run hidden behind its
+  // notification-area icon. An ordinary start then brings that window back
+  // and ends here, before anything of this one is shown.
+  if (arguments.isEmpty) await handOverToHiddenInstance();
   // Web only: gives terminals (also a visitor's) a real fixed-width font.
   unawaited(loadWebMonospaceFont());
   if (kIsWeb) {
@@ -164,6 +169,11 @@ Future<void> main(List<String> arguments) async {
     }
   } catch (_) {
     await ApplicationWindows.instance.start(terminalChild: true);
+    // A runner asked to start hidden shows nothing by itself; this page
+    // must be seen.
+    if (arguments.contains(backgroundStartArgument)) {
+      unawaited(McpBackgroundHost.showMainWindow());
+    }
     await AppLanguageController.instance.load(createAppLanguageStore());
     // Device-local, non-secret UI theme (dark default), shared by every window.
     await AppThemeController.instance.load(createAppThemeStore());
@@ -204,16 +214,21 @@ Future<void> main(List<String> arguments) async {
     desktopChild: desktopLaunch != null,
   );
   // The main window owns MCP on this device: MCP the user left enabled starts
-  // again by itself once a workspace is unlocked, and on Windows it keeps
-  // running in the background after the window is closed. File and detached
-  // windows are separate processes and never compete for the port.
-  if (terminalLaunch == null && desktopLaunch == null && filesLaunch == null) {
+  // again by itself once a workspace is unlocked, and in resident mode
+  // (Windows, Linux) it keeps running behind a notification-area icon after
+  // the window is closed. File and detached windows are separate processes
+  // and never compete for the port.
+  McpBackgroundHost? mcpBackground;
+  final mainWindow =
+      terminalLaunch == null && desktopLaunch == null && filesLaunch == null;
+  if (mainWindow) {
     McpService.instance.autoStart = true;
-    McpBackgroundHost.install(
+    mcpBackground = McpBackgroundHost.install(
       McpService.instance,
       texts: () => McpBackgroundTexts(
         tooltip: currentL10n.mcpTrayTooltip(
-          McpService.instance.endpoint?.port ?? mcpDefaultPort,
+          McpService.instance.endpoint?.port ??
+              McpService.instance.listenSettings.port,
         ),
         open: currentL10n.mcpTrayOpen,
         quit: currentL10n.mcpTrayQuit,
@@ -221,6 +236,20 @@ Future<void> main(List<String> arguments) async {
         notice: currentL10n.mcpTrayNoticeBody,
       ),
     );
+    // "Start with the system" names this executable; a new release is
+    // installed at a new path, so the registration is renewed at each start.
+    unawaited(McpService.instance.refreshStartAtLogin());
+  }
+  // Started with the system (`--background`): the runner left the main
+  // window hidden and shows nothing by itself. Whatever becomes of the rest
+  // of this start, the window appears if nothing has decided within half a
+  // minute.
+  final startHidden = mainWindow && arguments.contains(backgroundStartArgument);
+  var hiddenStartDecided = false;
+  if (startHidden) {
+    Timer(const Duration(seconds: 30), () {
+      if (!hiddenStartDecided) unawaited(McpBackgroundHost.showMainWindow());
+    });
   }
   // Geometry-only file tracking is ready before any authentication/UI startup.
   await startFileWindowTracking(arguments, filesLaunch);
@@ -363,6 +392,15 @@ Future<void> main(List<String> arguments) async {
       initialize: () => _initializeAtermius(filesLaunch: filesLaunch),
     ),
   );
+  // The hidden window stays behind the notification-area icon while MCP is
+  // on in resident mode, and is shown in every other case. (The texts of
+  // the icon need the display language, loaded above.)
+  if (startHidden) {
+    hiddenStartDecided = true;
+    unawaited(
+      mcpBackground?.startInBackground() ?? McpBackgroundHost.showMainWindow(),
+    );
+  }
 }
 
 Future<Widget> _initializeAtermius({FilesWindowLaunch? filesLaunch}) async {

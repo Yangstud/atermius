@@ -33,10 +33,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Decided once: detached remote-desktop / session windows get their own
   // taskbar icon and group.
   const WindowKind window_kind = WindowKindFromArguments(command_line_arguments);
+  const bool start_hidden = StartsInBackground(command_line_arguments);
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project, window_kind);
+  FlutterWindow window(project, window_kind, start_hidden);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Atermius", origin, size)) {

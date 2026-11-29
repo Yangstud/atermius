@@ -2,6 +2,10 @@
 <full-backup-content>
     <!-- External-AI grants belong only to this device, never to a restore. -->
     <exclude domain="file" path="mcp-access-v1/" />
+    <!-- The MCP token is issued on this device and must not travel to
+         another one; neither must "MCP is on" and where it listens. -->
+    <exclude domain="file" path="mcp-token-v1.json" />
+    <exclude domain="file" path="mcp-listen-v1.json" />
     <!-- RDP "Map local disks" choices are device-local by design. -->
     <exclude domain="file" path="rdp-local-drives-v1" />
     <!-- "A secret was copied" note for clipboard sync; this device only. -->
