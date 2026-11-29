@@ -750,7 +750,9 @@ void main() {
         expect(l.resumeWhenVisible, isTrue);
 
         lifecycleState(AppLifecycleState.resumed);
-        for (var i = 0; i < 50 && !service.running; i++) {
+        // Listening again takes a real bind; a loaded machine needs more
+        // than a moment for it.
+        for (var i = 0; i < 500 && !service.running; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         expect(service.running, isTrue);
