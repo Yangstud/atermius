@@ -18301,4 +18301,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mcpNoticeView => '查看';
+
+  @override
+  String get tabSettingsTitle => '标签页';
+
+  @override
+  String get tabDuplicateSwitchToCopy => '复制标签后切换到副本';
+
+  @override
+  String get tabDuplicateSwitchToCopyOff => '关闭时，复制标签只在标签栏里静默添加副本，不跳转。';
 }

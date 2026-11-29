@@ -546,9 +546,17 @@ void main() {
         final inputCount = fixture.connections.single.inputs.length;
         await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
         expect(fixture.connections.single.inputs.length, inputCount);
+        final tabsBefore = bar().tabs.map((tab) => tab.id).toSet();
         bar().onDuplicate!(fileId);
         await tester.pumpAndSettle();
-        final copyId = bar().selectedId;
+        // The copy is only added to the tab bar; the source stays in front.
+        expect(bar().selectedId, fileId);
+        final copyId = bar().tabs
+            .map((tab) => tab.id)
+            .where((id) => !tabsBefore.contains(id))
+            .single;
+        bar().onSelect(copyId);
+        await tester.pumpAndSettle();
         final copy = tester
             .widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace))
             .controller;
@@ -1099,11 +1107,16 @@ class _TestApp extends AppController {
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
+    bool activate = true,
   }) {
     attempts.add(host.id);
     if (host.id == failedHost)
       return Future.error(StateError('Connection denied'));
-    return super.openTerminalTab(host, onTabOpened: onTabOpened);
+    return super.openTerminalTab(
+      host,
+      onTabOpened: onTabOpened,
+      activate: activate,
+    );
   }
 }
 

@@ -18,7 +18,9 @@ Shell creates an independent PTY. Shell panes can share a layout with SSH,
 Telnet, RDP, VNC and file panes. Input and resizing belong to the selected pane;
 closing one Shell leaves the others running.
 
-Duplicates preserve the selected shell and starting directory. Linux also
+A duplicate opens as a new tab behind the one you are on; turn on
+*Settings › Workspace › Tabs › Switch to a duplicated tab* to bring it to the
+front instead. Duplicates preserve the selected shell and starting directory. Linux also
 reads the current directory from the running shell when available; Windows and
 macOS retain the configured starting directory. A serial Console keeps its port
 (COM port, `/dev/cu.*` device or Android `usb:` adapter id) and baud rate when

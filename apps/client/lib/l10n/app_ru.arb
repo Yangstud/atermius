@@ -5412,5 +5412,8 @@
   "mcpActivityDurationSeconds": "{seconds} с",
   "mcpActivityVia": "через {caller}",
   "mcpNoticeFromAi": "ИИ: {message}",
-  "mcpNoticeView": "Показать"
+  "mcpNoticeView": "Показать",
+  "tabSettingsTitle": "Вкладки",
+  "tabDuplicateSwitchToCopy": "Переходить на дубликат вкладки",
+  "tabDuplicateSwitchToCopyOff": "Если выключено, «Дублировать вкладку» только добавляет копию в панель вкладок."
 }

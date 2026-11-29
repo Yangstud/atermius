@@ -120,6 +120,7 @@ import 'terminal_keyword_highlight_settings.dart';
 import 'terminal_palette_picker.dart';
 import 'session_reconnect_setting.dart';
 import 'terminal_scrollback_setting.dart';
+import 'tab_duplicate_setting.dart';
 import 'terminal_shortcut_editor.dart';
 import 'terminal_keybar.dart';
 import 'workspace_mode_settings.dart';
@@ -1786,15 +1787,19 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     }
   }
 
-  void _addDeviceSession(_LocalTerminalSession session) {
+  /// [select] false only adds the tab to the tab bar (a background
+  /// Duplicate tab); the selected tab or page stays in front.
+  void _addDeviceSession(_LocalTerminalSession session, {bool select = true}) {
     _installLocalRecovery(session);
     session.connected.addListener(_onSessionChanged);
     // The tab bar and status bar name a tab that is still connecting.
     session.progress.addListener(_onConnectProgressChanged);
     setState(() {
       _sessions.add(session);
-      _selectedTabId = session.id;
-      _layout.activate(session.id);
+      if (select) {
+        _selectedTabId = session.id;
+        _layout.activate(session.id);
+      }
     });
     session.recovery?.update(connected: session.connected.value,
       connecting: session.telnetState == 'connecting' || session.desktop?.state == 'connecting');
@@ -1887,6 +1892,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     int baudRate = 115200,
     LocalShellLaunch? shell,
     _LocalTerminalSession? reuseSession,
+    bool select = true,
   }) async {
     final opener = localProfileConsoleOpenerForTesting;
     // Android has the serial Console (USB adapters) but never a shell.
@@ -1951,12 +1957,19 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         baudRate: serialPort == null ? null : baudRate,
         shell: launch,
       );
-      _addDeviceSession(session);
+      _addDeviceSession(session, select: select);
       return session.id;
     } on LocalShellException catch (error) {
       final message = localShellIssueMessage(context.l10n, error.issue);
       _showMessage(message);
-      _reportConsoleFailure(reuseSession, launch, serialPort, baudRate, message);
+      _reportConsoleFailure(
+        reuseSession,
+        launch,
+        serialPort,
+        baudRate,
+        message,
+        select: select,
+      );
     } on LocalConsoleStartException catch (error) {
       if (!mounted || _disposing) return null;
       _showMessage(error.message);
@@ -1966,13 +1979,21 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         serialPort,
         baudRate,
         error.message,
+        select: select,
       );
     } catch (error) {
       final message = error is UnsupportedError
           ? error.message ?? context.l10n.thisConsoleIsntSupportedOnThis
           : context.l10n.couldntStartTheConsole;
       _showMessage(message);
-      _reportConsoleFailure(reuseSession, launch, serialPort, baudRate, message);
+      _reportConsoleFailure(
+        reuseSession,
+        launch,
+        serialPort,
+        baudRate,
+        message,
+        select: select,
+      );
     }
     return null;
   }
@@ -1984,8 +2005,9 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     LocalShellLaunch? launch,
     String? serialPort,
     int baudRate,
-    String message,
-  ) {
+    String message, {
+    bool select = true,
+  }) {
     if (!mounted || _disposing) return;
     final session =
         reuseSession ??
@@ -2003,7 +2025,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       message,
     );
     if (reuseSession == null) {
-      _addDeviceSession(session);
+      _addDeviceSession(session, select: select);
     } else {
       setState(() {});
     }
@@ -2160,12 +2182,16 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
 
   /// Independent copy of a Console session: serial stays serial (same port and
   /// baud), a shell keeps its kind and current/launch working directory.
-  Future<String?> _duplicateConsole(_LocalTerminalSession source) async {
+  Future<String?> _duplicateConsole(
+    _LocalTerminalSession source, {
+    bool select = true,
+  }) async {
     final serialPort = source.consoleSerialPort;
     if (serialPort != null) {
       return _openConsole(
         serialPort: serialPort,
         baudRate: source.consoleBaudRate ?? 115200,
+        select: select,
       );
     }
     var launch = source.consoleShell ?? LocalShellLaunch.systemDefault;
@@ -2179,7 +2205,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       }
     }
     if (!mounted || _disposing || !_sessions.contains(source)) return null;
-    return _openConsole(shell: launch);
+    return _openConsole(shell: launch, select: select);
   }
 
   VoidCallback? _dismissHostSearch;
@@ -2294,6 +2320,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     void Function(_LocalTerminalSession session)? onTabCreated,
     _LocalTerminalSession? reuseSession,
     bool userStarted = true,
+    bool select = true,
   }) async {
     if (reuseSession == null && userStarted && _activeProfile != null &&
         !_busy && shouldContinue?.call() != false) {
@@ -2338,7 +2365,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
           if (mounted && !_disposing) _onSessionChanged();
         },
       );
-      _addDeviceSession(tab);
+      _addDeviceSession(tab, select: select);
       onTabCreated?.call(tab);
       onSessionOpened?.call(tab);
       await tab.telnetReady;
@@ -2501,7 +2528,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         );
       }
       if (reuseSession == null) {
-        _addDeviceSession(tab);
+        _addDeviceSession(tab, select: select);
         onTabCreated?.call(tab);
       } else if (mounted) {
         setState(() {});
@@ -2530,7 +2557,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         ? session.progress.begin()
         : null;
     if (reuseSession == null) {
-      _addDeviceSession(session);
+      _addDeviceSession(session, select: select);
       onTabCreated?.call(session);
     }
     final cancellation = SshConnectCancellation();
@@ -3291,7 +3318,11 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     setState(() => _tabOrder.move(id, beforeId));
   }
 
+  /// Duplicate tab. Unless the user chose to switch to the copy (Settings ›
+  /// Workspace › Tabs), the copy is only added to the tab bar: the selected
+  /// tab, or Home, stays in front.
   Future<void> _duplicateWorkspaceTab(String id) async {
+    final switchToCopy = TabDuplicateController.instance.switchToCopy;
     final file = _files.find(id);
     if (file != null) {
       if (file.controller.isClosed) return;
@@ -3303,15 +3334,15 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         initialPath: file.controller.path,
         reuseExisting: false,
       );
-      _selectTerminalTab(copy.id);
+      if (switchToCopy) _selectTerminalTab(copy.id);
       return;
     }
     final source = _visibleSessions.where((s) => s.id == id).firstOrNull;
     if (source == null || _busy) return;
     if (source.console != null) {
-      await _duplicateConsole(source);
+      await _duplicateConsole(source, select: switchToCopy);
     } else {
-      await _connectLocalHost(source.host);
+      await _connectLocalHost(source.host, select: switchToCopy);
     }
   }
 
@@ -6890,6 +6921,7 @@ _showMessage(
           children: [
             const SettingsCard(child: AppLanguageSettings()),
             ScopedWorkspaceModeSettings(onSwitch: _exit),
+            const SettingsCard(child: TabDuplicateSetting()),
             SettingsCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

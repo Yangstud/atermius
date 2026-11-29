@@ -32,6 +32,7 @@ class _SortApp extends AppController {
     HostRecord host, {
     void Function(String)? onTabOpened,
     bool userStarted = true,
+    bool activate = true,
   }) async {
     noteHostRequested(host);
     throw StateError('fixture connection failed');

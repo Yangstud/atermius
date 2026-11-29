@@ -78,6 +78,7 @@ import 'storage/terminal_palette_store.dart';
 import 'terminal/keyword_highlighter.dart';
 import 'ui/terminal_palette.dart';
 import 'storage/paste_safety_store.dart';
+import 'storage/tab_duplicate_store.dart';
 import 'storage/session_reconnect_store.dart';
 import 'storage/ssh_keepalive_store.dart';
 import 'ssh/ssh_keepalive_policy.dart';
@@ -87,6 +88,7 @@ import 'terminal/session_reconnect_policy.dart';
 import 'terminal/terminal_scrollback.dart';
 import 'terminal/scrollback_spill_store.dart';
 import 'ui/app_language_settings.dart';
+import 'ui/tab_duplicate_setting.dart';
 import 'cloud/cloud_access_api.dart';
 import 'cloud/cloud_access_crypto.dart';
 import 'cloud/pending_cloud_link.dart';
@@ -260,6 +262,8 @@ Future<void> main(List<String> arguments) async {
   await SshKeepaliveController.instance.load(createSshKeepaliveStore());
   // 设备级生产粘贴安全护栏开关；重启后保持运维人员偏好。
   await PasteSafetyController.instance.load(createPasteSafetyStore());
+  // Device-local: whether Duplicate tab also switches to the copy.
+  await TabDuplicateController.instance.load(createTabDuplicateStore());
   await HostSortController.instance.load(createHostSortStore());
   // Scrollback that no longer fits in memory spills to encrypted temporary
   // files. Remove what earlier processes left behind (undecryptable, their

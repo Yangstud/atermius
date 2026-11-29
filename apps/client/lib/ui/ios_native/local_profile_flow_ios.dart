@@ -802,6 +802,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
       children: [
         const SettingsCard(child: AppLanguageSettings()),
         ScopedWorkspaceModeSettings(onSwitch: _exit),
+        const SettingsCard(child: TabDuplicateSetting()),
         IosListSection(
           margin: EdgeInsets.zero,
           children: [

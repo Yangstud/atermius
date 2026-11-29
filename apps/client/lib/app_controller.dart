@@ -20478,7 +20478,9 @@ class AppController extends ChangeNotifier {
     return base64Url.encode(digest.bytes);
   }
 
-  TerminalTabSession _addDeviceTab(HostRecord host) {
+  /// [activate] false adds the tab without selecting it or changing the
+  /// page (a background Duplicate tab).
+  TerminalTabSession _addDeviceTab(HostRecord host, {bool activate = true}) {
     if (workspaceLocked || stage != ClientStage.workspace) {
       throw StateError(currentL10n.unlockTheWorkspaceFirst);
     }
@@ -20488,9 +20490,11 @@ class AppController extends ChangeNotifier {
     final tab = _createTerminalTab(id: _uuid.v4(), host: host);
     _terminalTabs[tab.id] = tab;
     _terminalTabOrder.add(tab.id);
-    _activeTerminalTabId = tab.id;
-    selectedHost = host;
-    page = WorkspacePage.terminal;
+    if (activate) {
+      _activeTerminalTabId = tab.id;
+      selectedHost = host;
+      page = WorkspacePage.terminal;
+    }
     _installTerminalRecovery(tab);
     return tab;
   }
@@ -20556,19 +20560,23 @@ class AppController extends ChangeNotifier {
   }
 
   /// Registers and selects a new SSH tab before any asynchronous work so the
-  /// user sees the attempt immediately and can stop or close it.
+  /// user sees the attempt immediately and can stop or close it. With
+  /// [activate] false the tab is only added to the tab bar.
   TerminalTabSession _openPendingSshTab(
     HostRecord host,
-    void Function(String tabId)? onTabOpened,
-  ) {
-    selectedHost = host;
-    page = WorkspacePage.terminal;
+    void Function(String tabId)? onTabOpened, {
+    bool activate = true,
+  }) {
+    if (activate) {
+      selectedHost = host;
+      page = WorkspacePage.terminal;
+    }
     final tab = _createTerminalTab(id: _uuid.v4(), host: host);
     tab.connectionGeneration++;
     tab.state = 'connecting';
     _terminalTabs[tab.id] = tab;
     _terminalTabOrder.add(tab.id);
-    _activeTerminalTabId = tab.id;
+    if (activate) _activeTerminalTabId = tab.id;
     _installTerminalRecovery(tab);
     tab.connectProgress.begin();
     onTabOpened?.call(tab.id);
@@ -20791,6 +20799,7 @@ class AppController extends ChangeNotifier {
     void Function(String)? onTabOpened,
     TerminalTabSession? reuseTab,
     bool userStarted = true,
+    bool activate = true,
   }) async {
     final client = _requireApi();
     final deviceId = identity?.deviceId;
@@ -20807,7 +20816,7 @@ class AppController extends ChangeNotifier {
             reuseTab.recovery?.available != true)) {
       return;
     }
-    final tab = reuseTab ?? _addDeviceTab(host);
+    final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
     final previousDesktop = reuseTab?.desktop;
     final reviewedVault = activeVault?.id;
     final reviewedAccount = session?.accountId;
@@ -20995,6 +21004,7 @@ class AppController extends ChangeNotifier {
     String? expectedVaultId,
     void Function(String tabId)? onTabOpened,
     TerminalTabSession? reuseTab,
+    bool activate = true,
   }) async {
     final issue = host.validate();
     if (issue != null) throw StateError(issue);
@@ -21015,7 +21025,7 @@ class AppController extends ChangeNotifier {
     if (useRelay && (client == null || deviceId == null || session == null)) {
       throw const TelnetException(TelnetFailure.unsupportedPlatform);
     }
-    final tab = reuseTab ?? _addDeviceTab(host);
+    final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
     final connectionGeneration = ++tab.connectionGeneration;
     tab.resetOutputCoalescer(flushPending: false);
     tab.host = host;
@@ -21213,8 +21223,9 @@ class AppController extends ChangeNotifier {
 
   /// Opens an independent copy of a Console tab: a serial console reopens the
   /// same port/baud (never a shell), and a local shell reuses its shell
-  /// kind and the shell's current (or launch) working directory.
-  Future<String?> duplicateConsoleTab(String id) async {
+  /// kind and the shell's current (or launch) working directory. With
+  /// [activate] false the copy is only added to the tab bar.
+  Future<String?> duplicateConsoleTab(String id, {bool activate = true}) async {
     final source = _terminalTabs[id];
     if (source == null || source.closed || source.console == null) return null;
     final serialPort = source.consoleSerialPort;
@@ -21222,6 +21233,7 @@ class AppController extends ChangeNotifier {
       return _openConsoleTab(
         serialPort: serialPort,
         baudRate: source.consoleBaudRate ?? 115200,
+        activate: activate,
       );
     }
     var launch = source.consoleShell ?? LocalShellLaunch.systemDefault;
@@ -21235,7 +21247,7 @@ class AppController extends ChangeNotifier {
       }
     }
     if (!_isTerminalTabOpen(source)) return null;
-    return _openConsoleTab(shell: launch);
+    return _openConsoleTab(shell: launch, activate: activate);
   }
 
   Future<String?> _openConsoleTab({
@@ -21243,6 +21255,7 @@ class AppController extends ChangeNotifier {
     String? serialPort,
     int baudRate = 115200,
     TerminalTabSession? reuseTab,
+    bool activate = true,
   }) async {
     if (localConsoleOpenerForTesting == null) {
       // Android has the serial Console (USB adapters) but never a shell.
@@ -21264,6 +21277,7 @@ class AppController extends ChangeNotifier {
             : localShellTabTitle(currentL10n, launch!),
         address: 'localhost',
       ),
+      activate: activate,
     );
     tab.consoleSerialPort = serialPort;
     tab.consoleBaudRate = serialPort == null ? null : baudRate;
@@ -21398,11 +21412,20 @@ class AppController extends ChangeNotifier {
   /// and known-host flow. [onTabOpened] receives the new tab id as soon as
   /// the tab exists (before authentication), so a caller can bind follow-up
   /// work (for example a forwarding start) to exactly this tab.
+  ///
+  /// [activate] false adds the new tab to the tab bar without selecting it or
+  /// changing the page (a background Duplicate tab).
   Future<void> openTerminalTab(
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
-  }) => _openTerminalTab(host, onTabOpened: onTabOpened, userStarted: userStarted);
+    bool activate = true,
+  }) => _openTerminalTab(
+    host,
+    onTabOpened: onTabOpened,
+    userStarted: userStarted,
+    activate: activate,
+  );
 
   Future<void> _openTerminalTab(
     HostRecord host, {
@@ -21410,6 +21433,7 @@ class AppController extends ChangeNotifier {
     void Function(String tabId)? onTabOpened,
     TerminalTabSession? reuseTab,
     bool userStarted = true,
+    bool activate = true,
   }) async {
     if (reuseTab == null && userStarted &&
         (expectedVaultId == null || expectedVaultId == activeVault?.id)) {
@@ -21422,6 +21446,7 @@ class AppController extends ChangeNotifier {
         expectedVaultId: expectedVaultId,
         onTabOpened: onTabOpened,
         reuseTab: reuseTab,
+        activate: activate,
       );
     }
     if (host.protocol != HostProtocol.ssh) {
@@ -21430,6 +21455,7 @@ class AppController extends ChangeNotifier {
         onTabOpened: onTabOpened,
         reuseTab: reuseTab,
         userStarted: userStarted,
+        activate: activate,
       );
     }
     final initialKnownHostAccountId = session?.accountId;
@@ -21487,7 +21513,11 @@ class AppController extends ChangeNotifier {
     int? earlyAttempt;
     if (reuseTab == null) {
       if (canOpenEarly()) {
-        earlyTab = _openPendingSshTab(host, onTabOpened);
+        earlyTab = _openPendingSshTab(
+          host,
+          onTabOpened,
+          activate: activate,
+        );
         earlyAttempt = earlyTab.connectProgress.attempt;
       }
     } else if (reuseTab.connectProgress.isVisible) {
@@ -21603,7 +21633,8 @@ class AppController extends ChangeNotifier {
     // Preconditions that only became true while preparing open the tab now.
     final pendingTab = reuseTab != null
         ? null
-        : earlyTab ?? _openPendingSshTab(host, onTabOpened);
+        : earlyTab ??
+              _openPendingSshTab(host, onTabOpened, activate: activate);
     final int? progressAttempt = earlyTab != null || reuseTab != null
         ? earlyAttempt
         : pendingTab!.connectProgress.attempt;

@@ -5412,5 +5412,8 @@
   "mcpActivityDurationSeconds": "{seconds} 秒",
   "mcpActivityVia": "{caller} 経由",
   "mcpNoticeFromAi": "AI：{message}",
-  "mcpNoticeView": "表示"
+  "mcpNoticeView": "表示",
+  "tabSettingsTitle": "タブ",
+  "tabDuplicateSwitchToCopy": "複製したタブに切り替える",
+  "tabDuplicateSwitchToCopyOff": "オフのときは、タブを複製してもタブバーにコピーが追加されるだけで、切り替わりません。"
 }

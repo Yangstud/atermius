@@ -5412,5 +5412,8 @@
   "mcpActivityDurationSeconds": "{seconds} 秒",
   "mcpActivityVia": "来自 {caller}",
   "mcpNoticeFromAi": "AI：{message}",
-  "mcpNoticeView": "查看"
+  "mcpNoticeView": "查看",
+  "tabSettingsTitle": "标签页",
+  "tabDuplicateSwitchToCopy": "复制标签后切换到副本",
+  "tabDuplicateSwitchToCopyOff": "关闭时，复制标签只在标签栏里静默添加副本，不跳转。"
 }

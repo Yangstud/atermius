@@ -80,6 +80,7 @@ import 'terminal_link_dialog.dart';
 import 'session_reconnect_setting.dart';
 import 'ssh_keepalive_setting.dart';
 import 'terminal_scrollback_setting.dart';
+import 'tab_duplicate_setting.dart';
 import 'terminal_shortcut_editor.dart';
 import '../domain/snippet_invocation.dart';
 import '../domain/vault_preference.dart';
@@ -1625,7 +1626,11 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     app.showWorkspacePage(WorkspacePage.terminal);
   }
 
+  /// Duplicate tab. Unless the user chose to switch to the copy (Settings ›
+  /// Workspace › Tabs), the copy is only added to the tab bar: the selected
+  /// tab, or Home, stays in front.
   Future<void> _duplicateWorkspaceTab(String id) async {
+    final switchToCopy = TabDuplicateController.instance.switchToCopy;
     final file = _fileTabs.find(id);
     if (file != null) {
       if (file.controller.isClosed || _currentFilesScope == null) return;
@@ -1637,20 +1642,22 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         initialPath: file.controller.path,
         reuseExisting: false,
       );
-      _selectWorkspaceTab(copy.id);
+      if (switchToCopy) _selectWorkspaceTab(copy.id);
       return;
     }
     final tab = app.terminalTabFor(id);
     if (tab == null || tab.closed) return;
-    setState(() => _selectedFileId = null);
+    if (switchToCopy) setState(() => _selectedFileId = null);
     try {
       if (tab.console != null) {
         // Serial stays serial; a shell keeps its kind and working directory.
-        await app.duplicateConsoleTab(id);
+        await app.duplicateConsoleTab(id, activate: switchToCopy);
       } else if (tab.host != null) {
-        await app.openTerminalTab(tab.host!);
+        await app.openTerminalTab(tab.host!, activate: switchToCopy);
       }
-      if (mounted) app.showWorkspacePage(WorkspacePage.terminal);
+      if (mounted && switchToCopy) {
+        app.showWorkspacePage(WorkspacePage.terminal);
+      }
     } catch (error) {
       if (mounted) _snack(context, app.friendlyError(error), error: true);
     }
@@ -18687,6 +18694,7 @@ class _SettingsPage extends StatelessWidget {
             children: [
               const SettingsCard(child: AppLanguageSettings()),
               const ScopedWorkspaceModeSettings(),
+              const SettingsCard(child: TabDuplicateSetting()),
               if (app.activeVault != null)
                 _VaultSyncedPreferencesPanel(app: app),
               Card(

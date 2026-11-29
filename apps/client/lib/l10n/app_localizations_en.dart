@@ -20414,4 +20414,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpNoticeView => 'View';
+
+  @override
+  String get tabSettingsTitle => 'Tabs';
+
+  @override
+  String get tabDuplicateSwitchToCopy => 'Switch to a duplicated tab';
+
+  @override
+  String get tabDuplicateSwitchToCopyOff =>
+      'When off, Duplicate tab only adds the copy to the tab bar.';
 }

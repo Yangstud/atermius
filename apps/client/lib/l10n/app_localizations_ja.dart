@@ -19243,4 +19243,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get mcpNoticeView => '表示';
+
+  @override
+  String get tabSettingsTitle => 'タブ';
+
+  @override
+  String get tabDuplicateSwitchToCopy => '複製したタブに切り替える';
+
+  @override
+  String get tabDuplicateSwitchToCopyOff =>
+      'オフのときは、タブを複製してもタブバーにコピーが追加されるだけで、切り替わりません。';
 }

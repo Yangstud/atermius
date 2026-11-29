@@ -20499,4 +20499,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mcpNoticeView => 'Показать';
+
+  @override
+  String get tabSettingsTitle => 'Вкладки';
+
+  @override
+  String get tabDuplicateSwitchToCopy => 'Переходить на дубликат вкладки';
+
+  @override
+  String get tabDuplicateSwitchToCopyOff =>
+      'Если выключено, «Дублировать вкладку» только добавляет копию в панель вкладок.';
 }

@@ -32169,6 +32169,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View'**
   String get mcpNoticeView;
+
+  /// Settings › Workspace › Tabs: what Duplicate tab does.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs'**
+  String get tabSettingsTitle;
+
+  /// Settings › Workspace › Tabs: what Duplicate tab does.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to a duplicated tab'**
+  String get tabDuplicateSwitchToCopy;
+
+  /// Settings › Workspace › Tabs: what Duplicate tab does.
+  ///
+  /// In en, this message translates to:
+  /// **'When off, Duplicate tab only adds the copy to the tab bar.'**
+  String get tabDuplicateSwitchToCopyOff;
 }
 
 class _AppLocalizationsDelegate

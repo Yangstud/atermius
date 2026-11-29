@@ -17136,5 +17136,11 @@
   "mcpNoticeFromAi": "AI: {message}",
   "@mcpNoticeFromAi": {"description": "Top bar › AI activity (MCP tool calls an AI client makes).", "placeholders": {"message": {"type": "String"}}},
   "mcpNoticeView": "View",
-  "@mcpNoticeView": {"description": "Top bar › AI activity (MCP tool calls an AI client makes)."}
+  "@mcpNoticeView": {"description": "Top bar › AI activity (MCP tool calls an AI client makes)."},
+  "tabSettingsTitle": "Tabs",
+  "@tabSettingsTitle": {"description": "Settings › Workspace › Tabs: what Duplicate tab does."},
+  "tabDuplicateSwitchToCopy": "Switch to a duplicated tab",
+  "@tabDuplicateSwitchToCopy": {"description": "Settings › Workspace › Tabs: what Duplicate tab does."},
+  "tabDuplicateSwitchToCopyOff": "When off, Duplicate tab only adds the copy to the tab bar.",
+  "@tabDuplicateSwitchToCopyOff": {"description": "Settings › Workspace › Tabs: what Duplicate tab does."}
 }
