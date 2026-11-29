@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
+import 'package:aterm_client/domain/host_operating_system.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/domain/snippet_invocation.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
@@ -403,6 +404,61 @@ void main() {
     expect(connection.inputs, isEmpty);
     await fixture.dispose();
   });
+
+  test(
+    'a Snippet runs on a tab whose Host had its detected system saved after the connect',
+    () async {
+      Future<List<String>> run({required bool follow}) async {
+        final fixture = await _Fixture.create();
+        final connection = _RecordingConnection();
+        const connected = HostRecord(
+          id: 'connected-a',
+          name: 'Connected A',
+          address: 'a.example.test',
+          username: 'ops',
+        );
+        fixture.app
+          ..terminalConnection = connection
+          ..connectedHost = connected
+          ..hosts.add(connected);
+        // What the system probe does right after a first connect.
+        final saved = connected.copyWithDetectedOperatingSystem(
+          HostOperatingSystem(
+            family: HostOperatingSystemFamily.linux,
+            displayName: 'Debian GNU/Linux 13',
+            detectedAt: DateTime.utc(2026, 11, 29),
+          ),
+        );
+        fixture.app.hosts[0] = saved;
+        if (follow) fixture.app.followHostObservationSave(connected, saved);
+        const snippet = SnippetRecord(
+          id: 'legacy-script',
+          title: 'Legacy script',
+          body: 'echo approved',
+        );
+        fixture.app.snippets.add(snippet);
+        try {
+          final prepared = fixture.app.prepareSnippetExecution(snippet);
+          final preview = fixture.app.previewSnippetExecution(snippet);
+          await fixture.app.executeSnippet(
+            snippet,
+            prepared: prepared,
+            confirmedPreview: preview,
+          );
+        } on StateError {
+          // Reported as a changed Host.
+        }
+        final inputs = [...connection.inputs];
+        await fixture.dispose();
+        return inputs;
+      }
+
+      // The tab follows the probe's save, so the Snippet is sent.
+      expect(await run(follow: true), ['echo approved\n']);
+      // A tab that does not match its saved Host is still refused.
+      expect(await run(follow: false), isEmpty);
+    },
+  );
 
   test('full Host snapshot change after preview rejects the command', () async {
     final fixture = await _Fixture.create();

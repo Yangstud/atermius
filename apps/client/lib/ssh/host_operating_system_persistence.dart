@@ -119,13 +119,17 @@ class HostOperatingSystemPersistence {
       );
       if (controller.activeVault?.id != vaultId ||
           controller.session?.accountId != accountId ||
-          controller.identity?.deviceId != deviceId ||
-          !isCurrentConnection()) {
+          controller.identity?.deviceId != deviceId) {
         return null;
       }
-      return controller.hosts
+      final saved = controller.hosts
           .where((h) => h.id == connectedHost.id)
           .firstOrNull;
+      // The write happened whether or not this connection is still there:
+      // open tabs that held the record from before it keep matching the
+      // saved Host.
+      if (saved != null) controller.followHostObservationSave(current, saved);
+      return isCurrentConnection() ? saved : null;
     } on Object {
       return null;
     }

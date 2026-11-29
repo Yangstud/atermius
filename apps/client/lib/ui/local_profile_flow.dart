@@ -3335,6 +3335,12 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     setState(() => _tabOrder.move(id, beforeId));
   }
 
+  /// A new connection started from an open tab (Duplicate tab, a split into
+  /// a new session) uses the Host as it is saved now, like Retry and
+  /// Reconnect do; the tab itself keeps the record it connected with.
+  HostRecord _savedLocalHost(HostRecord host) =>
+      _hosts.where((candidate) => candidate.id == host.id).firstOrNull ?? host;
+
   /// Duplicate tab. Unless the user chose to switch to the copy (Settings ›
   /// Workspace › Tabs), the copy is only added to the tab bar: the selected
   /// tab, or Home, stays in front.
@@ -3359,7 +3365,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     if (source.console != null) {
       await _duplicateConsole(source, select: switchToCopy);
     } else {
-      await _connectLocalHost(source.host, select: switchToCopy);
+      await _connectLocalHost(_savedLocalHost(source.host), select: switchToCopy);
     }
   }
 
@@ -3416,7 +3422,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       // The new tab exists before its connection settles: split now so the
       // pane shows the real progress (stop/retry/close stay in that pane).
       final opening = _connectLocalHost(
-        source.host,
+        _savedLocalHost(source.host),
         onTabCreated: (session) => created = session,
       );
       if (created == null) {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
+import 'package:aterm_client/domain/host_operating_system.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/ssh/port_forward_runtime.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
@@ -276,6 +277,30 @@ void main() {
         await settle();
         expect(app.page, WorkspacePage.terminal);
         expect(shown(), same(betaCopy.terminal));
+
+        // The Host was saved again since Beta connected, as the system
+        // probe does right after a first connect. Beta's tab still holds the
+        // record it connected with; its copy opens anyway, as the Host saved
+        // now, and nothing reports a changed route.
+        final probed = betaHost.copyWithDetectedOperatingSystem(
+          HostOperatingSystem(
+            family: HostOperatingSystemFamily.linux,
+            displayName: 'Debian GNU/Linux 13',
+            detectedAt: DateTime.utc(2026, 11, 29),
+          ),
+        );
+        app.hosts[app.hosts.indexWhere((host) => host.id == 'host-beta')] =
+            probed;
+        expect(beta.host, same(betaHost));
+        final connectsBefore = opened.length;
+        await duplicate(beta.id);
+        expect(opened, hasLength(connectsBefore + 1));
+        expect(opened.last, 'host-beta');
+        expect(app.terminalTabs.last.state, 'connected');
+        expect(app.terminalTabs.last.errorMessage, isNull);
+        expect(app.terminalTabs.last.host, same(probed));
+        expect(find.textContaining('Jump Host route'), findsNothing);
+        expect(find.textContaining('Bad state'), findsNothing);
 
         // With "Switch to a duplicated tab" on, the copy comes to the front.
         TabDuplicateController.debugInstance = TabDuplicateController(

@@ -7,6 +7,7 @@ import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/terminal/session_log.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
+import 'package:aterm_client/domain/host_operating_system.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/domain/workspace_layout.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
@@ -117,6 +118,250 @@ void main() {
       expect(app.activeTerminalTab!.state, isNot('connected'));
     } finally {
       await app.closeWorkspace();
+      await fixture.database.close();
+    }
+  });
+
+  test('a tab duplicates after its Host was saved again since it connected', () async {
+    final seen = <HostRecord>[];
+    final fixture = await _Fixture.create(
+      connector:
+          ({required host, required credential, required verifyHostKey}) async {
+            seen.add(host);
+            return _RecordingConnection();
+          },
+    );
+    final app = fixture.app;
+    try {
+      final host = _host('host-a', 'Alpha');
+      app.activeVault = const VaultDescriptor(
+        id: 'vault-duplicate',
+        role: 'owner',
+        activeKeyEpoch: 'epoch',
+        membershipVersion: 'membership',
+      );
+      app.hosts.add(host);
+      await app.openTerminalTab(host);
+      final first = app.activeTerminalTab!;
+      expect(first.state, 'connected');
+      // What the system probe does right after the first connect: it saves
+      // the observed system on the Host. The open tab keeps the record it
+      // connected with.
+      final saved = host.copyWithDetectedOperatingSystem(
+        HostOperatingSystem(
+          family: HostOperatingSystemFamily.linux,
+          displayName: 'Debian GNU/Linux 13',
+          detectedAt: DateTime.utc(2026, 11, 29),
+        ),
+      );
+      app.hosts[0] = saved;
+      expect(first.host!.detectedOperatingSystem, isNull);
+
+      // Duplicate tab and "split into a new session" hand over the tab's
+      // record. Nothing changed while preparing, so the copy connects, and
+      // it connects as the Host saved now.
+      await app.openTerminalTab(first.host!, activate: false);
+      expect(seen, hasLength(2));
+      final copy = app.terminalTabs.where((tab) => tab != first).single;
+      expect(copy.errorMessage, isNull);
+      expect(copy.state, 'connected');
+      expect(copy.host!.detectedOperatingSystem?.displayName,
+          'Debian GNU/Linux 13');
+      expect(first.state, 'connected');
+    } finally {
+      await app.closeWorkspace();
+      await fixture.database.close();
+    }
+  });
+
+  test('a Host edited while its tab was open duplicates to the saved address', () async {
+    final seen = <HostRecord>[];
+    final fixture = await _Fixture.create(
+      connector:
+          ({required host, required credential, required verifyHostKey}) async {
+            seen.add(host);
+            return _RecordingConnection();
+          },
+    );
+    final app = fixture.app;
+    try {
+      final host = _host('host-a', 'Alpha');
+      app.activeVault = const VaultDescriptor(
+        id: 'vault-duplicate-edit',
+        role: 'owner',
+        activeKeyEpoch: 'epoch',
+        membershipVersion: 'membership',
+      );
+      app.hosts.add(host);
+      await app.openTerminalTab(host);
+      final first = app.activeTerminalTab!;
+      app.hosts[0] = host.copyWith(address: 'moved.example.test');
+
+      await app.openTerminalTab(first.host!, activate: false);
+      expect(seen.map((host) => host.address), [
+        'host-a.example.test',
+        'moved.example.test',
+      ]);
+      // The first tab keeps describing the connection it actually holds.
+      expect(first.host!.address, 'host-a.example.test');
+    } finally {
+      await app.closeWorkspace();
+      await fixture.database.close();
+    }
+  });
+
+  test('a Host that is no longer saved still duplicates from its tab', () async {
+    var calls = 0;
+    final fixture = await _Fixture.create(
+      connector:
+          ({required host, required credential, required verifyHostKey}) async {
+            calls++;
+            return _RecordingConnection();
+          },
+    );
+    final app = fixture.app;
+    try {
+      final host = _host('host-a', 'Alpha');
+      app.activeVault = const VaultDescriptor(
+        id: 'vault-duplicate-removed',
+        role: 'owner',
+        activeKeyEpoch: 'epoch',
+        membershipVersion: 'membership',
+      );
+      app.hosts.add(host);
+      await app.openTerminalTab(host);
+      final first = app.activeTerminalTab!;
+      app.hosts.clear();
+
+      await app.openTerminalTab(first.host!, activate: false);
+      expect(calls, 2);
+      expect(app.terminalTabs.every((tab) => tab.state == 'connected'), isTrue);
+    } finally {
+      await app.closeWorkspace();
+      await fixture.database.close();
+    }
+  });
+
+  test('a system probe save is followed by the tabs that held the Host before it', () async {
+    final fixture = await _Fixture.create(
+      connector:
+          ({required host, required credential, required verifyHostKey}) async =>
+              _RecordingConnection(),
+    );
+    final app = fixture.app;
+    try {
+      final hostA = _host('host-a', 'Alpha');
+      final hostB = _host('host-b', 'Beta');
+      app.activeVault = const VaultDescriptor(
+        id: 'vault-probe-save',
+        role: 'owner',
+        activeKeyEpoch: 'epoch',
+        membershipVersion: 'membership',
+      );
+      app.hosts.addAll([hostA, hostB]);
+      await app.openTerminalTab(hostA);
+      final first = app.activeTerminalTab!;
+      await app.openTerminalTab(hostA);
+      final second = app.activeTerminalTab!;
+      await app.openTerminalTab(hostB);
+      final other = app.activeTerminalTab!;
+      expect(first.connectionHostSnapshots['host-a'], isNotNull);
+      final otherSnapshot = other.connectionHostSnapshots['host-b'];
+
+      final saved = hostA.copyWithDetectedOperatingSystem(
+        HostOperatingSystem(
+          family: HostOperatingSystemFamily.linux,
+          displayName: 'Debian GNU/Linux 13',
+          detectedAt: DateTime.utc(2026, 11, 29),
+        ),
+      );
+      app.hosts[0] = saved;
+      var notified = 0;
+      void count() => notified++;
+      app.addListener(count);
+      app.followHostObservationSave(hostA, saved);
+      app.removeListener(count);
+
+      // Both tabs of the Host match the saved record again, in the record
+      // they show and in the snapshot their connection is checked against.
+      for (final tab in [first, second]) {
+        expect(tab.host, same(saved));
+        expect(
+          (jsonDecode(tab.connectionHostSnapshots['host-a']!) as Map)['_manifest'],
+          saved.manifest,
+        );
+        expect(tab.state, 'connected');
+      }
+      expect(notified, 1);
+      expect(other.host, same(hostB));
+      expect(other.connectionHostSnapshots['host-b'], otherSnapshot);
+      // A snippet prepared on the tab is checked against the saved Host.
+      expect(
+        jsonEncode(first.host!.toJson()),
+        jsonEncode(app.hosts[0].toJson()),
+      );
+    } finally {
+      await app.closeWorkspace();
+      await fixture.database.close();
+    }
+  });
+
+  test('a tab whose Host was edited since it connected does not follow a probe save', () async {
+    final fixture = await _Fixture.create(
+      connector:
+          ({required host, required credential, required verifyHostKey}) async =>
+              _RecordingConnection(),
+    );
+    final app = fixture.app;
+    try {
+      final host = _host('host-a', 'Alpha');
+      app.activeVault = const VaultDescriptor(
+        id: 'vault-probe-edited',
+        role: 'owner',
+        activeKeyEpoch: 'epoch',
+        membershipVersion: 'membership',
+      );
+      app.hosts.add(host);
+      await app.openTerminalTab(host);
+      final tab = app.activeTerminalTab!;
+      final snapshot = tab.connectionHostSnapshots['host-a'];
+      // A real edit after the connect: the tab no longer matches the Host.
+      final edited = host.copyWith(address: 'moved.example.test');
+      app.hosts[0] = edited;
+      final saved = edited.copyWithDetectedOperatingSystem(
+        HostOperatingSystem(
+          family: HostOperatingSystemFamily.linux,
+          displayName: 'Debian GNU/Linux 13',
+          detectedAt: DateTime.utc(2026, 11, 29),
+        ),
+      );
+      app.hosts[0] = saved;
+      app.followHostObservationSave(edited, saved);
+
+      // The probe's write never hides that edit from the checks that ask for
+      // a reconnect.
+      expect(tab.host, same(host));
+      expect(tab.connectionHostSnapshots['host-a'], snapshot);
+    } finally {
+      await app.closeWorkspace();
+      await fixture.database.close();
+    }
+  });
+
+  test('a failure shown to the user never carries the Dart "Bad state" prefix', () async {
+    final fixture = await _Fixture.create(
+      connector:
+          ({required host, required credential, required verifyHostKey}) async =>
+              _RecordingConnection(),
+    );
+    try {
+      expect(
+        fixture.app.friendlyError(StateError(currentL10n.theHostOrJumpHostRoute)),
+        currentL10n.theHostOrJumpHostRoute,
+      );
+      expect(fixture.app.friendlyError(Exception('plain')), 'plain');
+    } finally {
+      await fixture.app.closeWorkspace();
       await fixture.database.close();
     }
   });

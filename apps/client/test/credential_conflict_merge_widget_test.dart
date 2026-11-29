@@ -400,7 +400,7 @@ void main() {
       await tester.tap(_saveButton());
       await tester.pumpAndSettle();
 
-      expect(find.text('Bad state: temporary merge error'), findsOneWidget);
+      expect(find.text('temporary merge error'), findsOneWidget);
       expect(fixture.app.mergeCalls, 1);
       expect(tester.widget<FilledButton>(_saveButton()).onPressed, isNotNull);
     } finally {

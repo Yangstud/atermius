@@ -20723,9 +20723,7 @@ class AppController extends ChangeNotifier {
       }
       final saved = tab.host;
       if (saved == null) return;
-      final host =
-          hosts.where((candidate) => candidate.id == saved.id).firstOrNull ??
-          saved;
+      final host = _hostSavedNow(saved);
       if (host.protocol.isTerminal) {
         await _openTerminalTab(host, reuseTab: tab);
       } else {
@@ -20778,7 +20776,7 @@ class AppController extends ChangeNotifier {
         tab.state == 'connecting' || tab.state == 'connected') return;
     final savedHost = tab.host;
     if (savedHost == null) return;
-    final host = hosts.where((h) => h.id == savedHost.id).firstOrNull ?? savedHost;
+    final host = _hostSavedNow(savedHost);
     try {
       if (tab.desktop != null) {
         // The latest saved Host, so mappings saved since the first connect
@@ -21459,17 +21457,56 @@ class AppController extends ChangeNotifier {
   ///
   /// [activate] false adds the new tab to the tab bar without selecting it or
   /// changing the page (a background Duplicate tab).
+  ///
+  /// The connection is made to the Host as it is saved now. A caller may hold
+  /// an older copy: a tab keeps the record it connected with (Duplicate tab
+  /// and a split into a new session pass that one), while the system probe,
+  /// an edit or a sync has saved a newer record since.
   Future<void> openTerminalTab(
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
   }) => _openTerminalTab(
-    host,
+    _hostSavedNow(host),
     onTabOpened: onTabOpened,
     userStarted: userStarted,
     activate: activate,
   );
+
+  /// [host] as it is saved in the current scope. A Host that is not saved
+  /// there (removed since, or never saved) is used as given.
+  HostRecord _hostSavedNow(HostRecord host) =>
+      hosts.where((candidate) => candidate.id == host.id).firstOrNull ?? host;
+
+  /// The system probe saved what it observed on a Host ([before] became
+  /// [saved]). That write is the app's own and changes nothing a connection
+  /// was made with, so every open tab that held the record from just before
+  /// it follows along. Otherwise the features that compare a tab with its
+  /// saved Host (Snippets, Workspace tmux) would report a changed Host after
+  /// every first connection. A tab that already differed, because the Host
+  /// was really edited since it connected, is left alone.
+  void followHostObservationSave(HostRecord before, HostRecord saved) {
+    if (before.id != saved.id) return;
+    final previous = canonicalJson(before.toJson());
+    final current = canonicalJson(saved.toJson());
+    if (previous == current) return;
+    var changed = false;
+    for (final tab in _terminalTabs.values) {
+      final held = tab.host;
+      if (held != null &&
+          held.id == saved.id &&
+          canonicalJson(held.toJson()) == previous) {
+        tab.host = saved;
+        changed = true;
+      }
+      // Also as a Jump Host hop of another tab's connection.
+      if (tab.connectionHostSnapshots[saved.id] == previous) {
+        tab.connectionHostSnapshots[saved.id] = current;
+      }
+    }
+    if (changed) _notifyListenersIfAlive();
+  }
 
   Future<void> _openTerminalTab(
     HostRecord host, {
@@ -24634,6 +24671,9 @@ class AppController extends ChangeNotifier {
       }
       return currentL10n.messageCode(error.message, error.code);
     }
+    // These carry a sentence written for the user; Dart's "Bad state: "
+    // prefix is not part of it.
+    if (error is StateError) return error.message;
     final text = error.toString();
     return text.startsWith('Exception: ') ? text.substring(11) : text;
   }
