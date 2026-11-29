@@ -2,6 +2,7 @@ import 'app_menu.dart';
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -417,6 +418,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                       scope: widget.dragScope,
                       acceptsSession: widget.acceptsSession,
                       selected: widget.controller.selectedId == pane.id,
+                      grouped: grouped,
                       movable: grouped && !immersive,
                       // Split does not count here: on a narrow pane the action
                       // row wraps instead of hiding Close behind a menu.
@@ -666,6 +668,7 @@ class _SessionPaneDropTarget extends StatefulWidget {
     required this.sessionId,
     required this.scope,
     required this.selected,
+    required this.grouped,
     required this.onSelect,
     required this.onDrop,
     required this.child,
@@ -712,6 +715,7 @@ class _SessionPaneDropTarget extends StatefulWidget {
   final String sessionId, scope;
   final bool Function(String)? acceptsSession;
   final bool selected;
+  final bool grouped;
   final VoidCallback onSelect;
   final void Function(String source, SessionSplitEdge edge) onDrop;
   final Widget child;
@@ -1147,28 +1151,8 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
                 _showControls(false);
               }
             },
-            // Paint-only, no outline: in a split the panes that are not
-            // selected are dimmed a little with the canvas colour (like
-            // inactive split panes in desktop terminals), and the dim eases
-            // between panes. A lone pane is always the selected one. The
-            // live child is never faded, moved or re-keyed, and the dim does
-            // not take part in hit testing.
-            child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(
-                end: context.palette.background.withValues(
-                  alpha: widget.selected
-                      ? 0
-                      : (context.palette.isDark ? .3 : .26),
-                ),
-              ),
-              duration: AppMotion.duration(context, MotionDurations.quick),
-              curve: MotionCurves.move,
-              builder: (context, color, child) => DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(color: color),
-                child: child,
-              ),
-              child: Stack(
+            child: _decoratePane(
+              Stack(
                 fit: StackFit.expand,
                 children: [
                   // Stable slot: per-pane wallpaper (follow-splits mode).
@@ -1226,6 +1210,50 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
       ),
     ),
   );
+
+  Widget _decoratePane(Widget child) {
+    final theme = Theme.of(context);
+    if (!kIsWeb && theme.platform == TargetPlatform.windows) {
+      final chrome = WindowChromeScope.of(context);
+      return ListenableBuilder(
+        listenable: chrome,
+        child: child,
+        builder: (_, child) {
+          final showBorder =
+              widget.grouped &&
+              widget.selected &&
+              chrome.state.focused &&
+              !chrome.state.minimized;
+          return DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: showBorder
+                  ? Border.all(color: theme.colorScheme.primary, width: 2)
+                  : null,
+            ),
+            child: child,
+          );
+        },
+      );
+    }
+
+    final palette = context.palette;
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(
+        end: palette.background.withValues(
+          alpha: widget.selected ? 0 : (palette.isDark ? .3 : .26),
+        ),
+      ),
+      duration: AppMotion.duration(context, MotionDurations.quick),
+      curve: MotionCurves.move,
+      builder: (_, color, child) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(color: color),
+        child: child,
+      ),
+      child: child,
+    );
+  }
 
   /// Fullscreen: the handle and its actions belong to the dropped-down tab
   /// strip's tap group, and touching them keeps the strip on screen.

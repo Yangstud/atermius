@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:aterm_client/platform/window_chrome.dart';
+import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/ui/window_caption.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:aterm_client/ui/app_density.dart';
@@ -137,6 +138,77 @@ void main() {
     expect(find.text('retained'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
+  });
+  testWidgets('Windows split panes show a focus border without a dimmer', (
+    tester,
+  ) async {
+    final chrome = WindowChromeController(supported: true);
+    final workspace = SessionWorkspaceController()..activate('a');
+    workspace.split('b', 'a', SessionSplitEdge.right);
+    addTearDown(chrome.dispose);
+    addTearDown(workspace.dispose);
+    final theme = buildAppTheme(platform: TargetPlatform.windows);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        builder: (_, child) =>
+            WindowsWindowChrome(controller: chrome, child: child!),
+        home: Scaffold(
+          body: SessionWorkspaceView(
+            controller: workspace,
+            terminalBuilder: (_, id) =>
+                Center(child: TextField(key: ValueKey('input-$id'))),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final focusBorder = Border.all(color: theme.colorScheme.primary, width: 2);
+    void expectPane(String id, {required bool focused}) {
+      final foreground = find.descendant(
+        of: find.byKey(ValueKey('session-pane-$id')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.position == DecorationPosition.foreground,
+        ),
+      );
+      final decoration =
+          tester.widget<DecoratedBox>(foreground).decoration as BoxDecoration;
+      expect(decoration.color, isNull);
+      expect(decoration.border, focused ? focusBorder : isNull);
+    }
+
+    expectPane('a', focused: false);
+    expectPane('b', focused: true);
+    final input = find.byKey(const ValueKey('input-a'));
+    final bounds = tester.getRect(input);
+    await tester.tap(input);
+    await tester.enterText(input, 'Draft');
+    await tester.pump();
+    expectPane('a', focused: true);
+    expectPane('b', focused: false);
+
+    await native(MethodCall('stateChanged', state(focused: false)));
+    await tester.pump();
+    expectPane('a', focused: false);
+    expectPane('b', focused: false);
+    expect(find.byKey(const ValueKey('window_focus_outline')), findsNothing);
+    expect(tester.getRect(input), bounds);
+    expect(find.text('Draft'), findsOneWidget);
+
+    await native(MethodCall('stateChanged', state()));
+    await tester.pump();
+    expectPane('a', focused: true);
+    expectPane('b', focused: false);
+    expect(find.byKey(const ValueKey('window_focus_outline')), findsOneWidget);
+
+    workspace.remove('b');
+    await tester.pump();
+    expectPane('a', focused: false);
+    expect(find.text('Draft'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets(
     'Linux window outline follows window activation',
