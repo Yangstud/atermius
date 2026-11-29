@@ -1,3 +1,5 @@
+import 'dart:ui' as ui show SemanticsHitTestBehavior;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -130,9 +132,16 @@ class RenderMcpUiMarker extends RenderProxyBox {
     // the marks, and the marks never spread to what is outside. What is
     // inside keeps nodes of its own (a text and a field next to it must not
     // become one element named after both).
+    //
+    // The container itself never takes the pointer. In a browser with
+    // accessibility on, every node is an element over the page, and one
+    // without children in the tree (the dialog host of a pane, which covers
+    // it) would otherwise swallow the click meant for a text field under it:
+    // the field then cannot be focused with the mouse.
     config
       ..isSemanticBoundary = true
       ..explicitChildNodes = true
+      ..hitTestBehavior = ui.SemanticsHitTestBehavior.transparent
       ..identifier = McpUiTag.encode(_tags);
   }
 }
