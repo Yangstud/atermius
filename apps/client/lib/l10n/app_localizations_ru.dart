@@ -20581,4 +20581,71 @@ class AppLocalizationsRu extends AppLocalizations {
   String sshLegacyAlgorithmsNegotiated(String algorithms) {
     return 'Это соединение использует устаревшие, менее защищённые алгоритмы SSH: $algorithms.';
   }
+
+  @override
+  String get recordCompareField => 'Поле';
+
+  @override
+  String get recordCompareCurrent => 'Текущая версия';
+
+  @override
+  String get recordCompareThisVersion => 'Эта версия';
+
+  @override
+  String recordCompareThisVersionAt(String time) {
+    return 'Эта версия ($time)';
+  }
+
+  @override
+  String recordCompareChangedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'От текущей версии отличаются $count поля',
+      many: 'От текущей версии отличаются $count полей',
+      few: 'От текущей версии отличаются $count поля',
+      one: 'От текущей версии отличается $count поле',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recordCompareNoFieldDiff =>
+      'Все поля совпадают с текущей версией.';
+
+  @override
+  String recordCompareShowUnchanged(int count) {
+    return 'Показать неизменённые поля ($count)';
+  }
+
+  @override
+  String get recordCompareHideUnchanged => 'Скрыть неизменённые поля';
+
+  @override
+  String get recordCompareSecretDiffers => 'Отличается (скрыто)';
+
+  @override
+  String get recordCompareMissing => '(больше не существует)';
+
+  @override
+  String get recordCompareYes => 'Да';
+
+  @override
+  String get recordCompareNo => 'Нет';
+
+  @override
+  String recordCompareAttachmentCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count вложения',
+      many: '$count вложений',
+      few: '$count вложения',
+      one: '$count вложение',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recordCompareSet => 'Задано';
 }

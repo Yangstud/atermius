@@ -5435,5 +5435,19 @@
   "syncHealthRecordsUnavailable": "Некоторые записи недоступны",
   "syncRebuildLocalCache": "Пересоздать локальный кэш",
   "syncRebuildLocalCacheHint": "Загружает и проверяет текущее состояние хранилища с сервера. Локальные изменения, ожидающие отправки, сохраняются.",
-  "sshLegacyAlgorithmsNegotiated": "Это соединение использует устаревшие, менее защищённые алгоритмы SSH: {algorithms}."
+  "sshLegacyAlgorithmsNegotiated": "Это соединение использует устаревшие, менее защищённые алгоритмы SSH: {algorithms}.",
+  "recordCompareField": "Поле",
+  "recordCompareCurrent": "Текущая версия",
+  "recordCompareThisVersion": "Эта версия",
+  "recordCompareThisVersionAt": "Эта версия ({time})",
+  "recordCompareChangedCount": "{count, plural, one{От текущей версии отличается {count} поле} few{От текущей версии отличаются {count} поля} many{От текущей версии отличаются {count} полей} other{От текущей версии отличаются {count} поля}}",
+  "recordCompareNoFieldDiff": "Все поля совпадают с текущей версией.",
+  "recordCompareShowUnchanged": "Показать неизменённые поля ({count})",
+  "recordCompareHideUnchanged": "Скрыть неизменённые поля",
+  "recordCompareSecretDiffers": "Отличается (скрыто)",
+  "recordCompareMissing": "(больше не существует)",
+  "recordCompareYes": "Да",
+  "recordCompareNo": "Нет",
+  "recordCompareAttachmentCount": "{count, plural, one{{count} вложение} few{{count} вложения} many{{count} вложений} other{{count} вложения}}",
+  "recordCompareSet": "Задано"
 }

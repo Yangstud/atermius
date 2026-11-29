@@ -20495,4 +20495,67 @@ class AppLocalizationsEn extends AppLocalizations {
   String sshLegacyAlgorithmsNegotiated(String algorithms) {
     return 'This connection uses older, weaker SSH algorithms: $algorithms.';
   }
+
+  @override
+  String get recordCompareField => 'Field';
+
+  @override
+  String get recordCompareCurrent => 'Current version';
+
+  @override
+  String get recordCompareThisVersion => 'This version';
+
+  @override
+  String recordCompareThisVersionAt(String time) {
+    return 'This version ($time)';
+  }
+
+  @override
+  String recordCompareChangedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fields differ from the current version',
+      one: '1 field differs from the current version',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recordCompareNoFieldDiff =>
+      'Every field is the same as in the current version.';
+
+  @override
+  String recordCompareShowUnchanged(int count) {
+    return 'Show unchanged fields ($count)';
+  }
+
+  @override
+  String get recordCompareHideUnchanged => 'Hide unchanged fields';
+
+  @override
+  String get recordCompareSecretDiffers => 'Differs (hidden)';
+
+  @override
+  String get recordCompareMissing => '(no longer exists)';
+
+  @override
+  String get recordCompareYes => 'Yes';
+
+  @override
+  String get recordCompareNo => 'No';
+
+  @override
+  String recordCompareAttachmentCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count attachments',
+      one: '1 attachment',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recordCompareSet => 'Set';
 }

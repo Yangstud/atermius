@@ -67,6 +67,7 @@ Future<HostRecord?> showHostEditorPanel(
   String keyPrefix = 'host_editor',
   ValueNotifier<String>? saveVault,
   List<HostSaveVaultChoice> saveVaultChoices = const [],
+  VoidCallback? onShowHistory,
 }) => showAppDialog<HostRecord>(
   context: context,
   motion: AppDialogMotion.sideSheet,
@@ -84,6 +85,7 @@ Future<HostRecord?> showHostEditorPanel(
     keyPrefix: keyPrefix,
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
+    onShowHistory: onShowHistory,
   ),
 );
 
@@ -104,7 +106,12 @@ class HostEditorPanel extends StatefulWidget {
     this.rdpFeaturesForTesting,
     this.saveVault,
     this.saveVaultChoices = const [],
+    this.onShowHistory,
   });
+
+  /// Opens the version history of the [existing] Host (null hides the
+  /// button: a new Host, or no history on this workspace).
+  final VoidCallback? onShowHistory;
 
   /// For a NEW Host: the Vault to save into, chosen from [saveVaultChoices]
   /// (shown only when there is more than one). The caller reads the value
@@ -338,6 +345,13 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
+                  if (widget.existing != null && widget.onShowHistory != null)
+                    IconButton(
+                      key: ValueKey('${widget.keyPrefix}_history'),
+                      tooltip: context.l10n.recordHistoryTitle,
+                      onPressed: widget.onShowHistory,
+                      icon: const Icon(Icons.history_rounded),
+                    ),
                   IconButton(
                     tooltip: context.l10n.close,
                     onPressed: () => Navigator.pop(context),

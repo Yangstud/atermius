@@ -28304,6 +28304,14 @@ Future<bool> _showCloudHostEditor(
     canEdit: app.activeVault?.canWrite == true,
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
+    onShowHistory: existing != null && app.recordHistorySupported
+        ? () => showRecordHistoryDialog(
+            context,
+            app: app,
+            recordId: existing.id,
+            recordName: existing.name,
+          )
+        : null,
   );
   final saveVaultId = saveVault.value;
   saveVault.dispose();

@@ -18,6 +18,7 @@ import '../sync/sync_repository.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
 import 'app_theme.dart';
+import 'record_version_compare.dart';
 
 /// Plaintext keys of the fields that differ between two versions of one
 /// record, sorted.
@@ -268,6 +269,45 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
         _ => null,
       };
 
+  /// The content of the current version: the history's current entry, or
+  /// the record as this device holds it.
+  Future<Map<String, dynamic>?> _currentContent() async {
+    try {
+      final history = await _history;
+      final current =
+          history.entries.where((e) => e.isCurrent).firstOrNull ??
+          history.entries.firstOrNull;
+      final content = current?.plaintext;
+      if (current != null && current.verified && content != null) {
+        return content;
+      }
+    } on Object {
+      // Fall back to the local record below.
+    }
+    final host = app.hosts.where((h) => h.id == widget.recordId).firstOrNull;
+    if (host != null) return Map<String, dynamic>.from(host.toJson());
+    final group = app.groups.where((g) => g.id == widget.recordId).firstOrNull;
+    if (group != null) return Map<String, dynamic>.from(group.toJson());
+    final credential = app.credentials
+        .where((c) => c.id == widget.recordId)
+        .firstOrNull;
+    if (credential != null) {
+      return Map<String, dynamic>.from(credential.toJson());
+    }
+    final snippet = app.snippets
+        .where((s) => s.id == widget.recordId)
+        .firstOrNull;
+    if (snippet != null) return Map<String, dynamic>.from(snippet.toJson());
+    return null;
+  }
+
+  String? _referenceName(String kind, String id) => switch (kind) {
+    'credential' => app.credentials.where((c) => c.id == id).firstOrNull?.name,
+    'group' => app.groups.where((g) => g.id == id).firstOrNull?.name,
+    'host' => app.hosts.where((h) => h.id == id).firstOrNull?.name,
+    _ => null,
+  };
+
   bool get _testing =>
       widget.planRestoreForTesting != null ||
       widget.restoreVersionForTesting != null;
@@ -306,42 +346,36 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
     });
     if (_restoreNotice != null) return;
     final isHost = entry.plaintext?['type'] == 'host';
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.recordHistoryRestoreConfirmTitle),
-        // One plain text, so the iPhone alert adaptation still applies.
-        content: Text(
-          [
-            context.l10n.recordHistoryRestoreConfirmBody(
-              _formatTime(entry.createdAt),
-            ),
-            switch (planned) {
-              RecordRestoreOutcome.restored =>
-                context.l10n.recordHistoryRestoreAttachmentsRestored,
-              RecordRestoreOutcome.keptCurrent =>
-                context.l10n.recordHistoryRestoreAttachmentsKept,
-              RecordRestoreOutcome.unchanged when isHost =>
-                context.l10n.recordHistoryRestoreAttachmentsUnchanged,
-              RecordRestoreOutcome.unchanged ||
-              RecordRestoreOutcome.nothingToRestore ||
-              RecordRestoreOutcome.nothingToRestoreAttachmentsGone => null,
-            },
-          ].nonNulls.join('\n\n'),
-          key: const ValueKey('record_history_restore_confirm_body'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel2),
-          ),
-          FilledButton(
-            key: const ValueKey('record_history_restore_confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.recordHistoryRestoreThis),
-          ),
-        ],
+    final intro = [
+      context.l10n.recordHistoryRestoreConfirmBody(
+        _formatTime(entry.createdAt),
       ),
+      switch (planned) {
+        RecordRestoreOutcome.restored =>
+          context.l10n.recordHistoryRestoreAttachmentsRestored,
+        RecordRestoreOutcome.keptCurrent =>
+          context.l10n.recordHistoryRestoreAttachmentsKept,
+        RecordRestoreOutcome.unchanged when isHost =>
+          context.l10n.recordHistoryRestoreAttachmentsUnchanged,
+        RecordRestoreOutcome.unchanged ||
+        RecordRestoreOutcome.nothingToRestore ||
+        RecordRestoreOutcome.nothingToRestoreAttachmentsGone => null,
+      },
+    ].nonNulls.join('\n\n');
+    // Compare the version with the current one, field by field, and restore
+    // only after the user confirmed on that comparison.
+    final current = await _currentContent();
+    if (!mounted) return;
+    final confirmed = await showRecordVersionCompareDialog(
+      context,
+      rows: recordVersionCompareRows(
+        l10n: context.l10n,
+        current: current ?? const {},
+        version: entry.plaintext ?? const {},
+        referenceName: _referenceName,
+      ),
+      versionTime: _formatTime(entry.createdAt),
+      intro: intro,
     );
     if (confirmed != true || !mounted) return;
     setState(() {

@@ -29,6 +29,12 @@ Duplicate tab (in a tab's right-click or long-press menu, a pane's menu or dupli
 
 复制标签（标签的右键或长按菜单、窗格菜单或复制按钮、窄屏上的紧凑标签切换器）只把副本加到标签栏，当前所在的标签或页面（包括 Home）保持在前。SSH、Telnet、RDP/VNC、Console（本机 Shell 和串口）以及 SFTP/SCP 文件标签都是如此，账户工作区和本地资料相同。右键标签会先选中它再打开菜单，因此从后台标签自己的菜单复制时，切到前面的是原标签，不是副本。打开 设置 → 工作区 → 标签页 →「**复制标签后切换到副本**」（默认关闭）则改为切换到副本。该选项只保存在本设备，不同步，也不导出。
 
+## Version history / 版本历史
+
+Every synced record (Host, group, keychain item, snippet) keeps its recent versions on the server (20 by default; the instance administrator can change the limit). Open them from a Host's ⋯ or right-click menu → **Version history**, or from the **Version history** button (clock icon) at the top of the Host editor. Each version shows when and on which device it was made and which fields changed. **Restore this version** first opens a comparison: the fields that differ, the current value next to the selected version's value (unchanged fields can be shown too). Passwords, private keys and passphrases are never displayed; the row only says that they differ. Nothing is written until you confirm there. A restore is saved as a new version on top of the current one, so no version is removed and it can be undone the same way.
+
+每条同步的记录（主机、分组、钥匙串条目、快捷指令）都在服务器上保留最近的版本（默认 20 个，实例管理员可调）。从主机的 ⋯ 或右键菜单 →「**版本历史**」打开，也可以在主机编辑器顶部点「**版本历史**」按钮（时钟图标）。每个版本显示时间、来自哪台设备以及改了哪些字段。点「**恢复到此版本**」会先打开比对页：列出不同的字段，当前值和所选版本的值并排显示（也可展开未改变的字段）。密码、私钥和私钥口令从不显示，只标出「不同」。在比对页确认之前不会写入任何内容。恢复会作为新版本保存在当前版本之上，历史里的版本都不会被删除，也可以用同样的方式再恢复回去。
+
 ## Terminal scrollback / 终端回滚缓冲
 
 A terminal keeps up to **100,000 lines** of earlier output by default. Settings → Terminal → **Scrollback** (both the account workspace and the local profile) offers 10,000, 50,000, 100,000, 500,000, 1,000,000 and 5,000,000 lines. The choice is stored on this device only and applies to terminals opened afterwards; open terminals, detached terminal windows included, keep the limit they were created with.

@@ -5435,5 +5435,19 @@
   "syncHealthRecordsUnavailable": "一部のレコードを表示できません",
   "syncRebuildLocalCache": "ローカルキャッシュを再構築",
   "syncRebuildLocalCacheHint": "現在の Vault をサーバーから取得して検証します。アップロード待ちのローカル変更は保持されます。",
-  "sshLegacyAlgorithmsNegotiated": "この接続では、安全性の低い旧式の SSH アルゴリズムを使用しています：{algorithms}。"
+  "sshLegacyAlgorithmsNegotiated": "この接続では、安全性の低い旧式の SSH アルゴリズムを使用しています：{algorithms}。",
+  "recordCompareField": "項目",
+  "recordCompareCurrent": "現在のバージョン",
+  "recordCompareThisVersion": "このバージョン",
+  "recordCompareThisVersionAt": "このバージョン（{time}）",
+  "recordCompareChangedCount": "現在のバージョンと {count} 項目が異なります",
+  "recordCompareNoFieldDiff": "すべての項目が現在のバージョンと同じです。",
+  "recordCompareShowUnchanged": "変更のない項目を表示（{count}）",
+  "recordCompareHideUnchanged": "変更のない項目を隠す",
+  "recordCompareSecretDiffers": "異なります（内容は非表示）",
+  "recordCompareMissing": "（存在しません）",
+  "recordCompareYes": "はい",
+  "recordCompareNo": "いいえ",
+  "recordCompareAttachmentCount": "添付ファイル {count} 件",
+  "recordCompareSet": "設定あり"
 }

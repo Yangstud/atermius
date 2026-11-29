@@ -32307,6 +32307,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This connection uses older, weaker SSH algorithms: {algorithms}.'**
   String sshLegacyAlgorithmsNegotiated(String algorithms);
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Field'**
+  String get recordCompareField;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Current version'**
+  String get recordCompareCurrent;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'This version'**
+  String get recordCompareThisVersion;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'This version ({time})'**
+  String recordCompareThisVersionAt(String time);
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 field differs from the current version} other{{count} fields differ from the current version}}'**
+  String recordCompareChangedCount(int count);
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Every field is the same as in the current version.'**
+  String get recordCompareNoFieldDiff;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Show unchanged fields ({count})'**
+  String recordCompareShowUnchanged(int count);
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide unchanged fields'**
+  String get recordCompareHideUnchanged;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Differs (hidden)'**
+  String get recordCompareSecretDiffers;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'(no longer exists)'**
+  String get recordCompareMissing;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get recordCompareYes;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get recordCompareNo;
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 attachment} other{{count} attachments}}'**
+  String recordCompareAttachmentCount(int count);
+
+  /// Version history: comparison shown before restoring a version.
+  ///
+  /// In en, this message translates to:
+  /// **'Set'**
+  String get recordCompareSet;
 }
 
 class _AppLocalizationsDelegate

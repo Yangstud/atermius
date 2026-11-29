@@ -19317,4 +19317,54 @@ class AppLocalizationsJa extends AppLocalizations {
   String sshLegacyAlgorithmsNegotiated(String algorithms) {
     return 'この接続では、安全性の低い旧式の SSH アルゴリズムを使用しています：$algorithms。';
   }
+
+  @override
+  String get recordCompareField => '項目';
+
+  @override
+  String get recordCompareCurrent => '現在のバージョン';
+
+  @override
+  String get recordCompareThisVersion => 'このバージョン';
+
+  @override
+  String recordCompareThisVersionAt(String time) {
+    return 'このバージョン（$time）';
+  }
+
+  @override
+  String recordCompareChangedCount(int count) {
+    return '現在のバージョンと $count 項目が異なります';
+  }
+
+  @override
+  String get recordCompareNoFieldDiff => 'すべての項目が現在のバージョンと同じです。';
+
+  @override
+  String recordCompareShowUnchanged(int count) {
+    return '変更のない項目を表示（$count）';
+  }
+
+  @override
+  String get recordCompareHideUnchanged => '変更のない項目を隠す';
+
+  @override
+  String get recordCompareSecretDiffers => '異なります（内容は非表示）';
+
+  @override
+  String get recordCompareMissing => '（存在しません）';
+
+  @override
+  String get recordCompareYes => 'はい';
+
+  @override
+  String get recordCompareNo => 'いいえ';
+
+  @override
+  String recordCompareAttachmentCount(int count) {
+    return '添付ファイル $count 件';
+  }
+
+  @override
+  String get recordCompareSet => '設定あり';
 }

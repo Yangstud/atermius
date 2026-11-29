@@ -5435,5 +5435,19 @@
   "syncHealthRecordsUnavailable": "部分记录不可用",
   "syncRebuildLocalCache": "重建本地缓存",
   "syncRebuildLocalCacheHint": "从服务器下载并验证当前 Vault，保留等待上传的本地更改。",
-  "sshLegacyAlgorithmsNegotiated": "本次连接使用了安全性较低的旧版 SSH 算法：{algorithms}。"
+  "sshLegacyAlgorithmsNegotiated": "本次连接使用了安全性较低的旧版 SSH 算法：{algorithms}。",
+  "recordCompareField": "字段",
+  "recordCompareCurrent": "当前版本",
+  "recordCompareThisVersion": "此版本",
+  "recordCompareThisVersionAt": "此版本（{time}）",
+  "recordCompareChangedCount": "有 {count} 项与当前版本不同",
+  "recordCompareNoFieldDiff": "各字段与当前版本相同。",
+  "recordCompareShowUnchanged": "显示未改变的字段（{count}）",
+  "recordCompareHideUnchanged": "隐藏未改变的字段",
+  "recordCompareSecretDiffers": "不同（内容不显示）",
+  "recordCompareMissing": "（已不存在）",
+  "recordCompareYes": "是",
+  "recordCompareNo": "否",
+  "recordCompareAttachmentCount": "{count} 个附件",
+  "recordCompareSet": "已设置"
 }

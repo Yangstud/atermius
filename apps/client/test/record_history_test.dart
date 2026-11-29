@@ -15,6 +15,7 @@ import 'package:aterm_client/ui/app_motion.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/ios_native/ios_mode.dart';
 import 'package:aterm_client/ui/record_history_dialog.dart';
+import 'package:aterm_client/ui/record_version_compare.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/cupertino.dart' show CupertinoAlertDialog;
 import 'package:flutter/material.dart';
@@ -1385,7 +1386,12 @@ void main() {
 
           await tester.tap(find.byKey(restoreOlderHost));
           await tester.pumpAndSettle();
-          expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+          // The restore is confirmed on the comparison, stacked on a phone.
+          expect(find.byType(RecordVersionCompareDialog), findsOneWidget);
+          expect(find.byType(CupertinoAlertDialog), findsNothing);
+          expect(tester.takeException(), isNull);
+          expect(find.text('first.example'), findsOneWidget);
+          expect(find.text('second.example'), findsOneWidget);
           expect(
             find.textContaining(
               "This version's attachments will be restored too",
@@ -1464,6 +1470,77 @@ void main() {
         await tester.pumpAndSettle();
         expect(restored, ['aaaaaaaa-0000-4000-8000-000000000001']);
         expect(find.text('Restored as a new version.'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        app.dispose();
+        await database.close();
+      }
+    });
+
+    testWidgets('restore compares the version with the current one first', (
+      tester,
+    ) async {
+      final database = ClientDatabase.forTesting(NativeDatabase.memory());
+      final restored = <String>[];
+      final app = await pumpDialog(
+        tester,
+        database: database,
+        load: () async => hostHistory(),
+        plan: (version) async => RecordRestoreOutcome.restored,
+        restore: (version) async => restored.add(version.revisionId),
+      );
+      try {
+        await tester.tap(find.byKey(restoreOlderHost));
+        await tester.pumpAndSettle();
+        expect(find.byType(RecordVersionCompareDialog), findsOneWidget);
+        // Address: current next to this version.
+        final address = find.byKey(
+          const ValueKey('record_compare_row_address'),
+        );
+        expect(address, findsOneWidget);
+        expect(
+          find.descendant(of: address, matching: find.text('second.example')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: address, matching: find.text('first.example')),
+          findsOneWidget,
+        );
+        // The password differs but is never shown.
+        expect(
+          find.byKey(const ValueKey('record_compare_row_login')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Differs (hidden)'), findsOneWidget);
+        expect(find.textContaining('secret'), findsNothing);
+        // Unchanged fields stay folded until asked for.
+        expect(
+          find.byKey(const ValueKey('record_compare_row_name')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('record_compare_toggle_unchanged')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('record_compare_row_name')),
+          findsOneWidget,
+        );
+        // Cancel writes nothing.
+        await tester.tap(
+          find.byKey(const ValueKey('record_history_restore_cancel')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(RecordVersionCompareDialog), findsNothing);
+        expect(restored, isEmpty);
+        // Confirming on the comparison restores.
+        await tester.tap(find.byKey(restoreOlderHost));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('record_history_restore_confirm')),
+        );
+        await tester.pumpAndSettle();
+        expect(restored, ['aaaaaaaa-0000-4000-8000-000000000011']);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         app.dispose();

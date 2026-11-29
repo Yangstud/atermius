@@ -18369,4 +18369,54 @@ class AppLocalizationsZh extends AppLocalizations {
   String sshLegacyAlgorithmsNegotiated(String algorithms) {
     return '本次连接使用了安全性较低的旧版 SSH 算法：$algorithms。';
   }
+
+  @override
+  String get recordCompareField => '字段';
+
+  @override
+  String get recordCompareCurrent => '当前版本';
+
+  @override
+  String get recordCompareThisVersion => '此版本';
+
+  @override
+  String recordCompareThisVersionAt(String time) {
+    return '此版本（$time）';
+  }
+
+  @override
+  String recordCompareChangedCount(int count) {
+    return '有 $count 项与当前版本不同';
+  }
+
+  @override
+  String get recordCompareNoFieldDiff => '各字段与当前版本相同。';
+
+  @override
+  String recordCompareShowUnchanged(int count) {
+    return '显示未改变的字段（$count）';
+  }
+
+  @override
+  String get recordCompareHideUnchanged => '隐藏未改变的字段';
+
+  @override
+  String get recordCompareSecretDiffers => '不同（内容不显示）';
+
+  @override
+  String get recordCompareMissing => '（已不存在）';
+
+  @override
+  String get recordCompareYes => '是';
+
+  @override
+  String get recordCompareNo => '否';
+
+  @override
+  String recordCompareAttachmentCount(int count) {
+    return '$count 个附件';
+  }
+
+  @override
+  String get recordCompareSet => '已设置';
 }

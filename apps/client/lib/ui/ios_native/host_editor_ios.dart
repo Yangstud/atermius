@@ -318,6 +318,19 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
             ],
           ),
 
+        if (widget.existing != null && widget.onShowHistory != null)
+          IosListSection(
+            children: [
+              IosListRow(
+                key: ValueKey('${prefix}_history'),
+                leading: const Icon(Icons.history_rounded),
+                title: Text(l10n.recordHistoryTitle),
+                accessory: IosRowAccessory.chevron,
+                onTap: widget.onShowHistory,
+              ),
+            ],
+          ),
+
         // 4. 高级折叠区（跳板机、标签、桌面协议扩展）
         IosListSection(
           footer: _iosAdvancedExpanded && _protocol != HostProtocol.telnet
