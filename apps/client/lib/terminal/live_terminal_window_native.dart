@@ -1,5 +1,6 @@
 import '../platform/window_launch_environment.dart';
 import '../domain/window_placement.dart';
+import '../platform/window_geometry.dart';
 import '../platform/window_geometry_rpc.dart';
 import 'dart:async';
 import 'dart:collection';
@@ -76,6 +77,7 @@ class LiveTerminalBroker {
     this._onReady,
     this._onClosed,
     this._onOpenFiles,
+    this._initialPlacement,
   );
   final HttpServer _server;
   final MirroredTerminal terminal;
@@ -83,6 +85,7 @@ class LiveTerminalBroker {
   final VoidCallback? _onReady;
   final ValueChanged<LiveTerminalWindowCloseReason>? _onClosed;
   final VoidCallback? _onOpenFiles;
+  final SavedWindowPlacement? _initialPlacement;
   final _geometry = WindowGeometryRpcOwner();
   final _ready = Completer<bool>();
   final _closed = Completer<void>();
@@ -124,6 +127,7 @@ class LiveTerminalBroker {
     VoidCallback? onReady,
     ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
     VoidCallback? onOpenFiles,
+    SavedWindowPlacement? initialPlacement,
     Duration readyTimeout = const Duration(seconds: 30),
   }) async {
     final server = await HttpServer.bind(
@@ -140,6 +144,7 @@ class LiveTerminalBroker {
       onReady,
       onClosed,
       onOpenFiles,
+      initialPlacement,
     );
     server.listen(
       (request) {
@@ -227,6 +232,9 @@ class LiveTerminalBroker {
           'sequence': _lastSent,
           'truncated': terminal.historyTruncated,
           'history': terminal.history,
+          'can_open_files': _onOpenFiles != null,
+          if (_initialPlacement case final placement?)
+            'placement': placement.toJson(),
         }),
       );
       socket.listen(
@@ -438,6 +446,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   VoidCallback? onReady,
   ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
   VoidCallback? onOpenFiles,
+  SavedWindowPlacement? initialPlacement,
   Duration readyTimeout = const Duration(seconds: 30),
 }) async {
   if (!supportsLiveTerminalWindows) {
@@ -448,6 +457,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
     title: title,
     onReady: onReady,
     onOpenFiles: onOpenFiles,
+    initialPlacement: initialPlacement,
     readyTimeout: readyTimeout,
   );
   Process? process;
@@ -553,7 +563,7 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
     maxLines: terminalScrollbackLines,
     scrollback: newTerminalScrollback(),
   );
-  final _initialized = Completer<void>();
+  final _initialized = Completer<SavedWindowPlacement?>();
   final _closeAcknowledged = Completer<void>();
   late final StreamSubscription<dynamic> _subscription;
   bool _connected = true,
@@ -561,6 +571,7 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
       _confirmed = false,
       _disposed = false;
   bool _truncated = false;
+  bool _canOpenFiles = false;
   bool _ownsReplies = false;
   int _ownershipAfterSequence = 0, _parsingSequence = 0;
   bool _notifierDisposed = false;
@@ -573,6 +584,8 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
   String get title => _title;
   @override
   bool get historyTruncated => _truncated;
+  @override
+  bool get canOpenFiles => _canOpenFiles;
   void _message(dynamic message) {
     if (message is! String || utf8.encode(message).length > _maxFrameBytes) {
       unawaited(close());
@@ -601,6 +614,7 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
         }
         _title = data['title'] as String;
         _truncated = data['truncated'] == true;
+        _canOpenFiles = data['can_open_files'] == true;
         _sequence = sequence;
         _remoteWrite = true;
         try {
@@ -612,7 +626,14 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
         } finally {
           _remoteWrite = false;
         }
-        _initialized.complete();
+        final placement = data['placement'];
+        _initialized.complete(
+          placement == null
+              ? null
+              : SavedWindowPlacement.fromJson(
+                  Map<String, Object?>.from(placement as Map),
+                ),
+        );
         notifyListeners();
       } else if (data['type'] == 'window_geometry_request' && _confirmed) {
         unawaited(handleWindowGeometryRequest(data).then((reply) {
@@ -651,7 +672,7 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
 
   @override
   void openFiles() {
-    if (_connected && _confirmed) {
+    if (_connected && _confirmed && _canOpenFiles) {
       _socket.add(jsonEncode({'type': 'open_files'}));
     }
   }
@@ -744,7 +765,15 @@ Future<LiveTerminalWindowClient> connectLiveTerminalWindow(
   }
   final client = _LiveTerminalClient(socket);
   try {
-    await client._initialized.future.timeout(const Duration(seconds: 10));
+    final placement = await client._initialized.future.timeout(
+      const Duration(seconds: 10),
+    );
+    if (placement != null) {
+      await WindowGeometry.instance.restorePlacement(
+        placement,
+        isCurrent: () => client.connected,
+      );
+    }
     _activeClient = client;
     return client;
   } catch (_) {

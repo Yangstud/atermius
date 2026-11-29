@@ -1,6 +1,5 @@
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
-import 'package:aterm_client/l10n/app_localizations.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
@@ -19,6 +18,8 @@ Future<void> _pumpSyncPage(
   required Locale locale,
   required String status,
   int pending = 0,
+  int unavailable = 0,
+  bool verified = true,
   double textScale = 1,
   void Function(AppController app)? expectations,
 }) async {
@@ -53,6 +54,8 @@ Future<void> _pumpSyncPage(
         )
         ..syncStatus = status
         ..pendingCount = pending
+        ..unavailableRecordCount = unavailable
+        ..lastSuccessfulSyncAt = (verified ? DateTime.now().toUtc() : null)
         ..receivedCount = 12;
   try {
     await tester.pumpWidget(
@@ -112,7 +115,7 @@ void main() {
     );
   });
 
-  testWidgets('a healthy Vault reads as up to date with its counters', (
+  testWidgets('a healthy Vault reports completed incremental sync', (
     tester,
   ) async {
     await _pumpSyncPage(
@@ -121,17 +124,50 @@ void main() {
       locale: const Locale('en'),
       status: 'idle',
       expectations: (_) {
-        expect(find.text('Up to date'), findsOneWidget);
+        expect(find.text('Incremental sync complete'), findsOneWidget);
         expect(
           find.text(
-            'Every change made on this device has reached the server, and '
-            'the latest changes from your other devices are here.',
+            'This device has applied the changes returned by the server. '
+            'Nothing is waiting to upload.',
           ),
           findsOneWidget,
         );
         expect(find.text('Issue category'), findsNothing);
         expect(find.text('12'), findsOneWidget);
         expect(find.text('Sync now'), findsOneWidget);
+      },
+    );
+  });
+
+  testWidgets('idle with no completed sync is unverified', (tester) async {
+    await _pumpSyncPage(
+      tester,
+      size: const Size(390, 1600),
+      locale: const Locale('en'),
+      status: 'idle',
+      verified: false,
+      expectations: (_) {
+        expect(find.text('Incremental sync complete'), findsNothing);
+        expect(find.text('Sync not verified'), findsWidgets);
+        expect(find.text('Never'), findsOneWidget);
+      },
+    );
+  });
+
+  testWidgets('unavailable records take precedence over a successful transfer', (
+    tester,
+  ) async {
+    await _pumpSyncPage(
+      tester,
+      size: const Size(390, 1600),
+      locale: const Locale('en'),
+      status: 'idle',
+      unavailable: 1,
+      expectations: (_) {
+        expect(find.text('Incremental sync complete'), findsNothing);
+        expect(find.text('Some records are unavailable'), findsWidgets);
+        expect(find.textContaining('1 encrypted record could not'), findsOneWidget);
+        expect(find.text('Rebuild local cache'), findsOneWidget);
       },
     );
   });

@@ -47,26 +47,30 @@ void main() {
         expect(app.askTrustHost, isNotNull);
         expect(app.askTrustHostApproval, isNotNull);
 
-        app.showWorkspacePage(WorkspacePage.terminal);
+        app.showWorkspacePage(WorkspacePage.groups);
         await tester.pumpAndSettle();
-        expect(find.text('Terminal workspace'), findsOneWidget);
+        expect(app.page, WorkspacePage.groups);
 
         final confirmation = app.askTrustHostApproval!(
           const KnownHostApprovalRequest(
             host: 'deploy.example.test',
             port: 22,
-            algorithm: 'ssh-ed25519',
+            algorithm: 'ssh-rsa',
             fingerprint: 'SHA256:verified-host-fingerprint',
-            previouslyRevoked: true,
+            legacyAlgorithms: ['diffie-hellman-group1-sha1', 'ssh-rsa', 'aes128-cbc'],
+            previouslyRevoked: false,
           ),
         );
         await tester.pumpAndSettle();
         expect(find.text('Verify SSH host key'), findsOneWidget);
         expect(find.textContaining('deploy.example.test:22'), findsOneWidget);
-        expect(find.text('Algorithm: ssh-ed25519'), findsOneWidget);
-        expect(find.textContaining('was revoked before'), findsOneWidget);
+        expect(find.text('Algorithm: ssh-rsa'), findsOneWidget);
         expect(
-          find.textContaining('encrypted trust record for this Vault'),
+          find.textContaining('diffie-hellman-group1-sha1, ssh-rsa, aes128-cbc'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('encrypted record in the current Vault'),
           findsOneWidget,
         );
         expect(find.text('SHA256:verified-host-fingerprint'), findsOneWidget);
@@ -81,6 +85,22 @@ void main() {
         await tester.tap(find.text('Trust after verification'));
         await tester.pumpAndSettle();
         expect(await confirmation, isTrue);
+
+        final revoked = app.askTrustHostApproval!(
+          const KnownHostApprovalRequest(
+            host: 'deploy.example.test',
+            port: 22,
+            algorithm: 'ssh-ed25519',
+            fingerprint: 'SHA256:revoked-fingerprint',
+            previouslyRevoked: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('was revoked before'), findsOneWidget);
+        expect(find.textContaining('weaker SSH algorithms'), findsNothing);
+        await tester.tap(find.text('Reject'));
+        await tester.pumpAndSettle();
+        expect(await revoked, isFalse);
       } finally {
         semanticsHandle.dispose();
         await tester.pumpWidget(const SizedBox.shrink());

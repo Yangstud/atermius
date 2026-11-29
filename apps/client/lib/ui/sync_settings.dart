@@ -35,7 +35,7 @@ class SyncSettingsSummary {
         saveFailed: app.automaticSyncSaveFailed,
         syncing: app.syncing,
         syncNowRunning: app.syncNowRunning,
-        status: app.syncStatus,
+        status: app.syncDisplayStatus,
         pendingCount: app.pendingCount,
         lastSuccessfulSyncAt: app.lastSuccessfulSyncAt,
       );
@@ -136,6 +136,8 @@ class _SyncSettingsViewState extends State<SyncSettingsView> {
     final l10n = context.l10n;
     return switch (status) {
       'idle' => l10n.idle,
+      'not_verified' => l10n.syncHealthNotVerified,
+      'records_unavailable' => l10n.syncHealthRecordsUnavailable,
       'pending' => l10n.pending,
       'syncing' => l10n.syncing,
       'deletion_pending' => l10n.vaultDeletionPendingReadOnly,
@@ -197,16 +199,11 @@ class _SyncSettingsViewState extends State<SyncSettingsView> {
       color: scheme.onSurfaceVariant,
     );
 
-    String automaticDescription;
-    if (loading) {
-      automaticDescription = l10n.syncSettingsPreferenceLoading;
-    } else if (readFailed) {
-      automaticDescription = l10n.syncSettingsPreferenceReadFailed;
-    } else if (automaticOn) {
-      automaticDescription = l10n.syncSettingsAutomaticOnDescription;
-    } else {
-      automaticDescription = l10n.syncSettingsAutomaticOffDescription;
-    }
+    final automaticDescription = loading
+        ? l10n.syncSettingsPreferenceLoading
+        : readFailed || automaticOn
+        ? null
+        : l10n.syncSettingsAutomaticOffDescription;
 
     return SettingsCard(
       child: Column(
@@ -214,17 +211,17 @@ class _SyncSettingsViewState extends State<SyncSettingsView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(l10n.syncSettingsTitle, style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(l10n.syncSettingsDeviceOnly, style: secondary),
           const SizedBox(height: 8),
           SwitchListTile(
             key: const ValueKey('sync_settings_automatic'),
             contentPadding: EdgeInsets.zero,
             title: Text(l10n.syncSettingsAutomaticTitle),
-            subtitle: Text(
-              automaticDescription,
-              key: const ValueKey('sync_settings_automatic_description'),
-            ),
+            subtitle: automaticDescription == null
+                ? null
+                : Text(
+                    automaticDescription,
+                    key: const ValueKey('sync_settings_automatic_description'),
+                  ),
             value: automaticOn,
             onChanged: loading
                 ? null

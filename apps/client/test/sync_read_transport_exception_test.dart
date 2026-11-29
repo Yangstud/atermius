@@ -8,6 +8,37 @@ import 'package:http/testing.dart';
 const _vaultId = '22222222-2222-4222-8222-222222222222';
 
 void main() {
+  test('changes cannot advance an existing cursor without delivering events', () async {
+    final api = ApiClient(
+      client: MockClient((request) async => http.Response(
+        '{"events":[],"next_cursor":"later","has_more":false,'
+        '"server_generation":"generation"}',
+        200,
+      )),
+      baseUrl: 'https://sync-read-classifier.test',
+    );
+    addTearDown(api.close);
+    await expectLater(api.changes(_vaultId, cursor: 'earlier'), throwsFormatException);
+    expect((await api.changes(_vaultId, cursor: 'later')).events, isEmpty);
+  });
+
+  test('a changes page must explicitly include its event list and paging state', () {
+    const validPage = {
+      'events': [],
+      'next_cursor': 'cursor',
+      'has_more': false,
+      'server_generation': 'generation',
+    };
+    for (final field in ['events', 'next_cursor', 'has_more']) {
+      final truncated = Map<String, dynamic>.of(validPage)..remove(field);
+      expect(() => SyncPage.fromJson(truncated), throwsFormatException);
+    }
+    expect(
+      () => SyncPage.fromJson({...validPage, 'has_more': true}),
+      throwsFormatException,
+    );
+  });
+
   test(
     'only pre-response Vault sync GET transport failures are typed',
     () async {
@@ -217,7 +248,7 @@ void main() {
       baseUrl: 'https://sync-read-classifier.test',
     );
     addTearDown(api.close);
-    await expectLater(api.changes(_vaultId), throwsA(isA<TypeError>()));
+    await expectLater(api.changes(_vaultId), throwsFormatException);
   });
 }
 

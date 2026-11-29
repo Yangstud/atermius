@@ -112,7 +112,14 @@ class _IosSettingsRootPage extends StatelessWidget {
   ) {
     const bucketOrder = <Set<String>>[
       {'account', 'workspace', 'vaults', 'sync', 'security', 'trust'},
-      {'appearance', 'wallpaper', 'terminal', 'shortcuts', 'remote-desktop'},
+      {
+        'appearance',
+        'wallpaper',
+        'terminal',
+        'connections',
+        'shortcuts',
+        'remote-desktop',
+      },
       {'mcp', 'notifications', 'logs', 'session-logs', 'session_logs'},
       {
         'data',
@@ -163,6 +170,7 @@ class _IosSettingsRootPage extends StatelessWidget {
       'appearance' => colors.blue,
       'wallpaper' => colors.cyan,
       'terminal' => colors.green,
+      'connections' => colors.teal,
       'remote-desktop' => colors.green,
       'shortcuts' => colors.gray,
       'mcp' => colors.purple,

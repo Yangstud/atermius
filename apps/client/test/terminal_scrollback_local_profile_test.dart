@@ -47,7 +47,7 @@ class _MemoryChannel implements TelnetByteChannel {
   }
 }
 
-/// Local-profile mode: the Scrollback setting sits in Settings > Theme next to
+/// Local-profile mode: the Scrollback setting sits in Settings > Terminal next to
 /// the terminal color schemes, and a terminal opened after changing it is
 /// created with the new limit while an already open one keeps its own.
 void main() {
@@ -235,7 +235,7 @@ void main() {
       final before = telnetTerminals(tester).single;
       expect(before.maxLines, terminalScrollbackDefault);
 
-      // Settings > Theme holds the setting next to the color schemes.
+      // Settings > Terminal holds the setting next to the color schemes.
       WorkspaceTabBar tabBar() =>
           tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar));
       tabBar().onSelect(tabBar().tabs.firstWhere((tab) => tab.isHome).id);
@@ -245,7 +245,7 @@ void main() {
         find.byKey(const ValueKey('local_profile_preferences')),
         findsOneWidget,
       );
-      await openSettingsCategory(tester, 'appearance');
+      await openSettingsCategory(tester, 'terminal');
       await tester.pumpAndSettle();
       final setting = find.byKey(const ValueKey('terminal_scrollback_setting'));
       expect(setting, findsOneWidget);
@@ -257,7 +257,9 @@ void main() {
       expect(
         find.descendant(
           of: setting,
-          matching: find.textContaining('terminals opened afterwards'),
+          matching: find.byKey(
+            const ValueKey('terminal_scrollback_applies_note'),
+          ),
         ),
         findsOneWidget,
       );
@@ -274,11 +276,15 @@ void main() {
       expect(scrollback.lines, 500000);
       expect(scrollbackStore.value, '500000');
 
-      // The same category holds the automatic reconnect policy.
+      await openSettingsCategory(tester, 'connections');
       final reconnectSetting = find.byKey(
         const ValueKey('session_reconnect_setting'),
       );
       expect(reconnectSetting, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ssh_keepalive_setting')),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: reconnectSetting,

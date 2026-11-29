@@ -23,7 +23,7 @@ class SettingsSection {
     required this.id,
     required this.title,
     required this.icon,
-    required this.description,
+    this.description = '',
     required this.builder,
     this.wide = false,
     this.iosValue,

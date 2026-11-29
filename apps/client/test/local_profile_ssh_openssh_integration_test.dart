@@ -31,8 +31,8 @@ const _targetMarker = '__LOCALVAULT_JUMP_TARGET_OK__';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'legacy SSH requires host opt-in and still verifies the RSA host key',
+  void testLegacySsh(String cipher) => test(
+    'legacy SSH connects by default with $cipher and verifies the RSA host key',
     () async {
       final root = await Directory.systemTemp.createTemp(
         'atermius-legacy-ssh-',
@@ -95,7 +95,7 @@ Port $port
 HostKey $hostKey
 HostKeyAlgorithms ssh-rsa
 KexAlgorithms diffie-hellman-group1-sha1
-Ciphers 3des-cbc
+Ciphers $cipher
 MACs hmac-sha1-96
 PubkeyAcceptedAlgorithms ssh-rsa
 AuthorizedKeysFile ${authorizedKeys.path}
@@ -147,22 +147,27 @@ LogLevel DEBUG3
             verified = true;
             expect(algorithm, 'ssh-rsa');
             expect(fingerprint, hostFingerprint);
+            expect(currentSshLegacyAlgorithms, unorderedEquals([
+              'diffie-hellman-group1-sha1',
+              'ssh-rsa',
+              cipher,
+              'hmac-sha1-96',
+            ]));
             return true;
           }
 
           await expectLater(
             service.connect(
-              host: host,
+              host: host.copyWithLegacySsh(false),
               credential: credential,
               verifyHostKey: verify,
             ),
             throwsA(isA<SshAlgorithmMismatch>()),
           );
           expect(verified, isFalse);
-          final compatibleHost = host.copyWithLegacySsh(true);
           await expectLater(
             service.connect(
-              host: compatibleHost,
+              host: host,
               credential: credential,
               verifyHostKey: (_, _) async => false,
             ),
@@ -175,7 +180,7 @@ LogLevel DEBUG3
             ),
           );
           final connection = await service.connect(
-            host: compatibleHost,
+            host: host,
             credential: credential,
             verifyHostKey: verify,
           );
@@ -207,6 +212,9 @@ LogLevel DEBUG3
         : 'Set $_enableLegacySshAcceptance=1 on Linux with OpenSSH installed.',
     timeout: const Timeout(Duration(minutes: 2)),
   );
+
+  testLegacySsh('aes128-cbc');
+  testLegacySsh('3des-cbc');
 
   final enabled =
       Platform.isLinux &&
@@ -314,6 +322,7 @@ AddressFamily inet
 ListenAddress 127.0.0.1
 Port $port
 HostKey $hostKeyPath
+${index == 1 ? 'Ciphers aes128-cbc' : ''}
 PidFile ${root.path}/$name-sshd.pid
 AuthorizedKeysFile $authorizedKeysPath
 PubkeyAuthentication yes
@@ -436,6 +445,7 @@ LogLevel VERBOSE
             expect(request.port, serverPorts[index]);
             expect(request.algorithm, 'ssh-ed25519');
             expect(request.fingerprint, fingerprints[index]);
+            expect(request.legacyAlgorithms, index == 1 ? ['aes128-cbc'] : isEmpty);
             return true;
           },
         );

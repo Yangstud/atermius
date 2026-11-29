@@ -389,6 +389,7 @@ void main() {
         expect(app.hosts, isEmpty);
         expect(app.credentials, isEmpty);
         expect(app.unavailableRecordCount, 1);
+        expect(app.syncDisplayStatus, 'records_unavailable');
         expect(repository.unavailableRecordIds, [recordId]);
         expect(await repository.loadRecords(), isEmpty);
         final stored = await database.encryptedRecord(vaultId, recordId);

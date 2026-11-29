@@ -120,6 +120,7 @@ final class LocalKnownHostApprovalRequest {
     required this.algorithm,
     required this.fingerprint,
     required this.previouslyRevoked,
+    this.legacyAlgorithms = const [],
   });
 
   final String host;
@@ -127,6 +128,7 @@ final class LocalKnownHostApprovalRequest {
   final String algorithm;
   final String fingerprint;
   final bool previouslyRevoked;
+  final List<String> legacyAlgorithms;
 }
 
 /// A stale local KnownHost write lost its compare-and-swap.

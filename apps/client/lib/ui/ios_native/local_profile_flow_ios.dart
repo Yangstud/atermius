@@ -96,7 +96,6 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     final isZh = Localizations.localeOf(
       context,
     ).languageCode.toLowerCase().startsWith('zh');
-    final termiusOneClick = _termiusOneClickSidebarAction();
 
     return IosWorkspaceData(
       hosts: _hosts,
@@ -166,14 +165,6 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
           ),
         ],
         [
-          if (termiusOneClick != null)
-            WorkspaceAction(
-              termiusOneClick.id,
-              termiusOneClick.label,
-              termiusOneClick.icon,
-              termiusOneClick.onSelected,
-              enabled: termiusOneClick.enabled,
-            ),
           WorkspaceAction(
             'local_termius_transfer',
             l10n.r7ImportMenuAction,
@@ -862,14 +853,12 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     );
   }
 
-  Widget _iosAppearanceSectionBody(BuildContext context) {
+  Widget _iosTerminalSectionBody(BuildContext context) {
     final l10n = context.l10n;
     final sizes = VaultPreferenceRecord.supportedTerminalFontSizes.toList()
       ..sort();
     return SettingsCards(
       children: [
-        const SettingsCard(child: AppThemeSettings()),
-        const SettingsCard(child: WallpaperSettings()),
         if (_preferenceLoadError != null) _iosPreferenceErrorSection(context),
         IosListSection(
           margin: EdgeInsets.zero,
@@ -918,6 +907,13 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
         SettingsCard(
           child: TerminalPaletteGallery(synced: _savedTerminalThemeChoice),
         ),
+        const SettingsCard(child: TerminalScrollbackSetting()),
+        SettingsCard(
+          semanticContainer: false,
+          child: TerminalKeywordHighlightSettings(
+            synced: _savedTerminalThemeChoice,
+          ),
+        ),
       ],
     );
   }
@@ -952,16 +948,12 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     if (!isIosPhone(context)) return const [];
     final l10n = context.l10n;
     final c = IosColors.of(context);
-    final isZh = Localizations.localeOf(
-      context,
-    ).languageCode.toLowerCase().startsWith('zh');
 
     return [
       SettingsSection(
         id: 'logs',
         title: l10n.r7NavLogs,
         icon: Icons.receipt_long_rounded,
-        description: '',
         iosTint: c.orange,
         iosFullPage: true,
         iosValue: (_) {
@@ -988,20 +980,9 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
         },
       ),
       SettingsSection(
-        id: 'data',
-        title: isZh ? '数据与导入导出' : 'Data & Transfer',
-        icon: Icons.import_export_rounded,
-        description: isZh
-            ? '导入或导出加密本地配置库，或从 Termius 迁移主机与凭据。'
-            : 'Import or export encrypted local archives, or migrate from Termius.',
-        iosTint: c.indigo,
-        builder: _iosDataTransferSectionBody,
-      ),
-      SettingsSection(
         id: 'lock-profile',
         title: l10n.lockProfile,
         icon: IosIcons.lock,
-        description: '',
         iosTint: c.red,
         iosDestructive: true,
         iosOnTap: _busy ? null : () => unawaited(_lockProfile()),
@@ -1013,32 +994,13 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
   Widget _iosDataTransferSectionBody(BuildContext context) {
     final l10n = context.l10n;
     final c = IosColors.of(context);
-    final termiusOneClick = _termiusOneClickSidebarAction();
     return SettingsCards(
       children: [
+        _termiusTransferSettingsCard(),
         IosListSection(
           margin: EdgeInsets.zero,
           separatorIndent: IosListSection.indentForIcon(),
           children: [
-            if (termiusOneClick != null)
-              IosListRow(
-                leading: IosIconTile(icon: IosIcons.bolt, color: c.orange),
-                title: Text(termiusOneClick.label),
-                enabled: termiusOneClick.enabled,
-                accessory: IosRowAccessory.chevron,
-                onTap: termiusOneClick.enabled
-                    ? termiusOneClick.onSelected
-                    : null,
-              ),
-            IosListRow(
-              leading: IosIconTile(icon: IosIcons.forwarding, color: c.indigo),
-              title: Text(l10n.r7ImportMenuAction),
-              enabled: !_busy && _repository != null,
-              accessory: IosRowAccessory.chevron,
-              onTap: !_busy && _repository != null
-                  ? _openTermiusTransfer
-                  : null,
-            ),
             IosListRow(
               leading: IosIconTile(
                 icon: Icons.upload_file_rounded,

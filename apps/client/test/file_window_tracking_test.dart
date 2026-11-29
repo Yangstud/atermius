@@ -183,11 +183,13 @@ void main() {
       expect(geometry.restores, 1);
       expect(await broker.snapshot(), isNull);
       expect(geometry.captures, 0);
+      child.confirmTabReady();
       var current = _launch(
         path: '/new/current',
         protocol: FilesWindowProtocol.scp,
       );
       final unregister = child.provide(() => current);
+      child.confirmTabReady();
       final snapshot = (await broker.snapshot())!;
       expect(snapshot.launch.initialPath, '/new/current');
       expect(snapshot.launch.protocol, FilesWindowProtocol.scp);
@@ -195,12 +197,28 @@ void main() {
       current = _launch(scope: 'other-profile', path: '/private-other-scope');
       expect(await broker.snapshot(), isNull);
       expect(geometry.captures, 1);
+      current = _launch();
+      child.confirmTabReady();
+      child.confirmTabReady();
+      expect(await broker.handle.tabReady, true);
       unregister();
       expect(await broker.snapshot(), isNull);
     } finally {
       await broker.close();
       await child.close();
     }
+  });
+  _networkTest('closing a file window before its tab opens fails the handoff', () async {
+    final broker = await FileGeometryBroker.bind(expected: _launch());
+    final child = await FileWindowTrackingClient.connect(
+      broker.launch,
+      expected: _launch(),
+      geometry: _Geometry(),
+    );
+    expect(await broker.ready, true);
+    await child.close();
+    expect(await broker.handle.tabReady, false);
+    await broker.close();
   });
   _networkTest('scope/path change during native bounds lookup discards the entire metadata snapshot', () async {
     final geometry = _Geometry()

@@ -33,7 +33,8 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   geometry_channel_ = std::make_unique<WindowGeometryChannel>(
-      flutter_controller_->engine()->messenger(), [this]() { return GetHandle(); });
+      flutter_controller_->engine()->messenger(), [this]() { return GetHandle(); },
+      flutter_controller_->view()->GetNativeWindow());
   keyboard_capture_ = std::make_unique<KeyboardCapture>(
       flutter_controller_->engine()->messenger(), GetHandle(),
       flutter_controller_->view()->GetNativeWindow());

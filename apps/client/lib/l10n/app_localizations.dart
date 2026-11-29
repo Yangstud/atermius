@@ -10231,7 +10231,7 @@ abstract class AppLocalizations {
   /// No description provided for @bindingsSyncAsSemanticActionsMod.
   ///
   /// In en, this message translates to:
-  /// **'Bindings sync as semantic actions. “mod” resolves locally to Command on Apple platforms and Control elsewhere. A shortcut runs only while a terminal input has focus; the search field keeps normal text and keyboard behavior.'**
+  /// **'Shortcuts sync with the vault and work while terminal input is focused. Use mod for Command on Apple and Control elsewhere.'**
   String get bindingsSyncAsSemanticActionsMod;
 
   /// No description provided for @bothRevisionsStayEncryptedInLocal.
@@ -22684,7 +22684,7 @@ abstract class AppLocalizations {
   /// No description provided for @readOnlyModeCanStillRead.
   ///
   /// In en, this message translates to:
-  /// **'Read-only mode can still read terminal output and file contents, which may contain sensitive information. Only give the connection configuration to AI you trust. Saved passwords, private keys and unlock keys are never provided as MCP fields.'**
+  /// **'Read-only still exposes terminal output and files. The configuration contains a token. Share it only with trusted MCP clients.'**
   String get readOnlyModeCanStillRead;
 
   /// No description provided for @availableTools.
@@ -22774,7 +22774,7 @@ abstract class AppLocalizations {
   /// No description provided for @theBrowserAndMobileAppsDont.
   ///
   /// In en, this message translates to:
-  /// **'This version of Atermius doesn\'t provide a local MCP listener. Open the workspace in the Windows, Linux, macOS, Android or iOS app to enable it.'**
+  /// **'This build cannot listen for MCP connections. Use the Atermius desktop or mobile app.'**
   String get theBrowserAndMobileAppsDont;
 
   /// No description provided for @portMustBe102465535.
@@ -23886,7 +23886,7 @@ abstract class AppLocalizations {
   /// No description provided for @theAppOpensInTheCurrent.
   ///
   /// In en, this message translates to:
-  /// **'The app opens in the current mode next time. Switching modes closes current connections; saved data is kept.'**
+  /// **'Switching modes closes active connections. Saved data is kept.'**
   String get theAppOpensInTheCurrent;
 
   /// No description provided for @cloudSyncMode.
@@ -26671,7 +26671,7 @@ abstract class AppLocalizations {
   /// Account settings UI text.
   ///
   /// In en, this message translates to:
-  /// **'Local profiles are stored only on this device and never sync. To sync hosts between devices, sign in to an account on your Atermius server.'**
+  /// **'Local profiles never sync. Sign in to use cloud sync.'**
   String get accountSettingsLocalSyncRequiresAccount;
 
   /// Account settings UI text.
@@ -26761,7 +26761,7 @@ abstract class AppLocalizations {
   /// Sync settings UI text.
   ///
   /// In en, this message translates to:
-  /// **'Off on this device. Edits stay encrypted in this device\'s queue until you choose Sync now or turn automatic sync back on.'**
+  /// **'Changes stay encrypted on this device until you sync manually or turn automatic sync back on.'**
   String get syncSettingsAutomaticOffDescription;
 
   /// Sync settings UI text.
@@ -26875,7 +26875,7 @@ abstract class AppLocalizations {
   /// Settings Theme/Shortcuts categories (settings worker).
   ///
   /// In en, this message translates to:
-  /// **'Theme'**
+  /// **'Appearance'**
   String get settingsThemeTitle;
 
   /// Settings Theme/Shortcuts categories (settings worker).
@@ -26884,10 +26884,34 @@ abstract class AppLocalizations {
   /// **'Terminals on this device show the device palette {name} instead. Selecting the saved theme, or saving another one, switches them back.'**
   String settingsThemeOverlayActive(String name);
 
+  /// No description provided for @settingsTerminalDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Set the terminal font size, colors, scrollback and keyword highlighting.'**
+  String get settingsTerminalDescription;
+
+  /// No description provided for @settingsConnectionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connections'**
+  String get settingsConnectionsTitle;
+
+  /// No description provided for @settingsConnectionsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Set how sessions reconnect and how SSH checks whether a connection is still alive.'**
+  String get settingsConnectionsDescription;
+
+  /// No description provided for @settingsDataMigrationDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer hosts from other apps or import and export an encrypted archive.'**
+  String get settingsDataMigrationDescription;
+
   /// Settings Theme/Shortcuts categories (settings worker).
   ///
   /// In en, this message translates to:
-  /// **'Choose the app\'s light or dark mode, the terminal font size and terminal colors.'**
+  /// **'Choose the app theme, accent color and wallpaper.'**
   String get settingsThemeDescription;
 
   /// Theme settings wallpaper card (wallpaper worker).
@@ -27337,8 +27361,26 @@ abstract class AppLocalizations {
   /// No description provided for @homeAddSerialConsoleDetail.
   ///
   /// In en, this message translates to:
-  /// **'Opens a COM port on this computer at 8N1. Nothing runs on the server.'**
+  /// **'Choose a port or enter its name to open a local 8N1 serial connection.'**
   String get homeAddSerialConsoleDetail;
+
+  /// No description provided for @serialDetectedPorts.
+  ///
+  /// In en, this message translates to:
+  /// **'Detected ports'**
+  String get serialDetectedPorts;
+
+  /// No description provided for @serialListFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t list serial ports. You can enter a port name below.'**
+  String get serialListFailed;
+
+  /// No description provided for @serialNoPorts.
+  ///
+  /// In en, this message translates to:
+  /// **'No serial ports detected.'**
+  String get serialNoPorts;
 
   /// No description provided for @homeSharingThisDevice.
   ///
@@ -28981,19 +29023,19 @@ abstract class AppLocalizations {
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:
-  /// **'External AI can\'t see or use the machine. It\'s left out of host and session lists.'**
+  /// **'Hides the machine and its sessions.'**
   String get mcpAccessModeDeniedDescription;
 
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:
-  /// **'External AI can list the machine and read output and files of sessions that are already open. It can\'t connect, type, run commands or change files.'**
+  /// **'Reads open terminal output and files.'**
   String get mcpAccessModeReadOnlyDescription;
 
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:
-  /// **'External AI can also connect, focus and close sessions, send terminal input, run commands and write files. Host key and sign-in prompts still appear.'**
+  /// **'Can connect, send input, run commands and write files.'**
   String get mcpAccessModeReadWriteDescription;
 
   /// Settings › AI / MCP machine access (external AI permission UI).
@@ -29017,7 +29059,7 @@ abstract class AppLocalizations {
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:
-  /// **'Applies to every machine without its own setting, including machines added later.'**
+  /// **'Applies to machines without an override, including new ones.'**
   String get mcpDefaultAccessDescription;
 
   /// Settings › AI / MCP machine access (external AI permission UI).
@@ -29131,13 +29173,13 @@ abstract class AppLocalizations {
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:
-  /// **'MCP listens only on this device\'s loopback address. To use it from AI on a computer connected with USB debugging, run this on the computer, then use the copied configuration there:'**
+  /// **'For a computer connected over USB debugging, run this command on the computer, then use the connection configuration there.'**
   String get mcpAndroidForwardingHint;
 
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:
-  /// **'While MCP runs, Atermius shows a notification so external AI can keep using it after you switch apps. Stopping it from the notification, locking or signing out revokes the token. If the notification can\'t be shown, MCP stops when you leave the app.'**
+  /// **'Allow notifications to keep MCP running in the background.'**
   String get mcpAndroidBackgroundHint;
 
   /// Android MCP foreground-service notification (passed to the native service by the Dart lifecycle binder).
@@ -30415,8 +30457,32 @@ abstract class AppLocalizations {
   /// Theme settings: color scheme and wallpaper color overlay.
   ///
   /// In en, this message translates to:
-  /// **'Automatic keeps text readable over this image. A lower value shows more of the wallpaper, in terminals too, but text can become hard to read.'**
+  /// **'Automatic adjusts for text contrast. Lower values show more of the wallpaper.'**
   String get wallpaperOverlayHint;
+
+  /// No description provided for @mcpCopyExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy MCP explainer'**
+  String get mcpCopyExplanation;
+
+  /// No description provided for @mcpExplanationCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied. Paste into any AI chat for an explanation.'**
+  String get mcpExplanationCopied;
+
+  /// No description provided for @mcpExplanationCopyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not copy the MCP explainer. Try again.'**
+  String get mcpExplanationCopyFailed;
+
+  /// No description provided for @mcpExplanationPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Explain Atermius MCP (Model Context Protocol) in plain English. An MCP-compatible AI can access Atermius terminal sessions and files within permissions granted by the user. Briefly compare Denied, Read-only and Read/write, give one read-only example, and explain why the connection token must be kept private. Explain only. Do not attempt to connect or take actions.'**
+  String get mcpExplanationPrompt;
 
   /// MCP settings: where the listener accepts connections.
   ///
@@ -30457,7 +30523,7 @@ abstract class AppLocalizations {
   /// MCP settings: where the listener accepts connections.
   ///
   /// In en, this message translates to:
-  /// **'Other devices on the network can reach this port. Anyone who has the token can use your hosts within the machine permissions below. The connection is plain HTTP, so devices on the same network may read the token and everything sent. Use it on trusted networks only. Connections from public addresses are refused.'**
+  /// **'Other devices can reach this port. Unencrypted HTTP can expose the token and data. Use a trusted network.'**
   String get mcpListenExposedWarning;
 
   /// MCP settings: where the listener accepts connections.
@@ -30835,13 +30901,13 @@ abstract class AppLocalizations {
   /// Explains the scrollback setting on builds with a disk tier: the number of retained output lines per terminal; older lines are held compressed in memory; history beyond the in-memory part lives encrypted in a temporary file on this device that is removed when the terminal tab closes; nothing is synced.
   ///
   /// In en, this message translates to:
-  /// **'The maximum number of lines of earlier output each terminal keeps. Older lines are kept compressed in memory. Beyond the in-memory part, older history is kept encrypted in a temporary file on this device and is removed when the tab closes. Nothing is synced.'**
+  /// **'History is compressed in memory. Overflow goes to an encrypted temporary file deleted when the tab closes. Nothing is synced.'**
   String get terminalScrollbackDescription;
 
   /// Explains the scrollback setting on builds without a disk tier (the browser build): the number of retained output lines per terminal; older lines are held compressed in memory; nothing is synced.
   ///
   /// In en, this message translates to:
-  /// **'The maximum number of lines of earlier output each terminal keeps. Older lines are kept compressed in memory. Nothing is synced.'**
+  /// **'History is compressed in memory. Nothing is synced.'**
   String get terminalScrollbackDescriptionMemoryOnly;
 
   /// Label of the dropdown that selects the scrollback length.
@@ -30865,7 +30931,7 @@ abstract class AppLocalizations {
   /// Note under the scrollback setting: a change only affects terminals opened after it.
   ///
   /// In en, this message translates to:
-  /// **'Applies to terminals opened afterwards. Terminals that are already open keep their current scrollback.'**
+  /// **'Applies to new terminals only.'**
   String get terminalScrollbackAppliesToNew;
 
   /// State of a session tab whose first connection attempt is still running, shown next to Connected / Not connected in the status bar and on split panes.
@@ -30907,7 +30973,7 @@ abstract class AppLocalizations {
   /// Explains the automatic reconnect setting.
   ///
   /// In en, this message translates to:
-  /// **'When a connected SSH or Telnet session drops, it is connected again automatically: one attempt per interval until the time limit is reached. Nothing you typed is sent again.'**
+  /// **'Retries dropped SSH and Telnet sessions without resending input.'**
   String get sessionReconnectDescription;
 
   /// Switch that turns automatic reconnect of dropped sessions on or off.
@@ -30955,7 +31021,7 @@ abstract class AppLocalizations {
   /// Note under the automatic reconnect setting.
   ///
   /// In en, this message translates to:
-  /// **'Stored on this device only. When the time limit is reached, automatic attempts stop and “Restore connection” stays available. Changes also apply to sessions that are reconnecting now.'**
+  /// **'Reconnect manually after the time limit. Changes apply to retries in progress.'**
   String get sessionReconnectNote;
 
   /// No description provided for @keybarResetTextSize.
@@ -31936,17 +32002,47 @@ abstract class AppLocalizations {
   /// **'A new Web version is being downloaded in the background. You can keep working; this page stays on the current version until the download is complete and you reload.'**
   String get webUpdateDownloading;
 
-  /// No description provided for @syncUpToDate.
+  /// No description provided for @syncIncrementalComplete.
   ///
   /// In en, this message translates to:
-  /// **'Up to date'**
-  String get syncUpToDate;
+  /// **'Incremental sync complete'**
+  String get syncIncrementalComplete;
 
-  /// No description provided for @syncHealthAllSynced.
+  /// No description provided for @syncHealthChangesApplied.
   ///
   /// In en, this message translates to:
-  /// **'Every change made on this device has reached the server, and the latest changes from your other devices are here.'**
-  String get syncHealthAllSynced;
+  /// **'This device has applied the changes returned by the server. Nothing is waiting to upload.'**
+  String get syncHealthChangesApplied;
+
+  /// No description provided for @syncHealthNotVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync not verified'**
+  String get syncHealthNotVerified;
+
+  /// No description provided for @syncHealthNotVerifiedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Sync now to check this Vault for changes.'**
+  String get syncHealthNotVerifiedHint;
+
+  /// No description provided for @syncHealthRecordsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Some records are unavailable'**
+  String get syncHealthRecordsUnavailable;
+
+  /// No description provided for @syncRebuildLocalCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Rebuild local cache'**
+  String get syncRebuildLocalCache;
+
+  /// No description provided for @syncRebuildLocalCacheHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Download and verify the current Vault from the server. Local changes waiting to upload are preserved.'**
+  String get syncRebuildLocalCacheHint;
 
   /// No description provided for @syncHealthSyncingNow.
   ///
@@ -32817,6 +32913,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The USB serial adapter was disconnected.'**
   String get usbSerialDetached;
+
+  /// No description provided for @sshLegacyAlgorithmsNegotiated.
+  ///
+  /// In en, this message translates to:
+  /// **'This connection uses older, weaker SSH algorithms: {algorithms}.'**
+  String sshLegacyAlgorithmsNegotiated(String algorithms);
 
   /// No description provided for @legacySshCompatibility.
   ///

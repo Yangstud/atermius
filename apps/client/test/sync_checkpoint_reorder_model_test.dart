@@ -26,6 +26,11 @@ void main() {
             cursor: cursors.first,
             serverGeneration: _serverGeneration,
           );
+          final lastSuccessfulSync = (await database.checkpoint(
+            _vaultId,
+            instanceId: _instanceId,
+            serverSpaceId: _serverSpaceId,
+          ))!.lastSuccessAt;
 
           // Model several tabs that read a cursor, request its next page, and
           // then receive the response in a different order. Duplicate attempts
@@ -70,6 +75,7 @@ void main() {
             );
             expect(checkpoint?.cursor, cursors[modelCursor]);
             expect(checkpoint?.serverGeneration, _serverGeneration);
+            expect(checkpoint?.lastSuccessAt, lastSuccessfulSync);
           }
         }
       } finally {

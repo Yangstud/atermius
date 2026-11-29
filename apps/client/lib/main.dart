@@ -1029,7 +1029,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
                                   ScopedWorkspaceModeSettings(),
                                   Padding(
                                     padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
-                                    child: AppLanguageSettings(dense: true),
+                                    child: AppLanguageSettings(),
                                   ),
                                 ],
                               ),

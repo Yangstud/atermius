@@ -75,7 +75,7 @@ void main() {
       expect(find.text('Vault-synced preferences'), findsOneWidget);
       expect(
         find.textContaining('encrypted before syncing to devices'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         tester

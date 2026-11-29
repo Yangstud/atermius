@@ -3813,6 +3813,7 @@ class SyncRepository {
         });
         // The cursor is only advanced after all events in its page were safely
         // persisted. Replaying a page after a crash is harmless.
+        if (page.events.isNotEmpty) await database.flushCommittedWrites();
         await beforeSaveInboundCheckpointForE2eTesting(
           expectedCursor: cursor,
           nextCursor: page.nextCursor,
@@ -3998,7 +3999,7 @@ class SyncRepository {
       verifiedServerViewRevision++;
       if (!canWrite) {
         final status = deletionPending ? 'deletion_pending' : 'read_only';
-        await _setStatus(status);
+        await _setStatus(status, markSuccessful: true);
         return await _result(status: status, receivedCount: received);
       }
       final conflictPublish = await _publishPendingConflicts();
@@ -4008,7 +4009,7 @@ class SyncRepository {
       final status = conflictPublish.allUploaded && allPushed
           ? 'idle'
           : 'retry_wait';
-      await _setStatus(status);
+      await _setStatus(status, markSuccessful: status == 'idle');
       return await _result(status: status, receivedCount: received);
     } on ApiException catch (error) {
       if (error.code == 'VAULT_DELETION_PENDING') {
@@ -4085,6 +4086,7 @@ class SyncRepository {
         await _processEvent(Map<String, dynamic>.from(rawEvent));
         replayed++;
       }
+      if (decoded.isNotEmpty) await database.flushCommittedWrites();
       await database.completeLockedSyncInboxPage(
         page: page,
         instanceId: instanceId,
@@ -4134,6 +4136,7 @@ class SyncRepository {
           received++;
         }
       });
+      if (page.events.isNotEmpty) await database.flushCommittedWrites();
       final advanced = await database.saveCheckpointIfCurrent(
         vaultId: vaultId,
         instanceId: instanceId,
@@ -4154,7 +4157,9 @@ class SyncRepository {
     }
   }
 
-  Future<SyncResult> recoverFromSnapshot() => _withKeyOperation(() {
+  Future<SyncResult> recoverFromSnapshot({
+    bool requiredForSync = true,
+  }) => _withKeyOperation(() {
     _recoveryRequests++;
     _localWritesFrozen = true;
     lastRecoveryCommitted = false;
@@ -4250,7 +4255,9 @@ class SyncRepository {
           serverGeneration: serverGeneration,
         );
       } on SnapshotBootstrapLimitException {
-        if (!committed) await _setStatus('snapshot_too_large');
+        if (!committed) {
+          await _setStatus(requiredForSync ? 'snapshot_too_large' : 'retry_wait');
+        }
         rethrow;
       } on ApiException catch (error) {
         if (error.code == 'VAULT_DELETION_PENDING') {
@@ -4284,7 +4291,7 @@ class SyncRepository {
           rethrow;
         }
         if (!committed) {
-          await _setStatus('resnapshot_required');
+          await _setStatus(requiredForSync ? 'resnapshot_required' : 'retry_wait');
           rethrow;
         }
         await _setStatus(
@@ -4295,7 +4302,7 @@ class SyncRepository {
         if (!committed) {
           // Until final activation commits, the original cache and checkpoint
           // remain unchanged and pending local operations stay actionable.
-          await _setStatus('resnapshot_required');
+          await _setStatus(requiredForSync ? 'resnapshot_required' : 'retry_wait');
           rethrow;
         }
         await _setStatus('retry_wait');
@@ -4934,6 +4941,7 @@ class SyncRepository {
           await _processEvent(event);
         }
       });
+      if (page.events.isNotEmpty) await database.flushCommittedWrites();
       final checkpointAdvanced = await database.saveCheckpointIfCurrent(
         vaultId: vaultId,
         instanceId: instanceId,
@@ -7247,7 +7255,8 @@ class SyncRepository {
     }),
   );
 
-  Future<void> _setStatus(String status) async {
+  Future<void> _setStatus(String status, {bool markSuccessful = false}) async {
+    if (markSuccessful) await database.flushCommittedWrites();
     await database
         .into(database.syncCheckpoints)
         .insertOnConflictUpdate(
@@ -7256,6 +7265,9 @@ class SyncRepository {
             instanceId: Value(instanceId),
             serverSpaceId: Value(serverSpaceId),
             syncStatus: Value(status),
+            lastSuccessAt: markSuccessful
+                ? Value(DateTime.now().millisecondsSinceEpoch)
+                : const Value.absent(),
           ),
         );
   }

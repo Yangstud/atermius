@@ -38,12 +38,14 @@ class TrackedFileWindowHandle {
   const TrackedFileWindowHandle({
     required this.id,
     required this.ready,
+    required this.tabReady,
     required this.initialPlacementApplied,
     required this.closed,
     required this.stopTracking,
   });
   final String id;
   final Future<bool> ready, initialPlacementApplied;
+  final Future<bool> tabReady;
   final Future<void> closed;
 
   /// Metadata revocation only; never terminates the independently owned app.

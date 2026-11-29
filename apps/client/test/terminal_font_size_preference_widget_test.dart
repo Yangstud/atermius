@@ -49,7 +49,7 @@ void main() {
       expect(find.text('13 px'), findsOneWidget);
       expect(
         find.textContaining('Allowed sizes: 10, 11, 12, 13, 14, 16, 18 px'),
-        findsOneWidget,
+        findsNothing,
       );
       final fontSizeDropdown = find.byKey(
         const ValueKey('vault_terminal_font_size'),
@@ -852,7 +852,7 @@ void main() {
       );
       await tester.pump();
       if (find.byKey(const ValueKey('cloud_settings')).evaluate().isNotEmpty) {
-        await openSettingsCategory(tester, 'appearance', ifAvailable: true);
+        await openSettingsCategory(tester, 'terminal', ifAvailable: true);
       }
       await tester.pump();
 
@@ -898,7 +898,7 @@ void main() {
     }
   }, variant: TargetPlatformVariant({TargetPlatform.linux, TargetPlatform.android}));
 
-  group('Theme settings category (terminal palette apply)', () {
+  group('Terminal settings category (terminal palette apply)', () {
     late TerminalPaletteController palettes;
     final presetId = terminalPalettePresets.keys.first;
 
@@ -911,7 +911,7 @@ void main() {
       palettes.dispose();
     });
 
-    testWidgets('Theme and Shortcuts are separate settings pages', (
+    testWidgets('Appearance, Terminal and Shortcuts have separate controls', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1280, 960));
@@ -923,20 +923,23 @@ void main() {
             .sections
             .map((section) => section.id)
             .toList();
-        expect(ids, containsAllInOrder(['appearance', 'shortcuts']));
-        expect(ids, isNot(contains('terminal')));
+        expect(ids, containsAllInOrder(['appearance', 'terminal', 'shortcuts']));
         Finder onPage(String page, String key) => find.descendant(
           of: find.byKey(ValueKey('settings_page_$page')),
           matching: find.byKey(ValueKey(key)),
         );
         for (final key in [
-          'app_theme_settings',
           'vault_terminal_font_size',
           'vault_terminal_theme',
           'terminal_palette_gallery',
         ]) {
-          expect(onPage('appearance', key), findsOneWidget, reason: key);
+          expect(onPage('terminal', key), findsOneWidget, reason: key);
         }
+        expect(onPage('terminal', 'app_theme_settings'), findsNothing);
+        await openSettingsCategory(tester, 'appearance');
+        await tester.pumpAndSettle();
+        expect(onPage('appearance', 'app_theme_settings'), findsOneWidget);
+        expect(onPage('appearance', 'vault_terminal_theme'), findsNothing);
         expect(
           onPage('appearance', 'terminal-shortcut-search'),
           findsNothing,
@@ -1103,7 +1106,7 @@ Future<(_FontSizePreferenceController, ClientDatabase)> _makeController({
 Future<void> _mountSettings(
   WidgetTester tester,
   _FontSizePreferenceController app, {
-  String category = 'appearance',
+  String category = 'terminal',
 }) async {
   await tester.pumpWidget(
     MaterialApp(

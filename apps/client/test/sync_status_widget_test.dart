@@ -6,10 +6,17 @@ import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/sync/sync_repository.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+String _syncMenuLabel(WidgetTester tester) => tester
+    .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+    .homeMenuActions
+    .singleWhere((action) => action.id == 'cloud-sync-now')
+    .label;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,7 +43,7 @@ void main() {
           );
 
     const expectedLabels = {
-      'idle': 'Idle',
+      'idle': 'Sync not verified',
       'pending': 'Pending',
       'syncing': 'Syncing',
       'retry_wait': 'Retry queued',
@@ -66,11 +73,7 @@ void main() {
           ..notifyListeners();
         await tester.pump();
 
-        expect(
-          find.byTooltip('${entry.value} · pending 0 · conflicts 0'),
-          findsOneWidget,
-          reason: entry.key,
-        );
+        expect(_syncMenuLabel(tester), entry.value, reason: entry.key);
         expect(find.text('Synced'), findsNothing, reason: entry.key);
       }
     } finally {
@@ -115,17 +118,14 @@ void main() {
         ..pendingCount = 3
         ..notifyListeners();
       await tester.pump();
-      expect(find.byTooltip('Idle · pending 3 · conflicts 0'), findsOneWidget);
+      expect(_syncMenuLabel(tester), '3 pending');
 
       app
         ..syncStatus = 'retry_wait'
         ..pendingCount = 3
         ..notifyListeners();
       await tester.pump();
-      expect(
-        find.byTooltip('Retry queued · pending 3 · conflicts 0'),
-        findsOneWidget,
-      );
+      expect(_syncMenuLabel(tester), 'Retry queued');
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       app.dispose();
@@ -294,6 +294,21 @@ void main() {
         await tester.pump();
 
         expect(app.recoveryRequested, isTrue);
+
+        app
+          ..recoveryRequested = false
+          ..syncStatus = 'idle'
+          ..pendingCount = 0
+          ..lastSuccessfulSyncAt = DateTime.now().toUtc()
+          ..notifyListeners();
+        await tester.pump();
+        final rebuildHealthy = find.widgetWithText(
+          OutlinedButton,
+          'Rebuild local cache',
+        );
+        await tester.tap(rebuildHealthy);
+        await tester.pump();
+        expect(app.recoveryRequested, isTrue);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         app.dispose();
@@ -333,9 +348,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byTooltip('Sign in needed · pending 1 · conflicts 0'),
-      );
+      await tester.tap(find.byKey(const ValueKey('workspace_host_menu')));
+      await tester.pumpAndSettle();
+      final syncNow = find.byKey(const ValueKey('cloud-sync-now'));
+      await tester.ensureVisible(syncNow);
+      await tester.tap(syncNow);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

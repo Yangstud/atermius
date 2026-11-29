@@ -3,9 +3,11 @@ import 'host_sort_menu.dart';
 import 'terminal_font_zoom.dart';
 import 'app_menu.dart';
 import '../platform/file_window_tracking.dart';
+import '../platform/window_geometry.dart';
 import '../platform/fullscreen.dart';
 import '../desktop/window/desktop_window.dart';
 import '../domain/window_combination.dart';
+import '../domain/window_placement.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
 import 'window_combinations.dart';
@@ -2768,36 +2770,42 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
 
   Future<bool> _confirmLocalHostKey(
     LocalKnownHostApprovalRequest request,
-  ) async => isIosPhone(context)
-      ? showIosConfirmAlert(
-          context,
-          title: request.previouslyRevoked
-              ? context.l10n.thisHostKeyWasRevokedBefore
-              : context.l10n.firstConnectionUnknownSshHostKey,
-          message: context.l10n.targetHostPortAlgorithmAlgorithmFingerprint(
-            request.host,
-            request.port,
-            request.algorithm,
-            request.fingerprint,
-            request.previouslyRevoked
-                ? context.l10n.thisKeyWasRevokedBeforeOnly
-                : context.l10n.verifyThisFingerprintOverATrusted,
-          ),
-          confirm: context.l10n.verifyAndTrustThisKey,
-          cancel: context.l10n.reject,
-          destructive: request.previouslyRevoked,
-          confirmKey: const ValueKey('local_ssh_host_key_approve'),
-        )
-      : await showAppDialog<bool>(
+  ) async {
+    final l10n = context.l10n;
+    final message = [
+      l10n.targetHostPortAlgorithmAlgorithmFingerprint(
+        request.host,
+        request.port,
+        request.algorithm,
+        request.fingerprint,
+        request.previouslyRevoked
+            ? l10n.thisKeyWasRevokedBeforeOnly
+            : l10n.verifyThisFingerprintOverATrusted,
+      ),
+      if (request.legacyAlgorithms.isNotEmpty)
+        l10n.sshLegacyAlgorithmsNegotiated(request.legacyAlgorithms.join(', ')),
+    ].join('\n\n');
+    final title = request.previouslyRevoked
+        ? l10n.thisHostKeyWasRevokedBefore
+        : l10n.firstConnectionUnknownSshHostKey;
+    if (isIosPhone(context)) {
+      return showIosConfirmAlert(
+        context,
+        title: title,
+        message: message,
+        confirm: l10n.verifyAndTrustThisKey,
+        cancel: l10n.reject,
+        destructive: request.previouslyRevoked,
+        confirmKey: const ValueKey('local_ssh_host_key_approve'),
+      );
+    }
+    return await showAppDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
-          title: Text(
-            request.previouslyRevoked ? context.l10n.thisHostKeyWasRevokedBefore : context.l10n.firstConnectionUnknownSshHostKey,
-          ),
-          content: SelectableText(
-            context.l10n.targetHostPortAlgorithmAlgorithmFingerprint(request.host, request.port, request.algorithm, request.fingerprint, request.previouslyRevoked ? context.l10n.thisKeyWasRevokedBeforeOnly : context.l10n.verifyThisFingerprintOverATrusted),
-          ),
+          title: Text(title),
+          scrollable: true,
+          content: SelectableText(message),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
@@ -2812,6 +2820,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         ),
       ) ??
       false;
+  }
 
   Future<void> _manageLocalKnownHosts() async {
     if (isIosPhone(context)) return _manageLocalKnownHostsIos();
@@ -3425,15 +3434,20 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
             : SshTransferProtocol.sftp,
         initialPath: request.initialPath,
       );
+      if (mounted && !_disposing) confirmTrackedFileTabReady();
     });
   }
 
-  Future<void> _detachFilesTab(FileWorkspaceTab entry) async {
+  Future<void> _detachFilesTab(
+    FileWorkspaceTab entry, {
+    SavedWindowPlacement? initialPlacement,
+  }) async {
     final profile = _activeProfile;
     if (profile == null || !supportsFilesWindows) return;
     try {
-      await openFilesWindow(
-        FilesWindowLaunch(
+      await _files.moveToWindow(
+        entry,
+        launch: FilesWindowLaunch(
           workspace: FilesWindowWorkspace.local,
           scopeId: profile.record.profileId,
           hostId: entry.host.id,
@@ -3442,35 +3456,43 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
               : FilesWindowProtocol.sftp,
           initialPath: entry.controller.path,
         ),
-        trackingOwner: _windowOwner,
+        owner: _windowOwner,
+        placement: initialPlacement,
+        isCurrent: () => mounted && !_disposing && _activeProfile == profile,
       );
-      await _files.close(entry.id);
     } on Object {
       if (mounted) _showMessage(context.l10n.theFileWindowDidntOpenTry);
     }
   }
 
-  Future<void> _detachTerminalTab(String id) async {
+  Future<void> _detachTerminalTab(String id, {Offset? dropPosition}) async {
+    final placement = dropPosition == null
+        ? null
+        : await WindowGeometry.instance.placementForTabDrop(dropPosition);
+    if (!mounted || _disposing) return;
     final file = _files.find(id);
     if (file != null) {
-      await _detachFilesTab(file);
-      return;
-    }
-    final desktopTab = _visibleSessions.where((s) => s.id == id).firstOrNull;
-    if (desktopTab?.desktop != null) {
-      await _detachDesktopTab(desktopTab!);
+      await _detachFilesTab(file, initialPlacement: placement);
       return;
     }
     final session = _visibleSessions.where((s) => s.id == id).firstOrNull;
-    if (session == null ||
-        !session.connected.value ||
-        (session.connection == null && session.console == null))
+    if (session == null) return;
+    if (session.desktop != null) {
+      await _detachDesktopTab(session, initialPlacement: placement);
       return;
+    }
+    if (!session.connected.value ||
+        (session.connection == null &&
+            session.telnet == null &&
+            session.console == null)) {
+      return;
+    }
     final opened = await ApplicationWindows.instance.detach(
       owner: _windowOwner,
       sessionId: id,
       terminal: session.terminal,
       title: session.host.name,
+      initialPlacement: placement,
       onDetached: () {
         if (!mounted || _disposing || !_sessions.contains(session)) return;
         setState(() {
@@ -3497,10 +3519,15 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
               unawaited(_openSessionFiles(session));
             },
     );
-    if (!opened && mounted && !_disposing) _showMessage(context.l10n.theNewWindowDidntOpenThe);
+    if (!opened && mounted && !_disposing) {
+      _showMessage(context.l10n.theNewWindowDidntOpenThe);
+    }
   }
 
-  Future<void> _detachDesktopTab(_LocalTerminalSession session) async {
+  Future<void> _detachDesktopTab(
+    _LocalTerminalSession session, {
+    SavedWindowPlacement? initialPlacement,
+  }) async {
     final id = session.id;
     final opened = await DesktopTabWindows.detach(
       windows: ApplicationWindows.instance,
@@ -3508,6 +3535,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       tabId: id,
       session: session.desktop!,
       title: session.host.name,
+      initialPlacement: initialPlacement,
       onDetached: () {
         if (!mounted || _disposing || !_sessions.contains(session)) return;
         setState(() {
@@ -5502,27 +5530,29 @@ _showMessage(
                         if (session.isTelnet) {
                           return _withLocalConnectProgress(session, SessionRecoveryOverlay(recovery: session.recovery, onClose: () => _closeTerminalTab(session.id), child: ExcludeFocus(
                             excluding: _selectedTabId != id,
-                            child: TerminalFontZoom(
-                              terminal: session.terminal,
-                              builder: (context, fontScale) => TerminalView(
-                                session.terminal,
-                                foregroundDecorator: TerminalKeywordHighlighter.instance,
-                                onLinkTap: showTerminalLink,
-                                onBeforePaste: (ctx, text) => confirmTerminalPaste(
-                                  ctx,
-                                  text,
-                                  bracketedPasteActive:
-                                      session.terminal.bracketedPasteMode,
+                            child: WallpaperTerminalBackdrop(
+                              child: TerminalFontZoom(
+                                terminal: session.terminal,
+                                builder: (context, fontScale) => TerminalView(
+                                  session.terminal,
+                                  foregroundDecorator: TerminalKeywordHighlighter.instance,
+                                  onLinkTap: showTerminalLink,
+                                  onBeforePaste: (ctx, text) => confirmTerminalPaste(
+                                    ctx,
+                                    text,
+                                    bracketedPasteActive:
+                                        session.terminal.bracketedPasteMode,
+                                  ),
+                                  key: ValueKey('local_telnet_view_${session.id}'),
+                                  autofocus: _selectedTabId == id,
+                                  readOnly: !session.connected.value,
+                                  hardwareKeyboardOnly: false,
+                                  backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
+                                  textStyle: TerminalStyle(
+                                    fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
+                                  ),
+                                  theme: terminalColorThemeOf(context, _savedTerminalThemeChoice),
                                 ),
-                                key: ValueKey('local_telnet_view_${session.id}'),
-                                autofocus: _selectedTabId == id,
-                                readOnly: !session.connected.value,
-                                hardwareKeyboardOnly: false,
-                                backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
-                                textStyle: TerminalStyle(
-                                  fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
-                                ),
-                                theme: terminalColorThemeOf(context, _savedTerminalThemeChoice),
                               ),
                             ),
                           )));
@@ -5530,25 +5560,27 @@ _showMessage(
                         if (session.console != null) {
                           return ExcludeFocus(
                             excluding: _selectedTabId != id,
-                            child: TerminalFontZoom(
-                              terminal: session.terminal,
-                              builder: (context, fontScale) => TerminalView(
-                                session.terminal,
-                                foregroundDecorator: TerminalKeywordHighlighter.instance,
-                                onLinkTap: showTerminalLink,
-                                onBeforePaste: (ctx, text) => confirmTerminalPaste(
-                                  ctx,
-                                  text,
-                                  bracketedPasteActive:
-                                      session.terminal.bracketedPasteMode,
+                            child: WallpaperTerminalBackdrop(
+                              child: TerminalFontZoom(
+                                terminal: session.terminal,
+                                builder: (context, fontScale) => TerminalView(
+                                  session.terminal,
+                                  foregroundDecorator: TerminalKeywordHighlighter.instance,
+                                  onLinkTap: showTerminalLink,
+                                  onBeforePaste: (ctx, text) => confirmTerminalPaste(
+                                    ctx,
+                                    text,
+                                    bracketedPasteActive:
+                                        session.terminal.bracketedPasteMode,
+                                  ),
+                                  autofocus: _selectedTabId == id,
+                                  readOnly: !session.connected.value,
+                                  backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
+                                  textStyle: TerminalStyle(
+                                    fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
+                                  ),
+                                  theme: terminalColorThemeOf(context, _savedTerminalThemeChoice),
                                 ),
-                                autofocus: _selectedTabId == id,
-                                readOnly: !session.connected.value,
-                                backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
-                                textStyle: TerminalStyle(
-                                  fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
-                                ),
-                                theme: terminalColorThemeOf(context, _savedTerminalThemeChoice),
                               ),
                             ),
                           );
@@ -5656,9 +5688,12 @@ _showMessage(
                                   session.recovery?.automaticEnabled == true),
                           canOpenFiles: session.connection != null,
                           canDetach:
-                              (session.connection != null ||
-                                  session.console != null) &&
-                              ApplicationWindows.instance.supported,
+                              ApplicationWindows.instance.supported &&
+                              (session.desktop?.state == 'connected' ||
+                                  (session.connected.value &&
+                                      (session.connection != null ||
+                                          session.telnet != null ||
+                                          session.console != null))),
                         ),
                       for (final entry in _files.entries)
                         WorkspaceTab(
@@ -5679,7 +5714,7 @@ _showMessage(
                   onDetach:
                       ApplicationWindows.instance.supported ||
                           supportsFilesWindows
-                      ? (id) => unawaited(_detachTerminalTab(id))
+                      ? _detachTerminalTab
                       : null,
                   onCopyLogin: (id) => unawaited(_copySessionLogin(id)),
                   onProperties: _terminalProperties,
@@ -5806,21 +5841,6 @@ _showMessage(
   /// destination is hidden (no fake page).
   Widget Function()? get _forwardingPageBuilder => _buildSshForwardingPage;
 
-  /// R7-INTEGRATION(import_export): root replaces with a
-  /// `HomeSidebarAction` opening `showTermiusTransferDialog(context,
-  /// target: LocalTermiusTransferTarget(repository, onChanged: ...))`.
-  /// Omitted from the Import / Export menu while null.
-  HomeSidebarAction? _termiusOneClickSidebarAction() {
-    if (!hasLocalTermiusInstallation()) return null;
-    return HomeSidebarAction(
-      id: 'local_termius_one_click',
-      label: context.l10n.termiusLocalOneClickAction,
-      icon: Icons.bolt_rounded,
-      enabled: !_busy && _repository != null,
-      onSelected: _oneClickImportTermius,
-    );
-  }
-
   Future<void> _oneClickImportTermius() async {
     final repository = _repository;
     if (repository == null) return;
@@ -5834,7 +5854,9 @@ _showMessage(
           repository,
           onChanged: () async {
             if (!_isCurrentOperation(generation) ||
-                !identical(_repository, repository)) return;
+                !identical(_repository, repository)) {
+              return;
+            }
             await _reloadHosts(generation);
             await _reloadCredentials(generation);
             await _reloadGroups(generation);
@@ -5858,7 +5880,7 @@ _showMessage(
     onSelected: _openTermiusTransfer,
   );
 
-  Future<void> _openTermiusTransfer() async {
+  Future<void> _openTermiusTransfer({bool allowLocalAppImport = false}) async {
     final repository = _repository;
     if (repository == null) return;
     final generation = _beginOperation();
@@ -5866,12 +5888,15 @@ _showMessage(
     try {
       await showTermiusTransferDialog(
         context,
+        allowLocalAppImport: allowLocalAppImport,
         certificates: const KeychainTermiusCertificateBridge(),
         target: LocalTermiusTransferTarget(
           repository,
           onChanged: () async {
             if (!_isCurrentOperation(generation) ||
-                !identical(_repository, repository)) return;
+                !identical(_repository, repository)) {
+              return;
+            }
             await _reloadHosts(generation);
             await _reloadCredentials(generation);
             await _reloadGroups(generation);
@@ -5881,6 +5906,17 @@ _showMessage(
     } finally {
       _finishOperation(generation);
     }
+  }
+
+  Widget _termiusTransferSettingsCard() {
+    final canTransfer = !_busy && _repository != null;
+    return TermiusTransferSettingsCard(
+      showOneClickImport: hasLocalTermiusInstallation(),
+      onOneClickImport: canTransfer ? _oneClickImportTermius : null,
+      onFileTransfer: canTransfer
+          ? () => _openTermiusTransfer(allowLocalAppImport: true)
+          : null,
+    );
   }
 
   Widget _buildSessionLogs() {
@@ -5922,7 +5958,6 @@ _showMessage(
   Widget _withHomeSidebar(UnlockedLocalProfile? active, Widget body) {
     if (active == null) return body;
     if (isIosPhone(context)) return _iosHomeShell(context, active);
-    final termiusOneClick = _termiusOneClickSidebarAction();
     final termius = _termiusTransferAction();
     return AppleAmbientBackdrop(
       child: LayoutBuilder(
@@ -5957,7 +5992,6 @@ _showMessage(
                   onSelected: _exportLocalArchive,
                   enabled: !_busy,
                 ),
-                ?termiusOneClick,
                 ?termius,
               ],
             ),
@@ -6199,9 +6233,6 @@ _showMessage(
             onAddHost: _addHost,
             onLaunchShell: (launch) => _openConsole(shell: launch),
             onSerialConsole: _quickConnect,
-            onQuickImportTermius: hasLocalTermiusInstallation()
-                ? _oneClickImportTermius
-                : null,
             // A local Profile has no Vault members or presence: show the
             // truthful local-only indicator, never other users.
             sharing: HomeSharingCluster(
@@ -6755,7 +6786,6 @@ _showMessage(
         id: 'workspace',
         title: context.l10n.workspace,
         icon: Icons.dashboard_outlined,
-        description: context.l10n.chooseTheWorkspaceModeAndThe,
         builder: (sectionContext) => isIosPhone(sectionContext)
             ? _iosWorkspaceSectionBody(sectionContext)
             : SettingsCards(
@@ -6849,27 +6879,16 @@ _showMessage(
           ],
         ),
       ),
-      // ACCOUNT worker: local mode explains sync and routes to sign-in.
-      if (remoteDesktopSettingsAvailable(Theme.of(context).platform))
-        SettingsSection(
-          id: 'remote-desktop',
-          title: context.l10n.remoteDesktop,
-          icon: AtermiusIcons.remoteDesktop,
-          description: context.l10n.desktopKeyboardModeTitle,
-          builder: (_) => const SettingsCard(child: DesktopKeyboardSettings()),
-        ),
       SettingsSection(
         id: accountSettingsSectionId,
         title: context.l10n.accountSettingsTitle,
         icon: Icons.account_circle_outlined,
-        description: context.l10n.accountSettingsDescription,
         builder: (_) => LocalAccountSettingsPanel(onSignIn: _exit),
       ),
       SettingsSection(
         id: 'security',
         title: context.l10n.localProfilePassword,
         icon: Icons.shield_outlined,
-        description: '',
         builder: (sectionContext) => Align(
           alignment: AlignmentDirectional.centerStart,
           child: OutlinedButton.icon(
@@ -6888,7 +6907,6 @@ _showMessage(
         id: 'mcp',
         title: 'AI / MCP',
         icon: Icons.hub_outlined,
-        description: context.l10n.letExternalAiAccessTheCurrent,
         builder: (_) => const McpSettingsPanel(),
       ),
       if (AppUpdateController.instance case final appUpdate?)
@@ -6896,7 +6914,6 @@ _showMessage(
           id: 'updates',
           title: context.l10n.appUpdateSettingsTitle,
           icon: Icons.system_update_alt_rounded,
-          description: context.l10n.appUpdateAutomaticHelp,
           builder: (_) => SettingsCards(
             children: [
               AppUpdateSettingsCard(
@@ -6906,19 +6923,25 @@ _showMessage(
             ],
           ),
         ),
-      // SETTINGS worker: Theme (UI mode + terminal font/colors) and
-      // Shortcuts are separate categories.
       SettingsSection(
         id: settingsThemeSectionId,
         title: context.l10n.settingsThemeTitle,
         icon: Icons.palette_outlined,
-        description: context.l10n.settingsThemeDescription,
+        builder: (_) => const SettingsCards(
+          children: [
+            SettingsCard(child: AppThemeSettings()),
+            SettingsCard(child: WallpaperSettings()),
+          ],
+        ),
+      ),
+      SettingsSection(
+        id: 'terminal',
+        title: context.l10n.terminal,
+        icon: Icons.terminal_rounded,
         builder: (sectionContext) => isIosPhone(sectionContext)
-            ? _iosAppearanceSectionBody(sectionContext)
+            ? _iosTerminalSectionBody(sectionContext)
             : SettingsCards(
           children: [
-            const SettingsCard(child: AppThemeSettings()),
-            const SettingsCard(child: WallpaperSettings()),
             if (_preferenceLoadError != null) _preferenceLoadErrorCard(),
             SettingsCard(
               child: Column(
@@ -7004,8 +7027,6 @@ _showMessage(
               child: TerminalPaletteGallery(synced: _savedTerminalThemeChoice),
             ),
             const SettingsCard(child: TerminalScrollbackSetting()),
-            const SettingsCard(child: SessionReconnectSetting()),
-            const SettingsCard(child: SshKeepaliveSetting()),
             SettingsCard(
               semanticContainer: false,
               child: TerminalKeywordHighlightSettings(
@@ -7016,10 +7037,27 @@ _showMessage(
         ),
       ),
       SettingsSection(
+        id: 'connections',
+        title: context.l10n.settingsConnectionsTitle,
+        icon: Icons.cable_outlined,
+        builder: (_) => const SettingsCards(
+          children: [
+            SettingsCard(child: SessionReconnectSetting()),
+            SettingsCard(child: SshKeepaliveSetting()),
+          ],
+        ),
+      ),
+      if (remoteDesktopSettingsAvailable(Theme.of(context).platform))
+        SettingsSection(
+          id: 'remote-desktop',
+          title: context.l10n.remoteDesktop,
+          icon: AtermiusIcons.remoteDesktop,
+          builder: (_) => const SettingsCard(child: DesktopKeyboardSettings()),
+        ),
+      SettingsSection(
         id: settingsShortcutsSectionId,
         title: context.l10n.settingsThemeShortcutsTitle,
         icon: Icons.keyboard_outlined,
-        description: context.l10n.settingsThemeShortcutsDescription,
         builder: (_) => SettingsCards(
           children: [
             if (_preferenceLoadError != null) _preferenceLoadErrorCard(),
@@ -7093,6 +7131,37 @@ _showMessage(
             ),
           ],
         ),
+      ),
+      SettingsSection(
+        id: 'data',
+        title: context.l10n.dataAndMigration,
+        icon: Icons.import_export_rounded,
+        builder: (sectionContext) => isIosPhone(sectionContext)
+            ? _iosDataTransferSectionBody(sectionContext)
+            : SettingsCards(
+                children: [
+                  _termiusTransferSettingsCard(),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.upload_file_outlined),
+                          title: Text(context.l10n.importLocalEncryptedArchive),
+                          enabled: !_busy,
+                          onTap: _busy ? null : _importLocalArchive,
+                        ),
+                        ListTile(
+                          leading: const Icon(Icons.download_outlined),
+                          title: Text(context.l10n.exportLocalEncryptedArchive),
+                          enabled: !_busy,
+                          onTap: _busy ? null : _exportLocalArchive,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
       ),
       ..._iosExtraSettingsSections(context),
     ],
@@ -9252,8 +9321,9 @@ throw StateError(context.l10n.snippetChanged);
     excluding: !widget.active,
     child: Scaffold(
       body: Column(
-          children: [
-            Expanded(
+        children: [
+          Expanded(
+            child: WallpaperTerminalBackdrop(
               child: TerminalFontZoom(
                 terminal: _terminal,
                 builder: (context, fontScale) => TerminalView(
@@ -9273,14 +9343,17 @@ throw StateError(context.l10n.snippetChanged);
                   controller: _terminalController,
                   scrollController: _terminalScrollController,
                   focusNode: _terminalFocus,
-                  autofocus: widget.active &&
+                  autofocus:
+                      widget.active &&
                       !_searchOpen &&
                       !_restoreFocusWithoutKeyboard,
                   showKeyboardOnTap: !terminalTouchKeyboardOnDemand,
                   keyboardAppearance: Theme.of(context).brightness,
                   onKeyEvent: _handleTerminalKeyEvent,
                   padding: const EdgeInsets.all(12),
-                  backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
+                  backgroundOpacity: wallpaperTerminalBackgroundOpacity(
+                    context,
+                  ),
                   textStyle: TerminalStyle(
                     fontSize: widget.fontSize.toDouble() * fontScale,
                     fontFamily: 'monospace',
@@ -9289,8 +9362,9 @@ throw StateError(context.l10n.snippetChanged);
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
     ),
   );
 }

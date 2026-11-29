@@ -133,18 +133,6 @@ class SshKeepaliveSetting extends StatelessWidget {
               ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 4),
-            Text(
-              _t(
-                context,
-                zh: '通过定时应用层心跳穿透防火墙/NAT 空闲超时，主动识别半开僵尸连接并交由自动重连恢复。',
-                en: 'Send periodic SSH keepalives across NAT/firewalls and close half-open zombie links so automatic reconnect recovers quickly.',
-                ja: '定期的な SSH ハートビートで NAT やファイアウォールの切断を防ぎ、半開き状態のゾンビ接続を自動検出します。',
-                ru: 'Периодические пакеты keepalive удерживают NAT-сессии и быстро выявляют зависшие соединения для автопереподключения.',
-              ),
-              key: const ValueKey('ssh_keepalive_description'),
-              style: secondary,
-            ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
               key: const ValueKey('ssh_keepalive_interval_dropdown'),
@@ -274,10 +262,10 @@ class SshKeepaliveSetting extends StatelessWidget {
             Text(
               _t(
                 context,
-                zh: '仅对新建 SSH 连接及跳板链生效；所有连接已自动启用 TCP_NODELAY 低延迟传输。',
-                en: 'Applies to new SSH sessions and jump chains; TCP_NODELAY is always enabled for responsive typing.',
-                ja: '新規 SSH 接続と踏み台チェーンに適用されます。低遅延な TCP_NODELAY は常時有効です。',
-                ru: 'Применяется к новым SSH-сессиям и jump-цепочкам; TCP_NODELAY всегда включён.',
+                zh: '保活设置仅对新建 SSH 连接和跳板链生效。',
+                en: 'Keepalive settings apply to new SSH connections and jump chains.',
+                ja: 'キープアライブ設定は新規 SSH 接続と踏み台チェーンに適用されます。',
+                ru: 'Настройки keepalive применяются к новым SSH-подключениям и цепочкам переходов.',
               ),
               key: const ValueKey('ssh_keepalive_note'),
               style: secondary,

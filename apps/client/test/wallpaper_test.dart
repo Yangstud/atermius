@@ -162,31 +162,148 @@ void main() {
       return (math.max(la, lb) + .05) / (math.min(la, lb) + .05);
     }
 
-    // Same compositing as xterm's TerminalView:
-    // theme.background.withOpacity(backgroundOpacity) over the backdrop.
-    // Luminance is monotonic per channel, so for any image (and any scrim
-    // over it) the composite lies between the white and black composites;
-    // if the default foreground is outside that range, these two are the
-    // worst cases.
+    // The terminal background is composited over the automatic dark scrim.
+    // Black and white bound the resulting wallpaper colors per channel.
+    final palette = AppPalette.fallback();
     for (final choice in VaultTerminalThemeChoice.values) {
       final theme = buildTerminalColorTheme(choice);
       final fill = theme.background.withValues(alpha: wallpaperTerminalOpacity);
-      final overWhite = Color.alphaBlend(fill, Colors.white);
-      final overBlack = Color.alphaBlend(fill, Colors.black);
-      final fg = theme.foreground.computeLuminance();
-      final lo = overBlack.computeLuminance(), hi = overWhite.computeLuminance();
-      expect(fg < lo || fg > hi, isTrue, reason: '${choice.value} fg inside range');
-      for (final (name, backdrop) in [('white', overWhite), ('black', overBlack)]) {
-        expect(
-          contrast(theme.foreground, backdrop),
-          greaterThanOrEqualTo(4.5),
-          reason: '${choice.value} over $name image',
+      for (final mode in WallpaperLayoutMode.values) {
+        final scrim = palette.background.withValues(
+          alpha: wallpaperScrimAlpha(
+            palette,
+            WallpaperLuminance.unknown,
+            pane: mode == WallpaperLayoutMode.panes,
+          ),
         );
+        for (final image in [Colors.white, Colors.black]) {
+          final backdrop = Color.alphaBlend(
+            fill,
+            Color.alphaBlend(scrim, image),
+          );
+          expect(
+            contrast(theme.foreground, backdrop),
+            greaterThanOrEqualTo(4.5),
+            reason: '${choice.value} over $image, ${mode.code}',
+          );
+        }
       }
     }
     // The wallpaper is still visible through the terminal.
     expect(wallpaperTerminalOpacity, lessThan(1));
   });
+
+  for (final mode in WallpaperLayoutMode.values) {
+    testWidgets(
+      'terminal wallpaper keeps its scrim in light mode (${mode.code})',
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 300);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final controller = (await tester.runAsync(() async {
+          final created = WallpaperController();
+          await created.load(MemoryWallpaperStore());
+          created.setMode(mode);
+          created.setBlur(0);
+          expect(
+            await created.setImageBytes(await _png(400, 300, Colors.red)),
+            isNull,
+          );
+          return created;
+        }))!;
+        addTearDown(controller.dispose);
+        final terminal = Terminal();
+        final boundary = GlobalKey();
+        Future<List<Color>> capture(Brightness brightness) async {
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: boundary,
+              child: _app(
+                controller: controller,
+                brightness: brightness,
+                child: Scaffold(
+                  body: Stack(
+                    children: [
+                      Positioned(
+                        left: 80,
+                        top: 50,
+                        width: 220,
+                        height: 160,
+                        child: WallpaperPaneBackdrop(
+                          child: Column(
+                            children: [
+                              const SizedBox(height: 20),
+                              Expanded(
+                                child: WallpaperTerminalBackdrop(
+                                  child: Builder(
+                                    builder: (context) => TerminalView(
+                                      terminal,
+                                      readOnly: true,
+                                      backgroundOpacity:
+                                          wallpaperTerminalBackgroundOpacity(
+                                            context,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          return (await tester.runAsync(() async {
+            final render =
+                boundary.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            final shot = await render.toImage();
+            try {
+              final pixels = (await shot.toByteData(
+                format: ui.ImageByteFormat.rawRgba,
+              ))!;
+              Color at(int x, int y) {
+                final index = (y * shot.width + x) * 4;
+                return Color.fromARGB(
+                  pixels.getUint8(index + 3),
+                  pixels.getUint8(index),
+                  pixels.getUint8(index + 1),
+                  pixels.getUint8(index + 2),
+                );
+              }
+
+              return [at(90, 58), at(95, 110), at(200, 150), at(260, 115)];
+            } finally {
+              shot.dispose();
+            }
+          }))!;
+        }
+
+        for (final overlay in [null, .3, 0.0, 1.0]) {
+          controller.setOverlay(overlay, persist: false);
+          final dark = await capture(Brightness.dark);
+          final light = await capture(Brightness.light);
+          expect(light.skip(1), dark.skip(1));
+          if (overlay == 0) {
+            // The terminal samples the same cover-fit image at an offset.
+            const red = Color(0xFFF44336);
+            expect(light.skip(1), [
+              red,
+              Colors.white,
+              mode == WallpaperLayoutMode.window ? Colors.white : red,
+            ]);
+          } else {
+            expect(light.first, isNot(dark.first));
+          }
+        }
+      },
+    );
+  }
 
   group('chrome readability over the wallpaper', () {
     test('scrim stays at the floor for suitable images and rises for clashing ones', () {
@@ -764,7 +881,7 @@ void main() {
     expect(store.settings, isNot(contains('overlay')));
 
     // Automatic is the contrast-driven value; a chosen one replaces it.
-    final palette = AppPalette.dark;
+    const palette = AppPalette.dark;
     for (final pane in [true, false]) {
       expect(
         wallpaperOverlayAlpha(

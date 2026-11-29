@@ -167,6 +167,7 @@ Color _retint(Color color, AppAccent scheme, {required bool accent}) {
 @immutable
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
+    this.scheme = AppAccent.emerald,
     required this.brightness,
     required this.background,
     required this.surface,
@@ -197,6 +198,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.tooltipText,
   });
 
+  final AppAccent scheme;
   final Brightness brightness;
   final Color background;
   final Color surface;
@@ -319,6 +321,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color neutral(Color color) => _retint(color, scheme, accent: false);
     Color emphasis(Color color) => _retint(color, scheme, accent: true);
     return AppPalette(
+      scheme: scheme,
       brightness: brightness,
       background: neutral(background),
       surface: neutral(surface),
@@ -366,6 +369,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     if (other == null) return this;
     Color c(Color a, Color b) => Color.lerp(a, b, t)!;
     return AppPalette(
+      scheme: t < .5 ? scheme : other.scheme,
       brightness: t < .5 ? brightness : other.brightness,
       background: c(background, other.background),
       surface: c(surface, other.surface),

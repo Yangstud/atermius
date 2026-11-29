@@ -52,6 +52,7 @@ void main() {
         onOpenFiles: () => fileRequests++,
       );
       final client = await connectLiveTerminalWindow(broker.launch);
+      expect(client.canOpenFiles, isTrue);
       expect(client.terminal.buffer.getText(), contains('before-window'));
       var sourceReady = false;
       unawaited(broker.ready.then((value) => sourceReady = value));

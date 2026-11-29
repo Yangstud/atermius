@@ -31,10 +31,8 @@ const wallpaperDefaultBlur = 8.0;
 
 /// Terminal background opacity while a wallpaper is shown behind it. Only the
 /// default background cell fill becomes translucent; ANSI/custom foreground
-/// and explicit cell background colors are unchanged. 0.80 keeps the default
-/// text of both built-in terminal palettes at >= 4.5:1 over ANY image (pure
-/// white and pure black are the bounds; worst case 5.4:1) while 20% of the
-/// wallpaper still shows through.
+/// and explicit cell background colors are unchanged. Combined with the
+/// automatic wallpaper scrim, this keeps the built-in palettes readable.
 const wallpaperTerminalOpacity = 0.80;
 
 const wallpaperAllowedExtensions = ['png', 'jpg', 'jpeg', 'webp'];
@@ -1204,29 +1202,22 @@ class _WallpaperWindowBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final visibility = _WallpaperVisibility.of(context);
     final active = visibility?.windowActive == true;
-    return Stack(
-      fit: StackFit.expand,
-      alignment: Alignment.topLeft,
-      children: [
-        Positioned.fill(
-          child: active
-              ? WallpaperImageLayer(controller: visibility!.controller)
-              : const SizedBox.shrink(),
-        ),
-        _WallpaperThemeOverride(
-          scaffoldBackground: active
-              ? (palette) => palette.background.withValues(
-                  alpha: wallpaperOverlayAlpha(
-                    palette,
-                    visibility!.luminance,
-                    pane: false,
-                    overlay: visibility.overlay,
-                  ),
-                )
-              : null,
-          child: child,
-        ),
-      ],
+    return _WallpaperViewport(
+      pane: false,
+      controller: active ? visibility!.controller : null,
+      child: _WallpaperThemeOverride(
+        scaffoldBackground: active
+            ? (palette) => palette.background.withValues(
+                alpha: wallpaperOverlayAlpha(
+                  palette,
+                  visibility!.luminance,
+                  pane: false,
+                  overlay: visibility.overlay,
+                ),
+              )
+            : null,
+        child: child,
+      ),
     );
   }
 }
@@ -1241,24 +1232,134 @@ class WallpaperPaneBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visibility = _WallpaperVisibility.of(context);
+    return _WallpaperViewport(
+      pane: true,
+      controller: visibility?.panesActive == true
+          ? visibility!.controller
+          : null,
+      child: _WallpaperThemeOverride(
+        scaffoldBackground: visibility?.anyActive == true
+            ? (_) => Colors.transparent
+            : null,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Publishes the size and origin of the wallpaper's cover fit. A terminal
+/// can repaint the same portion of the image with its own scrim.
+class _WallpaperViewport extends StatefulWidget {
+  const _WallpaperViewport({
+    required this.pane,
+    required this.controller,
+    required this.child,
+  });
+
+  final bool pane;
+  final WallpaperController? controller;
+  final Widget child;
+
+  @override
+  State<_WallpaperViewport> createState() => _WallpaperViewportState();
+}
+
+class _WallpaperViewportState extends State<_WallpaperViewport> {
+  final _link = LayerLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final parent = _WallpaperViewportScope.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => Stack(
+        fit: StackFit.expand,
+        alignment: Alignment.topLeft,
+        children: [
+          if (controller != null)
+            Positioned.fill(
+              child: CompositedTransformTarget(
+                link: _link,
+                child: WallpaperImageLayer(
+                  controller: controller,
+                  scrim: widget.pane,
+                ),
+              ),
+            ),
+          _WallpaperViewportScope(
+            viewport: controller == null
+                ? parent
+                : (
+                    link: _link,
+                    size: constraints.biggest,
+                    controller: controller,
+                    pane: widget.pane,
+                  ),
+            child: widget.child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+typedef _WallpaperPlacement = ({
+  LayerLink link,
+  Size size,
+  WallpaperController controller,
+  bool pane,
+});
+
+class _WallpaperViewportScope extends InheritedWidget {
+  const _WallpaperViewportScope({required this.viewport, required super.child});
+
+  final _WallpaperPlacement? viewport;
+
+  static _WallpaperPlacement? of(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_WallpaperViewportScope>()
+      ?.viewport;
+
+  @override
+  bool updateShouldNotify(_WallpaperViewportScope old) =>
+      viewport != old.viewport;
+}
+
+/// Behind the terminal, the wallpaper always uses the app scheme's dark
+/// scrim. Keep the same image position as the window or pane around it.
+class WallpaperTerminalBackdrop extends StatelessWidget {
+  const WallpaperTerminalBackdrop({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewport = _WallpaperViewportScope.of(context);
     return Stack(
       fit: StackFit.expand,
-      alignment: Alignment.topLeft,
       children: [
-        Positioned.fill(
-          child: visibility?.panesActive == true
-              ? WallpaperImageLayer(
-                  controller: visibility!.controller,
-                  scrim: true,
-                )
-              : const SizedBox.shrink(),
-        ),
-        _WallpaperThemeOverride(
-          scaffoldBackground: visibility?.anyActive == true
-              ? (_) => Colors.transparent
-              : null,
-          child: child,
-        ),
+        if (viewport != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: viewport.size.width,
+                  maxWidth: viewport.size.width,
+                  minHeight: viewport.size.height,
+                  maxHeight: viewport.size.height,
+                  child: CompositedTransformFollower(
+                    link: viewport.link,
+                    showWhenUnlinked: false,
+                    child: WallpaperImageLayer._terminal(
+                      controller: viewport.controller,
+                      pane: viewport.pane,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        child,
       ],
     );
   }
@@ -1307,14 +1408,25 @@ class WallpaperImageLayer extends StatelessWidget {
     required this.controller,
     this.scrim = false,
     super.key,
-  });
+  }) : _terminalPane = null;
+
+  const WallpaperImageLayer._terminal({
+    required this.controller,
+    required bool pane,
+  }) : scrim = true,
+       _terminalPane = pane;
 
   final WallpaperController controller;
   final bool scrim;
+  final bool? _terminalPane;
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
+    final appPalette = AppPalette.of(context);
+    final terminal = _terminalPane != null;
+    final palette = terminal
+        ? AppPalette.resolve(appPalette.scheme, Brightness.dark)
+        : appPalette;
     return IgnorePointer(
       child: ExcludeSemantics(
         child: RepaintBoundary(
@@ -1324,7 +1436,7 @@ class WallpaperImageLayer extends StatelessWidget {
               final source = controller.image;
               if (source == null) return const SizedBox.expand();
               final baked = controller.bakedImage;
-              return CustomPaint(
+              final image = CustomPaint(
                 size: Size.infinite,
                 painter: _WallpaperPainter(
                   image: baked ?? source,
@@ -1336,13 +1448,17 @@ class WallpaperImageLayer extends StatelessWidget {
                           alpha: wallpaperOverlayAlpha(
                             palette,
                             controller.luminance,
-                            pane: true,
+                            pane: _terminalPane ?? true,
                             overlay: controller.overlay,
                           ),
                         )
                       : null,
                 ),
               );
+              // Cover the chrome scrim behind transparent image pixels too.
+              return terminal
+                  ? ColoredBox(color: palette.background, child: image)
+                  : image;
             },
           ),
         ),

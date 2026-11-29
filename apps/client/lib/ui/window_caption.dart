@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../platform/window_chrome.dart';
@@ -29,7 +29,7 @@ class WindowChromeScope extends InheritedWidget {
 }
 
 /// Wrap in MaterialApp.builder so startup, authentication and both workspaces
-/// share one caption. Unsupported/missing native runners retain their frame.
+/// share the window caption and focus outline.
 class WindowsWindowChrome extends StatefulWidget {
   const WindowsWindowChrome({
     super.key,
@@ -56,6 +56,7 @@ class WindowsWindowChrome extends StatefulWidget {
 
 class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
   final _contentKey = GlobalKey();
+  AppLifecycleListener? _linuxFocusListener;
   WindowChromeController get controller =>
       widget.controller ?? WindowChromeController.instance;
 
@@ -82,6 +83,18 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
   void initState() {
     super.initState();
     unawaited(controller.start());
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+      // The GTK runner reports its own window activation via app lifecycle.
+      _linuxFocusListener = AppLifecycleListener(
+        onStateChange: (_) => setState(() {}),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _linuxFocusListener?.dispose();
+    super.dispose();
   }
 
   @override
@@ -96,6 +109,12 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([controller, widget.navigationState]),
     builder: (context, _) {
+      final state = controller.state;
+      final focused = controller.supported
+          ? state.enabled && state.focused && !state.minimized
+          : _linuxFocusListener != null &&
+                WidgetsBinding.instance.lifecycleState ==
+                    AppLifecycleState.resumed;
       return WindowChromeScope(
         controller: controller,
         menuContext: _findMenuContext,
@@ -104,25 +123,46 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
         // device-local palette overlay changes.
         child: TerminalPaletteScope(
           notifier: TerminalPaletteController.instance,
-          child: Overlay.wrap(
-          child: Column(
+          child: Stack(
+            fit: StackFit.passthrough,
             children: [
-              if (controller.supported &&
-                  (controller.state.customFrame ||
-                      controller.state.leadingInset > 0) &&
-                  !(widget.navigationEmbedded?.call() ?? false))
-                WindowCaption(
-                  controller: controller,
-                  title: widget.title,
-                  leading: widget.leading,
-                  actions: widget.actions,
+              Overlay.wrap(
+                child: Column(
+                  children: [
+                    if (controller.supported &&
+                        (state.customFrame || state.leadingInset > 0) &&
+                        !(widget.navigationEmbedded?.call() ?? false))
+                      WindowCaption(
+                        controller: controller,
+                        title: widget.title,
+                        leading: widget.leading,
+                        actions: widget.actions,
+                      ),
+                    Expanded(
+                      child: KeyedSubtree(
+                        key: _contentKey,
+                        child: widget.child,
+                      ),
+                    ),
+                  ],
                 ),
-              Expanded(
-                child: KeyedSubtree(key: _contentKey, child: widget.child),
               ),
+              if (focused)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: const ValueKey('window_focus_outline'),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
-        ),
         ),
       );
     },
@@ -281,12 +321,7 @@ class WindowCaption extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: controller.state.focused
-                            ? null
-                            : Theme.of(context).disabledColor,
-                      ),
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ),
                 ),
@@ -391,7 +426,6 @@ class WindowCaptionControls extends StatelessWidget {
                 id: 'minimize',
                 label: context.l10n.minimize,
                 glyph: _CaptionGlyph.minimize,
-                focused: controller.state.focused,
                 rounded: controller.state.roundedCaptionGlyphs,
                 onPressed: controller.minimize,
               ),
@@ -404,7 +438,6 @@ class WindowCaptionControls extends StatelessWidget {
                 glyph: controller.state.maximized
                     ? _CaptionGlyph.restore
                     : _CaptionGlyph.maximize,
-                focused: controller.state.focused,
                 rounded: controller.state.roundedCaptionGlyphs,
                 onPressed: controller.toggleMaximize,
                 native: controller.state.nativeMaximizeButton
@@ -416,7 +449,6 @@ class WindowCaptionControls extends StatelessWidget {
                 id: 'close',
                 label: context.l10n.closeWindow,
                 glyph: _CaptionGlyph.close,
-                focused: controller.state.focused,
                 rounded: controller.state.roundedCaptionGlyphs,
                 onPressed: controller.close,
               ),
@@ -431,7 +463,7 @@ enum _CaptionGlyph { minimize, maximize, restore, close }
 /// One of the three window buttons, drawn the way Windows draws its own:
 /// 46 px wide and as tall as the caption, a 10 px hairline glyph (rounded on
 /// Windows 11, square on Windows 10), the system's subtle hover and pressed
-/// fills, the red Close fill, and dimmed glyphs while the window is inactive.
+/// fills and the red Close fill.
 class _CaptionButton extends StatefulWidget {
   const _CaptionButton({
     required this.id,
@@ -439,7 +471,6 @@ class _CaptionButton extends StatefulWidget {
     required this.glyph,
     required this.onPressed,
     required this.height,
-    required this.focused,
     required this.rounded,
     this.native,
   });
@@ -453,7 +484,7 @@ class _CaptionButton extends StatefulWidget {
   final _CaptionGlyph glyph;
   final Future<void> Function() onPressed;
   final double height;
-  final bool focused, rounded;
+  final bool rounded;
 
   @override
   State<_CaptionButton> createState() => _CaptionButtonState();
@@ -522,8 +553,6 @@ class _CaptionButtonState extends State<_CaptionButton> {
         : (pressed ? const Color(0x06000000) : const Color(0x09000000));
     final Color ink = close && active
         ? (pressed ? const Color(0xB3FFFFFF) : Colors.white)
-        : !widget.focused && !active
-        ? (dark ? const Color(0x5DFFFFFF) : const Color(0x5C000000))
         : dark
         ? Colors.white
         : const Color(0xE4000000);

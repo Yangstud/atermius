@@ -345,7 +345,7 @@ void main() {
         await tester.pumpAndSettle();
         final l10n = appLocalizationsFor(Locale(locale));
         expect(find.text(l10n.keywordHighlightTitle), findsOneWidget);
-        expect(find.text(l10n.keywordHighlightDescription), findsOneWidget);
+        expect(find.text(l10n.keywordHighlightDescription), findsNothing);
         expect(find.text(l10n.keywordHighlightSaveFailed), findsOneWidget);
         for (final group in highlighter.settings.groups) {
           final label = keywordHighlightGroupLabel(l10n, group);
@@ -394,7 +394,7 @@ void main() {
 
   group('account (cloud) settings', () {
     for (final locale in _locales) {
-      testWidgets('the appearance page has the card at 390 px ($locale)', (
+      testWidgets('the terminal page has the card at 390 px ($locale)', (
         tester,
       ) async {
         _phone(tester);
@@ -421,7 +421,7 @@ void main() {
             ),
           );
           await tester.pump();
-          await openSettingsCategory(tester, 'appearance');
+          await openSettingsCategory(tester, 'terminal');
           await tester.pumpAndSettle();
           await _useCard(tester, highlighter, Locale(locale));
         } finally {
@@ -496,7 +496,7 @@ void main() {
     }
 
     for (final locale in _locales) {
-      testWidgets('the appearance page has the card at 390 px ($locale)', (
+      testWidgets('the terminal page has the card at 390 px ($locale)', (
         tester,
       ) async {
         _phone(tester);
@@ -547,9 +547,9 @@ void main() {
         // Settings open on the Workspace page, whose default-section dropdown
         // overflows by a few pixels in Russian at this width. That is not
         // this card's page: drop it so the checks below judge only the
-        // appearance page.
+        // terminal page.
         tester.takeException();
-        await openSettingsCategory(tester, 'appearance');
+        await openSettingsCategory(tester, 'terminal');
         await tester.pumpAndSettle();
         await _useCard(tester, highlighter, Locale(locale));
         await tester.pumpWidget(const SizedBox.shrink());
@@ -559,7 +559,7 @@ void main() {
   });
 }
 
-/// Finds the card on the open appearance page (next to the palette gallery)
+/// Finds the card on the open terminal page (next to the palette gallery)
 /// and uses it: the process-wide highlighter follows.
 Future<void> _useCard(
   WidgetTester tester,
@@ -567,7 +567,7 @@ Future<void> _useCard(
   Locale locale,
 ) async {
   final l10n = appLocalizationsFor(locale);
-  final page = _key('settings_page_appearance');
+  final page = _key('settings_page_terminal');
   Finder onPage(String key) => find.descendant(of: page, matching: _key(key));
   expect(onPage('terminal_palette_gallery'), findsOneWidget);
   expect(onPage('keyword_highlight_settings'), findsOneWidget);

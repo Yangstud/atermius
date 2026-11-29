@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../domain/window_placement.dart';
 import 'live_terminal_window_contract.dart';
 import 'mirrored_terminal.dart';
 
@@ -11,6 +12,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   VoidCallback? onReady,
   ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
   VoidCallback? onOpenFiles,
+  SavedWindowPlacement? initialPlacement,
   Duration readyTimeout = const Duration(seconds: 30),
 }) =>
     Future.error(UnsupportedError('Live terminal windows require a desktop.'));

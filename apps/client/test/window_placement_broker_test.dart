@@ -83,7 +83,7 @@ class _Child {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  void mockGeometry() {
+  void mockGeometry({List<Object?>? setBoundsCalls}) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('atermius/window_geometry'),
@@ -106,7 +106,10 @@ void main() {
                   'dpi': 96,
                 },
               ];
-            if (call.method == 'setBounds') return true;
+            if (call.method == 'setBounds') {
+              setBoundsCalls?.add(call.arguments);
+              return true;
+            }
             return false;
           },
         );
@@ -122,14 +125,20 @@ void main() {
   test(
     'terminal geometry crosses only the authenticated ready mirror socket',
     () async {
-      mockGeometry();
+      final moves = <Object?>[];
+      mockGeometry(setBoundsCalls: moves);
       await HttpOverrides.runWithHttpOverrides(() async {
         final broker = await LiveTerminalBroker.bind(
           terminal: MirroredTerminal(),
           title: 'SSH',
+          initialPlacement: _placement(),
         );
         final child = await connectLiveTerminalWindow(broker.launch);
         try {
+          expect(child.canOpenFiles, isFalse);
+          expect(moves, [
+            {'x': 20, 'y': 30, 'width': 800, 'height': 600},
+          ]);
           expect(await broker.capturePlacement(), isNull);
           child.confirmReady();
           expect(await broker.ready, true);
@@ -147,15 +156,22 @@ void main() {
     },
   );
   test('desktop geometry uses the same ready capability socket without RDP or Windows', () async {
-    mockGeometry();
+    final moves = <Object?>[];
+    mockGeometry(setBoundsCalls: moves);
     await HttpOverrides.runWithHttpOverrides(() async {
       final session = DesktopSession();
       final broker = await DesktopWindowBroker.bind(
         session: session,
-        spec: const DesktopWindowSpec(title: 'Desktop'),
+        spec: DesktopWindowSpec(
+          title: 'Desktop',
+          initialPlacement: _placement(),
+        ),
       );
       final child = await connectDesktopWindow(broker.launch);
       try {
+        expect(moves, [
+          {'x': 20, 'y': 30, 'width': 800, 'height': 600},
+        ]);
         child.confirmReady();
         expect(await broker.ready, true);
         expect(
@@ -180,6 +196,7 @@ void main() {
           ({
             required terminal,
             required title,
+            initialPlacement,
             onReady,
             onClosed,
             onOpenFiles,
@@ -286,6 +303,7 @@ void main() {
           ({
             required terminal,
             required title,
+            initialPlacement,
             onReady,
             onClosed,
             onOpenFiles,
@@ -323,6 +341,7 @@ void main() {
           ({
             required terminal,
             required title,
+            initialPlacement,
             onReady,
             onClosed,
             onOpenFiles,

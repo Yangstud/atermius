@@ -125,7 +125,9 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                         Flexible(
                           child: Text(
                             client.connected
-                                ? context.l10n.originalSshSessionLive
+                                ? (client.canOpenFiles
+                                      ? context.l10n.originalSshSessionLive
+                                      : context.l10n.connected)
                                 : context.l10n.connectionLostReturnToTheOriginal,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -151,16 +153,16 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                                       const SizedBox(height: 12),
                                       Text(
                                         client.connected
-                                            ? context
-                                                  .l10n
-                                                  .originalSshSessionConnected
+                                            ? (client.canOpenFiles
+                                                  ? context.l10n
+                                                        .originalSshSessionConnected
+                                                  : context.l10n.connected)
                                             : context.l10n.connectionLost,
                                       ),
-                                      Text(
-                                        context
-                                            .l10n
-                                            .thisWindowKeepsUsingTheOriginal,
-                                      ),
+                                      if (client.canOpenFiles)
+                                        Text(
+                                          context.l10n.thisWindowKeepsUsingTheOriginal,
+                                        ),
                                     ],
                                   ),
                                   actions: [
@@ -174,10 +176,12 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                             }
                           },
                           itemBuilder: (_) => [
-                            appMenuItem(context,
-                              value: 'files',
-                              child: Text(context.l10n.filesSftpScp),
-                            ),
+                            if (client.canOpenFiles)
+                              appMenuItem(
+                                context,
+                                value: 'files',
+                                child: Text(context.l10n.filesSftpScp),
+                              ),
                             appMenuItem(context,
                               value: 'properties',
                               child: Text(context.l10n.properties),
@@ -203,36 +207,40 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                 ),
                 Expanded(
                   child: WallpaperPaneBackdrop(
-                    child: TerminalView(
-                    client.terminal,
-                    foregroundDecorator: TerminalKeywordHighlighter.instance,
-                    onLinkTap: showTerminalLink,
-                    onBeforePaste: (ctx, text) => confirmTerminalPaste(
-                      ctx,
-                      text,
-                      bracketedPasteActive:
-                          client.terminal.bracketedPasteMode,
+                    child: WallpaperTerminalBackdrop(
+                      child: TerminalView(
+                        client.terminal,
+                        foregroundDecorator:
+                            TerminalKeywordHighlighter.instance,
+                        onLinkTap: showTerminalLink,
+                        onBeforePaste: (ctx, text) => confirmTerminalPaste(
+                          ctx,
+                          text,
+                          bracketedPasteActive:
+                              client.terminal.bracketedPasteMode,
+                        ),
+                        // Credential-free child window: no Vault preference is
+                        // available, so it uses this device's palette overlay or
+                        // the default terminal palette.
+                        theme: terminalColorThemeOf(
+                          context,
+                          VaultPreferenceRecord.defaultTerminalTheme,
+                        ),
+                        autofocus: true,
+                        focusNode: _focus,
+                        readOnly: !client.connected,
+                        hardwareKeyboardOnly: false,
+                        showKeyboardOnTap: !terminalTouchKeyboardOnDemand,
+                        padding: const EdgeInsets.all(12),
+                        backgroundOpacity: wallpaperTerminalBackgroundOpacity(
+                          context,
+                        ),
+                        textStyle: const TerminalStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
-                    // Credential-free child window: no Vault preference is
-                    // available, so it uses this device's palette overlay or
-                    // the default terminal palette.
-                    theme: terminalColorThemeOf(
-                      context,
-                      VaultPreferenceRecord.defaultTerminalTheme,
-                    ),
-                    autofocus: true,
-                    focusNode: _focus,
-                    readOnly: !client.connected,
-                    hardwareKeyboardOnly: false,
-                    showKeyboardOnTap: !terminalTouchKeyboardOnDemand,
-                    padding: const EdgeInsets.all(12),
-                    backgroundOpacity:
-                        wallpaperTerminalBackgroundOpacity(context),
-                    textStyle: const TerminalStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 14,
-                    ),
-                  ),
                   ),
                 ),
                 TerminalKeybar(

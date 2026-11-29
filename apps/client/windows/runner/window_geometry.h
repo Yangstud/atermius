@@ -16,7 +16,8 @@
 class WindowGeometryChannel {
  public:
   WindowGeometryChannel(flutter::BinaryMessenger* messenger,
-                        std::function<HWND()> window);
+                        std::function<HWND()> window,
+                        HWND flutter_view = nullptr);
   ~WindowGeometryChannel();
 
  private:
@@ -27,6 +28,7 @@ class WindowGeometryChannel {
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   std::function<HWND()> window_;
+  HWND flutter_view_;
   bool covering_ = false;
   LONG_PTR saved_style_ = 0;
   WINDOWPLACEMENT saved_placement_{};

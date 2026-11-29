@@ -194,6 +194,7 @@ class FileGeometryBroker {
   final FilesWindowLaunch expected;
   final SavedWindowPlacement? initialPlacement;
   final _ready = Completer<bool>(),
+      _tabReady = Completer<bool>(),
       _placed = Completer<bool>(),
       _closed = Completer<void>();
   WebSocket? _socket;
@@ -208,6 +209,7 @@ class FileGeometryBroker {
   TrackedFileWindowHandle get handle => TrackedFileWindowHandle(
     id: launch.id,
     ready: ready,
+    tabReady: _tabReady.future,
     initialPlacementApplied: _placed.future,
     closed: closed,
     stopTracking: close,
@@ -322,6 +324,13 @@ class FileGeometryBroker {
         _placed.complete(data['applied'] as bool);
         return;
       }
+      if (data['type'] == 'tab_ready') {
+        if (!_clientReady || _tabReady.isCompleted || data.length != 1) {
+          throw const FormatException();
+        }
+        _tabReady.complete(true);
+        return;
+      }
       if (!_clientReady ||
           data['type'] != 'snapshot' ||
           data.length != 4 ||
@@ -382,6 +391,7 @@ class FileGeometryBroker {
     _clientReady = false;
     _startup?.cancel();
     if (!_ready.isCompleted) _ready.complete(false);
+    if (!_tabReady.isCompleted) _tabReady.complete(false);
     if (!_placed.isCompleted) _placed.complete(false);
     if (_pending?.isCompleted == false) _pending!.complete(null);
     _pending = null;
@@ -412,10 +422,24 @@ class FileWindowTrackingClient {
   bool _connected = true,
       _initializing = false,
       _ready = false,
+      _tabReadySent = false,
       _snapshotBusy = false;
   int _received = 0;
   DateTime _receiveWindow = DateTime.now();
   bool get connected => _connected;
+
+  void confirmTabReady() {
+    if (!_connected || !_ready || _tabReadySent) return;
+    final opened = _provider?.call();
+    if (opened == null ||
+        !_sameScope(opened, expected) ||
+        opened.hostId != expected.hostId ||
+        opened.protocol != expected.protocol) {
+      return;
+    }
+    _socket.add(jsonEncode({'type': 'tab_ready'}));
+    _tabReadySent = true;
+  }
   VoidCallback provide(
     FilesWindowLaunch? Function() provider, {
     Object? Function()? scopeEpoch,
@@ -587,6 +611,9 @@ class FileWindowTrackingClient {
 }
 
 FileWindowTrackingClient? _activeTrackingClient;
+
+void confirmTrackedFileTabReady() => _activeTrackingClient?.confirmTabReady();
+
 VoidCallback registerTrackedFileProvider(
   FilesWindowLaunch? Function() provider, {
   Object? Function()? scopeEpoch,

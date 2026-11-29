@@ -15,9 +15,12 @@ bool get localConsoleSupported => platform.localConsoleSupported;
 /// from [localConsoleSupported] so Android gets serial without a shell.
 bool get serialConsoleSupported => platform.serialConsoleSupported;
 
-/// Whether serial ports are USB adapters picked from a list (Android) rather
-/// than typed device names.
+/// Whether serial ports use the Android USB adapter picker.
 bool get serialConsoleUsesUsbAdapters => platform.serialConsoleUsesUsbAdapters;
+
+/// Serial device names reported by the desktop OS, without opening a port.
+Future<List<String>> availableDesktopSerialPorts() =>
+    platform.availableDesktopSerialPorts();
 
 /// Starts the embedded local shell described by [launch] in an owned PTY.
 /// Throws [LocalShellException] / [UnsupportedError] when it cannot start.

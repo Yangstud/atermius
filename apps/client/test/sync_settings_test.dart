@@ -661,7 +661,7 @@ class _CountingRepository extends SyncRepository {
   }
 
   @override
-  Future<SyncResult> recoverFromSnapshot() async {
+  Future<SyncResult> recoverFromSnapshot({bool requiredForSync = true}) async {
     snapshotAttempts++;
     final failure = snapshotFailure;
     if (failure != null) throw failure;

@@ -20,7 +20,6 @@ class AdminPanelSection {
     required this.id,
     required this.icon,
     required this.title,
-    required this.description,
     required this.builder,
     this.available,
     this.onFirstShown,
@@ -35,7 +34,6 @@ class AdminPanelSection {
   /// Resolved from the active catalog at build time so a runtime language
   /// switch relabels the console.
   final String Function(AppLocalizations l10n) title;
-  final String Function(AppLocalizations l10n) description;
   final Widget Function(BuildContext context, AppController app) builder;
 
   /// Hides the section when the instance does not offer the function. A null
@@ -167,7 +165,6 @@ class _AdminPanelState extends State<AdminPanel> {
                 id: section.id,
                 title: section.title(l10n),
                 icon: section.icon,
-                description: section.description(l10n),
                 wide: section.wide,
                 builder: (context) => _AdminPanelSectionBody(
                   key: ValueKey('admin_panel_section_${section.id}'),
@@ -182,7 +179,6 @@ class _AdminPanelState extends State<AdminPanel> {
                 id: 'exit',
                 title: l10n.adminSiteBackToWorkspace,
                 icon: Icons.arrow_back_rounded,
-                description: '',
                 iosOnTap: _exit,
                 builder: (_) => const SizedBox.shrink(),
               ),

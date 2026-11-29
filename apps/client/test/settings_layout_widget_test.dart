@@ -8,6 +8,7 @@ import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/settings_scaffold.dart';
+import 'package:aterm_client/ui/termius_transfer_dialog.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -93,6 +94,21 @@ void main() {
             isNull,
             reason: '$section at width $width',
           );
+          if (section == 'data' && width == 390) {
+            await tester.tap(
+              find.byKey(const ValueKey('settings_termius_file_transfer')),
+            );
+            await tester.pumpAndSettle();
+            final dialog = tester.widget<TermiusTransferDialog>(
+              find.byType(TermiusTransferDialog),
+            );
+            expect(dialog.allowLocalAppImport, isTrue);
+            final navigator = tester.state<NavigatorState>(
+              find.byType(Navigator),
+            );
+            navigator.pop();
+            await tester.pumpAndSettle();
+          }
           if (_captureDir.isNotEmpty &&
               [
                 'workspace',

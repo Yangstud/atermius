@@ -1,11 +1,9 @@
-import 'dart:ui';
+import 'package:flutter/services.dart';
 
 import '../domain/window_placement.dart';
 import 'window_chrome.dart';
 
-import 'package:flutter/services.dart';
-
-/// Client for the runner's `atermius/window_geometry` channel (Windows).
+/// Client for the Windows and macOS runners' `atermius/window_geometry` channel.
 /// Acts only on this process's own window. On other platforms every call
 /// returns null/false. Saved window combinations can use [bounds] and
 /// [setBounds]; RDP monitor windows use [coverMonitor].
@@ -99,6 +97,47 @@ class WindowGeometry {
         width: value.normal.width.round(),
         height: value.normal.height.round(),
         maximized: value.maximized,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<SavedWindowPlacement?> placementForTabDrop(Offset viewPosition) async {
+    if (!viewPosition.isFinite) return null;
+    final Map<Object?, Object?>? point;
+    try {
+      point = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'tabDropPosition',
+        {'x': viewPosition.dx.round(), 'y': viewPosition.dy.round()},
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    final x = point?['x'], y = point?['y'];
+    if (x is! int || y is! int) return null;
+
+    final drop = Offset(x.toDouble(), y.toDouble());
+    final target = (await monitors()).where((monitor) {
+      return monitor.bounds.contains(drop) &&
+          monitor.work.width >= 200 &&
+          monitor.work.height >= 150;
+    }).firstOrNull;
+    if (target == null) return null;
+    final source = (await bounds())?.normal;
+    if (source == null) return null;
+
+    final work = target.work;
+    final width = source.width.clamp(200.0, work.width);
+    final height = source.height.clamp(150.0, work.height);
+    try {
+      return SavedWindowPlacement(
+        x: (drop.dx - width / 4).clamp(work.left, work.right - width).round(),
+        y: drop.dy.clamp(work.top, work.bottom - height).round(),
+        width: width.round(),
+        height: height.round(),
       );
     } on FormatException {
       return null;

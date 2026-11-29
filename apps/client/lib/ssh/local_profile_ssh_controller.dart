@@ -52,6 +52,7 @@ final class LocalKnownHostTrustController {
       algorithm: algorithm,
       fingerprint: fingerprint,
       previouslyRevoked: status == LocalKnownHostTrustStatus.revoked,
+      legacyAlgorithms: currentSshLegacyAlgorithms,
     );
     return false;
   }

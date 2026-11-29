@@ -216,10 +216,9 @@ class AppThemeModeBuilder extends StatelessWidget {
 /// Appearance setting: Dark / Light / Match system and the color scheme.
 /// Applies immediately.
 class AppThemeSettings extends StatelessWidget with IosFlushSettingsChild {
-  const AppThemeSettings({this.controller, this.dense = false, super.key});
+  const AppThemeSettings({this.controller, super.key});
 
   final AppThemeController? controller;
-  final bool dense;
 
   Widget _buildIos(BuildContext context, AppThemeController themes) {
     final l10n = context.l10n;
@@ -251,13 +250,6 @@ class AppThemeSettings extends StatelessWidget with IosFlushSettingsChild {
               ),
             ],
           ),
-          if (!dense) ...[
-            const SizedBox(height: 6),
-            Text(
-              l10n.themeSettingDescription,
-              style: IosType.footnote.copyWith(color: colors.secondaryLabel),
-            ),
-          ],
           const SizedBox(height: 12),
           Semantics(
             container: true,
@@ -308,16 +300,14 @@ class AppThemeSettings extends StatelessWidget with IosFlushSettingsChild {
               style: IosType.footnote.copyWith(color: colors.secondaryLabel),
             ),
           ],
-          const SizedBox(height: 8),
-          Text(
-            themes.writeFailed
-                ? l10n.themeSettingSaveFailed
-                : l10n.languageSettingDevicePreference,
-            key: const ValueKey('app_theme_storage_note'),
-            style: IosType.footnote.copyWith(
-              color: themes.writeFailed ? colors.warning : colors.secondaryLabel,
+          if (themes.writeFailed) ...[
+            const SizedBox(height: 8),
+            Text(
+              l10n.themeSettingSaveFailed,
+              key: const ValueKey('app_theme_storage_note'),
+              style: IosType.footnote.copyWith(color: colors.warning),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -357,13 +347,6 @@ class AppThemeSettings extends StatelessWidget with IosFlushSettingsChild {
                 ),
               ],
             ),
-            if (!dense) ...[
-              const SizedBox(height: 6),
-              Text(
-                l10n.themeSettingDescription,
-                style: TextStyle(color: palette.muted, height: 1.4),
-              ),
-            ],
             const SizedBox(height: 8),
             Semantics(
               container: true,
@@ -410,17 +393,14 @@ class AppThemeSettings extends StatelessWidget with IosFlushSettingsChild {
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              themes.writeFailed
-                  ? l10n.themeSettingSaveFailed
-                  : l10n.languageSettingDevicePreference,
-              key: const ValueKey('app_theme_storage_note'),
-              style: TextStyle(
-                color: themes.writeFailed ? palette.orange : palette.muted,
-                fontSize: 12,
+            if (themes.writeFailed) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.themeSettingSaveFailed,
+                key: const ValueKey('app_theme_storage_note'),
+                style: TextStyle(color: palette.orange, fontSize: 12),
               ),
-            ),
+            ],
           ],
         );
       },

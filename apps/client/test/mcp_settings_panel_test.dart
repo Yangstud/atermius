@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
-import 'package:aterm_client/mcp/mcp_access_policy.dart';
 import 'package:aterm_client/mcp/mcp_bind.dart';
 import 'package:aterm_client/mcp/mcp_listen_settings_store.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
@@ -14,6 +13,7 @@ import 'package:aterm_client/ui/responsive_layout.dart';
 import 'package:aterm_client/ui/settings_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Records what the panel asks the policy layer to do. Only the contract
@@ -36,6 +36,7 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   final defaultCalls = <McpAccessMode>[];
   final hostCalls = <(String, McpAccessMode?)>[];
   var stopCalls = 0;
+  var configurationReads = 0;
 
   void changed() => notifyListeners();
 
@@ -57,6 +58,15 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
       : const [];
   @override
   Uri? get endpoint => isRunning ? endpoints.first : null;
+  @override
+  String connectionConfiguration({Uri? endpoint}) {
+    configurationReads++;
+    return jsonEncode({
+      'url': (endpoint ?? this.endpoint).toString(),
+      'headers': {'Authorization': 'Bearer test-secret-token'},
+    });
+  }
+
   @override
   List<McpAuditEntry> get audit => const [];
   @override
@@ -435,8 +445,87 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('mcp_toggle')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_copy_explanation')), findsOneWidget);
     },
   );
+
+  for (final (platform, size, locale) in [
+    (TargetPlatform.windows, const Size(1280, 800), const Locale('en')),
+    (TargetPlatform.iOS, const Size(390, 844), const Locale('zh')),
+  ]) {
+    testWidgets('MCP explainer is a separate clipboard action on $platform', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final clipboard = <String>[];
+      var rejectClipboardWrite = false;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          if (rejectClipboardWrite) throw PlatformException(code: 'clipboard');
+          clipboard.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final service = _FakeMcpService()..isRunning = false;
+      await _pump(
+        tester,
+        service,
+        size: size,
+        platform: platform,
+        locale: locale,
+      );
+      if (platform == TargetPlatform.iOS) {
+        await tester.tap(find.byKey(const ValueKey('settings_category_mcp')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('ios_settings_back_button')),
+          findsOneWidget,
+        );
+      }
+      final l10n = lookupAppLocalizations(locale);
+      final explanation = find.byKey(const ValueKey('mcp_copy_explanation'));
+      final configuration = find.byKey(
+        const ValueKey('mcp_copy_configuration'),
+      );
+      Future<void> tapCopy(Finder action) async {
+        await Scrollable.ensureVisible(tester.element(action), alignment: .5);
+        await tester.pumpAndSettle();
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+      }
+
+      expect(configuration, findsNothing);
+      await tapCopy(explanation);
+      expect(find.text(l10n.mcpExplanationCopied), findsOneWidget);
+      expect(clipboard, [l10n.mcpExplanationPrompt]);
+      expect(service.configurationReads, 0);
+
+      await service.start();
+      await tester.pumpAndSettle();
+      await tapCopy(explanation);
+      expect(clipboard, [l10n.mcpExplanationPrompt, l10n.mcpExplanationPrompt]);
+      expect(service.configurationReads, 0);
+
+      await tapCopy(configuration);
+      expect(service.configurationReads, 1);
+      expect(clipboard.last, contains('Bearer test-secret-token'));
+      expect(find.text(l10n.copiedIncludesAccessToken), findsOneWidget);
+      expect(find.text(l10n.mcpExplanationCopied), findsNothing);
+
+      rejectClipboardWrite = true;
+      await tapCopy(explanation);
+      expect(find.text(l10n.mcpExplanationCopyFailed), findsOneWidget);
+      expect(find.text(l10n.mcpExplanationCopied), findsNothing);
+      expect(clipboard, hasLength(3));
+    });
+  }
 
   testWidgets('port follows a running listener across updates and recreation', (
     tester,

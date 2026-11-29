@@ -429,13 +429,17 @@ void main() {
       layout.dispose();
     },
   );
-  testWidgets(
-    'dragging outside the application requests a live window detach',
-    (tester) async {
-      String? detached;
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets('a released tab outside $platform detaches at the drop point', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1600, 1200);
+      addTearDown(tester.view.reset);
+      final drops = <(String, Offset?)>[];
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(platform: TargetPlatform.windows),
+          theme: ThemeData(platform: platform),
           home: Scaffold(
             body: Align(
               alignment: Alignment.topCenter,
@@ -445,20 +449,41 @@ void main() {
                 onSelect: (_) {},
                 onClose: (_) {},
                 supportsNewWindow: true,
-                onDetach: (id) => detached = id,
+                onDetach: (id, {dropPosition}) => drops.add((id, dropPosition)),
               ),
             ),
           ),
         ),
       );
-      await _drag(
-        tester,
-        tester.getCenter(find.byKey(const ValueKey('workspace-tab-a'))),
-        const Offset(300, -80),
+      final tab = find.byKey(const ValueKey('workspace-tab-a'));
+      final start = tester.getCenter(tab);
+      const outside = Offset(300, -80);
+      final cancelled = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
       );
-      expect(detached, 'a');
-    },
-  );
+      await cancelled.moveTo(outside);
+      await tester.pump();
+      expect(_dragInFlight, findsOneWidget);
+      expect(drops, isEmpty);
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(drops, isEmpty);
+
+      final returned = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await returned.moveTo(outside);
+      await returned.moveTo(const Offset(300, 300));
+      await returned.up();
+      await tester.pumpAndSettle();
+      expect(drops, isEmpty);
+
+      await _drag(tester, start, outside);
+      expect(drops, [('a', outside * 2)]);
+    });
+  }
   testWidgets(
     'session closed during a drag cannot become an orphan split pane',
     (tester) async {
@@ -1079,7 +1104,7 @@ void main() {
                 onSelect: (_) {},
                 onClose: (_) {},
                 supportsNewWindow: true,
-                onDetach: (id) => detached = id,
+                onDetach: (id, {dropPosition}) => detached = id,
               ),
             ),
           ),

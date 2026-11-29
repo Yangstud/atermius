@@ -8,8 +8,10 @@ import '../cloud/cloud_access_service.dart' show CloudAccessService;
 import 'app_menu.dart';
 import '../desktop/desktop_keyboard_mode.dart';
 import '../platform/file_window_tracking.dart';
+import '../platform/window_geometry.dart';
 import '../desktop/window/desktop_window.dart';
 import '../domain/window_combination.dart';
+import '../domain/window_placement.dart';
 import '../platform/server_hosted.dart';
 import '../domain/open_workspace_snapshot.dart';
 import 'open_workspace_restore.dart';
@@ -257,7 +259,6 @@ class _AppShellState extends State<AppShell> {
         onSelected: () => _importAnsibleInventory(context, app),
         enabled: writable,
       ),
-      ?_cloudTermiusOneClickAction(context, app),
       ?_cloudTermiusTransferAction(context, app),
     ];
   }
@@ -589,6 +590,7 @@ class _AppShellState extends State<AppShell> {
       fingerprint: request.fingerprint,
       algorithm: request.algorithm,
       previouslyRevoked: request.previouslyRevoked,
+      legacyAlgorithms: request.legacyAlgorithms,
       offlineTransportUnavailable: request.offlineTransportUnavailable,
     );
   }
@@ -683,6 +685,7 @@ class _AppShellState extends State<AppShell> {
             : SshTransferProtocol.sftp,
         initialPath: launch.initialPath,
       );
+      if (mounted) confirmTrackedFileTabReady();
     } catch (error) {
       if (mounted) _snack(context, app.friendlyError(error), error: true);
     } finally {
@@ -1615,13 +1618,29 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     }
   }
 
-  Future<void> _detachFile(String id) async {
+  Future<void> _detachWorkspaceTab(String id, {Offset? dropPosition}) async {
+    final placement = dropPosition == null
+        ? null
+        : await WindowGeometry.instance.placementForTabDrop(dropPosition);
+    if (!mounted) return;
+    if (_fileTabs.find(id) != null) {
+      await _detachFile(id, initialPlacement: placement);
+    } else {
+      await _detachSession(id, initialPlacement: placement);
+    }
+  }
+
+  Future<void> _detachFile(
+    String id, {
+    SavedWindowPlacement? initialPlacement,
+  }) async {
     final entry = _fileTabs.find(id);
     final scope = _currentFilesScope;
     if (entry == null || scope == null || !supportsFilesWindows) return;
     try {
-      await openFilesWindow(
-        FilesWindowLaunch(
+      await _fileTabs.moveToWindow(
+        entry,
+        launch: FilesWindowLaunch(
           workspace: FilesWindowWorkspace.cloud,
           scopeId: app.currentVaultId,
           hostId: entry.host.id,
@@ -1632,9 +1651,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
               : FilesWindowProtocol.sftp,
           initialPath: entry.controller.path,
         ),
-        trackingOwner: app,
+        owner: app,
+        placement: initialPlacement,
+        isCurrent: () => mounted && scope == _currentFilesScope,
       );
-      if (mounted && scope == _currentFilesScope) await _fileTabs.close(id);
     } catch (_) {
       if (mounted) _snack(context, context.l10n.couldntOpenTheFileWindow, error: true);
     }
@@ -1734,10 +1754,17 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     }
   }
 
-  Future<void> _detachSession(String id) async {
+  Future<void> _detachSession(
+    String id, {
+    SavedWindowPlacement? initialPlacement,
+  }) async {
     final tab = app.terminalTabFor(id);
     if (tab != null && !tab.closed && tab.desktop != null) {
-      final opened = await _detachCloudDesktop(app, id);
+      final opened = await _detachCloudDesktop(
+        app,
+        id,
+        initialPlacement: initialPlacement,
+      );
       if (!opened && mounted) {
         _snack(context, context.l10n.theNewWindowWasntReadyThe2, error: true);
       }
@@ -1745,13 +1772,15 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     }
     if (tab == null ||
         tab.closed ||
-        (tab.connection == null && tab.console == null))
+        (tab.connection == null && tab.telnet == null && tab.console == null)) {
       return;
+    }
     final opened = await ApplicationWindows.instance.detach(
       owner: app,
       sessionId: id,
       terminal: tab.terminal,
       title: tab.host?.name ?? context.l10n.sshTerminal,
+      initialPlacement: initialPlacement,
       onDetached: () => app.markTerminalDetached(id, true),
       onUserClosed: () => app.closeTerminalTab(id),
       onRestored: () {
@@ -1762,10 +1791,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
           ? null
           : () => unawaited(_openSessionFiles(id)),
     );
-    if (!opened && mounted)
-      {
-_snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
-}
+    if (!opened && mounted) {
+      _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
+    }
   }
 
   /// Copies the sign-in details of the Host behind tab [id] as JSON: what
@@ -1951,7 +1979,7 @@ _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
             ? host.endpoint
             : '${host.username}@${host.endpoint}',
       app.currentVaultName,
-      '${_statusLabel(app.syncStatus)} · ${context.l10n.pendingCountShort(app.pendingCount)}',
+      '${_statusLabel(app.syncDisplayStatus)} · ${context.l10n.pendingCountShort(app.pendingCount)}',
     ].join(' · ');
     return ListenableBuilder(
       // credential-visibility: also rebuild when the account mode changes.
@@ -2127,35 +2155,11 @@ _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
                     () => _importOpenSshConfig(context, app),
                     enabled: app.activeVault?.canWrite == true,
                   ),
-                  if (hasLocalTermiusInstallation())
-                    WorkspaceAction(
-                      'host_termius_one_click',
-                      context.l10n.termiusLocalOneClickAction,
-                      Icons.bolt_rounded,
-                      () => _runCloudOneClickTermiusImport(context, app),
-                      enabled: app.activeVault?.canWrite == true,
-                    ),
                   WorkspaceAction(
                     'host_termius_transfer',
                     context.l10n.r7ImportMenuAction,
                     Icons.swap_horiz_outlined,
-                    () async {
-                      final outcome = await showTermiusTransferDialog(
-                        context,
-                        target: CloudTermiusTransferTarget(app),
-                        certificates: const KeychainTermiusCertificateBridge(),
-                      );
-                      if (!context.mounted || outcome == null) return;
-                      _snack(
-                        context,
-                        outcome.exported
-                            ? currentL10n.r7ImportExported
-                            : currentL10n.r7ImportDone(
-                                outcome.importedHosts,
-                                outcome.createdGroups,
-                              ),
-                      );
-                    },
+                    () => _openCloudTermiusTransfer(context, app),
                     enabled: app.activeVault != null,
                   ),
                   WorkspaceAction(
@@ -2273,8 +2277,11 @@ _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
                             (kIsWeb || tab.connection != null),
                         status: terminalStateLabel(context.l10n, tab.state),
                         canDetach:
-                            (tab.connection != null || tab.console != null) &&
-                            ApplicationWindows.instance.supported,
+                            ApplicationWindows.instance.supported &&
+                            (tab.connection != null ||
+                                tab.telnet != null ||
+                                tab.console != null ||
+                                tab.desktop?.state == 'connected'),
                       ),
                     for (final file in _fileTabs.entries)
                       WorkspaceTab(
@@ -2301,11 +2308,7 @@ _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
                       _openWorkspace?.changed();
                     }),
                 onSplit: (id, axis) => unawaited(_splitSession(id, axis)),
-                onDetach: (id) => unawaited(
-                  _fileTabs.find(id) != null
-                      ? _detachFile(id)
-                      : _detachSession(id),
-                ),
+                onDetach: _detachWorkspaceTab,
                 onCopyLogin: (id) => unawaited(_copySessionLogin(id)),
                 onProperties: _showSessionProperties,
                 onCloseOthers: (id) async {
@@ -2755,6 +2758,7 @@ Future<bool> _confirmSshHostKey(
   required String endpoint,
   required String fingerprint,
   String? algorithm,
+  List<String> legacyAlgorithms = const [],
   bool previouslyRevoked = false,
   bool offlineTransportUnavailable = false,
 }) async {
@@ -2762,6 +2766,7 @@ Future<bool> _confirmSshHostKey(
     context: context,
     useRootNavigator: true,
     builder: (dialogContext) => AlertDialog(
+      scrollable: true,
       icon: Icon(Icons.gpp_maybe_outlined, color: context.palette.orange),
       title: Text(context.l10n.verifySshHostKey),
       content: SizedBox(
@@ -2794,6 +2799,12 @@ Future<bool> _confirmSshHostKey(
               ),
             ),
             const SizedBox(height: 12),
+            if (legacyAlgorithms.isNotEmpty) ...[
+              Text(context.l10n.sshLegacyAlgorithmsNegotiated(
+                legacyAlgorithms.join(', '),
+              )),
+              const SizedBox(height: 8),
+            ],
             Text(
               offlineTransportUnavailable
                   ? context.l10n.vaultSyncIsUnreachableThisConfirmation
@@ -3437,10 +3448,6 @@ class _NavItem {
   };
 }
 
-/// R7-INTEGRATION(import_export): root replaces with a `HomeSidebarAction`
-/// (id `cloud_termius_transfer`) opening `showTermiusTransferDialog(context,
-/// target: CloudTermiusTransferTarget(app))`; omitted while null. The import
-/// branch's own `host_termius_transfer` home-menu action stays separate.
 Future<void> _runCloudOneClickTermiusImport(
   BuildContext context,
   AppController app,
@@ -3459,17 +3466,23 @@ Future<void> _runCloudOneClickTermiusImport(
   );
 }
 
-HomeSidebarAction? _cloudTermiusOneClickAction(
+Future<void> _openCloudTermiusTransfer(
   BuildContext context,
-  AppController app,
-) {
-  if (!hasLocalTermiusInstallation()) return null;
-  return HomeSidebarAction(
-    id: 'cloud_termius_one_click',
-    label: context.l10n.termiusLocalOneClickAction,
-    icon: Icons.bolt_rounded,
-    enabled: app.activeVault?.canWrite == true,
-    onSelected: () => _runCloudOneClickTermiusImport(context, app),
+  AppController app, {
+  bool allowLocalAppImport = false,
+}) async {
+  final outcome = await showTermiusTransferDialog(
+    context,
+    target: CloudTermiusTransferTarget(app),
+    certificates: const KeychainTermiusCertificateBridge(),
+    allowLocalAppImport: allowLocalAppImport,
+  );
+  if (!context.mounted || outcome == null) return;
+  _snack(
+    context,
+    outcome.exported
+        ? context.l10n.r7ImportExported
+        : context.l10n.r7ImportDone(outcome.importedHosts, outcome.createdGroups),
   );
 }
 
@@ -3481,11 +3494,7 @@ HomeSidebarAction? _cloudTermiusTransferAction(
   label: context.l10n.r7ImportMenuAction,
   icon: Icons.swap_horiz_outlined,
   enabled: app.activeVault != null,
-  onSelected: () => showTermiusTransferDialog(
-    context,
-    target: CloudTermiusTransferTarget(app),
-    certificates: const KeychainTermiusCertificateBridge(),
-  ),
+  onSelected: () => _openCloudTermiusTransfer(context, app),
 );
 
 /// Whether a destination is offered to the signed-in account at all.
@@ -3522,8 +3531,8 @@ List<WorkspaceAction> _cloudFunctionsActions(
   if (app.activeVault != null)
     WorkspaceAction(
       'cloud-sync-now',
-      _topBarSyncLabel(app.syncStatus, app.pendingCount),
-      _syncIcon(app.syncStatus),
+      _topBarSyncLabel(app.syncDisplayStatus, app.pendingCount),
+      _syncIcon(app.syncDisplayStatus),
       () => _runSyncFromUi(app),
       enabled: !app.syncing,
     ),
@@ -3546,9 +3555,11 @@ IconData _syncIcon(String status) => switch (status) {
   'idle' => Icons.cloud_done_outlined,
   'pending' => Icons.cloud_upload_outlined,
   'syncing' => Icons.sync_rounded,
+  'not_verified' => Icons.cloud_outlined,
   'deletion_pending' || 'read_only' => Icons.lock_clock_outlined,
   'revoked' || 'auth_required' => Icons.lock_clock_outlined,
   'resnapshot_required' ||
+  'records_unavailable' ||
   'snapshot_too_large' ||
   'epoch_update_required' ||
   'snapshot_recovering' => Icons.warning_amber_rounded,
@@ -3560,7 +3571,7 @@ Color _syncColor(BuildContext context, String status) => switch (status) {
   'pending' || 'syncing' || 'snapshot_recovering' => context.palette.lime,
   'deletion_pending' => context.palette.orange,
   'snapshot_too_large' => context.palette.red,
-  'read_only' => context.palette.muted,
+  'not_verified' || 'read_only' => context.palette.muted,
   'revoked' || 'auth_required' || 'error' => context.palette.red,
   _ => context.palette.orange,
 };
@@ -3871,9 +3882,6 @@ class _HostsPageState extends State<_HostsPage> {
           HomeAddSharingRow(
             idPrefix: 'cloud',
             canAddHosts: canWrite,
-            onQuickImportTermius: hasLocalTermiusInstallation()
-                ? () => _runCloudOneClickTermiusImport(context, app)
-                : null,
             onAddHost: (protocol) =>
                 _showCloudHostEditor(context, app, initialProtocol: protocol),
             onLaunchShell: (launch) async {
@@ -12068,18 +12076,22 @@ return DesktopView(
                   _requestTerminalKeyboard(id, fromUserGesture: true);
                 }
               },
-              child: kIsWeb
-                  ? surface
-                  : MergeSemantics(
-                    child: Semantics(
-                      label: context.l10n.sshTerminalInput,
-                      textField: true,
-                      enabled: tab.liveTerminalTransport != null,
-                      onTap: () =>
-                          _requestTerminalKeyboard(id, fromUserGesture: true),
-                      child: surface,
-                    ),
-                  ),
+              child: WallpaperTerminalBackdrop(
+                child: kIsWeb
+                    ? surface
+                    : MergeSemantics(
+                        child: Semantics(
+                          label: context.l10n.sshTerminalInput,
+                          textField: true,
+                          enabled: tab.liveTerminalTransport != null,
+                          onTap: () => _requestTerminalKeyboard(
+                            id,
+                            fromUserGesture: true,
+                          ),
+                          child: surface,
+                        ),
+                      ),
+              ),
             ),
           ),
         ],
@@ -12346,7 +12358,7 @@ return DesktopView(
                   _requestTerminalKeyboard(tab.id, fromUserGesture: true);
                 }
               },
-              child: inputSurface,
+              child: WallpaperTerminalBackdrop(child: inputSurface),
             ),
           ),
         ],
@@ -14657,8 +14669,14 @@ class _SyncSettingsSection extends StatelessWidget {
   /// What the summary says under the status: the problem when there is one,
   /// otherwise what the healthy state means for the user's data.
   String _summary(BuildContext context) {
-    final status = app.syncStatus;
+    final status = app.syncDisplayStatus;
+    if (status == 'records_unavailable') {
+      return context.l10n.unavailablerecordcountEncryptedRecordSCouldNot(
+        app.unavailableRecordCount,
+      );
+    }
     if (!_syncIssueIsNone(status)) return _syncIssueHint(status);
+    if (status == 'not_verified') return context.l10n.syncHealthNotVerifiedHint;
     if (status == 'syncing' || app.syncing) {
       return context.l10n.syncHealthSyncingNow;
     }
@@ -14668,36 +14686,50 @@ class _SyncSettingsSection extends StatelessWidget {
     if (app.pendingCount > 0) {
       return context.l10n.syncHealthChangesWaiting(app.pendingCount);
     }
-    return context.l10n.syncHealthAllSynced;
+    if (app.unresolvedConflictCount > 0) {
+      return context.l10n.syncConflictsCaption;
+    }
+    return context.l10n.syncHealthChangesApplied;
   }
 
   String _title(BuildContext context) {
-    final status = app.syncStatus;
-    if (status == 'idle' && app.pendingCount == 0 && !app.syncing) {
-      return context.l10n.syncUpToDate;
+    final status = app.syncDisplayStatus;
+    if (status == 'idle' &&
+        app.pendingCount == 0 &&
+        app.unresolvedConflictCount == 0) {
+      return context.l10n.syncIncrementalComplete;
     }
     return _statusLabel(status);
   }
 
   List<Widget> _actions(BuildContext context) => [
-    if (app.syncStatus == 'resnapshot_required' ||
-        app.syncStatus == 'snapshot_recovering' ||
-        app.snapshotRecoveryActive)
-      OutlinedButton.icon(
-        onPressed: app.syncing || app.snapshotRecoveryActive
-            ? null
-            : app.recoverFromSnapshot,
-        icon: app.snapshotRecoveryActive
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.restore_rounded),
-        label: Text(
-          app.snapshotRecoveryActive
-              ? context.l10n.rebuildingSnapshot2
-              : context.l10n.rebuildSnapshot,
+    if (app.syncStatus != 'snapshot_too_large')
+      Tooltip(
+        message: context.l10n.syncRebuildLocalCacheHint,
+        child: OutlinedButton.icon(
+          key: const ValueKey('sync_rebuild_local_cache'),
+          onPressed:
+              app.syncing ||
+                  app.snapshotRecoveryActive ||
+                  app.databaseRecoveryRequired ||
+                  app.vaultMembershipBusy ||
+                  app.workspaceLocked
+              ? null
+              : app.recoverFromSnapshot,
+          icon: app.snapshotRecoveryActive
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.restore_rounded),
+          label: Text(
+            app.snapshotRecoveryActive
+                ? context.l10n.rebuildingSnapshot2
+                : app.syncStatus == 'resnapshot_required'
+                ? context.l10n.rebuildSnapshot
+                : context.l10n.syncRebuildLocalCache,
+          ),
         ),
       ),
     FilledButton.icon(
@@ -14749,7 +14781,8 @@ class _SyncSettingsSection extends StatelessWidget {
           tone: palette.orange,
           message: context.l10n.vaultIsInItsDeletionGrace(app.pendingCount),
         ),
-      if (app.unavailableRecordCount > 0)
+      if (app.unavailableRecordCount > 0 &&
+          app.syncDisplayStatus != 'records_unavailable')
         PageNotice(
           icon: Icons.warning_amber_rounded,
           tone: palette.orange,
@@ -14981,25 +15014,32 @@ class _SyncSettingsSection extends StatelessWidget {
 
     final lastSync = app.lastSuccessfulSyncAt?.toLocal();
     final notices = _notices(context);
+    final displayStatus = app.syncDisplayStatus;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(title: context.l10n.syncHealth),
         RelativeTimeTicker(
           builder: (context, now) => StatusHero(
-            icon: _syncIcon(app.syncStatus),
-            tone: _syncColor(context, app.syncStatus),
+            icon: _syncIcon(displayStatus),
+            tone: _syncColor(context, displayStatus),
             busy: app.syncing || app.snapshotRecoveryActive,
             overline: context.l10n.syncStatus,
             title: _title(context),
             description: _summary(context),
             facts: [
-              if (!_syncIssueIsNone(app.syncStatus))
+              HeroFact(
+                icon: Icons.folder_outlined,
+                label: context.l10n.currentVault2,
+                value: app.currentVaultName,
+              ),
+              if (!_syncIssueIsNone(displayStatus) &&
+                  displayStatus != 'records_unavailable')
                 HeroFact(
                   icon: Icons.report_gmailerrorred_outlined,
                   label: context.l10n.issueCategory,
-                  value: _syncIssueCategoryLabel(app.syncStatus),
-                  tone: _syncColor(context, app.syncStatus),
+                  value: _syncIssueCategoryLabel(displayStatus),
+                  tone: _syncColor(context, displayStatus),
                 ),
               HeroFact(
                 icon: Icons.history_rounded,
@@ -18647,13 +18687,9 @@ class _MobilePushSettingsCard extends StatelessWidget {
                     },
               secondary: const Icon(Icons.notifications_active_outlined),
               title: Text(context.l10n.backgroundSyncNotifications),
-              subtitle: Text(
-                app.mobilePushBusy
-                    ? context.l10n.updatingThisDevice
-                    : app.mobilePushEnabled
-                    ? context.l10n.enabledForThisDeviceTheServer
-                    : context.l10n.optionalBackgroundSyncHintsForThis,
-              ),
+              subtitle: app.mobilePushBusy
+                  ? Text(context.l10n.updatingThisDevice)
+                  : null,
             ),
             Padding(
               padding: const EdgeInsets.only(left: 48, bottom: 8),
@@ -18704,7 +18740,6 @@ class _SettingsPage extends StatelessWidget {
           id: 'workspace',
           title: context.l10n.workspace,
           icon: Icons.dashboard_outlined,
-          description: context.l10n.chooseTheWorkspaceModeAndThe2,
           builder: (_) => SettingsCards(
             children: [
               const SettingsCard(child: AppLanguageSettings()),
@@ -18722,20 +18757,10 @@ class _SettingsPage extends StatelessWidget {
             ],
           ),
         ),
-        // ACCOUNT worker: account/login category (identity, session actions).
-        if (remoteDesktopSettingsAvailable(Theme.of(context).platform))
-          SettingsSection(
-            id: 'remote-desktop',
-            title: context.l10n.remoteDesktop,
-            icon: AtermiusIcons.remoteDesktop,
-            description: context.l10n.desktopKeyboardModeTitle,
-            builder: (_) => const SettingsCard(child: DesktopKeyboardSettings()),
-          ),
         SettingsSection(
           id: accountSettingsSectionId,
           title: context.l10n.accountSettingsTitle,
           icon: Icons.account_circle_outlined,
-          description: context.l10n.accountSettingsDescription,
           builder: (_) => AccountSettingsPanel(
             app: app,
             cloudAccessControls:
@@ -18749,9 +18774,6 @@ class _SettingsPage extends StatelessWidget {
             id: 'sync',
             title: context.l10n.syncAndConflicts,
             icon: Icons.sync_rounded,
-            description: app.activeVault == null
-                ? ''
-                : context.l10n.encryptedRecordsImmutableRetriesAndRecovery,
             wide: true,
             builder: (_) => _SyncSettingsSection(
               app: app,
@@ -18762,20 +18784,25 @@ class _SettingsPage extends StatelessWidget {
           id: 'mcp',
           title: 'AI / MCP',
           icon: Icons.hub_outlined,
-          description: context.l10n.letExternalAiAccessTheCurrent2,
           builder: (_) => const McpSettingsPanel(),
         ),
-        // SETTINGS worker: Theme (UI mode + terminal font/colors) and
-        // Shortcuts are separate categories.
         SettingsSection(
           id: settingsThemeSectionId,
           title: context.l10n.settingsThemeTitle,
           icon: Icons.palette_outlined,
-          description: context.l10n.settingsThemeDescription,
+          builder: (_) => const SettingsCards(
+            children: [
+              SettingsCard(child: AppThemeSettings()),
+              SettingsCard(child: WallpaperSettings()),
+            ],
+          ),
+        ),
+        SettingsSection(
+          id: 'terminal',
+          title: context.l10n.terminal,
+          icon: Icons.terminal_rounded,
           builder: (_) => SettingsCards(
             children: [
-              const SettingsCard(child: AppThemeSettings()),
-              const SettingsCard(child: WallpaperSettings()),
               if (app.activeVault != null) ...[
                 SettingsCard(
                   child: _TerminalFontSizePreferenceSection(app: app),
@@ -18786,8 +18813,6 @@ class _SettingsPage extends StatelessWidget {
                 child: TerminalPaletteGallery(synced: app.terminalTheme),
               ),
               const SettingsCard(child: TerminalScrollbackSetting()),
-              const SettingsCard(child: SessionReconnectSetting()),
-              const SettingsCard(child: SshKeepaliveSetting()),
               SettingsCard(
                 semanticContainer: false,
                 child: TerminalKeywordHighlightSettings(
@@ -18797,12 +18822,29 @@ class _SettingsPage extends StatelessWidget {
             ],
           ),
         ),
+        SettingsSection(
+          id: 'connections',
+          title: context.l10n.settingsConnectionsTitle,
+          icon: Icons.cable_outlined,
+          builder: (_) => const SettingsCards(
+            children: [
+              SettingsCard(child: SessionReconnectSetting()),
+              SettingsCard(child: SshKeepaliveSetting()),
+            ],
+          ),
+        ),
+        if (remoteDesktopSettingsAvailable(Theme.of(context).platform))
+          SettingsSection(
+            id: 'remote-desktop',
+            title: context.l10n.remoteDesktop,
+            icon: AtermiusIcons.remoteDesktop,
+            builder: (_) => const SettingsCard(child: DesktopKeyboardSettings()),
+          ),
         if (app.activeVault != null)
           SettingsSection(
             id: settingsShortcutsSectionId,
             title: context.l10n.settingsThemeShortcutsTitle,
             icon: Icons.keyboard_outlined,
-            description: context.l10n.settingsThemeShortcutsDescription,
             builder: (_) => SettingsCards(
               children: [
                 SettingsCard(
@@ -18815,7 +18857,6 @@ class _SettingsPage extends StatelessWidget {
           id: 'security',
           title: context.l10n.accountSecurity,
           icon: Icons.shield_outlined,
-          description: context.l10n.manageTheMasterPasswordTwoFactor,
           builder: (_) => SettingsCards(
             children: [
               _AccountPasswordPanel(app: app),
@@ -18829,7 +18870,6 @@ class _SettingsPage extends StatelessWidget {
           id: 'vaults',
           title: context.l10n.vaultsAndMembers,
           icon: Icons.folder_shared_outlined,
-          description: context.l10n.manageVaultsMembersAndInvitations,
           builder: (_) => Card(
             child: Padding(
               padding: const EdgeInsets.all(17),
@@ -18931,11 +18971,25 @@ class _SettingsPage extends StatelessWidget {
             id: 'data',
             title: context.l10n.dataAndMigration,
             icon: Icons.import_export,
-            description: context.l10n.importAndExportEncryptedArchivesOr,
-            builder: (_) => _VaultArchivePanel(
-              app: app,
-              onExportStarting: onArchiveExportStarting,
-              onExported: onArchiveExport,
+            builder: (sectionContext) => SettingsCards(
+              children: [
+                TermiusTransferSettingsCard(
+                  showOneClickImport: hasLocalTermiusInstallation(),
+                  onOneClickImport: app.activeVault?.canWrite == true
+                      ? () => _runCloudOneClickTermiusImport(sectionContext, app)
+                      : null,
+                  onFileTransfer: () => _openCloudTermiusTransfer(
+                    sectionContext,
+                    app,
+                    allowLocalAppImport: true,
+                  ),
+                ),
+                _VaultArchivePanel(
+                  app: app,
+                  onExportStarting: onArchiveExportStarting,
+                  onExported: onArchiveExport,
+                ),
+              ],
             ),
           ),
         if (app.activeVault != null)
@@ -18943,7 +18997,6 @@ class _SettingsPage extends StatelessWidget {
             id: 'trust',
             title: context.l10n.sshHostTrust,
             icon: Icons.verified_user_outlined,
-            description: context.l10n.reviewTrustedHostKeysAndTheir,
             builder: (_) => _KnownHostTrustPanel(app: app),
           ),
         if (webAppUpdateMonitor != null ||
@@ -18953,7 +19006,6 @@ class _SettingsPage extends StatelessWidget {
             id: 'notifications',
             title: context.l10n.notificationsAndUpdates,
             icon: Icons.notifications_outlined,
-            description: context.l10n.manageNotificationsAndClientUpdates,
             builder: (_) => SettingsCards(
               children: [
                 if (webAppUpdateMonitor != null)
@@ -18971,7 +19023,6 @@ class _SettingsPage extends StatelessWidget {
           id: 'about',
           title: context.l10n.accountAndDeviceInformation,
           icon: Icons.info_outline,
-          description: context.l10n.viewTheCurrentAccountDevicesAnd,
           builder: (_) => SettingsCards(
             children: [
               Card(
@@ -19101,7 +19152,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'instance',
     icon: Icons.dns_outlined,
     title: (l10n) => l10n.instanceOverview,
-    description: (l10n) => l10n.viewInstanceAndPushServiceStatus,
     onFirstShown: (app) {
       if (app.instanceAdminOverview == null &&
           !app.instanceAdminOverviewLoading) {
@@ -19120,7 +19170,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'users',
     icon: Icons.manage_accounts_outlined,
     title: (l10n) => l10n.adminPanelUsersTitle,
-    description: (l10n) => l10n.adminPanelUsersDescription,
     wide: true,
     onFirstShown: (app) {
       if (app.adminAccountsPage == null && !app.adminAccountsLoading) {
@@ -19138,7 +19187,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'access',
     icon: Icons.admin_panel_settings_outlined,
     title: (l10n) => l10n.adminPanelAccessTitle,
-    description: (l10n) => l10n.adminPanelAccessDescription,
     builder: (_, app) => SettingsCards(
       children: [
         _InstanceAdminRelayPolicyCard(app: app),
@@ -19153,7 +19201,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'workspace-agents',
     icon: Icons.hub_outlined,
     title: (l10n) => l10n.waTitle,
-    description: (l10n) => l10n.waDescription,
     available: (app) =>
         app.instance?.capabilities.contains('workspace_agent_admin_v1') ?? false,
     builder: (_, app) => WorkspaceAgentsAdmin(
@@ -19169,7 +19216,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'instance-vaults',
     icon: Icons.folder_shared_outlined,
     title: (l10n) => l10n.adminPanelVaultsTitle,
-    description: (l10n) => l10n.adminPanelVaultsDescription,
     builder: (_, app) => SettingsCards(
       children: [
         _AdminVaultsCard(app: app),
@@ -19181,7 +19227,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'backup',
     icon: Icons.backup_outlined,
     title: (l10n) => l10n.backupRestoreAndMaintenance,
-    description: (l10n) => l10n.manageBackupsAndRestoreCopiesAnd,
     builder: (_, app) {
       final supportedActions =
           app.adminMaintenanceJobsPage?.supportedActions ?? const <String>[];
@@ -19203,7 +19248,6 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'audit',
     icon: Icons.fact_check_outlined,
     title: (l10n) => l10n.auditLog,
-    description: (l10n) => l10n.reviewInstanceActionsAndAccessAudit,
     builder: (_, app) =>
         SettingsCards(children: [_InstanceAdminAuditCard(app: app)]),
   ),
@@ -24963,11 +25007,6 @@ class _VaultSyncedPreferencesPanelState
               context.l10n.vaultSyncedPreferences,
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 7),
-            Text(
-              context.l10n.chooseTheDefaultWorkspaceSectionFor,
-              style: TextStyle(color: context.palette.muted, fontSize: 12),
-            ),
             const SizedBox(height: 12),
             _DetailLine(label: context.l10n.currentVault2, value: app.currentVaultName),
             const SizedBox(height: 8),
@@ -25147,8 +25186,8 @@ class _VaultSyncedPreferencesPanelState
                   : const Icon(Icons.cloud_sync_outlined),
               label: Text(context.l10n.saveSyncedPreference),
             ),
-            const SizedBox(height: 8),
-            if (preferenceError case final error?)
+            if (preferenceError case final error?) ...[
+              const SizedBox(height: 8),
               Semantics(
                 liveRegion: true,
                 child: Text(
@@ -25156,19 +25195,16 @@ class _VaultSyncedPreferencesPanelState
                   key: const ValueKey('vault_preference_error'),
                   style: TextStyle(color: context.palette.orange, fontSize: 12),
                 ),
-              )
-            else
+              ),
+            ] else if (!canWrite) ...[
+              const SizedBox(height: 8),
               Text(
                 vault == null
                     ? context.l10n.openAVaultToReadOr
-                    : canWrite
-                    ? context.l10n.thisSettingIsStoredAsAn(app.currentVaultName)
                     : context.l10n.thisVaultIsReadOnlyYou,
-                style: TextStyle(
-                  color: canWrite ? context.palette.muted : context.palette.orange,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: context.palette.orange, fontSize: 12),
               ),
+            ],
             if (_message case final message?) ...[
               const SizedBox(height: 8),
               Semantics(
@@ -25428,15 +25464,6 @@ class _TerminalFontSizePreferenceSectionState
           context.l10n.terminalFontSize3,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 6),
-        Text(
-          context.l10n.setTheSharedTerminalTextSize(_supportedSizes.join(', '), VaultPreferenceRecord.defaultTerminalFontSize),
-          style: TextStyle(
-            color: context.palette.muted,
-            fontSize: 12,
-            height: 1.4,
-          ),
-        ),
         if (app.hasTerminalFontSizePreferenceConflict) ...[
           const SizedBox(height: 10),
           Container(
@@ -25626,18 +25653,13 @@ class _TerminalFontSizePreferenceSectionState
               style: TextStyle(color: context.palette.orange, fontSize: 12),
             ),
           ),
-        ] else ...[
+        ] else if (!canWrite) ...[
           const SizedBox(height: 8),
           Text(
             app.activeVault == null
                 ? context.l10n.openAVaultToReadOr3
-                : canWrite
-                ? context.l10n.thisSettingIsEncryptedInCurrentvaultname(app.currentVaultName)
                 : context.l10n.thisVaultIsReadOnlyYou4,
-            style: TextStyle(
-              color: canWrite ? context.palette.muted : context.palette.orange,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: context.palette.orange, fontSize: 12),
           ),
         ],
         if (_message case final message?) ...[
@@ -25891,11 +25913,6 @@ class _TerminalThemePreferenceSectionState
           context.l10n.terminalColorTheme,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 6),
-        Text(
-          context.l10n.chooseTheTerminalPaletteSharedBy,
-          style: TextStyle(color: context.palette.muted, fontSize: 12, height: 1.4),
-        ),
         if (app.hasTerminalThemePreferenceConflict) ...[
           const SizedBox(height: 10),
           Container(
@@ -26053,18 +26070,13 @@ class _TerminalThemePreferenceSectionState
               style: TextStyle(color: context.palette.orange, fontSize: 12),
             ),
           ),
-        ] else ...[
+        ] else if (!canWrite) ...[
           const SizedBox(height: 8),
           Text(
             app.activeVault == null
                 ? context.l10n.openAVaultToReadOr3
-                : canWrite
-                ? context.l10n.thisSettingIsEncryptedInCurrentvaultname(app.currentVaultName)
                 : context.l10n.thisVaultIsReadOnlyYou3,
-            style: TextStyle(
-              color: canWrite ? context.palette.muted : context.palette.orange,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: context.palette.orange, fontSize: 12),
           ),
         ],
         if (_message case final message?) ...[
@@ -26559,18 +26571,13 @@ class _TerminalShortcutsPreferenceSectionState
             key: const ValueKey('terminal_shortcuts_error'),
             style: TextStyle(color: context.palette.orange, fontSize: 12),
           ),
-        ] else ...[
+        ] else if (!canWrite) ...[
           const SizedBox(height: 8),
           Text(
             app.activeVault == null
                 ? context.l10n.openAVaultToReadOr2
-                : canWrite
-                ? context.l10n.bindingsAreEncryptedInCurrentvaultnameAnd(app.currentVaultName)
                 : context.l10n.thisVaultIsReadOnlyYou2,
-            style: TextStyle(
-              color: canWrite ? context.palette.muted : context.palette.orange,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: context.palette.orange, fontSize: 12),
           ),
         ],
         if (_message case final message?) ...[
@@ -29391,6 +29398,8 @@ Future<bool?> _confirmDelete(
 
 String _statusLabel(String status) => switch (status) {
   'idle' => currentL10n.idle,
+  'not_verified' => currentL10n.syncHealthNotVerified,
+  'records_unavailable' => currentL10n.syncHealthRecordsUnavailable,
   'pending' => currentL10n.pending,
   'syncing' => currentL10n.syncing,
   'deletion_pending' => currentL10n.vaultDeletionPendingReadOnly,
@@ -29410,6 +29419,7 @@ String _statusLabel(String status) => switch (status) {
 /// Whether [status] is a healthy state with no issue to report.
 bool _syncIssueIsNone(String status) => const {
   'idle',
+  'not_verified',
   'pending',
   'syncing',
   'read_only',
@@ -29663,7 +29673,11 @@ Future<bool> _showCloudHostEditor(
 
 /// Account workspace: move a desktop tab into its own window (terminal-style
 /// lifecycle: closing the window closes the tab, losing it restores the tab).
-Future<bool> _detachCloudDesktop(AppController app, String id) async {
+Future<bool> _detachCloudDesktop(
+  AppController app,
+  String id, {
+  SavedWindowPlacement? initialPlacement,
+}) async {
   final tab = app.terminalTabFor(id);
   final desktop = tab?.desktop;
   if (tab == null || tab.closed || desktop == null) return false;
@@ -29673,6 +29687,7 @@ Future<bool> _detachCloudDesktop(AppController app, String id) async {
     tabId: id,
     session: desktop,
     title: tab.host?.name ?? currentL10n.remoteDesktop2,
+    initialPlacement: initialPlacement,
     onDetached: () => app.markTerminalDetached(id, true),
     onUserClosed: () => app.closeTerminalTab(id),
     onRestored: () {

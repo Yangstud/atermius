@@ -217,6 +217,19 @@ class SSHTransport {
   /// The MAC algorithm type selected for server-to-client integrity verification.
   SSHMacType? _serverMacType;
 
+  /// Algorithms selected for the current exchange, including both directions.
+  Set<String> get negotiatedAlgorithmNames => {
+    for (final algorithm in [
+      _kexType,
+      _hostkeyType,
+      _clientCipherType,
+      _serverCipherType,
+      if (_clientCipherType?.isAead == false) _clientMacType,
+      if (_serverCipherType?.isAead == false) _serverMacType,
+    ])
+      if (algorithm != null) algorithm.name,
+  };
+
   /// MAC currently active for packets sent to the other side.
   SSHMacType? _localMacType;
 

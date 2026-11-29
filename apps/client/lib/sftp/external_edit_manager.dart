@@ -130,6 +130,8 @@ final class ExternalEditManager extends ChangeNotifier {
       _platform != null &&
       _platform.kind != ExternalEditPlatformKind.unsupported;
   bool get isClosed => _closed;
+  bool get hasLocalCopies =>
+      _opening.isNotEmpty || _items.isNotEmpty || _kept.isNotEmpty;
   List<ExternalEditItem> get items => List.unmodifiable(_items);
   List<ExternalEditItem> get pending =>
       _items.where((item) => item.needsAttention).toList(growable: false);

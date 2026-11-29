@@ -15,6 +15,48 @@ import '../l10n/l10n.dart';
 final _windowsComPattern = RegExp(r'^COM[1-9][0-9]{0,3}$');
 final _macosSerialPattern = RegExp(r'^/dev/(?:cu|tty)\.[A-Za-z0-9._-]+$');
 
+Future<List<String>> availableDesktopSerialPorts() async {
+  if (Platform.isWindows) return Isolate.run(_windowsSerialPorts);
+  if (!Platform.isMacOS) return const [];
+
+  final ports = <String>{};
+  await for (final entry in Directory('/dev').list(followLinks: false)) {
+    if (_macosSerialPattern.hasMatch(entry.path) &&
+        !entry.path.contains('..')) {
+      ports.add(entry.path);
+    }
+  }
+  // macOS normally exposes both a dial-in and a call-out node per port.
+  return ports
+      .where(
+        (path) =>
+            !path.startsWith('/dev/tty.') ||
+            !ports.contains(path.replaceFirst('/dev/tty.', '/dev/cu.')),
+      )
+      .toList()
+    ..sort();
+}
+
+List<String> _windowsSerialPorts() => using((arena) {
+  final count = arena<Uint32>();
+  var capacity = 16;
+  while (true) {
+    final numbers = arena<Uint32>(capacity);
+    final status = win.GetCommPorts(numbers, capacity, count);
+    if (status == win.ERROR_FILE_NOT_FOUND) return <String>[];
+    if (status == win.ERROR_MORE_DATA && count.value > capacity) {
+      capacity = count.value;
+      continue;
+    }
+    if (status != win.ERROR_SUCCESS) throw OSError('GetCommPorts', status);
+    final ports = numbers.asTypedList(count.value).toSet().toList()..sort();
+    return [
+      for (final number in ports)
+        if (number >= 1 && number <= 9999) 'COM$number',
+    ];
+  }
+});
+
 LocalConsole openSerialConsole(String port, {int baudRate = 115200}) {
   // Android has no serial device nodes an app may open; USB-to-serial
   // adapters go through the USB host API (UsbSerialBridge.kt).

@@ -4686,7 +4686,7 @@
       }
     }
   },
-  "bindingsSyncAsSemanticActionsMod": "Bindings sync as semantic actions. “mod” resolves locally to Command on Apple platforms and Control elsewhere. A shortcut runs only while a terminal input has focus; the search field keeps normal text and keyboard behavior.",
+  "bindingsSyncAsSemanticActionsMod": "Shortcuts sync with the vault and work while terminal input is focused. Use mod for Command on Apple and Control elsewhere.",
   "@bindingsSyncAsSemanticActionsMod": {},
   "bothRevisionsStayEncryptedInLocal": "Both revisions stay encrypted in local storage. Choose the branch to become a new revision based on the current remote head.",
   "@bothRevisionsStayEncryptedInLocal": {},
@@ -10598,7 +10598,7 @@
   "@allowsConnectingClosingSessionsTerminalInput": {},
   "readOnly": "Read-only",
   "@readOnly": {},
-  "readOnlyModeCanStillRead": "Read-only mode can still read terminal output and file contents, which may contain sensitive information. Only give the connection configuration to AI you trust. Saved passwords, private keys and unlock keys are never provided as MCP fields.",
+  "readOnlyModeCanStillRead": "Read-only still exposes terminal output and files. The configuration contains a token. Share it only with trusted MCP clients.",
   "@readOnlyModeCanStillRead": {},
   "availableTools": "Available tools",
   "@availableTools": {},
@@ -10628,7 +10628,7 @@
   "@localListeningPort": {},
   "starting": "Starting…",
   "@starting": {},
-  "theBrowserAndMobileAppsDont": "This version of Atermius doesn't provide a local MCP listener. Open the workspace in the Windows, Linux, macOS, Android or iOS app to enable it.",
+  "theBrowserAndMobileAppsDont": "This build cannot listen for MCP connections. Use the Atermius desktop or mobile app.",
   "@theBrowserAndMobileAppsDont": {},
   "portMustBe102465535": "Port must be 1024–65535.",
   "@portMustBe102465535": {},
@@ -11103,7 +11103,7 @@
   "@connectionProperties": {},
   "viaJumpHost": "Via jump host",
   "@viaJumpHost": {},
-  "theAppOpensInTheCurrent": "The app opens in the current mode next time. Switching modes closes current connections; saved data is kept.",
+  "theAppOpensInTheCurrent": "Switching modes closes active connections. Saved data is kept.",
   "@theAppOpensInTheCurrent": {},
   "cloudSyncMode": "Cloud sync mode",
   "@cloudSyncMode": {},
@@ -13151,7 +13151,7 @@
   "@accountSettingsLocalNotSignedIn": {
     "description": "Account settings UI text."
   },
-  "accountSettingsLocalSyncRequiresAccount": "Local profiles are stored only on this device and never sync. To sync hosts between devices, sign in to an account on your Atermius server.",
+  "accountSettingsLocalSyncRequiresAccount": "Local profiles never sync. Sign in to use cloud sync.",
   "@accountSettingsLocalSyncRequiresAccount": {
     "description": "Account settings UI text."
   },
@@ -13213,7 +13213,7 @@
   "@syncSettingsWaitingToUpload": {
     "description": "Sync settings UI text."
   },
-  "syncSettingsAutomaticOffDescription": "Off on this device. Edits stay encrypted in this device's queue until you choose Sync now or turn automatic sync back on.",
+  "syncSettingsAutomaticOffDescription": "Changes stay encrypted on this device until you sync manually or turn automatic sync back on.",
   "syncSettingsNever": "Never",
   "syncSettingsSignInRequired": "Sync needs an account sign-in on this device.",
   "syncSettingsResultNotCompleted": "Sync didn't complete. Current status: {status}.",
@@ -13320,12 +13320,16 @@
   "@settingsThemeDescription": {
     "description": "Settings Theme/Shortcuts categories (settings worker)."
   },
-  "settingsThemeTitle": "Theme",
+  "settingsThemeTitle": "Appearance",
   "settingsThemeOverlayActive": "Terminals on this device show the device palette {name} instead. Selecting the saved theme, or saving another one, switches them back.",
   "@settingsThemeTitle": {
     "description": "Settings Theme/Shortcuts categories (settings worker)."
   },
-  "settingsThemeDescription": "Choose the app's light or dark mode, the terminal font size and terminal colors.",
+  "settingsTerminalDescription": "Set the terminal font size, colors, scrollback and keyword highlighting.",
+  "settingsConnectionsTitle": "Connections",
+  "settingsConnectionsDescription": "Set how sessions reconnect and how SSH checks whether a connection is still alive.",
+  "settingsDataMigrationDescription": "Transfer hosts from other apps or import and export an encrypted archive.",
+  "settingsThemeDescription": "Choose the app theme, accent color and wallpaper.",
   "@settingsThemeShortcutsDescription": {
     "description": "Settings Theme/Shortcuts categories (settings worker)."
   },
@@ -13751,7 +13755,10 @@
   "@fileManagerMove": {
     "description": "File manager UI text."
   },
-  "homeAddSerialConsoleDetail": "Opens a COM port on this computer at 8N1. Nothing runs on the server.",
+  "homeAddSerialConsoleDetail": "Choose a port or enter its name to open a local 8N1 serial connection.",
+  "serialDetectedPorts": "Detected ports",
+  "serialListFailed": "Couldn’t list serial ports. You can enter a port name below.",
+  "serialNoPorts": "No serial ports detected.",
   "homeSharingThisDevice": "Online on this device",
   "homeAddShell": "Shell (system default)",
   "homeSharingSharedPresenceUnknown": "Shared · {members} members · status unknown",
@@ -15015,15 +15022,15 @@
   "@mcpAccessModeReadWrite": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
-  "mcpAccessModeDeniedDescription": "External AI can't see or use the machine. It's left out of host and session lists.",
+  "mcpAccessModeDeniedDescription": "Hides the machine and its sessions.",
   "@mcpAccessModeDeniedDescription": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
-  "mcpAccessModeReadOnlyDescription": "External AI can list the machine and read output and files of sessions that are already open. It can't connect, type, run commands or change files.",
+  "mcpAccessModeReadOnlyDescription": "Reads open terminal output and files.",
   "@mcpAccessModeReadOnlyDescription": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
-  "mcpAccessModeReadWriteDescription": "External AI can also connect, focus and close sessions, send terminal input, run commands and write files. Host key and sign-in prompts still appear.",
+  "mcpAccessModeReadWriteDescription": "Can connect, send input, run commands and write files.",
   "@mcpAccessModeReadWriteDescription": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
@@ -15039,7 +15046,7 @@
   "@mcpDefaultAccessTitle": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
-  "mcpDefaultAccessDescription": "Applies to every machine without its own setting, including machines added later.",
+  "mcpDefaultAccessDescription": "Applies to machines without an override, including new ones.",
   "@mcpDefaultAccessDescription": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
@@ -15145,11 +15152,11 @@
       }
     }
   },
-  "mcpAndroidForwardingHint": "MCP listens only on this device's loopback address. To use it from AI on a computer connected with USB debugging, run this on the computer, then use the copied configuration there:",
+  "mcpAndroidForwardingHint": "For a computer connected over USB debugging, run this command on the computer, then use the connection configuration there.",
   "@mcpAndroidForwardingHint": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
-  "mcpAndroidBackgroundHint": "While MCP runs, Atermius shows a notification so external AI can keep using it after you switch apps. Stopping it from the notification, locking or signing out revokes the token. If the notification can't be shown, MCP stops when you leave the app.",
+  "mcpAndroidBackgroundHint": "Allow notifications to keep MCP running in the background.",
   "@mcpAndroidBackgroundHint": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
@@ -15963,10 +15970,14 @@
   "@wallpaperOverlayAuto": {
     "description": "Theme settings: color scheme and wallpaper color overlay."
   },
-  "wallpaperOverlayHint": "Automatic keeps text readable over this image. A lower value shows more of the wallpaper, in terminals too, but text can become hard to read.",
+  "wallpaperOverlayHint": "Automatic adjusts for text contrast. Lower values show more of the wallpaper.",
   "@wallpaperOverlayHint": {
     "description": "Theme settings: color scheme and wallpaper color overlay."
   },
+  "mcpCopyExplanation": "Copy MCP explainer",
+  "mcpExplanationCopied": "Copied. Paste into any AI chat for an explanation.",
+  "mcpExplanationCopyFailed": "Could not copy the MCP explainer. Try again.",
+  "mcpExplanationPrompt": "Explain Atermius MCP (Model Context Protocol) in plain English. An MCP-compatible AI can access Atermius terminal sessions and files within permissions granted by the user. Briefly compare Denied, Read-only and Read/write, give one read-only example, and explain why the connection token must be kept private. Explain only. Do not attempt to connect or take actions.",
   "mcpListenScope": "Listen on",
   "@mcpListenScope": {
     "description": "MCP settings: where the listener accepts connections."
@@ -15991,7 +16002,7 @@
   "@mcpListenAddressInvalid": {
     "description": "MCP settings: where the listener accepts connections."
   },
-  "mcpListenExposedWarning": "Other devices on the network can reach this port. Anyone who has the token can use your hosts within the machine permissions below. The connection is plain HTTP, so devices on the same network may read the token and everything sent. Use it on trusted networks only. Connections from public addresses are refused.",
+  "mcpListenExposedWarning": "Other devices can reach this port. Unencrypted HTTP can expose the token and data. Use a trusted network.",
   "@mcpListenExposedWarning": {
     "description": "MCP settings: where the listener accepts connections."
   },
@@ -16199,11 +16210,11 @@
   "@terminalScrollbackTitle": {
     "description": "Title of the terminal setting that chooses how many lines of earlier output a terminal keeps."
   },
-  "terminalScrollbackDescription": "The maximum number of lines of earlier output each terminal keeps. Older lines are kept compressed in memory. Beyond the in-memory part, older history is kept encrypted in a temporary file on this device and is removed when the tab closes. Nothing is synced.",
+  "terminalScrollbackDescription": "History is compressed in memory. Overflow goes to an encrypted temporary file deleted when the tab closes. Nothing is synced.",
   "@terminalScrollbackDescription": {
     "description": "Explains the scrollback setting on builds with a disk tier: the number of retained output lines per terminal; older lines are held compressed in memory; history beyond the in-memory part lives encrypted in a temporary file on this device that is removed when the terminal tab closes; nothing is synced."
   },
-  "terminalScrollbackDescriptionMemoryOnly": "The maximum number of lines of earlier output each terminal keeps. Older lines are kept compressed in memory. Nothing is synced.",
+  "terminalScrollbackDescriptionMemoryOnly": "History is compressed in memory. Nothing is synced.",
   "@terminalScrollbackDescriptionMemoryOnly": {
     "description": "Explains the scrollback setting on builds without a disk tier (the browser build): the number of retained output lines per terminal; older lines are held compressed in memory; nothing is synced."
   },
@@ -16229,7 +16240,7 @@
       }
     }
   },
-  "terminalScrollbackAppliesToNew": "Applies to terminals opened afterwards. Terminals that are already open keep their current scrollback.",
+  "terminalScrollbackAppliesToNew": "Applies to new terminals only.",
   "@terminalScrollbackAppliesToNew": {
     "description": "Note under the scrollback setting: a change only affects terminals opened after it."
   },
@@ -16267,7 +16278,7 @@
   "@sessionReconnectTitle": {
     "description": "Title of the settings card for automatically reconnecting dropped sessions."
   },
-  "sessionReconnectDescription": "When a connected SSH or Telnet session drops, it is connected again automatically: one attempt per interval until the time limit is reached. Nothing you typed is sent again.",
+  "sessionReconnectDescription": "Retries dropped SSH and Telnet sessions without resending input.",
   "@sessionReconnectDescription": {
     "description": "Explains the automatic reconnect setting."
   },
@@ -16314,7 +16325,7 @@
       }
     }
   },
-  "sessionReconnectNote": "Stored on this device only. When the time limit is reached, automatic attempts stop and “Restore connection” stays available. Changes also apply to sessions that are reconnecting now.",
+  "sessionReconnectNote": "Reconnect manually after the time limit. Changes apply to retries in progress.",
   "@sessionReconnectNote": {
     "description": "Note under the automatic reconnect setting."
   },
@@ -16859,10 +16870,15 @@
   "@webUpdateDownloading": {
     "description": "Web update: a newer bundle is being downloaded into the browser cache; the page keeps running the current one."
   },
-  "syncUpToDate": "Up to date",
-  "@syncUpToDate": {},
-  "syncHealthAllSynced": "Every change made on this device has reached the server, and the latest changes from your other devices are here.",
-  "@syncHealthAllSynced": {},
+  "syncIncrementalComplete": "Incremental sync complete",
+  "@syncIncrementalComplete": {},
+  "syncHealthChangesApplied": "This device has applied the changes returned by the server. Nothing is waiting to upload.",
+  "@syncHealthChangesApplied": {},
+  "syncHealthNotVerified": "Sync not verified",
+  "syncHealthNotVerifiedHint": "Run Sync now to check this Vault for changes.",
+  "syncHealthRecordsUnavailable": "Some records are unavailable",
+  "syncRebuildLocalCache": "Rebuild local cache",
+  "syncRebuildLocalCacheHint": "Download and verify the current Vault from the server. Local changes waiting to upload are preserved.",
   "syncHealthSyncingNow": "Exchanging encrypted changes with the server…",
   "@syncHealthSyncingNow": {},
   "syncHealthReadOnlyHint": "This Vault is read-only here, so local edits are not uploaded.",
@@ -17394,6 +17410,8 @@
   "@usbSerialDetached": {
     "description": "Android serial Console through USB-to-serial adapters (USB host / OTG)."
   },
+  "sshLegacyAlgorithmsNegotiated": "This connection uses older, weaker SSH algorithms: {algorithms}.",
+  "@sshLegacyAlgorithmsNegotiated": {"placeholders": {"algorithms": {"type": "String"}}},
   "legacySshCompatibility": "Legacy SSH compatibility",
   "legacySshCompatibilityHelp": "Allows older encryption and signing algorithms required by some Cisco IOS devices.",
   "sshAlgorithmNegotiationFailed": "No common SSH algorithms with {endpoint}. Check the device’s SSH settings and the host’s Legacy SSH compatibility option.",

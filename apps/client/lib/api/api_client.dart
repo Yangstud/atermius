@@ -4336,14 +4336,28 @@ class SyncPage {
   final bool hasMore;
   final String serverGeneration;
 
-  factory SyncPage.fromJson(Map<String, dynamic> json) => SyncPage(
-    events: (json['events'] as List<dynamic>? ?? const [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList(growable: false),
-    nextCursor: json['next_cursor'] as String?,
-    hasMore: json['has_more'] as bool? ?? false,
-    serverGeneration: json['server_generation'] as String,
-  );
+  factory SyncPage.fromJson(Map<String, dynamic> json) {
+    final events = json['events'];
+    final nextCursor = json['next_cursor'];
+    final hasMore = json['has_more'];
+    final generation = json['server_generation'];
+    if (events is! List ||
+        nextCursor is! String ||
+        nextCursor.isEmpty ||
+        hasMore is! bool ||
+        generation is! String ||
+        generation.isEmpty ||
+        (hasMore && events.isEmpty) ||
+        events.any((event) => event is! Map<String, dynamic>)) {
+      throw const FormatException('Invalid Vault changes page.');
+    }
+    return SyncPage(
+      events: List.unmodifiable(events.cast<Map<String, dynamic>>()),
+      nextCursor: nextCursor,
+      hasMore: hasMore,
+      serverGeneration: generation,
+    );
+  }
 }
 
 class VaultRevisionEntry {
@@ -6359,12 +6373,22 @@ class ApiClient {
     String vaultId, {
     String? cursor,
     int limit = 500,
-  }) async => SyncPage.fromJson(
-    await get(
-      '/api/v1/vaults/${Uri.encodeComponent(vaultId)}/changes',
-      query: {if (cursor != null) 'cursor': cursor, 'limit': '$limit'},
-    ),
-  );
+  }) async {
+    final page = SyncPage.fromJson(
+      await get(
+        '/api/v1/vaults/${Uri.encodeComponent(vaultId)}/changes',
+        query: {if (cursor != null) 'cursor': cursor, 'limit': '$limit'},
+      ),
+    );
+    // The cursor points to the last event in the delivered prefix. An empty
+    // response to an existing cursor cannot safely advance it.
+    if (cursor != null && page.events.isEmpty != (page.nextCursor == cursor)) {
+      throw const FormatException(
+        'Vault changes cursor does not match its page.',
+      );
+    }
+    return page;
+  }
 
   Future<ConflictChangesPage> conflictChanges(
     String vaultId, {

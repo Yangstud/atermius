@@ -130,10 +130,6 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
     final missing =
         wallpapers.status == WallpaperStatus.missing ||
         wallpapers.status == WallpaperStatus.failed;
-    final modeHint = wallpapers.mode == WallpaperLayoutMode.window
-        ? l10n.wallpaperModeWindowHint
-        : l10n.wallpaperModePanesHint;
-
     return Column(
       key: const ValueKey('wallpaper_settings'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -164,11 +160,6 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.wallpaperSettingDescription,
-                style: IosType.footnote.copyWith(color: colors.secondaryLabel),
               ),
               const SizedBox(height: 12),
               _Preview(
@@ -296,11 +287,6 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
                   ),
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                modeHint,
-                style: IosType.footnote.copyWith(color: colors.secondaryLabel),
-              ),
               const SizedBox(height: 14),
               Text(
                 l10n.wallpaperBlurValue(wallpapers.blur.toStringAsFixed(1)),
@@ -324,18 +310,14 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
                   onChangeEnd: (value) => wallpapers.setBlur(value),
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                wallpapers.writeFailed
-                    ? l10n.wallpaperSaveFailed
-                    : l10n.wallpaperDeviceNote,
-                key: const ValueKey('wallpaper_storage_note'),
-                style: IosType.footnote.copyWith(
-                  color: wallpapers.writeFailed
-                      ? colors.warning
-                      : colors.secondaryLabel,
+              if (wallpapers.writeFailed) ...[
+                const SizedBox(height: 4),
+                Text(
+                  l10n.wallpaperSaveFailed,
+                  key: const ValueKey('wallpaper_storage_note'),
+                  style: IosType.footnote.copyWith(color: colors.warning),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -388,11 +370,6 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.wallpaperSettingDescription,
-              style: TextStyle(color: palette.muted, height: 1.4),
             ),
             const SizedBox(height: 10),
             Align(
@@ -525,17 +502,14 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
               l10n.wallpaperOverlayHint,
               style: TextStyle(color: palette.muted, fontSize: 12, height: 1.4),
             ),
-            const SizedBox(height: 8),
-            Text(
-              wallpapers.writeFailed
-                  ? l10n.wallpaperSaveFailed
-                  : l10n.wallpaperDeviceNote,
-              key: const ValueKey('wallpaper_storage_note'),
-              style: TextStyle(
-                color: wallpapers.writeFailed ? palette.orange : palette.muted,
-                fontSize: 12,
+            if (wallpapers.writeFailed) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.wallpaperSaveFailed,
+                key: const ValueKey('wallpaper_storage_note'),
+                style: TextStyle(color: palette.orange, fontSize: 12),
               ),
-            ),
+            ],
             _WallpaperSyncSection(wallpapers: wallpapers, ios: false),
           ],
         );
@@ -764,15 +738,13 @@ class _ModeOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final palette = context.palette;
-    final (title, subtitle, icon) = switch (mode) {
+    final (title, icon) = switch (mode) {
       WallpaperLayoutMode.window => (
         l10n.wallpaperModeWindow,
-        l10n.wallpaperModeWindowHint,
         Icons.crop_landscape_outlined,
       ),
       WallpaperLayoutMode.panes => (
         l10n.wallpaperModePanes,
-        l10n.wallpaperModePanesHint,
         Icons.vertical_split_outlined,
       ),
     };
@@ -793,7 +765,6 @@ class _ModeOption extends StatelessWidget {
           size: 20,
         ),
         title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(subtitle, maxLines: 3, overflow: TextOverflow.ellipsis),
         trailing: Icon(icon, size: 18, color: palette.muted),
         onTap: onSelected,
       ),

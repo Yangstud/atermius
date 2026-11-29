@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../domain/window_placement.dart';
 import '../../platform/application_windows.dart';
 import '../desktop_session.dart';
 import 'desktop_window_contract.dart';
@@ -31,13 +32,14 @@ class DesktopTabWindows {
     required VoidCallback onDetached,
     required FutureOr<void> Function() onUserClosed,
     required VoidCallback onRestored,
+    SavedWindowPlacement? initialPlacement,
   }) {
     if (session.state != 'connected') return Future.value(false);
     return windows.detachDesktop(
       owner: owner,
       windowId: tabId,
       session: session,
-      spec: DesktopWindowSpec(title: title),
+      spec: DesktopWindowSpec(title: title, initialPlacement: initialPlacement),
       onDetached: onDetached,
       onUserClosed: onUserClosed,
       onRestored: onRestored,

@@ -12,6 +12,7 @@ typedef LiveTerminalWindowOpener =
     Future<LiveTerminalWindowHandle> Function({
       required MirroredTerminal terminal,
       required String title,
+      SavedWindowPlacement? initialPlacement,
       VoidCallback? onReady,
       ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
       VoidCallback? onOpenFiles,
@@ -174,6 +175,7 @@ class ApplicationWindows extends ChangeNotifier {
     required FutureOr<void> Function() onUserClosed,
     required VoidCallback onRestored,
     VoidCallback? onOpenFiles,
+    SavedWindowPlacement? initialPlacement,
   }) async {
     return _detachWith(
       owner: owner,
@@ -184,17 +186,18 @@ class ApplicationWindows extends ChangeNotifier {
       open: (entry, onReady) => _open(
         terminal: terminal,
         title: title,
+        initialPlacement: initialPlacement,
         onReady: onReady,
-        onOpenFiles: () {
-          if (entry.revoked || !entry.ready) return;
-          unawaited(
-            showParent()
-                .then((_) {
-                  onOpenFiles?.call();
-                })
-                .catchError((Object _) {}),
-          );
-        },
+        onOpenFiles: onOpenFiles == null
+            ? null
+            : () {
+                if (entry.revoked || !entry.ready) return;
+                unawaited(
+                  showParent()
+                      .then((_) => onOpenFiles())
+                      .catchError((Object _) {}),
+                );
+              },
       ),
     );
   }

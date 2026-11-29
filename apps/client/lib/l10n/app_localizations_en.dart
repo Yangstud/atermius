@@ -6789,7 +6789,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bindingsSyncAsSemanticActionsMod =>
-      'Bindings sync as semantic actions. “mod” resolves locally to Command on Apple platforms and Control elsewhere. A shortcut runs only while a terminal input has focus; the search field keeps normal text and keyboard behavior.';
+      'Shortcuts sync with the vault and work while terminal input is focused. Use mod for Command on Apple and Control elsewhere.';
 
   @override
   String get bothRevisionsStayEncryptedInLocal =>
@@ -14477,7 +14477,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readOnlyModeCanStillRead =>
-      'Read-only mode can still read terminal output and file contents, which may contain sensitive information. Only give the connection configuration to AI you trust. Saved passwords, private keys and unlock keys are never provided as MCP fields.';
+      'Read-only still exposes terminal output and files. The configuration contains a token. Share it only with trusted MCP clients.';
 
   @override
   String get availableTools => 'Available tools';
@@ -14526,7 +14526,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get theBrowserAndMobileAppsDont =>
-      'This version of Atermius doesn\'t provide a local MCP listener. Open the workspace in the Windows, Linux, macOS, Android or iOS app to enable it.';
+      'This build cannot listen for MCP connections. Use the Atermius desktop or mobile app.';
 
   @override
   String get portMustBe102465535 => 'Port must be 1024–65535.';
@@ -15185,7 +15185,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get theAppOpensInTheCurrent =>
-      'The app opens in the current mode next time. Switching modes closes current connections; saved data is kept.';
+      'Switching modes closes active connections. Saved data is kept.';
 
   @override
   String get cloudSyncMode => 'Cloud sync mode';
@@ -16945,7 +16945,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountSettingsLocalSyncRequiresAccount =>
-      'Local profiles are stored only on this device and never sync. To sync hosts between devices, sign in to an account on your Atermius server.';
+      'Local profiles never sync. Sign in to use cloud sync.';
 
   @override
   String get accountSettingsSignIn => 'Sign in or connect to a server';
@@ -16998,7 +16998,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncSettingsAutomaticOffDescription =>
-      'Off on this device. Edits stay encrypted in this device\'s queue until you choose Sync now or turn automatic sync back on.';
+      'Changes stay encrypted on this device until you sync manually or turn automatic sync back on.';
 
   @override
   String get syncSettingsNever => 'Never';
@@ -17070,7 +17070,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Choose the keyboard shortcuts used in terminals.';
 
   @override
-  String get settingsThemeTitle => 'Theme';
+  String get settingsThemeTitle => 'Appearance';
 
   @override
   String settingsThemeOverlayActive(String name) {
@@ -17078,8 +17078,23 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get settingsTerminalDescription =>
+      'Set the terminal font size, colors, scrollback and keyword highlighting.';
+
+  @override
+  String get settingsConnectionsTitle => 'Connections';
+
+  @override
+  String get settingsConnectionsDescription =>
+      'Set how sessions reconnect and how SSH checks whether a connection is still alive.';
+
+  @override
+  String get settingsDataMigrationDescription =>
+      'Transfer hosts from other apps or import and export an encrypted archive.';
+
+  @override
   String get settingsThemeDescription =>
-      'Choose the app\'s light or dark mode, the terminal font size and terminal colors.';
+      'Choose the app theme, accent color and wallpaper.';
 
   @override
   String get wallpaperSettingTitle => 'Wallpaper';
@@ -17376,7 +17391,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeAddSerialConsoleDetail =>
-      'Opens a COM port on this computer at 8N1. Nothing runs on the server.';
+      'Choose a port or enter its name to open a local 8N1 serial connection.';
+
+  @override
+  String get serialDetectedPorts => 'Detected ports';
+
+  @override
+  String get serialListFailed =>
+      'Couldn’t list serial ports. You can enter a port name below.';
+
+  @override
+  String get serialNoPorts => 'No serial ports detected.';
 
   @override
   String get homeSharingThisDevice => 'Online on this device';
@@ -18364,15 +18389,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpAccessModeDeniedDescription =>
-      'External AI can\'t see or use the machine. It\'s left out of host and session lists.';
+      'Hides the machine and its sessions.';
 
   @override
   String get mcpAccessModeReadOnlyDescription =>
-      'External AI can list the machine and read output and files of sessions that are already open. It can\'t connect, type, run commands or change files.';
+      'Reads open terminal output and files.';
 
   @override
   String get mcpAccessModeReadWriteDescription =>
-      'External AI can also connect, focus and close sessions, send terminal input, run commands and write files. Host key and sign-in prompts still appear.';
+      'Can connect, send input, run commands and write files.';
 
   @override
   String get mcpMachineAccessTitle => 'Machine access';
@@ -18386,7 +18411,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpDefaultAccessDescription =>
-      'Applies to every machine without its own setting, including machines added later.';
+      'Applies to machines without an override, including new ones.';
 
   @override
   String get mcpPerMachineTitle => 'Per-machine settings';
@@ -18461,11 +18486,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpAndroidForwardingHint =>
-      'MCP listens only on this device\'s loopback address. To use it from AI on a computer connected with USB debugging, run this on the computer, then use the copied configuration there:';
+      'For a computer connected over USB debugging, run this command on the computer, then use the connection configuration there.';
 
   @override
   String get mcpAndroidBackgroundHint =>
-      'While MCP runs, Atermius shows a notification so external AI can keep using it after you switch apps. Stopping it from the notification, locking or signing out revokes the token. If the notification can\'t be shown, MCP stops when you leave the app.';
+      'Allow notifications to keep MCP running in the background.';
 
   @override
   String get mcpForegroundNotificationTitle => 'External AI access is on';
@@ -19243,7 +19268,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wallpaperOverlayHint =>
-      'Automatic keeps text readable over this image. A lower value shows more of the wallpaper, in terminals too, but text can become hard to read.';
+      'Automatic adjusts for text contrast. Lower values show more of the wallpaper.';
+
+  @override
+  String get mcpCopyExplanation => 'Copy MCP explainer';
+
+  @override
+  String get mcpExplanationCopied =>
+      'Copied. Paste into any AI chat for an explanation.';
+
+  @override
+  String get mcpExplanationCopyFailed =>
+      'Could not copy the MCP explainer. Try again.';
+
+  @override
+  String get mcpExplanationPrompt =>
+      'Explain Atermius MCP (Model Context Protocol) in plain English. An MCP-compatible AI can access Atermius terminal sessions and files within permissions granted by the user. Briefly compare Denied, Read-only and Read/write, give one read-only example, and explain why the connection token must be kept private. Explain only. Do not attempt to connect or take actions.';
 
   @override
   String get mcpListenScope => 'Listen on';
@@ -19266,7 +19306,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpListenExposedWarning =>
-      'Other devices on the network can reach this port. Anyone who has the token can use your hosts within the machine permissions below. The connection is plain HTTP, so devices on the same network may read the token and everything sent. Use it on trusted networks only. Connections from public addresses are refused.';
+      'Other devices can reach this port. Unencrypted HTTP can expose the token and data. Use a trusted network.';
 
   @override
   String get mcpListenTokenNote =>
@@ -19500,11 +19540,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get terminalScrollbackDescription =>
-      'The maximum number of lines of earlier output each terminal keeps. Older lines are kept compressed in memory. Beyond the in-memory part, older history is kept encrypted in a temporary file on this device and is removed when the tab closes. Nothing is synced.';
+      'History is compressed in memory. Overflow goes to an encrypted temporary file deleted when the tab closes. Nothing is synced.';
 
   @override
   String get terminalScrollbackDescriptionMemoryOnly =>
-      'The maximum number of lines of earlier output each terminal keeps. Older lines are kept compressed in memory. Nothing is synced.';
+      'History is compressed in memory. Nothing is synced.';
 
   @override
   String get terminalScrollbackFieldLabel => 'Lines kept per terminal';
@@ -19520,8 +19560,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get terminalScrollbackAppliesToNew =>
-      'Applies to terminals opened afterwards. Terminals that are already open keep their current scrollback.';
+  String get terminalScrollbackAppliesToNew => 'Applies to new terminals only.';
 
   @override
   String get connecting => 'Connecting';
@@ -19548,7 +19587,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionReconnectDescription =>
-      'When a connected SSH or Telnet session drops, it is connected again automatically: one attempt per interval until the time limit is reached. Nothing you typed is sent again.';
+      'Retries dropped SSH and Telnet sessions without resending input.';
 
   @override
   String get sessionReconnectSwitch =>
@@ -19592,7 +19631,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionReconnectNote =>
-      'Stored on this device only. When the time limit is reached, automatic attempts stop and “Restore connection” stays available. Changes also apply to sessions that are reconnecting now.';
+      'Reconnect manually after the time limit. Changes apply to retries in progress.';
 
   @override
   String get keybarResetTextSize => 'Reset text size';
@@ -20189,11 +20228,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'A new Web version is being downloaded in the background. You can keep working; this page stays on the current version until the download is complete and you reload.';
 
   @override
-  String get syncUpToDate => 'Up to date';
+  String get syncIncrementalComplete => 'Incremental sync complete';
 
   @override
-  String get syncHealthAllSynced =>
-      'Every change made on this device has reached the server, and the latest changes from your other devices are here.';
+  String get syncHealthChangesApplied =>
+      'This device has applied the changes returned by the server. Nothing is waiting to upload.';
+
+  @override
+  String get syncHealthNotVerified => 'Sync not verified';
+
+  @override
+  String get syncHealthNotVerifiedHint =>
+      'Run Sync now to check this Vault for changes.';
+
+  @override
+  String get syncHealthRecordsUnavailable => 'Some records are unavailable';
+
+  @override
+  String get syncRebuildLocalCache => 'Rebuild local cache';
+
+  @override
+  String get syncRebuildLocalCacheHint =>
+      'Download and verify the current Vault from the server. Local changes waiting to upload are preserved.';
 
   @override
   String get syncHealthSyncingNow =>
@@ -20820,6 +20876,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usbSerialDetached => 'The USB serial adapter was disconnected.';
+
+  @override
+  String sshLegacyAlgorithmsNegotiated(String algorithms) {
+    return 'This connection uses older, weaker SSH algorithms: $algorithms.';
+  }
 
   @override
   String get legacySshCompatibility => 'Legacy SSH compatibility';

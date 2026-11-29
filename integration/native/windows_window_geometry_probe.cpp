@@ -116,6 +116,9 @@ int main() {
   HWND second=CreateWindowExW(WS_EX_TOOLWINDOW,cls.lpszClassName,L"Geometry untouched peer",
       WS_OVERLAPPEDWINDOW,monitor.rcWork.left+20,monitor.rcWork.top+20,280,180,nullptr,nullptr,module,nullptr);
   if (!first || !second) return 94;
+  HWND flutter_view=CreateWindowExW(0,cls.lpszClassName,L"",WS_CHILD,
+      5,12,200,120,first,nullptr,module,nullptr);
+  if (!flutter_view) return 95;
   ShowWindow(first,SW_SHOWNOACTIVATE); ShowWindow(second,SW_SHOWNOACTIVATE); Pump();
   RECT peer{}; GetWindowRect(second,&peer);
   const LONG_PTR peer_style=GetWindowLongPtr(second,GWL_STYLE);
@@ -125,7 +128,7 @@ int main() {
   {
     Messenger messenger;
     HWND target=first;
-    WindowGeometryChannel channel(&messenger,[&]{return target;});
+    WindowGeometryChannel channel(&messenger,[&]{return target;},flutter_view);
     auto monitors=messenger.Call("getMonitors");
     const auto* list=std::get_if<EncodableList>(&monitors.value);
     Check(monitors.success && list && !list->empty() && list->size()<=16,"codec monitor list");
@@ -133,6 +136,17 @@ int main() {
     auto bounds=messenger.Call("getBounds");
     Check(BoundsMatch(bounds,"bounds",original),"current screen bounds");
     Check(BoundsMatch(bounds,"normal",original),"normal screen bounds (workspace offset)");
+    const auto drop=EncodableValue(EncodableMap{
+        {EncodableValue("x"), EncodableValue(-20)},
+        {EncodableValue("y"), EncodableValue(180)}});
+    POINT client_origin{};
+    const bool mapped=ClientToScreen(first,&client_origin)!=FALSE;
+    const auto drop_result=messenger.Call("tabDropPosition",&drop);
+    Check(mapped && drop_result.success &&
+          drop_result.value==EncodableValue(EncodableMap{
+              {EncodableValue("x"), EncodableValue(static_cast<int>(client_origin.x)+5-20)},
+              {EncodableValue("y"), EncodableValue(static_cast<int>(client_origin.y)+12+180)}}),
+          "tab drop coordinates include the Flutter child offset");
     // Tool windows use screen rather than workspace placement coordinates.
     { Messenger tool_messenger; WindowGeometryChannel tool(&tool_messenger,[&]{return second;});
       Check(BoundsMatch(tool_messenger.Call("getBounds"),"normal",peer),"tool-window screen normal"); }

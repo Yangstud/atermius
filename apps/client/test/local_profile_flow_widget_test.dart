@@ -1799,7 +1799,12 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, currentL10n.cancel));
       await tester.pumpAndSettle();
 
-      await openSettingsCategory(tester, 'appearance');
+      await openSettingsCategory(tester, 'data');
+      expect(
+        find.byKey(const ValueKey('settings_termius_file_transfer')),
+        findsOneWidget,
+      );
+      await openSettingsCategory(tester, 'terminal');
       final fontSizeDropdown = find.byKey(
         const ValueKey('local_terminal_font_size_dropdown'),
       );
@@ -1952,7 +1957,7 @@ void main() {
 
       await _tapWorkspaceAction(tester, 'local_profile_preferences_toggle');
       await tester.pumpAndSettle();
-      await openSettingsCategory(tester, 'appearance');
+      await openSettingsCategory(tester, 'terminal');
       final restoredFontSize = find.byKey(
         const ValueKey('local_terminal_font_size_dropdown'),
       );

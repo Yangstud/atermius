@@ -10,11 +10,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const channel = MethodChannel('atermius/window_chrome');
-Map<String, Object?> state({bool maximized = false}) => {
+Map<String, Object?> state({bool maximized = false, bool focused = true}) => {
   'enabled': true,
   'maximized': maximized,
   'minimized': false,
-  'focused': true,
+  'focused': focused,
 };
 Future<void> native(MethodCall call) async {
   final done = Completer<void>();
@@ -76,6 +76,92 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
     },
+  );
+  testWidgets('native window focus changes only the outline', (tester) async {
+    final controller = WindowChromeController(supported: true);
+    final theme = buildAppTheme();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        builder: (context, child) => WindowsWindowChrome(
+          controller: controller,
+          title: 'Workspace',
+          child: child!,
+        ),
+        home: const Scaffold(body: TextField()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final outline = find.byKey(const ValueKey('window_focus_outline'));
+    final title = find.text('Workspace');
+    final input = find.byType(TextField);
+    final minimize = find.byKey(const ValueKey('window_caption_minimize'));
+    final glyph = find.descendant(
+      of: minimize,
+      matching: find.byType(CustomPaint),
+    );
+    final inputRect = tester.getRect(input);
+    final titleStyle = tester.widget<Text>(title).style;
+    expect(
+      tester.getRect(outline),
+      tester.getRect(find.byType(WindowsWindowChrome)),
+    );
+    final outlineDecoration = tester.widget<DecoratedBox>(outline).decoration;
+    expect(
+      (outlineDecoration as BoxDecoration).border,
+      Border.all(color: theme.colorScheme.primary, width: 2),
+    );
+    expect(tester.renderObject(glyph), paints..line(color: Colors.white));
+    await tester.enterText(input, 'retained');
+
+    await native(MethodCall('stateChanged', state(focused: false)));
+    await tester.pump();
+    expect(outline, findsNothing);
+    expect(tester.getRect(input), inputRect);
+    expect(find.text('retained'), findsOneWidget);
+    expect(tester.widget<Text>(title).style, titleStyle);
+    expect(tester.renderObject(glyph), paints..line(color: Colors.white));
+
+    await native(MethodCall('stateChanged', {...state(), 'minimized': true}));
+    await tester.pump();
+    expect(outline, findsNothing);
+
+    await native(
+      MethodCall('stateChanged', {...state(), 'customFrame': false}),
+    );
+    await tester.pump();
+    expect(outline, findsOneWidget);
+    expect(minimize, findsNothing);
+    expect(find.text('retained'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+  testWidgets(
+    'Linux window outline follows window activation',
+    (tester) async {
+      final binding = tester.binding;
+      final controller = WindowChromeController(supported: false);
+      addTearDown(controller.dispose);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) =>
+              WindowsWindowChrome(controller: controller, child: child!),
+          home: const Scaffold(),
+        ),
+      );
+      final outline = find.byKey(const ValueKey('window_focus_outline'));
+      expect(outline, findsOneWidget);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(outline, findsNothing);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(outline, findsOneWidget);
+      expect(calls, isEmpty);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.linux}),
   );
   testWidgets('caption above Navigator supports drag and rounded window menu', (
     tester,

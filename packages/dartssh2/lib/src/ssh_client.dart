@@ -456,6 +456,9 @@ class SSHClient {
   /// Wire-format host public key for pinning another connection to this peer.
   Uint8List? get verifiedHostKey => _transport.verifiedHostKey;
 
+  /// Transport algorithms selected by the time [onVerifyHostKey] is called.
+  Set<String> get negotiatedAlgorithmNames => _transport.negotiatedAlgorithmNames;
+
   /// Whether strict key exchange is in effect for this connection.
   ///
   /// It is negotiated automatically and requires the server to support it too.

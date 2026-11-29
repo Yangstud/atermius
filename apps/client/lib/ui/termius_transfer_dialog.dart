@@ -23,6 +23,74 @@ import '../l10n/l10n.dart';
 import 'app_motion.dart';
 import 'ios_native/ios_native.dart';
 
+class TermiusTransferSettingsCard extends StatelessWidget {
+  const TermiusTransferSettingsCard({
+    required this.showOneClickImport,
+    required this.onOneClickImport,
+    required this.onFileTransfer,
+    super.key,
+  });
+
+  final bool showOneClickImport;
+  final VoidCallback? onOneClickImport;
+  final VoidCallback? onFileTransfer;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    const oneClickKey = ValueKey('settings_termius_one_click');
+    const fileTransferKey = ValueKey('settings_termius_file_transfer');
+    if (isIosPhone(context)) {
+      return IosListSection(
+        margin: EdgeInsets.zero,
+        children: [
+          if (showOneClickImport)
+            IosListActionRow(
+              key: oneClickKey,
+              label: l10n.termiusLocalOneClickAction,
+              icon: IosIcons.bolt,
+              onTap: onOneClickImport,
+            ),
+          IosListRow(
+            key: fileTransferKey,
+            leading: IosIconTile(
+              icon: IosIcons.forwarding,
+              color: IosColors.of(context).indigo,
+            ),
+            title: Text(l10n.r7ImportMenuAction),
+            accessory: IosRowAccessory.chevron,
+            enabled: onFileTransfer != null,
+            onTap: onFileTransfer,
+          ),
+        ],
+      );
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        children: [
+          if (showOneClickImport)
+            ListTile(
+              key: oneClickKey,
+              leading: const Icon(Icons.bolt_rounded),
+              title: Text(l10n.termiusLocalOneClickAction),
+              enabled: onOneClickImport != null,
+              onTap: onOneClickImport,
+            ),
+          ListTile(
+            key: fileTransferKey,
+            leading: const Icon(Icons.swap_horiz_outlined),
+            title: Text(l10n.r7ImportMenuAction),
+            trailing: const Icon(Icons.chevron_right),
+            enabled: onFileTransfer != null,
+            onTap: onFileTransfer,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 enum TermiusTransferMode { importData, exportData }
 
 class TermiusTransferOutcome {
@@ -360,6 +428,7 @@ Future<TermiusTransferOutcome?> showTermiusTransferDialog(
   required TermiusTransferTarget target,
   TermiusTransferMode initialMode = TermiusTransferMode.importData,
   TermiusCertificateBridge? certificates,
+  bool allowLocalAppImport = false,
 }) => showAppDialog<TermiusTransferOutcome>(
   context: context,
   barrierDismissible: isIosPhone(context),
@@ -370,6 +439,7 @@ Future<TermiusTransferOutcome?> showTermiusTransferDialog(
     target: target,
     initialMode: initialMode,
     certificates: certificates,
+    allowLocalAppImport: allowLocalAppImport,
   ),
 );
 
@@ -382,6 +452,7 @@ class TermiusTransferDialog extends StatefulWidget {
     required this.target,
     this.initialMode = TermiusTransferMode.importData,
     this.certificates,
+    this.allowLocalAppImport = false,
     this.pickBytesForTesting,
     this.loadLocalAppForTesting,
     this.saveForTesting,
@@ -392,6 +463,7 @@ class TermiusTransferDialog extends StatefulWidget {
 
   final TermiusTransferTarget target;
   final TermiusTransferMode initialMode;
+  final bool allowLocalAppImport;
 
   /// Keychain certificate hook (navigation branch); null = not supported.
   final TermiusCertificateBridge? certificates;
@@ -445,6 +517,12 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
   TermiusCatalog? _exportCatalog;
 
   TermiusTransferTarget get target => widget.target;
+
+  bool get _canImportLocalApp =>
+      target.canWrite &&
+      widget.allowLocalAppImport &&
+      (widget.loadLocalAppForTesting != null ||
+          (widget.pickBytesForTesting == null && hasLocalTermiusInstallation()));
 
   @override
   void initState() {
@@ -1000,15 +1078,10 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
         !document.blocksWholeFile &&
         TermiusImportPlanner.hasRowsMissingUsername(document);
     final systemUser = defaultSystemSshUsername();
-    final canOneClickLocal =
-        target.canWrite &&
-        (widget.loadLocalAppForTesting != null ||
-            (widget.pickBytesForTesting == null &&
-                hasLocalTermiusInstallation()));
     int count(TermiusRowDisposition disposition) =>
         rows.where((row) => row.disposition == disposition).length;
     return [
-      if (canOneClickLocal) ...[
+      if (_canImportLocalApp) ...[
         Container(
           key: const ValueKey('termius_one_click_local_card'),
           width: double.infinity,
@@ -1598,16 +1671,11 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
         !document.blocksWholeFile &&
         TermiusImportPlanner.hasRowsMissingUsername(document);
     final systemUser = defaultSystemSshUsername();
-    final canOneClickLocal =
-        target.canWrite &&
-        (widget.loadLocalAppForTesting != null ||
-            (widget.pickBytesForTesting == null &&
-                hasLocalTermiusInstallation()));
     int count(TermiusRowDisposition disposition) =>
         rows.where((row) => row.disposition == disposition).length;
 
     return [
-      if (canOneClickLocal)
+      if (_canImportLocalApp)
         IosListSection(
           key: const ValueKey('termius_one_click_local_card'),
           header: l10n.termiusLocalDetectedTitle,

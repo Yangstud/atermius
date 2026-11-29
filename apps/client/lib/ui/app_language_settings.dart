@@ -12,10 +12,9 @@ import 'workspace_controls.dart' show WorkspaceAction;
 /// 日本語, Русский). Switching applies immediately without recreating the
 /// workspace, its sessions or form drafts.
 class AppLanguageSettings extends StatelessWidget with IosFlushSettingsChild {
-  const AppLanguageSettings({this.controller, this.dense = false, super.key});
+  const AppLanguageSettings({this.controller, super.key});
 
   final AppLanguageController? controller;
-  final bool dense;
 
   Widget _buildIos(BuildContext context, AppLanguageController languages) {
     final l10n = context.l10n;
@@ -43,32 +42,20 @@ class AppLanguageSettings extends StatelessWidget with IosFlushSettingsChild {
             IosMetrics.rowPaddingH,
             10,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  IosIconTile(
-                    icon: Icons.translate_rounded,
-                    color: colors.blue,
-                    size: 28,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      l10n.languageSettingTitle,
-                      style: IosType.headline.copyWith(color: colors.label),
-                    ),
-                  ),
-                ],
+              IosIconTile(
+                icon: Icons.translate_rounded,
+                color: colors.blue,
+                size: 28,
               ),
-              if (!dense) ...[
-                const SizedBox(height: 6),
-                Text(
-                  l10n.languageSettingDescription,
-                  style: IosType.footnote.copyWith(color: colors.secondaryLabel),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.languageSettingTitle,
+                  style: IosType.headline.copyWith(color: colors.label),
                 ),
-              ],
+              ),
             ],
           ),
         ),
@@ -114,29 +101,22 @@ class AppLanguageSettings extends StatelessWidget with IosFlushSettingsChild {
             },
           ),
         ],
-        SizedBox(
-          height: hairline,
-          child: ColoredBox(color: colors.separator),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            IosMetrics.rowPaddingH,
-            10,
-            IosMetrics.rowPaddingH,
-            12,
-          ),
-          child: Text(
-            languages.writeFailed
-                ? l10n.languageSettingSaveFailed
-                : l10n.languageSettingDevicePreference,
-            key: const ValueKey('app_language_storage_note'),
-            style: IosType.footnote.copyWith(
-              color: languages.writeFailed
-                  ? colors.warning
-                  : colors.secondaryLabel,
+        if (languages.writeFailed) ...[
+          SizedBox(height: hairline, child: ColoredBox(color: colors.separator)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              IosMetrics.rowPaddingH,
+              10,
+              IosMetrics.rowPaddingH,
+              12,
+            ),
+            child: Text(
+              l10n.languageSettingSaveFailed,
+              key: const ValueKey('app_language_storage_note'),
+              style: IosType.footnote.copyWith(color: colors.warning),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -177,13 +157,6 @@ class AppLanguageSettings extends StatelessWidget with IosFlushSettingsChild {
                 ),
               ],
             ),
-            if (!dense) ...[
-              const SizedBox(height: 6),
-              Text(
-                l10n.languageSettingDescription,
-                style: TextStyle(color: context.palette.muted, height: 1.4),
-              ),
-            ],
             const SizedBox(height: 8),
             for (final language in AppLanguage.values)
               _LanguageOption(
@@ -195,19 +168,14 @@ class AppLanguageSettings extends StatelessWidget with IosFlushSettingsChild {
                     : null,
                 onSelected: () => selectAppLanguage(language, using: languages),
               ),
-            const SizedBox(height: 6),
-            Text(
-              languages.writeFailed
-                  ? l10n.languageSettingSaveFailed
-                  : l10n.languageSettingDevicePreference,
-              key: const ValueKey('app_language_storage_note'),
-              style: TextStyle(
-                color: languages.writeFailed
-                    ? context.palette.orange
-                    : context.palette.muted,
-                fontSize: 12,
+            if (languages.writeFailed) ...[
+              const SizedBox(height: 6),
+              Text(
+                l10n.languageSettingSaveFailed,
+                key: const ValueKey('app_language_storage_note'),
+                style: TextStyle(color: context.palette.orange, fontSize: 12),
               ),
-            ),
+            ],
           ],
         );
       },

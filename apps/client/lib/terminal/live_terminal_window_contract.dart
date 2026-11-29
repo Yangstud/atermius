@@ -51,6 +51,7 @@ abstract class LiveTerminalWindowClient extends ChangeNotifier {
   String get title;
   bool get connected;
   bool get historyTruncated;
+  bool get canOpenFiles;
   void confirmReady();
   void openFiles();
   Future<void> close();

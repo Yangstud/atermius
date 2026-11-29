@@ -597,6 +597,26 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
           ]
         }
         result(monitors)
+      case "tabDropPosition":
+        guard let args = call.arguments as? [String: Int],
+              let x = args["x"], let y = args["y"],
+              let view = self.contentViewController?.view else {
+          result(nil)
+          return
+        }
+        let origin = view.convertToBacking(NSPoint(
+          x: view.bounds.minX,
+          y: view.isFlipped ? view.bounds.minY : view.bounds.maxY
+        ))
+        let viewPoint = view.convertFromBacking(NSPoint(
+          x: origin.x + CGFloat(x),
+          y: origin.y - CGFloat(y)
+        ))
+        let screenPoint = self.convertPoint(toScreen: view.convert(viewPoint, to: nil))
+        result([
+          "x": Int(screenPoint.x.rounded()),
+          "y": Int((Self.primaryScreenHeight() - screenPoint.y).rounded()),
+        ])
       case "getBounds":
         let normal = self.savedNormalFrame ?? self.frame
         result([

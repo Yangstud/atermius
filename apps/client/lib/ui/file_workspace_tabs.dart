@@ -4,10 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../domain/models.dart';
+import '../domain/window_placement.dart';
+import '../platform/files_window_launch.dart';
 import '../ssh/file_workspace_controller.dart';
 import '../ssh/scp_transfer_types.dart';
 import '../ssh/ssh_service.dart';
 import '../l10n/l10n.dart';
+import 'new_window.dart';
 
 class FileWorkspaceTab {
   FileWorkspaceTab({
@@ -33,10 +36,50 @@ class FileWorkspaceTabs extends ChangeNotifier {
   final List<FileWorkspaceTab> _browsers = [];
   Iterable<FileWorkspaceTab> get _all => _entries.followedBy(_browsers);
   final Map<String, Future<void>> _closing = {};
+  final _moving = <String>{};
   bool _disposed = false;
   List<FileWorkspaceTab> get entries => List.unmodifiable(_entries);
   FileWorkspaceTab? find(String id) =>
       _entries.where((entry) => entry.id == id).firstOrNull;
+
+  Future<void> moveToWindow(
+    FileWorkspaceTab entry, {
+    required Object owner,
+    required FilesWindowLaunch launch,
+    required bool Function() isCurrent,
+    SavedWindowPlacement? placement,
+  }) async {
+    bool canMove() =>
+        isCurrent() &&
+        find(entry.id) == entry &&
+        entry.controller.canMoveToWindow &&
+        entry.controller.path == launch.initialPath;
+
+    if (!isCurrent() || find(entry.id) != entry || _moving.contains(entry.id)) {
+      return;
+    }
+    if (!canMove()) throw StateError(currentL10n.fileManagerBusy);
+    _moving.add(entry.id);
+    try {
+      final window = await openTrackedFilesWindow(
+        launch,
+        owner: owner,
+        placement: placement,
+        isCurrent: canMove,
+      );
+      final ready = await window.tabReady.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () => false,
+      );
+      if (!ready) {
+        await window.stopTracking();
+        throw StateError(currentL10n.couldntOpenTheFileWindow);
+      }
+      if (canMove()) await close(entry.id);
+    } finally {
+      _moving.remove(entry.id);
+    }
+  }
 
   FileWorkspaceTab open({
     required String sourceSessionId,

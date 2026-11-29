@@ -5764,7 +5764,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bindingsSyncAsSemanticActionsMod =>
-      '快捷键绑定以语义操作同步。“mod”在 Apple 平台上本地解析为 Command，在其他平台上为 Control。快捷键仅在终端输入获得焦点时运行；搜索框保持正常的文本和键盘行为。';
+      '快捷键随保险库同步，仅在终端输入时生效。mod 在 Apple 平台是 Command，其他平台是 Control。';
 
   @override
   String get bothRevisionsStayEncryptedInLocal =>
@@ -12813,7 +12813,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readOnlyModeCanStillRead =>
-      '只读模式仍可读取终端输出和文件内容，其中可能包含敏感信息。仅将连接配置交给你信任的 AI。已保存的密码、私钥和解锁密钥不会作为 MCP 字段提供。';
+      '只读也能读取终端输出和文件。连接配置含令牌，仅交给信任的 MCP 客户端。';
 
   @override
   String get availableTools => '可用工具';
@@ -12859,7 +12859,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get theBrowserAndMobileAppsDont =>
-      '此版本的 Atermius 不提供本机 MCP 监听。请在 Windows、Linux、macOS、Android 或 iOS 应用中打开工作区后启用。';
+      '此版本不支持 MCP 监听。请使用 Atermius 桌面或移动客户端。';
 
   @override
   String get portMustBe102465535 => '端口范围为 1024–65535。';
@@ -13460,7 +13460,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get viaJumpHost => '通过跳板主机';
 
   @override
-  String get theAppOpensInTheCurrent => '下次启动直接进入当前模式。切换模式会关闭当前连接，已保存的数据会保留。';
+  String get theAppOpensInTheCurrent => '切换模式会关闭当前连接，已保存的数据会保留。';
 
   @override
   String get cloudSyncMode => '云端同步模式';
@@ -15082,7 +15082,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get accountSettingsLocalSyncRequiresAccount =>
-      '本地配置文件仅存储在此设备上，不会同步。如需在设备之间同步主机，请登录你的 Atermius 服务器账户。';
+      '本地配置文件仅存于此设备。登录后可使用云同步。';
 
   @override
   String get accountSettingsSignIn => '登录或连接服务器';
@@ -15130,8 +15130,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncSettingsPreferenceSaving => '正在保存…';
 
   @override
-  String get syncSettingsAutomaticOffDescription =>
-      '此设备已关闭。编辑会以加密形式保留在此设备的队列中，直到你选择“立即同步”或重新开启自动同步。';
+  String get syncSettingsAutomaticOffDescription => '更改会加密排队，直到手动同步或重新开启自动同步。';
 
   @override
   String get syncSettingsNever => '从未';
@@ -15197,7 +15196,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsThemeShortcutsDescription => '选择在终端中使用的键盘快捷键。';
 
   @override
-  String get settingsThemeTitle => '主题';
+  String get settingsThemeTitle => '外观';
 
   @override
   String settingsThemeOverlayActive(String name) {
@@ -15205,7 +15204,19 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsThemeDescription => '选择应用的浅色或深色模式、终端字号和终端配色。';
+  String get settingsTerminalDescription => '设置终端字号、配色、回滚历史和关键词高亮。';
+
+  @override
+  String get settingsConnectionsTitle => '连接';
+
+  @override
+  String get settingsConnectionsDescription => '设置会话自动重连和 SSH 保活。';
+
+  @override
+  String get settingsDataMigrationDescription => '从其他应用迁移主机，或导入和导出加密归档。';
+
+  @override
+  String get settingsThemeDescription => '设置应用主题、强调色和壁纸。';
 
   @override
   String get wallpaperSettingTitle => '壁纸';
@@ -15475,7 +15486,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fileManagerMove => '移动';
 
   @override
-  String get homeAddSerialConsoleDetail => '以 8N1 打开本机的 COM 端口。不会在服务器上运行任何内容。';
+  String get homeAddSerialConsoleDetail => '选择端口或输入端口名称，以 8N1 打开本机串口。';
+
+  @override
+  String get serialDetectedPorts => '检测到的串口';
+
+  @override
+  String get serialListFailed => '无法列出串口。可以在下方手动输入端口名称。';
+
+  @override
+  String get serialNoPorts => '未检测到串口。';
 
   @override
   String get homeSharingThisDevice => '在本设备在线';
@@ -16395,16 +16415,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mcpAccessModeReadWrite => '读写';
 
   @override
-  String get mcpAccessModeDeniedDescription =>
-      '外部 AI 无法看到或使用该机器，主机和会话列表中也不会出现。';
+  String get mcpAccessModeDeniedDescription => '隐藏此机器及其会话。';
 
   @override
-  String get mcpAccessModeReadOnlyDescription =>
-      '外部 AI 可以列出该机器，并读取已打开会话的输出和文件，但不能连接、输入、执行命令或修改文件。';
+  String get mcpAccessModeReadOnlyDescription => '可读取已打开会话的输出和文件。';
 
   @override
-  String get mcpAccessModeReadWriteDescription =>
-      '外部 AI 还可以连接、切换和关闭会话，发送终端输入，执行命令和写入文件。主机密钥和登录提示仍会照常出现。';
+  String get mcpAccessModeReadWriteDescription => '可连接、输入、执行命令和写文件。';
 
   @override
   String get mcpMachineAccessTitle => '机器访问权限';
@@ -16417,7 +16434,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mcpDefaultAccessTitle => '所有机器的默认权限';
 
   @override
-  String get mcpDefaultAccessDescription => '适用于所有未单独设置的机器，包括之后添加的机器。';
+  String get mcpDefaultAccessDescription => '适用于未单独设置的机器，包括新机器。';
 
   @override
   String get mcpPerMachineTitle => '单独设置';
@@ -16488,11 +16505,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mcpAndroidForwardingHint =>
-      'MCP 仅监听本设备的回环地址。要让通过 USB 调试连接的电脑上的 AI 使用它，请在电脑上运行以下命令，然后在电脑上使用复制的配置：';
+      '要让通过 USB 调试连接的电脑访问 MCP，请在电脑上运行以下命令，再使用连接配置。';
 
   @override
-  String get mcpAndroidBackgroundHint =>
-      'MCP 运行期间，Atermius 会显示一条通知，以便你切换到其他应用后外部 AI 仍可继续使用。从通知中停止、锁定或退出登录都会撤销令牌。如果无法显示通知，离开应用时 MCP 会停止。';
+  String get mcpAndroidBackgroundHint => '允许通知即可在后台保持 MCP 连接。';
 
   @override
   String get mcpForegroundNotificationTitle => '外部 AI 接入已开启';
@@ -17221,8 +17237,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wallpaperOverlayAuto => '自动';
 
   @override
-  String get wallpaperOverlayHint =>
-      '自动会按图片明暗保证文字清晰。调低后壁纸更清楚（终端里也一样），但文字可能不易辨认。';
+  String get wallpaperOverlayHint => '自动调节遮罩以保持文字清晰。调低可让壁纸更明显。';
+
+  @override
+  String get mcpCopyExplanation => '复制 MCP 简介';
+
+  @override
+  String get mcpExplanationCopied => '已复制。粘贴到任意 AI 对话，让它解释 MCP。';
+
+  @override
+  String get mcpExplanationCopyFailed => '无法复制 MCP 简介，请重试。';
+
+  @override
+  String get mcpExplanationPrompt =>
+      '请用通俗的中文解释 Atermius 的 MCP（模型上下文协议）接入。兼容 MCP 的 AI 可以在用户授权的范围内访问 Atermius 的终端会话和文件。请简述拒绝、只读和读写权限的区别，举一个只读的使用例子，并说明为什么连接令牌要保密。请只解释，不要尝试连接或执行操作。';
 
   @override
   String get mcpListenScope => '监听范围';
@@ -17245,7 +17273,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mcpListenExposedWarning =>
-      '网络上的其他设备可以访问这个端口。拿到令牌的人可以在下方机器权限范围内操作你的主机。连接是明文 HTTP，同一网络上的设备可能截获令牌和传输内容。只在可信网络使用。来自公网地址的连接会被拒绝。';
+      '此端口可被其他设备访问。明文 HTTP 可能暴露令牌和数据，仅在可信网络中使用。';
 
   @override
   String get mcpListenTokenNote =>
@@ -17467,11 +17495,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get terminalScrollbackDescription =>
-      '每个终端最多保留的历史输出行数。较早的行会以压缩形式保存在内存中。超出内存部分的更早历史会加密保存在本设备的临时文件中，并在标签页关闭时删除。不会同步任何内容。';
+      '历史输出压缩存于内存，超出部分写入加密临时文件，关闭标签页时删除。历史不同步。';
 
   @override
-  String get terminalScrollbackDescriptionMemoryOnly =>
-      '每个终端最多保留的历史输出行数。较早的行会以压缩形式保存在内存中。不会同步任何内容。';
+  String get terminalScrollbackDescriptionMemoryOnly => '历史输出压缩存于内存。历史不同步。';
 
   @override
   String get terminalScrollbackFieldLabel => '每个终端保留的行数';
@@ -17487,7 +17514,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get terminalScrollbackAppliesToNew => '对之后打开的终端生效。已打开的终端保持当前的回滚行数。';
+  String get terminalScrollbackAppliesToNew => '仅对新开的终端生效。';
 
   @override
   String get connecting => '正在连接';
@@ -17512,8 +17539,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionReconnectTitle => '自动重连';
 
   @override
-  String get sessionReconnectDescription =>
-      '已连接的 SSH 或 Telnet 会话断开后会自动重新连接：每隔一个重连间隔尝试一次，直到达到重连时限。不会重新发送你输入过的内容。';
+  String get sessionReconnectDescription => 'SSH/Telnet 断开后自动重试。已输入的内容不会重发。';
 
   @override
   String get sessionReconnectSwitch => '断开后自动重连';
@@ -17543,8 +17569,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sessionReconnectNote =>
-      '仅保存在本设备。达到重连时限后停止自动重连，仍可点击“恢复连接”手动重连。更改对正在重连的会话同样生效。';
+  String get sessionReconnectNote => '达到时限后可手动重连。更改对正在重连的会话也生效。';
 
   @override
   String get keybarResetTextSize => '字号复原';
@@ -18102,10 +18127,25 @@ class AppLocalizationsZh extends AppLocalizations {
       '正在后台加载新版本的 Web。你可以继续使用；在新版本加载完毕并由你重新加载之前，此页面一直沿用当前版本。';
 
   @override
-  String get syncUpToDate => '已是最新';
+  String get syncIncrementalComplete => '增量同步完成';
 
   @override
-  String get syncHealthAllSynced => '此设备上的所有更改都已到达服务器，其他设备的最新更改也已同步到这里。';
+  String get syncHealthChangesApplied => '此设备已应用服务器返回的变更，没有等待上传的本地更改。';
+
+  @override
+  String get syncHealthNotVerified => '尚未验证同步';
+
+  @override
+  String get syncHealthNotVerifiedHint => '点击「立即同步」以检查当前 Vault 的变更。';
+
+  @override
+  String get syncHealthRecordsUnavailable => '部分记录不可用';
+
+  @override
+  String get syncRebuildLocalCache => '重建本地缓存';
+
+  @override
+  String get syncRebuildLocalCacheHint => '从服务器下载并验证当前 Vault，保留等待上传的本地更改。';
 
   @override
   String get syncHealthSyncingNow => '正在与服务器交换加密更改…';
@@ -18671,6 +18711,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get usbSerialDetached => 'USB 串口适配器已断开连接。';
+
+  @override
+  String sshLegacyAlgorithmsNegotiated(String algorithms) {
+    return '本次连接使用了安全性较低的旧版 SSH 算法：$algorithms。';
+  }
 
   @override
   String get legacySshCompatibility => '旧版 SSH 兼容';

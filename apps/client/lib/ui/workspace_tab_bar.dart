@@ -148,7 +148,10 @@ class WorkspaceTabBar extends StatelessWidget {
   /// A null destination appends after the last SSH tab. Home is never moved.
   final void Function(String tabId, String? beforeId)? onReorder;
   final void Function(String tabId, Axis axis)? onSplit;
-  final ValueChanged<String>? onDetach, onProperties, onCloseOthers;
+
+  /// `dropPosition` is in physical pixels relative to the Flutter view.
+  final void Function(String tabId, {Offset? dropPosition})? onDetach;
+  final ValueChanged<String>? onProperties, onCloseOthers;
 
   /// Copies the sign-in details of the tab's Host. Offered on tabs that are
   /// a session of a Host ([WorkspaceTab.host]), right above Properties.
@@ -661,20 +664,6 @@ class WorkspaceTabBar extends StatelessWidget {
         ),
       ),
     );
-    void dragEnd(DraggableDetails details) {
-      if (details.wasAccepted ||
-          !supportsNewWindow ||
-          !tab.canDetach ||
-          onDetach == null ||
-          !context.mounted) {
-        return;
-      }
-      final view = View.of(context);
-      final viewport =
-          Offset.zero & (view.physicalSize / view.devicePixelRatio);
-      if (!viewport.contains(details.offset)) onDetach!(tab.id);
-    }
-
     final draggable = mobile
         // Builder: a context inside the strip's Scrollable, stable for the
         // lifetime of the draggable (the recognizer is created only once).
@@ -688,17 +677,16 @@ class WorkspaceTabBar extends StatelessWidget {
               dragAnchorStrategy: pointerDragAnchorStrategy,
               stripScrolls: () => _stripScrolls(strip),
               onDragUpdate: (details) => _autoScrollStrip(strip, details),
-              onDragEnd: dragEnd,
               childWhenDragging: Opacity(opacity: .35, child: content),
               child: content,
             ),
           )
-        : Draggable<WorkspaceTabDragData>(
+        : _WorkspaceTabDesktopDraggable(
             data: data,
             feedback: feedback,
-            allowedButtonsFilter: (buttons) => buttons == kPrimaryMouseButton,
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            onDragEnd: dragEnd,
+            onDropOutside: supportsNewWindow && tab.canDetach && onDetach != null
+                ? (position) => onDetach!(tab.id, dropPosition: position)
+                : null,
             childWhenDragging: Opacity(opacity: .35, child: content),
             child: content,
           );
@@ -1580,6 +1568,61 @@ class _WorkspaceMenuButtonState extends State<_WorkspaceMenuButton> {
   }
 }
 
+class _WorkspaceTabDesktopDraggable extends StatefulWidget {
+  const _WorkspaceTabDesktopDraggable({
+    required this.data,
+    required this.feedback,
+    required this.childWhenDragging,
+    required this.child,
+    this.onDropOutside,
+  });
+
+  final WorkspaceTabDragData data;
+  final Widget feedback, childWhenDragging, child;
+  final ValueChanged<Offset>? onDropOutside;
+
+  @override
+  State<_WorkspaceTabDesktopDraggable> createState() =>
+      _WorkspaceTabDesktopDraggableState();
+}
+
+class _WorkspaceTabDesktopDraggableState
+    extends State<_WorkspaceTabDesktopDraggable> {
+  PointerUpEvent? _release;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    // Hit-test listeners see the up event before Flutter ends the drag. An OS
+    // pointer cancellation also ends a Draggable, but has no release.
+    onPointerDown: (_) => _release = null,
+    onPointerUp: (event) => _release = event,
+    onPointerCancel: (_) => _release = null,
+    child: Draggable<WorkspaceTabDragData>(
+      data: widget.data,
+      feedback: widget.feedback,
+      maxSimultaneousDrags: 1,
+      allowedButtonsFilter: (buttons) => buttons == kPrimaryMouseButton,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      onDragEnd: (details) {
+        final release = _release;
+        _release = null;
+        if (details.wasAccepted ||
+            release == null ||
+            release.kind != PointerDeviceKind.mouse) {
+          return;
+        }
+        final view = View.of(context);
+        final position = release.position * view.devicePixelRatio;
+        if (!(Offset.zero & view.physicalSize).contains(position)) {
+          widget.onDropOutside?.call(position);
+        }
+      },
+      childWhenDragging: widget.childWhenDragging,
+      child: widget.child,
+    ),
+  );
+}
+
 /// Touch-platform tab drag. Unlike [LongPressDraggable] it starts as soon as
 /// the finger leaves touch slop, so a stationary long-press stays free to open
 /// the context menu. When the strip overflows, a touch drag only starts on
@@ -1595,7 +1638,6 @@ class _WorkspaceTabTouchDraggable extends Draggable<WorkspaceTabDragData> {
     super.childWhenDragging,
     super.dragAnchorStrategy,
     super.onDragUpdate,
-    super.onDragEnd,
   });
 
   final bool Function() stripScrolls;

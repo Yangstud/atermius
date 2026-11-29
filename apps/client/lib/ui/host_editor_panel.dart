@@ -234,7 +234,9 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     if (_username.text.isEmpty) _username.text = credential?.username ?? '';
     _groupId = item?.groupId;
     _jumpHostId = item?.jumpHostId;
-    _legacySshEnabled = item?.legacySshEnabled ?? false;
+    _legacySshEnabled = item?.protocol == HostProtocol.ssh
+        ? item!.legacySshEnabled
+        : true;
 
     _initialName = _name.text;
     _initialAddress = _address.text;
@@ -254,7 +256,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     _initialVncSettings = _vncSettings;
     _iosAdvancedExpanded =
         _jumpHostId != null ||
-        _legacySshEnabled ||
+        (_protocol == HostProtocol.ssh && !_legacySshEnabled) ||
         _tags.text.trim().isNotEmpty ||
         _protocol == HostProtocol.rdp ||
         _protocol == HostProtocol.vnc;

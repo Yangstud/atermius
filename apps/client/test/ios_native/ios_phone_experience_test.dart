@@ -32,6 +32,7 @@ import 'package:sodium/sodium_sumo.dart';
 import 'package:uuid/uuid.dart';
 
 import '../support/l10n_fixture.dart';
+import '../support/settings_navigation.dart';
 
 const _password = 'correct horse battery staple';
 const _fingerprint = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -317,7 +318,7 @@ void main() {
       );
       expect(find.byType(DropdownButtonFormField), findsNothing);
 
-      // 点按「外观与终端」推入二级详情页，依然 0 个 DropdownButtonFormField
+      // 点按「外观」推入二级详情页，依然 0 个 DropdownButtonFormField
       await tester.tap(find.byKey(const ValueKey('settings_category_appearance')));
       await tester.pumpAndSettle();
       expect(
@@ -333,6 +334,21 @@ void main() {
         find.byKey(const ValueKey('ios_settings_category_list')),
         findsOneWidget,
       );
+
+      await openSettingsCategory(tester, 'terminal');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('local_terminal_font_size_dropdown')),
+        findsOneWidget,
+      );
+      await openSettingsCategory(tester, 'data');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings_termius_file_transfer')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('ios_settings_back_button')));
+      await tester.pumpAndSettle();
 
       // 6. 回到「主机」Tab，滚动到目标主机行并点按发起 SSH 连接
       await tester.tap(find.byKey(const ValueKey('ios_tab_hosts')));

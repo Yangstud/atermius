@@ -883,6 +883,7 @@ class KnownHostApprovalRequest {
     required this.algorithm,
     required this.fingerprint,
     required this.previouslyRevoked,
+    this.legacyAlgorithms = const [],
     this.offlineTransportUnavailable = false,
     this.tabId,
   });
@@ -892,6 +893,7 @@ class KnownHostApprovalRequest {
   final String algorithm;
   final String fingerprint;
   final bool previouslyRevoked;
+  final List<String> legacyAlgorithms;
   final bool offlineTransportUnavailable;
 
   /// The tab whose new connection (or retry) asks, so the review can be
@@ -1969,6 +1971,21 @@ class AppController extends ChangeNotifier {
   );
   DateTime? lastSuccessfulSyncAt;
   String? syncCheckpointServerGeneration;
+
+  /// A successful transfer can still leave records this client cannot display.
+  String get syncDisplayStatus {
+    if (snapshotRecoveryActive) return 'snapshot_recovering';
+    if (syncing) return 'syncing';
+    if (syncStatus == 'idle' || syncStatus == 'read_only') {
+      if (unavailableRecordCount > 0) return 'records_unavailable';
+      if (syncStatus == 'idle' &&
+          pendingCount == 0 &&
+          lastSuccessfulSyncAt == null) {
+        return 'not_verified';
+      }
+    }
+    return syncStatus;
+  }
   HostRecord? selectedHost;
 
   /// Host snapshot associated with the active live SSH session.
@@ -11984,9 +12001,13 @@ class AppController extends ChangeNotifier {
       }
       if (result.status == 'idle' && !background && !suppressSuccessNotice) {
         _setNotice(
-          currentL10n.syncCompleteReceivedcountChangesReceived(
-            result.receivedCount,
-          ),
+          unavailableRecordCount > 0
+              ? currentL10n.unavailablerecordcountEncryptedRecordSCouldNot(
+                  unavailableRecordCount,
+                )
+              : currentL10n.syncCompleteReceivedcountChangesReceived(
+                  result.receivedCount,
+                ),
         );
       }
     } catch (error) {
@@ -17606,7 +17627,15 @@ class AppController extends ChangeNotifier {
     if (existing != null) return existing;
     final membershipRefresh = _membershipRefreshFuture;
     if (membershipRefresh != null) {
-      return membershipRefresh.then((_) => recoverFromSnapshot());
+      final scope = _syncNowScope();
+      final selectionRequest = _vaultSelectionRequestGeneration;
+      return membershipRefresh.then((_) async {
+        if (!_controllerDisposed &&
+            scope == _syncNowScope() &&
+            selectionRequest == _vaultSelectionRequestGeneration) {
+          await _startSnapshotRecovery(duringSync: duringSync);
+        }
+      });
     }
     final recovery = _recoverFromSnapshot(duringSync: duringSync);
     _snapshotRecoveryFuture = recovery;
@@ -17804,7 +17833,12 @@ class AppController extends ChangeNotifier {
 
   Future<void> _recoverFromSnapshot({required bool duringSync}) async {
     final repository = _repository;
-    if (repository == null) {
+    if (repository == null ||
+        repository.vaultId != activeVault?.id ||
+        workspaceLocked ||
+        databaseRecoveryRequired ||
+        vaultMembershipBusy ||
+        _vaultMembershipChangeActive) {
       errorMessage = currentL10n.unlockTheVaultFirst2;
       notifyListeners();
       return;
@@ -17816,6 +17850,12 @@ class AppController extends ChangeNotifier {
         identical(_repository, repository) &&
         selectionGeneration == _vaultSelectionGeneration &&
         authGeneration == _authContextGeneration;
+    final requiredForSync = duringSync ||
+        const {
+          'resnapshot_required',
+          'snapshot_too_large',
+          'redaction_restore_conflict',
+        }.contains(syncStatus);
     // A sync pass already owns the gate. Restarting its coordinator here
     // would queue another pass immediately, including after a failed rebuild.
     if (!duringSync) _automaticSync.stop();
@@ -17825,7 +17865,9 @@ class AppController extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
     try {
-      final result = await repository.recoverFromSnapshot();
+      final result = await repository.recoverFromSnapshot(
+        requiredForSync: requiredForSync,
+      );
       if (!scopeIsCurrent()) return;
       final recoveredGeneration = result.serverGeneration;
       if (recoveredGeneration != null) {
@@ -17841,7 +17883,11 @@ class AppController extends ChangeNotifier {
       await refreshSyncStatus(keepStatus: true);
       if (!duringSync && scopeIsCurrent()) {
         _setNotice(
-          result.status == 'idle'
+          unavailableRecordCount > 0
+              ? currentL10n.unavailablerecordcountEncryptedRecordSCouldNot(
+                  unavailableRecordCount,
+                )
+              : result.status == 'idle'
               ? currentL10n.snapshotRestoreCompleteReceivedcountRecordsVerified(
                   result.receivedCount,
                 )
@@ -17863,14 +17909,16 @@ class AppController extends ChangeNotifier {
       if (error is SnapshotRedactionResurrectionException) {
         syncStatus = 'redaction_restore_conflict';
       } else if (error is SnapshotBootstrapLimitException) {
-        syncStatus = 'snapshot_too_large';
+        syncStatus = requiredForSync ? 'snapshot_too_large' : 'retry_wait';
       } else {
         syncStatus = switch (error) {
           ApiException(statusCode: 401) => 'auth_required',
           ApiException(code: 'DEVICE_REVOKED' || 'VAULT_ACCESS_REVOKED') =>
             'revoked',
           ApiException(code: 'VAULT_DELETION_PENDING') => 'deletion_pending',
-          _ when retryable || repository.lastRecoveryCommitted => 'retry_wait',
+          _ when retryable ||
+              repository.lastRecoveryCommitted ||
+              !requiredForSync => 'retry_wait',
           _ => 'resnapshot_required',
         };
       }
@@ -23194,6 +23242,7 @@ class AppController extends ChangeNotifier {
               algorithm: type,
               fingerprint: fingerprint,
               previouslyRevoked: false,
+              legacyAlgorithms: currentSshLegacyAlgorithms,
             );
           }
 
@@ -23288,6 +23337,7 @@ class AppController extends ChangeNotifier {
           algorithm: type,
           fingerprint: fingerprint,
           previouslyRevoked: false,
+          legacyAlgorithms: currentSshLegacyAlgorithms,
         );
         return false;
       } catch (error) {
@@ -23400,6 +23450,7 @@ class AppController extends ChangeNotifier {
               port: request.port,
               algorithm: request.algorithm,
               fingerprint: request.fingerprint,
+              legacyAlgorithms: request.legacyAlgorithms,
               previouslyRevoked:
                   decision.status == KnownHostTrustStatus.revoked,
               offlineTransportUnavailable: decision.offlineTransportUnavailable,
@@ -26090,6 +26141,9 @@ class AppController extends ChangeNotifier {
             ? SyncNowOutcome.completed
             : SyncNowOutcome.notCompleted,
       );
+    }
+    if (unavailableRecordCount > 0) {
+      return const SyncNowResult(SyncNowOutcome.notCompleted);
     }
     if (syncStatus == 'idle' || syncStatus == 'pending') {
       return SyncNowResult(

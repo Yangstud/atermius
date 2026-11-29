@@ -616,11 +616,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Scrollback'), findsOneWidget);
-      const memory = 'Older lines are kept compressed in memory';
-      const disk =
-          'older history is kept encrypted in a temporary file on this device '
-          'and is removed when the tab closes';
-      const applies = 'Applies to terminals opened afterwards';
+      const memory = 'History is compressed in memory';
+      const disk = 'encrypted temporary file deleted when the tab closes';
+      const applies = 'Applies to new terminals only';
       expect(find.textContaining(memory), findsOneWidget);
       expect(find.textContaining(disk), findsOneWidget);
       expect(find.textContaining('Nothing is synced'), findsOneWidget);
@@ -793,7 +791,7 @@ void main() {
         for (final width in [1280.0, 390.0]) {
           await tester.binding.setSurfaceSize(Size(width, 900));
           await tester.pumpAndSettle();
-          await openSettingsCategory(tester, 'appearance');
+          await openSettingsCategory(tester, 'terminal');
           await tester.pumpAndSettle();
           expect(setting, findsOneWidget, reason: 'width $width');
           expect(
@@ -807,7 +805,9 @@ void main() {
           expect(
             find.descendant(
               of: setting,
-              matching: find.textContaining('terminals opened afterwards'),
+              matching: find.byKey(
+                const ValueKey('terminal_scrollback_applies_note'),
+              ),
             ),
             findsOneWidget,
           );

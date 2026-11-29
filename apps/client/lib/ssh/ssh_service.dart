@@ -17,6 +17,23 @@ import 'ssh_transport.dart';
 import '../l10n/l10n.dart';
 
 const _defaultSshAlgorithms = SSHAlgorithms();
+final _modernAlgorithmNames = {
+  for (final algorithm in [
+    ..._defaultSshAlgorithms.kex,
+    ..._defaultSshAlgorithms.hostkey,
+    ..._defaultSshAlgorithms.cipher,
+    ..._defaultSshAlgorithms.mac,
+  ])
+    algorithm.name,
+};
+
+final _hostKeyReviewAlgorithms = Object();
+
+/// Display-only metadata scoped to one host-key verifier invocation. Each hop
+/// and concurrent handshake gets its own snapshot, including across awaits.
+List<String> get currentSshLegacyAlgorithms =>
+    Zone.current[_hostKeyReviewAlgorithms] as List<String>? ?? const [];
+
 final _legacySshAlgorithms = SSHAlgorithms(
   kex: [
     ..._defaultSshAlgorithms.kex,
@@ -1438,7 +1455,8 @@ class SshService {
       );
     }
 
-    return SSHClient(
+    late final SSHClient client;
+    client = SSHClient(
       socket,
       username: username,
       algorithms: host.legacySshEnabled
@@ -1447,7 +1465,14 @@ class SshService {
       identities: identities,
       onPasswordRequest: passwordRequest,
       onUserInfoRequest: userInfoRequest,
-      onVerifyHostKey: verify,
+      onVerifyHostKey: (type, fingerprint) => runZoned(
+        () => verify(type, fingerprint),
+        zoneValues: {
+          _hostKeyReviewAlgorithms: List<String>.unmodifiable(
+            client.negotiatedAlgorithmNames.difference(_modernAlgorithmNames),
+          ),
+        },
+      ),
       handshakeTimeout: const Duration(seconds: 90),
       authTimeout: const Duration(seconds: 20),
       keepAliveInterval: keepalivePolicy.interval,
@@ -1457,6 +1482,7 @@ class SshService {
       onKeepAliveMissed: isJumpHop ? null : health.recordProbeMissed,
       onKeepAliveDead: health.recordKeepaliveDead,
     );
+    return client;
   }
 
   Future<void> _authenticate(

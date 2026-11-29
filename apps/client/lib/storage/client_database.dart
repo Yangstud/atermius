@@ -6644,6 +6644,7 @@ class ClientDatabase extends _$ClientDatabase {
     required String vaultId,
     required String? cursor,
     required String serverGeneration,
+    bool markSuccessful = true,
     String? instanceId,
     String? serverSpaceId,
   }) async {
@@ -6655,8 +6656,10 @@ class ClientDatabase extends _$ClientDatabase {
         serverSpaceId: Value(serverSpaceId ?? ''),
         cursor: Value(cursor),
         serverGeneration: Value(serverGeneration),
-        syncStatus: const Value('idle'),
-        lastSuccessAt: Value(DateTime.now().millisecondsSinceEpoch),
+        syncStatus: markSuccessful ? const Value('idle') : const Value.absent(),
+        lastSuccessAt: markSuccessful
+            ? Value(DateTime.now().millisecondsSinceEpoch)
+            : const Value.absent(),
       ),
     );
   }
@@ -6665,6 +6668,7 @@ class ClientDatabase extends _$ClientDatabase {
   /// the page request is still current. Separate Web tabs have independent
   /// SyncRepository queues but share this database; this compare-and-set keeps
   /// a slower page response from overwriting a checkpoint another tab saved.
+  /// Partial pulls do not change the last successful sync time.
   Future<bool> saveCheckpointIfCurrent({
     required String vaultId,
     required String? expectedCursor,
@@ -6682,13 +6686,6 @@ class ClientDatabase extends _$ClientDatabase {
     );
     if (current?.cursor == cursor &&
         current?.serverGeneration == serverGeneration) {
-      await saveCheckpoint(
-        vaultId: vaultId,
-        cursor: cursor,
-        serverGeneration: serverGeneration,
-        instanceId: instanceId,
-        serverSpaceId: serverSpaceId,
-      );
       return true;
     }
     if (current?.cursor != expectedCursor ||
@@ -6699,6 +6696,7 @@ class ClientDatabase extends _$ClientDatabase {
       vaultId: vaultId,
       cursor: cursor,
       serverGeneration: serverGeneration,
+      markSuccessful: false,
       instanceId: instanceId,
       serverSpaceId: serverSpaceId,
     );
@@ -6880,6 +6878,7 @@ class ClientDatabase extends _$ClientDatabase {
         vaultId: page.vaultId,
         cursor: page.nextCursor,
         serverGeneration: page.serverGeneration,
+        markSuccessful: false,
         instanceId: instanceId,
         serverSpaceId: serverSpaceId,
       );

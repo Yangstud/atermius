@@ -478,19 +478,15 @@ class HostRecord {
   static const _legacySshKey = 'ssh_legacy_algorithms';
 
   bool get legacySshEnabled =>
-      protocol == HostProtocol.ssh && manifest?[_legacySshKey] == true;
+      protocol == HostProtocol.ssh && manifest?[_legacySshKey] != false;
 
   HostRecord copyWithLegacySsh(bool enabled) {
-    final allow = enabled && protocol == HostProtocol.ssh;
-    if (allow ? legacySshEnabled : manifest?.containsKey(_legacySshKey) != true) {
-      return this;
+    if (protocol == HostProtocol.ssh) {
+      if (legacySshEnabled == enabled) return this;
+      return copyWith(manifest: {...?manifest, _legacySshKey: enabled});
     }
-    final settings = {...?manifest};
-    if (allow) {
-      settings[_legacySshKey] = true;
-    } else {
-      settings.remove(_legacySshKey);
-    }
+    if (manifest?.containsKey(_legacySshKey) != true) return this;
+    final settings = {...?manifest}..remove(_legacySshKey);
     return copyWith(manifest: settings, clearManifest: settings.isEmpty);
   }
 

@@ -185,6 +185,8 @@ final class FileWorkspaceController extends ChangeNotifier {
   RemoteFileActivity? _activity;
   RemoteFileActivity? get activity => _activity;
   bool get busy => _activity != null;
+  bool get canMoveToWindow =>
+      !_closed && !busy && !loading && _externalEdits?.hasLocalCopies != true;
 
   final ExternalEditPlatform? _externalEditPlatform;
   final ExternalEditRemoteFileSystem? _externalEditFileSystem;

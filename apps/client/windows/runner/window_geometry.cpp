@@ -83,8 +83,9 @@ bool ReadRect(const EncodableValue* args, RECT* out) {
 }  // namespace
 
 WindowGeometryChannel::WindowGeometryChannel(flutter::BinaryMessenger* messenger,
-                                             std::function<HWND()> window)
-    : window_(std::move(window)) {
+                                             std::function<HWND()> window,
+                                             HWND flutter_view)
+    : window_(std::move(window)), flutter_view_(flutter_view) {
   channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "atermius/window_geometry", &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler(
@@ -110,6 +111,29 @@ void WindowGeometryChannel::Handle(
     EncodableList monitors;
     EnumDisplayMonitors(nullptr, nullptr, CollectMonitor, reinterpret_cast<LPARAM>(&monitors));
     result->Success(EncodableValue(monitors));
+  } else if (method == "tabDropPosition") {
+    const auto* args = std::get_if<EncodableMap>(call.arguments());
+    if (!args || !flutter_view_) {
+      result->Success();
+      return;
+    }
+    const auto x = args->find(EncodableValue("x"));
+    const auto y = args->find(EncodableValue("y"));
+    if (x == args->end() || y == args->end() ||
+        !std::holds_alternative<int>(x->second) ||
+        !std::holds_alternative<int>(y->second)) {
+      result->Error("invalid_position", "Expected view coordinates");
+      return;
+    }
+    POINT point{std::get<int>(x->second), std::get<int>(y->second)};
+    if (!ClientToScreen(flutter_view_, &point)) {
+      result->Success();
+      return;
+    }
+    result->Success(EncodableValue(EncodableMap{
+        {EncodableValue("x"), EncodableValue(static_cast<int>(point.x))},
+        {EncodableValue("y"), EncodableValue(static_cast<int>(point.y))},
+    }));
   } else if (method == "getBounds") {
     WINDOWPLACEMENT placement{};
     placement.length = sizeof(placement);

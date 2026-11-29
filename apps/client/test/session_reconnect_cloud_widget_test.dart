@@ -583,7 +583,7 @@ void main() {
     }
   });
 
-  testWidgets('cloud settings show Automatic reconnect next to Scrollback and '
+  testWidgets('cloud settings show Automatic reconnect next to SSH keepalive and '
       'store the choices', (tester) async {
     final fixture = await _Fixture.create(page: WorkspacePage.settings);
     try {
@@ -595,13 +595,12 @@ void main() {
       for (final width in [1280.0, 390.0]) {
         await tester.binding.setSurfaceSize(Size(width, 900));
         await tester.pumpAndSettle();
-        await openSettingsCategory(tester, 'appearance');
+        await openSettingsCategory(tester, 'connections');
         await tester.pumpAndSettle();
         expect(setting, findsOneWidget, reason: 'width $width');
         expect(
-          find.byKey(const ValueKey('terminal_scrollback_setting')),
+          find.byKey(const ValueKey('ssh_keepalive_setting')),
           findsOneWidget,
-          reason: 'same category as the other terminal behaviour settings',
         );
         await tester.ensureVisible(toggle);
         await tester.pumpAndSettle();

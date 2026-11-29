@@ -7,7 +7,8 @@ import 'package:flutter_pty/flutter_pty.dart';
 
 import 'local_console_contract.dart';
 import 'local_shell.dart';
-export 'serial_console_io.dart' show openSerialConsole;
+export 'serial_console_io.dart'
+    show availableDesktopSerialPorts, openSerialConsole;
 import '../l10n/l10n.dart';
 
 bool get localConsoleSupported =>

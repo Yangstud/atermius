@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/console/local_shell.dart';
@@ -286,6 +288,63 @@ void main() {
       expect(serial.single.address, 'COM3');
       expect(serial.single.baudRate, 9600);
       expect(shells, isEmpty);
+    });
+
+    testWidgets('desktop Console refreshes candidates and keeps manual input', (
+      tester,
+    ) async {
+      final scan = Completer<List<String>>();
+      var scans = 0;
+      QuickConnectRequest? opened;
+      await pumpRow(
+        tester,
+        row: Builder(
+          builder: (context) => TextButton(
+            child: const Text('Serial'),
+            onPressed: () async {
+              opened = await showHomeSerialConsoleDialog(
+                context,
+                listPorts: () async {
+                  switch (++scans) {
+                    case 1:
+                      return [];
+                    case 2:
+                      throw StateError('disconnected');
+                    default:
+                      return scan.future;
+                  }
+                },
+              );
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('Serial'));
+      await tester.pumpAndSettle();
+      expect(find.text('No serial ports detected.'), findsOneWidget);
+      final refresh = find.byIcon(Icons.refresh);
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Couldn’t list serial ports'), findsOneWidget);
+      await tester.tap(refresh);
+      await tester.pump();
+      final port = find.byKey(const ValueKey('home_serial_console_port'));
+      await tester.enterText(port, 'COM9');
+      scan.complete(['COM2', 'COM12']);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(port).controller!.text, 'COM9');
+      await tester.enterText(
+        find.byKey(const ValueKey('home_serial_console_baud')),
+        '9600',
+      );
+      await tester.tap(find.text('COM12'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(port).controller!.text, 'COM12');
+      expect(opened, isNull);
+      await tester.tap(find.byKey(const ValueKey('home_serial_console_open')));
+      await tester.pumpAndSettle();
+      expect(opened!.address, 'COM12');
+      expect(opened!.baudRate, 9600);
     });
 
     testWidgets('Android: Console picks a USB adapter instead of a COM name', (

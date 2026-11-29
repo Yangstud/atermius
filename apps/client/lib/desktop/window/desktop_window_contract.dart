@@ -1,5 +1,7 @@
 import 'dart:ui';
 
+import '../../domain/window_placement.dart';
+
 class DesktopWindowLaunch {
   const DesktopWindowLaunch({
     required this.port,
@@ -14,8 +16,14 @@ class DesktopWindowLaunch {
 /// What a detached desktop window shows: the whole desktop, or one remote
 /// monitor region ([viewport]) optionally covering the local [coverMonitor].
 class DesktopWindowSpec {
-  const DesktopWindowSpec({required this.title, this.viewport, this.coverMonitor});
+  const DesktopWindowSpec({
+    required this.title,
+    this.viewport,
+    this.coverMonitor,
+    this.initialPlacement,
+  });
   final String title;
   final Rect? viewport;
   final Rect? coverMonitor;
+  final SavedWindowPlacement? initialPlacement;
 }

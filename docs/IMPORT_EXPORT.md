@@ -6,7 +6,7 @@
 
 ## 本机 Termius 一键导入（仅 Windows/macOS 桌面版） / One-click import from local Termius (Windows/macOS desktop only)
 
-在本机安装并至少打开过一次 Termius 桌面版后，“导入/导出”对话框顶部、主机菜单和首页会出现“一键导入 Termius”。点击后无需选择文件：/ Once Termius Desktop is installed and has been opened on this computer, the Import/Export dialog, the host menu and the home page show "One-click Termius import". No file is picked:
+在本机安装并至少打开过一次 Termius 桌面版后，可在 **设置 → 数据与迁移 → 一键导入 Termius** 直接导入。/ Once Termius Desktop has been opened on this computer, **Settings → Data and migration → One-click Termius import** imports directly from the local installation.
 
 - 数据位置 / Data location：Windows `%APPDATA%\Termius`；macOS `~/Library/Application Support/Termius`（官网下载版）或 `~/Library/Containers/*termius*/Data/Library/Application Support/Termius`（App Store 版）。发现多个资料时依次尝试，使用第一个能被解密的。/ Windows `%APPDATA%\Termius`; macOS `~/Library/Application Support/Termius` (downloaded build) or the App Store sandbox container. When several profiles exist they are tried in order and the first one that decrypts is used.
 - 只读 / Read-only：只把 IndexedDB(LevelDB) 文件读入内存，不写入、不加锁、不打开/注入/结束 Termius；Termius 运行中也可导入。/ The IndexedDB (LevelDB) files are only copied into memory; nothing is written or locked, and Termius is never opened, injected into or closed. It may keep running.

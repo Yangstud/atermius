@@ -1,6 +1,7 @@
 import 'package:aterm_client/ssh/scp_transfer_activity.dart';
 import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'dart:async';
+import 'package:aterm_client/domain/window_placement.dart';
 import 'package:aterm_client/platform/application_windows.dart';
 import 'package:aterm_client/platform/window_chrome.dart';
 import 'package:aterm_client/terminal/live_terminal_window.dart';
@@ -58,6 +59,7 @@ class _Child {
   Future<LiveTerminalWindowHandle> open({
     required MirroredTerminal terminal,
     required String title,
+    SavedWindowPlacement? initialPlacement,
     VoidCallback? onReady,
     ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
     VoidCallback? onOpenFiles,
@@ -383,6 +385,7 @@ void main() {
             ({
               required terminal,
               required title,
+              initialPlacement,
               onReady,
               onClosed,
               onOpenFiles,

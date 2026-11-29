@@ -61,7 +61,7 @@ void main() {
     isFavorite: true,
   );
 
-  testWidgets('legacy SSH is opt-in and preserves other host settings', (
+  testWidgets('legacy SSH defaults on and saves an explicit opt-out', (
     tester,
   ) async {
     final saved = await editWith(
@@ -70,17 +70,20 @@ void main() {
       credential: shared,
       interact: () async {
         final option = find.byKey(const ValueKey('host_editor_legacy_ssh'));
-        expect(tester.widget<SwitchListTile>(option).value, isFalse);
+        expect(tester.widget<SwitchListTile>(option).value, isTrue);
         await tester.ensureVisible(option);
         await tester.tap(option);
         await tester.pumpAndSettle();
       },
     );
     final loaded = HostRecord.fromJson(saved!.toJson());
-    expect(loaded.legacySshEnabled, isTrue);
+    expect(loaded.legacySshEnabled, isFalse);
     expect(loaded.manifest?['custom'], 'keep');
-    expect(loaded.copyWithLegacySsh(false).manifest, {'custom': 'keep'});
-    expect(loaded.copyWith(protocol: HostProtocol.telnet).legacySshEnabled, isFalse);
+    final enabled = HostRecord.fromJson(loaded.copyWithLegacySsh(true).toJson());
+    expect(enabled.legacySshEnabled, isTrue);
+    final telnet = enabled.copyWith(protocol: HostProtocol.telnet);
+    expect(telnet.legacySshEnabled, isFalse);
+    expect(telnet.copyWithLegacySsh(true).manifest, {'custom': 'keep'});
   });
 
   testWidgets('editing unrelated fields keeps the Keychain reference', (

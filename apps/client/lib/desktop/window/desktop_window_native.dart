@@ -1,5 +1,6 @@
 import '../../platform/window_launch_environment.dart';
 import '../../domain/window_placement.dart';
+import '../../platform/window_geometry.dart';
 import '../../platform/window_geometry_rpc.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -274,6 +275,8 @@ class DesktopWindowBroker {
         'title': spec.title.substring(0, spec.title.length.clamp(0, 256)),
         'viewport': _rectJson(spec.viewport),
         'cover': _rectJson(spec.coverMonitor),
+        if (spec.initialPlacement case final placement?)
+          'placement': placement.toJson(),
         'follow': spec.viewport == null && session.followsWindowSize,
       }),
     );
@@ -662,7 +665,7 @@ Future<LiveTerminalWindowHandle> openDesktopWindow({
 class MirroredDesktopSession extends DesktopSession {
   MirroredDesktopSession._(this._socket);
   final WebSocket _socket;
-  final _initialized = Completer<void>();
+  final _initialized = Completer<SavedWindowPlacement?>();
   final _closeAck = Completer<void>();
   late final StreamSubscription<dynamic> _subscription;
   String title = 'Remote desktop';
@@ -734,7 +737,14 @@ class MirroredDesktopSession extends DesktopSession {
           title = data['title'] as String;
           viewport = _rectFrom(data['viewport']);
           coverMonitor = _rectFrom(data['cover']);
-          _initialized.complete();
+          final placement = data['placement'];
+          _initialized.complete(
+            placement == null
+                ? null
+                : SavedWindowPlacement.fromJson(
+                    Map<String, Object?>.from(placement as Map),
+                  ),
+          );
         case 'state':
           final s = data['state'];
           if (s is! String) throw const FormatException();
@@ -932,7 +942,15 @@ Future<MirroredDesktopSession> connectDesktopWindow(
     cancelOnError: true,
   );
   try {
-    await client._initialized.future.timeout(const Duration(seconds: 10));
+    final placement = await client._initialized.future.timeout(
+      const Duration(seconds: 10),
+    );
+    if (placement != null) {
+      await WindowGeometry.instance.restorePlacement(
+        placement,
+        isCurrent: () => !client._disposedSocket,
+      );
+    }
     _activeDesktopClient = client;
     return client;
   } catch (_) {

@@ -144,15 +144,6 @@ class _TerminalKeywordHighlightSettingsState
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.keywordHighlightDescription,
-              style: TextStyle(
-                color: palette.muted,
-                fontSize: 12,
-                height: 1.35,
-              ),
-            ),
             const SizedBox(height: 10),
             ClipRRect(
               borderRadius: BorderRadius.circular(10),

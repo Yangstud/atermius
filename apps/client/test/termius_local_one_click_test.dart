@@ -12,7 +12,6 @@ import 'package:aterm_client/import/termius_transfer.dart';
 import 'package:aterm_client/import/termius_transfer_target.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/ui/app_theme.dart';
-import 'package:aterm_client/ui/home_add_sharing_row.dart';
 import 'package:aterm_client/ui/termius_transfer_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -723,6 +722,35 @@ void main() {
       ],
     });
 
+    testWidgets('file transfer without the settings opt-in hides local import', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          localizationsDelegates: AppLocalizationSetup.delegates,
+          supportedLocales: AppLocalizationSetup.locales,
+          home: Scaffold(
+            body: TermiusTransferDialog(
+              target: _FakeTransferTarget(),
+              loadLocalAppForTesting: () async => (
+                document: syntheticDoc,
+                sourceLabel: 'Termius Desktop',
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('termius_import_pick_csv')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('termius_one_click_local_card')),
+        findsNothing,
+      );
+    });
+
     testWidgets('runOneClickTermiusImport applies immediately without file picker or confirm dialog', (
       tester,
     ) async {
@@ -737,12 +765,10 @@ void main() {
           theme: buildAppTheme(),
           home: Scaffold(
             body: Builder(
-              builder: (context) => HomeAddSharingRow(
-                idPrefix: 'local',
-                onAddHost: (_) {},
-                onLaunchShell: (_) {},
-                onSerialConsole: (_) {},
-                onQuickImportTermius: () async {
+              builder: (context) => TermiusTransferSettingsCard(
+                showOneClickImport: true,
+                onFileTransfer: null,
+                onOneClickImport: () async {
                   outcome = await runOneClickTermiusImport(
                     context,
                     target: target,
@@ -752,7 +778,6 @@ void main() {
                     ),
                   );
                 },
-                sharing: const SizedBox.shrink(),
               ),
             ),
           ),
@@ -760,7 +785,7 @@ void main() {
       );
 
       final quickBtn = find.byKey(
-        const ValueKey('local_home_one_click_termius'),
+        const ValueKey('settings_termius_one_click'),
       );
       expect(quickBtn, findsOneWidget);
       await tester.tap(quickBtn);
@@ -802,6 +827,7 @@ void main() {
                     context: context,
                     builder: (_) => TermiusTransferDialog(
                       target: target,
+                      allowLocalAppImport: true,
                       loadLocalAppForTesting: () async => (
                         document: syntheticDoc,
                         sourceLabel: 'Termius Desktop',
@@ -1329,6 +1355,7 @@ void main() {
           home: Scaffold(
             body: TermiusTransferDialog(
               target: target,
+              allowLocalAppImport: true,
               loadLocalAppForTesting: () async => throw const TermiusLocalImportException(
                 TermiusLocalImportFailure.keyRejected,
               ),
@@ -1449,6 +1476,7 @@ void main() {
         app(
           TermiusTransferDialog(
             target: target,
+            allowLocalAppImport: true,
             loadLocalAppForTesting: () => held.future,
           ),
         ),

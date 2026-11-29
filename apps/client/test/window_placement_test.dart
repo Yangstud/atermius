@@ -55,6 +55,44 @@ class _Geometry extends WindowGeometry {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('tab drop places a normal window on the display under the pointer', () async {
+    const channel = MethodChannel('test/tab_drop_geometry');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'tabDropPosition':
+          expect(call.arguments, {'x': -210, 'y': 800});
+          return {'x': -100, 'y': 800};
+        case 'getMonitors':
+          return [
+            {
+              'bounds': {'x': 0, 'y': 0, 'width': 1920, 'height': 1080},
+              'work': {'x': 0, 'y': 0, 'width': 1920, 'height': 1040},
+              'primary': true,
+            },
+            {
+              'bounds': {'x': -1200, 'y': 0, 'width': 1200, 'height': 900},
+              'work': {'x': -1200, 'y': 0, 'width': 1200, 'height': 850},
+            },
+          ];
+        case 'getBounds':
+          return {
+            'bounds': {'x': 0, 'y': 0, 'width': 1920, 'height': 1040},
+            'normal': {'x': 110, 'y': 20, 'width': 1000, 'height': 600},
+            'maximized': true,
+          };
+        default:
+          throw MissingPluginException();
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final drop = await WindowGeometry(
+      channel: channel,
+    ).placementForTabDrop(const Offset(-210, 800));
+    expect(drop?.toJson(), placement(x: -1000, y: 250).toJson());
+  });
+
   test('v1 unchanged and strict v2 geometry associations roundtrip without runtime IDs', () {
     final old = recipe();
     expect(old.toJson()['version'], 1);

@@ -19,7 +19,7 @@
 
 ## Terminal scrollback / 终端回滚缓冲
 
-A terminal keeps up to **100,000 lines** of earlier output by default. Settings → Theme → **Scrollback** (both the account workspace and the local profile) offers 10,000, 50,000, 100,000, 500,000, 1,000,000 and 5,000,000 lines. The choice is stored on this device only and applies to terminals opened afterwards; open terminals, detached terminal windows included, keep the limit they were created with.
+A terminal keeps up to **100,000 lines** of earlier output by default. Settings → Terminal → **Scrollback** (both the account workspace and the local profile) offers 10,000, 50,000, 100,000, 500,000, 1,000,000 and 5,000,000 lines. The choice is stored on this device only and applies to terminals opened afterwards; open terminals, detached terminal windows included, keep the limit they were created with.
 
 The history is held in three tiers so that a long scrollback does not cost the memory of that many screen lines:
 
@@ -36,7 +36,7 @@ Two things to know:
 - **Resizing.** Only the recent lines are wrapped again when the window width changes. Older lines keep the wrapping they had: in a wider window they stay as narrow as they were, and in a narrower window the part beyond the right edge is hidden (also from copy and search) until the window is widened again.
 - **Search** still covers the most recent 10,000 rows, as before, and says so when results are limited.
 
-终端默认最多保留 **100,000 行**历史输出。在 设置 → 主题 → **回滚缓冲区**（账户工作区与本地资料两种模式都有）可选 10,000、50,000、100,000、500,000、1,000,000、5,000,000 行。该选项只保存在本设备，对之后打开的终端生效；已打开的终端（包括分离出去的终端窗口）沿用创建时的上限。
+终端默认最多保留 **100,000 行**历史输出。在 设置 → 终端 → **回滚缓冲区**（账户工作区与本地资料两种模式都有）可选 10,000、50,000、100,000、500,000、1,000,000、5,000,000 行。该选项只保存在本设备，对之后打开的终端生效；已打开的终端（包括分离出去的终端窗口）沿用创建时的上限。
 
 为了让很长的历史不占用同样多屏幕行的内存，历史分三层保存：
 
@@ -67,7 +67,7 @@ Terminals (SSH, Telnet, local shell, serial Console, separate terminal windows a
 
 Matching ignores case and respects word boundaries (`terror` and `book` do not match `error` and `ok`); phrases are supported. Colors are the terminal palette's own ANSI colors, so they follow the palette you chose. It is display only: copied text, search, session logs and what MCP `terminal_read` returns are unchanged, and nothing is sent to the remote. Text a program already colored keeps its colors, and full-screen programs (vim, htop, less, tmux …) are never recolored.
 
-Settings → Theme → **Keyword highlighting** (in both the account and the local-profile UI) has the master switch, a switch and a color per group, the editable word list of each group, custom groups and **Restore defaults**. Changes apply to open terminals at once. The setting is stored on this device only and is never synced; a separate terminal window that is already open picks it up the next time it is opened.
+Settings → Terminal → **Keyword highlighting** (in both the account and the local-profile UI) has the master switch, a switch and a color per group, the editable word list of each group, custom groups and **Restore defaults**. Changes apply to open terminals at once. The setting is stored on this device only and is never synced; a separate terminal window that is already open picks it up the next time it is opened.
 
 终端（SSH、Telnet、本机 Shell、串口 Console、独立终端窗口以及共享终端视图）会为普通输出中识别到的词语着色，即使远端程序本身不输出颜色，也能在命令输出和日志中一眼看到：
 
@@ -79,7 +79,7 @@ Settings → Theme → **Keyword highlighting** (in both the account and the loc
 
 匹配不区分大小写并遵守单词边界（`terror`、`book` 不会匹配 `error`、`ok`），支持多词短语。颜色取自终端配色自身的 ANSI 颜色，因此会跟随所选配色。该功能只影响显示：复制的文本、搜索、会话日志以及 MCP `terminal_read` 返回的内容都不变，也不会向远端发送任何内容。程序自己着色的文本保持原色，全屏程序（vim、htop、less、tmux 等）不会被着色。
 
-在 设置 → 主题 → **关键词高亮**（账户界面和本地资料界面都有）中可以设置总开关、每个分组的开关和颜色、编辑每个分组的词语列表、添加自定义分组，以及**恢复默认设置**。更改会立即应用到已打开的终端。该设置仅保存在本设备，不会同步；已经打开的独立终端窗口会在下次打开时生效。
+在 设置 → 终端 → **关键词高亮**（账户界面和本地资料界面都有）中可以设置总开关、每个分组的开关和颜色、编辑每个分组的词语列表、添加自定义分组，以及**恢复默认设置**。更改会立即应用到已打开的终端。该设置仅保存在本设备，不会同步；已经打开的独立终端窗口会在下次打开时生效。
 
 Source availability is not a native-device acceptance claim. macOS/iOS runners require their own build/signing/device validation; Android does not bundle the native Windows RDP engine. Physical USB, camera, microphone, smart-card, printer and multiple-monitor workflows need compatible systems/hardware and separate acceptance. Atermius installs no system USB driver; the Android serial Console drives USB-to-serial adapters inside the app through Android's USB host API, and its serial I/O has not yet been accepted with a physical adapter. / 源码存在不等于已完成设备验收；macOS/iOS 需要相应构建、签名与设备验证，Android 不含 Windows 原生 RDP 引擎。USB、摄像头、麦克风、智能卡、打印机及物理多显示器须另行验证。应用不安装系统 USB 驱动；Android 串口 Console 在应用内经 Android USB 主机 API 驱动 USB 转串口适配器，尚未用实体适配器完成收发验收。
 
@@ -87,7 +87,7 @@ Regular browser SSH is an encrypted byte Relay; a desktop/guest gateway can acce
 
 ## Wallpaper sync / 壁纸同步
 
-In the account workspace, Settings → Theme → **Wallpaper** has **Sync across my devices** (on by default). The same account then sees the same wallpaper image, layout, blur and overlay on every device, browser included. Local profiles keep their wallpaper on the device.
+In the account workspace, Settings → Appearance → **Wallpaper** has **Sync across my devices** (on by default). The same account then sees the same wallpaper image, layout, blur and overlay on every device, browser included. Local profiles keep their wallpaper on the device.
 
 How it is stored:
 
@@ -97,7 +97,7 @@ How it is stored:
 - **Conflicts.** The newer change wins: each change carries its time, and a device applies the account value when it is newer than its own and publishes its own when that is newer. Choosing or removing an image, the layout, the blur and the overlay are changes; applying the account value is not. With sync off, the device neither applies nor publishes.
 - **No server changes.** Records, objects, quotas and backups use the existing Vault protocol. It is a record type rather than a preference key because older clients keep unknown record types encrypted and count them as unreadable, while an unknown preference key would block their other synced preferences. Two devices editing the wallpaper offline at the same time end up with an ordinary sync conflict to resolve. If the account enabled administrator-visible credentials, administrators who can open the Vault can also open this image.
 
-在账户工作区的 设置 → 主题 → **壁纸** 里有 **在我的设备间同步**（默认开启）。同一账户在每台设备（包括浏览器）上看到相同的壁纸图片、布局、模糊和遮罩。本地资料的壁纸仍只保存在本设备。
+在账户工作区的 设置 → 外观 → **壁纸** 里有 **在我的设备间同步**（默认开启）。同一账户在每台设备（包括浏览器）上看到相同的壁纸图片、布局、模糊和遮罩。本地资料的壁纸仍只保存在本设备。
 
 存储方式：
 

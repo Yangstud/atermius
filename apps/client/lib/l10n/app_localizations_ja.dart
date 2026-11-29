@@ -6292,7 +6292,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get bindingsSyncAsSemanticActionsMod =>
-      'キー割り当ては意味的な操作として同期されます。「mod」はローカルで Apple プラットフォームでは Command、その他では Control に解決されます。ショートカットはターミナルの入力にフォーカスがある間のみ動作し、検索フィールドでは通常のテキスト入力とキー操作が保たれます。';
+      'ショートカットは保管庫と同期し、ターミナル入力中に有効です。mod は Apple では Command、その他では Control です。';
 
   @override
   String get bothRevisionsStayEncryptedInLocal =>
@@ -13598,7 +13598,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get readOnlyModeCanStillRead =>
-      '読み取り専用モードでも、機密情報を含む可能性のあるターミナル出力やファイルの内容は読み取れます。接続設定は信頼できる AI にのみ渡してください。保存済みのパスワード、秘密鍵、ロック解除キーが MCP のフィールドとして提供されることはありません。';
+      '読み取り専用でも端末の出力やファイルを参照できます。設定にはトークンが含まれます。信頼できる MCP クライアントとのみ共有してください。';
 
   @override
   String get availableTools => '利用可能なツール';
@@ -13646,7 +13646,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get theBrowserAndMobileAppsDont =>
-      'このバージョンの Atermius ではローカルの MCP リスナーを利用できません。Windows、Linux、macOS、Android、iOS のアプリでワークスペースを開いてから有効にしてください。';
+      'この版では MCP 接続を待ち受けできません。デスクトップ版またはモバイル版の Atermius をお使いください。';
 
   @override
   String get portMustBe102465535 => 'ポートの範囲は 1024〜65535 です。';
@@ -14270,8 +14270,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get viaJumpHost => '踏み台ホスト経由';
 
   @override
-  String get theAppOpensInTheCurrent =>
-      '次回起動時は現在のモードで開きます。モードを切り替えると現在の接続は閉じますが、保存済みのデータは保持されます。';
+  String get theAppOpensInTheCurrent => 'モードを切り替えると現在の接続が閉じます。保存済みのデータは保持されます。';
 
   @override
   String get cloudSyncMode => 'クラウド同期モード';
@@ -15930,7 +15929,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get accountSettingsLocalSyncRequiresAccount =>
-      'ローカルプロファイルはこのデバイスにのみ保存され、同期されません。デバイス間でホストを同期するには、Atermius サーバーのアカウントにサインインしてください。';
+      'ローカルプロファイルは同期されません。クラウド同期を使うにはサインインしてください。';
 
   @override
   String get accountSettingsSignIn => 'サインインまたはサーバーに接続';
@@ -15982,7 +15981,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get syncSettingsAutomaticOffDescription =>
-      'このデバイスではオフです。編集は「今すぐ同期」を選ぶか自動同期をオンに戻すまで、暗号化されたままこのデバイスのキューに保持されます。';
+      '手動で同期するか自動同期を再開するまで、変更は暗号化してこのデバイスに保持されます。';
 
   @override
   String get syncSettingsNever => 'なし';
@@ -16052,7 +16051,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsThemeShortcutsDescription => 'ターミナルで使うキーボードショートカットを選択します。';
 
   @override
-  String get settingsThemeTitle => 'テーマ';
+  String get settingsThemeTitle => '外観';
 
   @override
   String settingsThemeOverlayActive(String name) {
@@ -16060,8 +16059,22 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get settingsThemeDescription =>
-      'アプリのライト／ダークモード、ターミナルのフォントサイズと配色を選択します。';
+  String get settingsTerminalDescription =>
+      'ターミナルの文字サイズ、配色、スクロール履歴、キーワードの強調表示を設定します。';
+
+  @override
+  String get settingsConnectionsTitle => '接続';
+
+  @override
+  String get settingsConnectionsDescription =>
+      'セッションの自動再接続と SSH のキープアライブを設定します。';
+
+  @override
+  String get settingsDataMigrationDescription =>
+      '他のアプリからホストを移行したり、暗号化アーカイブをインポート・エクスポートしたりできます。';
+
+  @override
+  String get settingsThemeDescription => 'アプリのテーマ、アクセントカラー、壁紙を設定します。';
 
   @override
   String get wallpaperSettingTitle => '壁紙';
@@ -16338,7 +16351,16 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get homeAddSerialConsoleDetail =>
-      'このコンピューターの COM ポートを 8N1 で開きます。サーバー上では何も実行されません。';
+      'ポートを選択するか名前を入力して、ローカルのシリアルポートを 8N1 で開きます。';
+
+  @override
+  String get serialDetectedPorts => '検出されたポート';
+
+  @override
+  String get serialListFailed => 'シリアルポートを一覧表示できません。下の欄にポート名を入力できます。';
+
+  @override
+  String get serialNoPorts => 'シリアルポートが見つかりません。';
 
   @override
   String get homeSharingThisDevice => 'このデバイスでオンライン';
@@ -17282,16 +17304,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mcpAccessModeReadWrite => '読み書き';
 
   @override
-  String get mcpAccessModeDeniedDescription =>
-      '外部 AI はこのマシンを参照も使用もできません。ホストとセッションの一覧にも表示されません。';
+  String get mcpAccessModeDeniedDescription => 'このマシンとそのセッションを非表示にします。';
 
   @override
-  String get mcpAccessModeReadOnlyDescription =>
-      '外部 AI はマシンを一覧表示し、既に開いているセッションの出力とファイルを読み取れます。接続、入力、コマンド実行、ファイルの変更はできません。';
+  String get mcpAccessModeReadOnlyDescription => '開いている端末の出力とファイルを読み取れます。';
 
   @override
   String get mcpAccessModeReadWriteDescription =>
-      '外部 AI はさらに、セッションの接続・切り替え・切断、ターミナル入力、コマンド実行、ファイルの書き込みを行えます。ホストキーとサインインの確認は引き続き表示されます。';
+      '接続、入力、コマンド実行、ファイルへの書き込みができます。';
 
   @override
   String get mcpMachineAccessTitle => 'マシンへのアクセス';
@@ -17304,8 +17324,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mcpDefaultAccessTitle => 'すべてのマシンの既定';
 
   @override
-  String get mcpDefaultAccessDescription =>
-      '個別に設定していないすべてのマシンに適用されます。後から追加したマシンも含みます。';
+  String get mcpDefaultAccessDescription => '個別設定のないマシンに適用されます。新規マシンも含みます。';
 
   @override
   String get mcpPerMachineTitle => 'マシンごとの設定';
@@ -17377,11 +17396,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get mcpAndroidForwardingHint =>
-      'MCP はこのデバイスのループバックアドレスでのみ待ち受けます。USB デバッグで接続したコンピューター上の AI から使用するには、コンピューターで次のコマンドを実行し、コピーした設定をそこで使用してください:';
+      'USB デバッグで接続したパソコンでこのコマンドを実行し、そのパソコンで接続設定を使ってください。';
 
   @override
-  String get mcpAndroidBackgroundHint =>
-      'MCP の実行中は通知が表示され、他のアプリに切り替えた後も外部 AI が引き続き使用できます。通知から停止する、ロックする、またはサインアウトするとトークンは取り消されます。通知を表示できない場合、アプリを離れると MCP は停止します。';
+  String get mcpAndroidBackgroundHint => '通知を許可すると、バックグラウンドでも MCP を実行できます。';
 
   @override
   String get mcpForegroundNotificationTitle => '外部 AI 連携がオンです';
@@ -18134,8 +18152,20 @@ class AppLocalizationsJa extends AppLocalizations {
   String get wallpaperOverlayAuto => '自動';
 
   @override
-  String get wallpaperOverlayHint =>
-      '自動では、この画像の上でも文字が読みやすい濃さになります。値を下げると壁紙がよく見えますが（ターミナルでも同様）、文字が読みにくくなることがあります。';
+  String get wallpaperOverlayHint => '自動で文字のコントラストを調整します。値を下げると壁紙がよく見えます。';
+
+  @override
+  String get mcpCopyExplanation => 'MCP の説明をコピー';
+
+  @override
+  String get mcpExplanationCopied => 'コピーしました。AI チャットに貼り付けて、MCP の説明を聞けます。';
+
+  @override
+  String get mcpExplanationCopyFailed => 'MCP の説明をコピーできませんでした。もう一度お試しください。';
+
+  @override
+  String get mcpExplanationPrompt =>
+      'Atermius の MCP（Model Context Protocol）連携を、分かりやすい日本語で説明してください。MCP 対応の AI は、ユーザーが許可した範囲で Atermius のターミナルセッションやファイルにアクセスできます。拒否、読み取り専用、読み書きの違い、読み取り専用の利用例を一つ、接続トークンを秘密にする理由を簡潔に説明してください。説明だけを行い、接続や操作は試みないでください。';
 
   @override
   String get mcpListenScope => '待ち受け範囲';
@@ -18158,7 +18188,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get mcpListenExposedWarning =>
-      'ネットワーク上の他の端末からこのポートに接続できます。トークンを持つ人は、下のマシン権限の範囲であなたのホストを操作できます。接続は平文のHTTPのため、同じネットワーク上の端末にトークンや通信内容を読まれる可能性があります。信頼できるネットワークでのみ使用してください。パブリックアドレスからの接続は拒否されます。';
+      '他のデバイスからこのポートにアクセスできます。暗号化されない HTTP ではトークンやデータが漏れるおそれがあります。信頼できるネットワークで使用してください。';
 
   @override
   String get mcpListenTokenNote =>
@@ -18383,11 +18413,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get terminalScrollbackDescription =>
-      '各ターミナルが保持する過去の出力の最大行数です。古い行はメモリ内で圧縮して保持されます。メモリに収まらない、さらに古い履歴は、このデバイス上の一時ファイルに暗号化して保存され、タブを閉じると削除されます。同期は一切行われません。';
+      '履歴はメモリ内で圧縮されます。収まらない分は暗号化した一時ファイルに保存し、タブを閉じると削除します。履歴は同期されません。';
 
   @override
   String get terminalScrollbackDescriptionMemoryOnly =>
-      '各ターミナルが保持する過去の出力の最大行数です。古い行はメモリ内で圧縮して保持されます。同期は一切行われません。';
+      '履歴はメモリ内で圧縮されます。履歴は同期されません。';
 
   @override
   String get terminalScrollbackFieldLabel => 'ターミナルごとの保持行数';
@@ -18403,8 +18433,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get terminalScrollbackAppliesToNew =>
-      '以降に開くターミナルに適用されます。すでに開いているターミナルは現在の行数のままです。';
+  String get terminalScrollbackAppliesToNew => '新しく開くターミナルにのみ適用されます。';
 
   @override
   String get connecting => '接続中';
@@ -18430,7 +18459,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sessionReconnectDescription =>
-      '接続済みの SSH または Telnet セッションが切断されると、自動的に再接続します。制限時間に達するまで、再試行間隔ごとに 1 回試行します。入力した内容が再送信されることはありません。';
+      '切断された SSH/Telnet セッションを再試行します。入力は再送されません。';
 
   @override
   String get sessionReconnectSwitch => '切断されたセッションを自動的に再接続する';
@@ -18460,8 +18489,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get sessionReconnectNote =>
-      'このデバイスにのみ保存されます。制限時間に達すると自動再接続を中止しますが、「再接続」から手動で接続できます。変更は再接続中のセッションにも適用されます。';
+  String get sessionReconnectNote => '制限時間後も手動で再接続できます。変更は再試行中の接続にも適用されます。';
 
   @override
   String get keybarResetTextSize => '文字サイズを戻す';
@@ -19037,11 +19065,27 @@ class AppLocalizationsJa extends AppLocalizations {
       '新しい Web バージョンをバックグラウンドでダウンロードしています。そのまま作業を続けられます。ダウンロードが完了して再読み込みするまで、このページは現在のバージョンのままです。';
 
   @override
-  String get syncUpToDate => '最新の状態';
+  String get syncIncrementalComplete => '差分同期が完了しました';
 
   @override
-  String get syncHealthAllSynced =>
-      'このデバイスでの変更はすべてサーバーに届き、ほかのデバイスの最新の変更もここに同期されています。';
+  String get syncHealthChangesApplied =>
+      'サーバーが返した変更をこの端末に反映しました。アップロード待ちの変更はありません。';
+
+  @override
+  String get syncHealthNotVerified => '同期未確認';
+
+  @override
+  String get syncHealthNotVerifiedHint => '「今すぐ同期」でこの Vault の変更を確認します。';
+
+  @override
+  String get syncHealthRecordsUnavailable => '一部のレコードを表示できません';
+
+  @override
+  String get syncRebuildLocalCache => 'ローカルキャッシュを再構築';
+
+  @override
+  String get syncRebuildLocalCacheHint =>
+      '現在の Vault をサーバーから取得して検証します。アップロード待ちのローカル変更は保持されます。';
 
   @override
   String get syncHealthSyncingNow => 'サーバーと暗号化された変更をやり取りしています…';
@@ -19627,6 +19671,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get usbSerialDetached => 'USB シリアルアダプターが取り外されました。';
+
+  @override
+  String sshLegacyAlgorithmsNegotiated(String algorithms) {
+    return 'この接続では、安全性の低い旧式の SSH アルゴリズムを使用しています：$algorithms。';
+  }
 
   @override
   String get legacySshCompatibility => '旧バージョンの SSH 互換性';

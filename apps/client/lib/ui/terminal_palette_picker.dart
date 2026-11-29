@@ -324,8 +324,7 @@ class TerminalPaletteTile extends StatelessWidget {
   }
 }
 
-/// Settings category holding the UI theme mode, terminal font size, synced
-/// terminal theme and device palette gallery (account and local settings).
+/// Settings category for the app theme, accent color and wallpaper.
 const settingsThemeSectionId = 'appearance';
 
 /// Settings category holding only the terminal keyboard shortcuts.
@@ -500,11 +499,6 @@ class _TerminalPaletteGalleryState extends State<TerminalPaletteGallery> {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            l10n.r7UiPaletteGalleryDescription,
-            style: IosType.footnote.copyWith(color: colors.secondaryLabel),
           ),
           const SizedBox(height: 12),
           ClipRSuperellipse(
@@ -682,15 +676,6 @@ class _TerminalPaletteGalleryState extends State<TerminalPaletteGallery> {
           Text(
             l10n.r7UiPaletteGalleryTitle,
             style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            l10n.r7UiPaletteGalleryDescription,
-            style: TextStyle(
-              color: context.palette.muted,
-              fontSize: 12,
-              height: 1.35,
-            ),
           ),
           const SizedBox(height: 10),
           // Large live preview of what terminals on this device use now.

@@ -44,6 +44,52 @@ void main() {
   });
 
   test(
+    'a current cursor can still need a verified rebuild to restore a host',
+    () async {
+      final h = _Harness(sodium);
+      addTearDown(h.dispose);
+      Future<SyncCheckpoint?> checkpoint() => h.database.checkpoint(
+        _vaultId,
+        instanceId: h.repository.instanceId,
+        serverSpaceId: h.repository.serverSpaceId,
+      );
+      await h.database.saveCheckpoint(
+        vaultId: _vaultId,
+        instanceId: h.repository.instanceId,
+        serverSpaceId: h.repository.serverSpaceId,
+        cursor: 'ordinary-cursor',
+        serverGeneration: h.repository.serverGeneration,
+      );
+      h.api.snapshotManifest = [
+        h.head(await h.recordEnvelope(name: 'Previously missing host')),
+      ];
+      expect((await h.repository.synchronize()).status, 'idle');
+      expect(await h.repository.loadRecords(), isEmpty);
+      final lastSuccess = (await checkpoint())?.lastSuccessAt;
+
+      h.api.snapshotItemCount = 100001;
+      await expectLater(
+        h.repository.recoverFromSnapshot(requiredForSync: false),
+        throwsA(isA<SnapshotBootstrapLimitException>()),
+      );
+      final unchanged = await checkpoint();
+      expect(unchanged?.cursor, 'ordinary-cursor');
+      expect(unchanged?.lastSuccessAt, lastSuccess);
+      expect(unchanged?.syncStatus, 'retry_wait');
+      expect((await h.repository.synchronize()).status, 'idle');
+
+      h.api.snapshotItemCount = 1;
+      final result = await h.repository.recoverFromSnapshot(requiredForSync: false);
+      expect(result.status, 'idle');
+      expect(result.receivedCount, 1);
+      expect(
+        (await h.repository.loadRecords()).single['name'],
+        'Previously missing host',
+      );
+    },
+  );
+
+  test(
     'snapshot recovery atomically installs empty snapshot cursor and keeps offline create',
     () async {
       final h = _Harness(sodium);

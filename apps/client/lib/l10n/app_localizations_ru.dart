@@ -6785,7 +6785,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bindingsSyncAsSemanticActionsMod =>
-      'Привязки синхронизируются как смысловые действия. «mod» локально означает Command на платформах Apple и Control на остальных. Сочетание срабатывает только при фокусе на вводе терминала; поле поиска сохраняет обычное поведение текста и клавиатуры.';
+      'Сочетания синхронизируются с хранилищем и действуют при фокусе на вводе терминала. mod означает Command на Apple и Control на других платформах.';
 
   @override
   String get bothRevisionsStayEncryptedInLocal =>
@@ -14501,7 +14501,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get readOnlyModeCanStillRead =>
-      'Даже в режиме только чтения доступны вывод терминала и содержимое файлов, которые могут содержать конфиденциальные данные. Передавайте конфигурацию подключения только доверенному ИИ. Сохранённые пароли, закрытые ключи и ключи разблокировки никогда не передаются в полях MCP.';
+      'Режим чтения даёт доступ к выводу терминала и файлам. Конфигурация содержит токен. Передавайте её только доверенным MCP-клиентам.';
 
   @override
   String get availableTools => 'Доступные инструменты';
@@ -14550,7 +14550,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get theBrowserAndMobileAppsDont =>
-      'В этой версии Atermius локальный MCP-слушатель недоступен. Включите его, открыв рабочее пространство в приложении для Windows, Linux, macOS, Android или iOS.';
+      'Эта версия не принимает подключения MCP. Используйте настольное или мобильное приложение Atermius.';
 
   @override
   String get portMustBe102465535 => 'Порт должен быть в диапазоне 1024–65535.';
@@ -15218,7 +15218,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get theAppOpensInTheCurrent =>
-      'При следующем запуске откроется текущий режим. Переключение режима закрывает текущие подключения; сохранённые данные остаются.';
+      'Смена режима закрывает текущие подключения. Сохранённые данные остаются.';
 
   @override
   String get cloudSyncMode => 'Режим облачной синхронизации';
@@ -16984,7 +16984,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get accountSettingsLocalSyncRequiresAccount =>
-      'Локальные профили хранятся только на этом устройстве и не синхронизируются. Чтобы синхронизировать хосты между устройствами, войдите в аккаунт на своём сервере Atermius.';
+      'Локальные профили не синхронизируются. Войдите, чтобы использовать облачную синхронизацию.';
 
   @override
   String get accountSettingsSignIn => 'Войти или подключиться к серверу';
@@ -17037,7 +17037,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get syncSettingsAutomaticOffDescription =>
-      'Выключено на этом устройстве. Изменения хранятся в зашифрованной очереди устройства, пока вы не нажмёте «Синхронизировать сейчас» или снова не включите автоматическую синхронизацию.';
+      'Изменения хранятся на устройстве в зашифрованном виде до ручной или автоматической синхронизации.';
 
   @override
   String get syncSettingsNever => 'Никогда';
@@ -17109,7 +17109,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Выберите сочетания клавиш для работы в терминалах.';
 
   @override
-  String get settingsThemeTitle => 'Тема';
+  String get settingsThemeTitle => 'Внешний вид';
 
   @override
   String settingsThemeOverlayActive(String name) {
@@ -17117,8 +17117,23 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String get settingsTerminalDescription =>
+      'Настройте размер шрифта, цвета, историю вывода и подсветку слов в терминале.';
+
+  @override
+  String get settingsConnectionsTitle => 'Подключения';
+
+  @override
+  String get settingsConnectionsDescription =>
+      'Настройте автоматическое переподключение сеансов и проверку доступности SSH-соединений.';
+
+  @override
+  String get settingsDataMigrationDescription =>
+      'Переносите хосты из других приложений, импортируйте и экспортируйте зашифрованные архивы.';
+
+  @override
   String get settingsThemeDescription =>
-      'Выберите светлый или тёмный режим приложения, размер шрифта и цвета терминала.';
+      'Выберите тему приложения, акцентный цвет и обои.';
 
   @override
   String get wallpaperSettingTitle => 'Обои';
@@ -17417,7 +17432,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get homeAddSerialConsoleDetail =>
-      'Открывает COM-порт этого компьютера в режиме 8N1. На сервере ничего не запускается.';
+      'Выберите порт или введите его имя, чтобы открыть локальное последовательное соединение в режиме 8N1.';
+
+  @override
+  String get serialDetectedPorts => 'Обнаруженные порты';
+
+  @override
+  String get serialListFailed =>
+      'Не удалось получить список портов. Имя порта можно ввести ниже.';
+
+  @override
+  String get serialNoPorts => 'Последовательные порты не обнаружены.';
 
   @override
   String get homeSharingThisDevice => 'В сети на этом устройстве';
@@ -18409,16 +18434,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mcpAccessModeReadWrite => 'Чтение и запись';
 
   @override
-  String get mcpAccessModeDeniedDescription =>
-      'Внешний ИИ не видит и не может использовать машину. Она не попадает в списки хостов и сеансов.';
+  String get mcpAccessModeDeniedDescription => 'Скрывает машину и её сеансы.';
 
   @override
   String get mcpAccessModeReadOnlyDescription =>
-      'Внешний ИИ видит машину и может читать вывод и файлы уже открытых сеансов. Подключаться, вводить текст, выполнять команды и изменять файлы он не может.';
+      'Чтение вывода открытых терминалов и файлов.';
 
   @override
   String get mcpAccessModeReadWriteDescription =>
-      'Внешний ИИ также может подключать, переключать и закрывать сеансы, вводить текст в терминал, выполнять команды и записывать файлы. Запросы ключа хоста и входа по-прежнему появляются.';
+      'Можно подключаться, отправлять ввод, выполнять команды и записывать файлы.';
 
   @override
   String get mcpMachineAccessTitle => 'Доступ к машинам';
@@ -18432,7 +18456,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mcpDefaultAccessDescription =>
-      'Применяется ко всем машинам без собственной настройки, включая добавленные позже.';
+      'Для машин без отдельных настроек, в том числе новых.';
 
   @override
   String get mcpPerMachineTitle => 'Настройки для отдельных машин';
@@ -18508,11 +18532,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mcpAndroidForwardingHint =>
-      'MCP прослушивает только адрес обратной петли этого устройства. Чтобы использовать его из ИИ на компьютере, подключённом по отладке USB, выполните на компьютере эту команду, а затем используйте там скопированную конфигурацию:';
+      'На компьютере, подключённом для отладки по USB, выполните команду и используйте на нём конфигурацию подключения.';
 
   @override
   String get mcpAndroidBackgroundHint =>
-      'Пока MCP работает, Atermius показывает уведомление, чтобы внешний ИИ мог продолжать работу после перехода в другое приложение. Остановка из уведомления, блокировка или выход отзывают токен. Если уведомление показать нельзя, MCP останавливается при выходе из приложения.';
+      'Разрешите уведомления, чтобы MCP продолжал работать в фоне.';
 
   @override
   String get mcpForegroundNotificationTitle => 'Доступ внешнего ИИ включён';
@@ -19296,7 +19320,22 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get wallpaperOverlayHint =>
-      'В автоматическом режиме текст остаётся читаемым поверх изображения. Чем меньше значение, тем лучше видны обои (в том числе в терминале), но текст может стать трудночитаемым.';
+      'Автоматически подбирает контраст текста. Чем ниже значение, тем лучше видны обои.';
+
+  @override
+  String get mcpCopyExplanation => 'Скопировать вопрос о MCP';
+
+  @override
+  String get mcpExplanationCopied =>
+      'Скопировано. Вставьте в любой ИИ-чат, чтобы узнать о MCP.';
+
+  @override
+  String get mcpExplanationCopyFailed =>
+      'Не удалось скопировать вопрос о MCP. Попробуйте ещё раз.';
+
+  @override
+  String get mcpExplanationPrompt =>
+      'Простыми словами объясните по-русски, как в Atermius работает MCP (Model Context Protocol). Совместимый с MCP ИИ может обращаться к терминальным сеансам и файлам Atermius в пределах прав, выданных пользователем. Кратко сравните запрет доступа, режим чтения и режим чтения и записи, приведите один пример работы в режиме чтения и объясните, почему токен подключения нужно хранить в секрете. Только объясните, не подключайтесь и не выполняйте действий.';
 
   @override
   String get mcpListenScope => 'Где принимать подключения';
@@ -19319,7 +19358,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mcpListenExposedWarning =>
-      'Другие устройства в сети могут подключаться к этому порту. Тот, у кого есть токен, может работать с вашими хостами в пределах разрешений ниже. Соединение — обычный HTTP, поэтому устройства в той же сети могут перехватить токен и всё передаваемое. Используйте только в доверенных сетях. Подключения с публичных адресов отклоняются.';
+      'Порт доступен другим устройствам. Незашифрованный HTTP может раскрыть токен и данные. Используйте доверенную сеть.';
 
   @override
   String get mcpListenTokenNote =>
@@ -19558,11 +19597,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get terminalScrollbackDescription =>
-      'Наибольшее число строк предыдущего вывода, которое хранит каждый терминал. Старые строки хранятся в памяти в сжатом виде. Более старая история, не помещающаяся в памяти, хранится в зашифрованном виде во временном файле на этом устройстве и удаляется при закрытии вкладки. Ничего не синхронизируется.';
+      'История сжимается в памяти. Излишек хранится в зашифрованном временном файле и удаляется при закрытии вкладки. История не синхронизируется.';
 
   @override
   String get terminalScrollbackDescriptionMemoryOnly =>
-      'Наибольшее число строк предыдущего вывода, которое хранит каждый терминал. Старые строки хранятся в памяти в сжатом виде. Ничего не синхронизируется.';
+      'История сжимается в памяти. История не синхронизируется.';
 
   @override
   String get terminalScrollbackFieldLabel => 'Строк на терминал';
@@ -19579,7 +19618,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get terminalScrollbackAppliesToNew =>
-      'Применяется к терминалам, открытым после изменения. Уже открытые терминалы сохраняют текущий размер истории.';
+      'Применяется только к новым терминалам.';
 
   @override
   String get connecting => 'Подключение';
@@ -19606,7 +19645,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sessionReconnectDescription =>
-      'Если подключённый сеанс SSH или Telnet обрывается, он подключается снова автоматически: по одной попытке за интервал, пока не истечёт лимит времени. Введённый вами текст повторно не отправляется.';
+      'Повторяет подключение к прерванным сеансам SSH и Telnet без повторной отправки ввода.';
 
   @override
   String get sessionReconnectSwitch =>
@@ -19654,7 +19693,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sessionReconnectNote =>
-      'Хранится только на этом устройстве. По истечении лимита автоматические попытки прекращаются, а кнопка «Восстановить соединение» остаётся доступной. Изменения применяются и к сеансам, которые переподключаются сейчас.';
+      'После истечения лимита можно подключиться вручную. Изменения действуют и на текущие попытки.';
 
   @override
   String get keybarResetTextSize => 'Сбросить размер';
@@ -20254,11 +20293,28 @@ class AppLocalizationsRu extends AppLocalizations {
       'Новая веб-версия загружается в фоне. Можно продолжать работу: страница остаётся на текущей версии, пока загрузка не завершится и вы не перезагрузите её.';
 
   @override
-  String get syncUpToDate => 'Всё синхронизировано';
+  String get syncIncrementalComplete => 'Синхронизация изменений завершена';
 
   @override
-  String get syncHealthAllSynced =>
-      'Все изменения с этого устройства уже на сервере, а последние изменения с других устройств получены.';
+  String get syncHealthChangesApplied =>
+      'Устройство применило изменения, полученные от сервера. Изменений, ожидающих отправки, нет.';
+
+  @override
+  String get syncHealthNotVerified => 'Синхронизация не проверена';
+
+  @override
+  String get syncHealthNotVerifiedHint =>
+      'Запустите синхронизацию, чтобы проверить изменения в этом хранилище.';
+
+  @override
+  String get syncHealthRecordsUnavailable => 'Некоторые записи недоступны';
+
+  @override
+  String get syncRebuildLocalCache => 'Пересоздать локальный кэш';
+
+  @override
+  String get syncRebuildLocalCacheHint =>
+      'Загружает и проверяет текущее состояние хранилища с сервера. Локальные изменения, ожидающие отправки, сохраняются.';
 
   @override
   String get syncHealthSyncingNow =>
@@ -20920,6 +20976,11 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get usbSerialDetached =>
       'USB-адаптер последовательного порта отключён.';
+
+  @override
+  String sshLegacyAlgorithmsNegotiated(String algorithms) {
+    return 'Это соединение использует устаревшие, менее защищённые алгоритмы SSH: $algorithms.';
+  }
 
   @override
   String get legacySshCompatibility => 'Совместимость со старым SSH';

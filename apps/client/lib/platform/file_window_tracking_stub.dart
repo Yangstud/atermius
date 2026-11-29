@@ -20,6 +20,8 @@ class TrackedFilesWindows extends ChangeNotifier {
   Future<void> releaseOwner(Object owner) async {}
 }
 
+void confirmTrackedFileTabReady() {}
+
 VoidCallback registerTrackedFileProvider(
   FilesWindowLaunch? Function() provider, {
   Object? Function()? scopeEpoch,

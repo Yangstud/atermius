@@ -33,7 +33,6 @@ class HomeAddSharingRow extends StatelessWidget {
     required this.onLaunchShell,
     required this.onSerialConsole,
     required this.sharing,
-    this.onQuickImportTermius,
     this.canAddHosts = true,
     this.enabled = true,
     this.shellSupportedOverride,
@@ -50,7 +49,6 @@ class HomeAddSharingRow extends StatelessWidget {
   /// Receives a validated serial request; callers pass it to their existing
   /// quick-connect route (`console COMn -b baud`, `console usb:… -b baud`).
   final FutureOr<void> Function(QuickConnectRequest request) onSerialConsole;
-  final FutureOr<void> Function()? onQuickImportTermius;
   final Widget sharing;
 
   /// False for read-only Vaults: Host entries stay visible but disabled.
@@ -75,28 +73,9 @@ class HomeAddSharingRow extends StatelessWidget {
           ? UsbSerialBridge.instance
           : null);
 
-  static String _quickImportLabel(BuildContext context) {
-    final lang = Localizations.localeOf(context).languageCode;
-    return switch (lang) {
-      'zh' => '一键导入 Termius',
-      'ja' => 'Termius 一括取込',
-      'ru' => 'Импорт Termius в 1 клик',
-      _ => 'One-click Termius Import',
-    };
-  }
-
   List<WorkspaceAction> _actions(BuildContext context) {
     final l10n = context.l10n;
-    final quickTermius = onQuickImportTermius;
     return [
-      if (quickTermius != null)
-        WorkspaceAction(
-          '${idPrefix}_home_add_termius_one_click',
-          _quickImportLabel(context),
-          Icons.bolt_rounded,
-          quickTermius,
-          enabled: enabled && canAddHosts,
-        ),
       for (final protocol in const [
         HostProtocol.ssh,
         HostProtocol.telnet,
@@ -219,69 +198,6 @@ class HomeAddSharingRow extends StatelessWidget {
         ),
       ),
     );
-    final quickTermius = onQuickImportTermius;
-    final quickEnabled = enabled && canAddHosts;
-    final quickShape = appleSquircleBorder(
-      buttonRadius,
-      platform: platform,
-      side: apple
-          ? BorderSide(
-              color: palette.line.withValues(
-                alpha: quickEnabled
-                    ? (palette.isDark ? 0.80 : 0.88)
-                    : (palette.isDark ? 0.40 : 0.48),
-              ),
-              width: hairline,
-            )
-          : BorderSide.none,
-    );
-    final quickButton = quickTermius == null
-        ? null
-        : SizedBox(
-            height: 40,
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: apple
-                    ? palette.surfaceRaised.withValues(
-                        alpha: quickEnabled
-                            ? (palette.isDark ? 0.72 : 0.90)
-                            : 0.40,
-                      )
-                    : Colors.transparent,
-                shape: quickShape,
-              ),
-              child: OutlinedButton.icon(
-                key: ValueKey('${idPrefix}_home_one_click_termius'),
-                onPressed: quickEnabled
-                    ? () {
-                        AppleHaptics.light(context);
-                        quickTermius();
-                      }
-                    : null,
-                icon: const Icon(Icons.bolt_rounded, size: 18),
-                label: Text(
-                  _quickImportLabel(context),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  side: apple ? BorderSide.none : null,
-                  shape: appleSquircleBorder(
-                    buttonRadius,
-                    platform: platform,
-                  ),
-                ),
-              ),
-            ),
-          );
-    final leftCluster = quickButton == null
-        ? add
-        : Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [add, quickButton],
-          );
     // spaceBetween keeps Add on the left and sharing on the right while both
     // fit; on narrow screens the sharing cluster wraps to its own line.
     return SizedBox(
@@ -292,7 +208,7 @@ class HomeAddSharingRow extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
         runSpacing: 8,
-        children: [leftCluster, sharing],
+        children: [add, sharing],
       ),
     );
   }
@@ -322,15 +238,18 @@ Future<void> showHomeSerialConsoleUnavailable(BuildContext context) =>
 Future<QuickConnectRequest?> showHomeSerialConsoleDialog(
   BuildContext context, {
   UsbSerialAccess? usb,
+  Future<List<String>> Function() listPorts = availableDesktopSerialPorts,
 }) => usb != null
     ? showUsbSerialConsoleDialog(context, access: usb)
     : showDialog<QuickConnectRequest>(
         context: context,
-        builder: (_) => const _HomeSerialConsoleDialog(),
+        builder: (_) => _HomeSerialConsoleDialog(listPorts: listPorts),
       );
 
 class _HomeSerialConsoleDialog extends StatefulWidget {
-  const _HomeSerialConsoleDialog();
+  const _HomeSerialConsoleDialog({required this.listPorts});
+
+  final Future<List<String>> Function() listPorts;
 
   @override
   State<_HomeSerialConsoleDialog> createState() =>
@@ -340,7 +259,35 @@ class _HomeSerialConsoleDialog extends StatefulWidget {
 class _HomeSerialConsoleDialogState extends State<_HomeSerialConsoleDialog> {
   final _port = TextEditingController();
   final _baud = TextEditingController(text: '115200');
+  List<String> _ports = const [];
+  bool _loading = false, _listFailed = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshPorts());
+  }
+
+  Future<void> _refreshPorts() async {
+    setState(() => _loading = true);
+    try {
+      final ports = await widget.listPorts();
+      if (!mounted) return;
+      setState(() {
+        _ports = ports;
+        _listFailed = false;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _ports = const [];
+        _listFailed = true;
+        _loading = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -373,11 +320,62 @@ class _HomeSerialConsoleDialogState extends State<_HomeSerialConsoleDialog> {
     }
   }
 
+  Widget _portSuggestions() {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(l10n.serialDetectedPorts)),
+            if (_loading)
+              const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            IconButton(
+              tooltip: l10n.refresh,
+              onPressed: _loading ? null : _refreshPorts,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        if (!_loading && _ports.isEmpty)
+          Text(_listFailed ? l10n.serialListFailed : l10n.serialNoPorts)
+        else if (!_loading)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 132),
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  for (final port in _ports)
+                    ActionChip(
+                      label: Text(port),
+                      onPressed: () => setState(() {
+                        _port.value = TextEditingValue(
+                          text: port,
+                          selection: TextSelection.collapsed(
+                            offset: port.length,
+                          ),
+                        );
+                        _error = null;
+                      }),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AlertDialog(
       key: const ValueKey('home_serial_console_dialog'),
+      scrollable: true,
       title: Text(l10n.homeAddSerialConsoleTitle),
       content: SizedBox(
         width: 380,
@@ -390,6 +388,8 @@ class _HomeSerialConsoleDialogState extends State<_HomeSerialConsoleDialog> {
               style: TextStyle(color: context.palette.muted, height: 1.4),
             ),
             const SizedBox(height: 12),
+            _portSuggestions(),
+            const SizedBox(height: 8),
             TextField(
               key: const ValueKey('home_serial_console_port'),
               controller: _port,
