@@ -75,9 +75,10 @@ around SSH or an OS `telnet` binary. No external program is launched.
 - Quick connect: `telnet host`, `telnet host:2323`, `telnet -p 2323 host`,
   `telnet --port=2323 host`, `telnet [2001:db8::1]:23`, `telnet 2001:db8::1`.
   `user@host` and `-l` are rejected (login is interactive).
-- Tabs: independent duplicate, split (cloud peer selection includes live
-  Telnet), saved window-set restore (`kind: telnet`), saved-workspace panes
-  (reuse of a live Telnet pane, Vault-bound restore).
+- Tabs: independent duplicate (added in the background; Settings › Workspace ›
+  Tabs › Switch to a duplicated tab selects it), split (cloud peer selection
+  includes live Telnet), saved window-set restore (`kind: telnet`),
+  saved-workspace panes (reuse of a live Telnet pane, Vault-bound restore).
 - MCP: sessions report `kind: "telnet"`, `terminal_read`/`terminal_write`
   work, `ssh_exec_available` and `sftp_available` are false.
 

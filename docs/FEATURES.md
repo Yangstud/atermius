@@ -23,6 +23,12 @@ Dialogs, side sheets (the Host editor, Host properties), confirmations and promp
 
 弹窗、侧边面板（主机编辑、主机属性）、确认框和提示都只盖住所属的窗格，不再覆盖整个窗口。分屏时，某个窗格的主机编辑器只占这个窗格，顶部标签栏和其他窗格照常可用；在 Home 上，弹窗只盖住标签栏下方的 Home 区域。属于某个标签的弹窗跟着这个标签：切到别的标签时它连同已输入的内容一起隐藏，切回来时还在；关闭标签则取消这个弹窗。从标签栏或 ☰ 菜单打开的弹窗出现在当前选中的窗格（或 Home）。Android 返回键先关闭屏幕上的弹窗。iPhone 上的表单和提示仍是系统的全屏样式。
 
+## Duplicate tab / 复制标签
+
+Duplicate tab (in a tab's right-click or long-press menu, a pane's menu or duplicate button, and the compact tab switcher on narrow screens) only adds the copy to the tab bar: the tab or page you are on, Home included, stays in front. This applies to SSH, Telnet, RDP/VNC, Console (local shell and serial) and SFTP/SCP file tabs, in the account workspace and the local profile. Right-clicking a tab selects it before its menu opens, so duplicating a background tab from its own menu brings that tab to the front, not the copy. Turn on Settings → Workspace → Tabs → **Switch to a duplicated tab** (off by default) to select the copy instead. The choice is stored on this device only; it is not synced or exported.
+
+复制标签（标签的右键或长按菜单、窗格菜单或复制按钮、窄屏上的紧凑标签切换器）只把副本加到标签栏，当前所在的标签或页面（包括 Home）保持在前。SSH、Telnet、RDP/VNC、Console（本机 Shell 和串口）以及 SFTP/SCP 文件标签都是如此，账户工作区和本地资料相同。右键标签会先选中它再打开菜单，因此从后台标签自己的菜单复制时，切到前面的是原标签，不是副本。打开 设置 → 工作区 → 标签页 →「**复制标签后切换到副本**」（默认关闭）则改为切换到副本。该选项只保存在本设备，不同步，也不导出。
+
 ## Terminal scrollback / 终端回滚缓冲
 
 A terminal keeps up to **100,000 lines** of earlier output by default. Settings → Theme → **Scrollback** (both the account workspace and the local profile) offers 10,000, 50,000, 100,000, 500,000, 1,000,000 and 5,000,000 lines. The choice is stored on this device only and applies to terminals opened afterwards; open terminals, detached terminal windows included, keep the limit they were created with.
