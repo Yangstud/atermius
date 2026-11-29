@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
 import '../domain/vault_preference.dart';
@@ -8,8 +8,11 @@ import '../storage/terminal_palette_store.dart';
 import 'terminal_color_theme.dart';
 import 'terminal_palette_presets.dart';
 import 'terminal_palette_spec.dart';
+import 'wallpaper.dart';
 
 export 'terminal_palette_spec.dart' show TerminalPaletteSpec;
+
+final _wallpaperThemes = Expando<TerminalTheme>();
 
 /// All device-local preset palettes, keyed by stable id.
 final Map<String, TerminalPaletteSpec> terminalPalettePresets = {
@@ -167,14 +170,44 @@ class TerminalPaletteScope extends InheritedNotifier<TerminalPaletteController> 
 /// overlay when one is selected, otherwise the synced [synced] choice.
 TerminalTheme terminalColorThemeOf(
   BuildContext context,
-  VaultTerminalThemeChoice synced,
-) {
+  VaultTerminalThemeChoice synced, {
+  bool usesWallpaper = false,
+}) {
   final controller =
       context
           .dependOnInheritedWidgetOfExactType<TerminalPaletteScope>()
           ?.notifier ??
       TerminalPaletteController.instance;
-  return controller.resolve(synced);
+  final theme = controller.resolve(synced);
+  if (!usesWallpaper ||
+      !wallpaperTerminalActive(context) ||
+      ThemeData.estimateBrightnessForColor(theme.background) == Brightness.dark) {
+    return theme;
+  }
+  return _wallpaperThemes[theme] ??= _withDarkWallpaperColors(theme);
+}
+
+TerminalTheme _withDarkWallpaperColors(TerminalTheme theme) {
+  final background = buildTerminalColorTheme(
+    VaultTerminalThemeChoice.atermDark,
+  ).background;
+  final brightestSurface = Color.alphaBlend(
+    background.withValues(alpha: wallpaperTerminalOpacity),
+    Colors.white,
+  );
+  final surfaceLuminance = brightestSurface.computeLuminance();
+  Color legible(Color color) =>
+      (color.computeLuminance() + .05) / (surfaceLuminance + .05) >=
+          wallpaperChromeMinContrast
+      ? color
+      : const Color(0xFFE4EAF3);
+  // Keep the selected palette's ANSI and search colors. Only the base fill,
+  // default ink and cursor need to work against the dark wallpaper scrim.
+  return theme.withBaseColors(
+    background: background,
+    foreground: legible(theme.foreground),
+    cursor: legible(theme.cursor),
+  );
 }
 
 /// Like [terminalColorThemeOf] without registering a rebuild dependency; for

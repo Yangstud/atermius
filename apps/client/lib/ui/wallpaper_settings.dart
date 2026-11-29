@@ -346,7 +346,7 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
         // The automatic value depends on the theme, the image and the layout.
         final overlayPercent =
             (wallpaperOverlayAlpha(
-                      palette,
+                      wallpaperDarkPaletteOf(context),
                       wallpapers.luminance,
                       pane: wallpapers.mode == WallpaperLayoutMode.panes,
                       overlay: wallpapers.overlay,
@@ -669,7 +669,10 @@ class _Preview extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final content = label == null
-        ? WallpaperImageLayer(controller: controller, scrim: true)
+        ? WallpaperImageLayer.terminal(
+            controller: controller,
+            pane: controller.mode == WallpaperLayoutMode.panes,
+          )
         : Center(
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -710,7 +713,6 @@ class _Preview extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: palette.surfaceSoft,
-            border: Border.all(color: palette.line),
             borderRadius: BorderRadius.circular(radius),
           ),
           child: ClipRRect(
@@ -755,7 +757,9 @@ class _ModeOption extends StatelessWidget {
         key: ValueKey('wallpaper_mode_${mode.code}'),
         dense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
+        ),
         selected: selected,
         selectedColor: palette.accentText,
         selectedTileColor: palette.accent.withValues(alpha: 0.12),

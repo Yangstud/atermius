@@ -12,7 +12,9 @@ import '../l10n/l10n.dart';
 import '../platform/window_keyboard_insets.dart';
 import '../storage/terminal_keybar_store.dart';
 import 'terminal_font_zoom.dart';
+import 'app_density.dart';
 import 'apple_hig.dart';
+import 'surfaces.dart';
 import 'ios_native/ios_native.dart';
 import 'paste_safety_dialog.dart';
 import 'clipboard_paste.dart';
@@ -554,7 +556,6 @@ class _TerminalKeybarState extends State<TerminalKeybar>
       final bottomSafePad = _iosBottomSafePad(context);
       return IosGlassBar(
         sigma: 20,
-        topSeparator: true,
         fill: c.isDark ? const Color(0xB31C1C1E) : const Color(0xCCD1D3D9),
         child: ExcludeFocus(
           // Pointer/semantics activation must not take focus from the IME.
@@ -569,18 +570,9 @@ class _TerminalKeybarState extends State<TerminalKeybar>
         ),
       );
     }
-    final apple = isAppleContext(context);
-    return AppleGlassBar(
-      fallbackColor: Theme.of(context).colorScheme.surfaceContainerLow,
+    return GlassSurface(
+      tint: Theme.of(context).colorScheme.surfaceContainerLow,
       sigma: 22,
-      border: apple
-          ? Border(
-              top: BorderSide(
-                color: appleGlassRimColor(context),
-                width: appleHairlineWidth(context),
-              ),
-            )
-          : null,
       child: ExcludeFocus(
         // Pointer/semantics activation must not take focus from the IME.
         child: TerminalFontZoom.enabled
@@ -676,7 +668,9 @@ class _TerminalKeybarState extends State<TerminalKeybar>
         decoration: ShapeDecoration(
           color: bg,
           shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(
+              AppDensity.of(context).radiusSm,
+            ),
           ),
           shadows: enabled
               ? [

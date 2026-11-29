@@ -23,6 +23,7 @@ class QuickController extends AppController {
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
+    bool activate = true,
   }) async {
     connected = host;
   }

@@ -5,17 +5,21 @@ import 'app_menu.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import 'app_density.dart';
 import 'app_motion.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'session_workspace.dart';
+import 'surfaces.dart';
 import 'remote_file_workspace.dart' show FileTabDropTarget;
 import '../ssh/file_workspace_controller.dart' show FileWorkspaceController;
 import 'window_caption.dart';
 import 'workspace_controls.dart';
+import 'workspace_menu.dart';
 import 'fullscreen_menu.dart';
 import 'fullscreen_tabs_peek.dart';
 import 'host_system_icon.dart';
+import 'mcp_activity_panel.dart';
 import '../domain/models.dart' show HostRecord;
 import '../l10n/l10n.dart';
 import '../platform/fullscreen.dart';
@@ -28,6 +32,7 @@ class WorkspaceTab {
     required this.title,
     this.isHome = false,
     this.isConnected = false,
+    this.needsAttention = false,
     this.status,
     this.isFile = false,
     this.fileController,
@@ -40,6 +45,11 @@ class WorkspaceTab {
   });
   final String id, title;
   final bool isHome, isConnected;
+
+  /// The tab's connection waits on the user (an SSH host key review shown in
+  /// its own pane). The tab is not selected for it; the dot where a connected
+  /// tab shows green turns yellow instead.
+  final bool needsAttention;
   final String? status;
   final bool isFile, canDetach, canOpenFiles;
   final FileWorkspaceController? fileController;
@@ -52,6 +62,12 @@ class WorkspaceTab {
   final HostRecord? host;
   final List<WorkspaceTab> members;
 }
+
+/// The dot of a connected tab.
+const workspaceTabConnectedColor = Color(0xFF34C759);
+
+/// The same dot while the tab's connection waits on the user.
+const workspaceTabAttentionColor = Color(0xFFFFCC00);
 
 /// The icon in front of a tab's title. A session of a Host shows the Host's
 /// home page icon: the operating system mark keeps its own colours and is
@@ -134,6 +150,7 @@ class WorkspaceTabBar extends StatelessWidget {
     this.groupSelections = const {},
     this.onUnsplit,
     this.onDisconnect,
+    this.onOpenMcpSettings,
   });
   final List<WorkspaceTab> tabs;
   final List<List<String>> groups;
@@ -164,6 +181,9 @@ class WorkspaceTabBar extends StatelessWidget {
   final VoidCallback? onSearch, onToggleTools;
   final ValueChanged<String>? onSftp, onScp, onScpUpload, onScpDownload;
 
+  /// Opens Settings › AI / MCP (from the AI activity panel).
+  final VoidCallback? onOpenMcpSettings;
+
   List<WorkspaceTab> get _displayTabs {
     final byId = {for (final tab in tabs) tab.id: tab};
     final membership = <String, List<WorkspaceTab>>{};
@@ -188,6 +208,7 @@ class WorkspaceTabBar extends StatelessWidget {
               title: '${members.first.title} +${members.length - 1}',
               icon: Icons.space_dashboard_outlined,
               isConnected: members.every((member) => member.isConnected),
+              needsAttention: members.any((member) => member.needsAttention),
               status: currentL10n.countCount2Connected(
                 members.where((member) => member.isConnected).length,
                 members.length,
@@ -229,7 +250,7 @@ class WorkspaceTabBar extends StatelessWidget {
     final action = await showMenu<String>(
       popUpAnimationStyle: AppMotion.menuStyle(context),
       context: context,
-      shape: Theme.of(context).popupMenuTheme.shape ?? workspaceMenuShape,
+      shape: workspaceMenuBorder(context),
       clipBehavior: Clip.antiAlias,
       position: RelativeRect.fromRect(
         Rect.fromPoints(point, point),
@@ -299,7 +320,7 @@ class WorkspaceTabBar extends StatelessWidget {
     final selected = await showMenu<_TabCommand>(
       popUpAnimationStyle: AppMotion.menuStyle(context),
       context: context,
-      shape: Theme.of(context).popupMenuTheme.shape ?? workspaceMenuShape,
+      shape: workspaceMenuBorder(context),
       clipBehavior: Clip.antiAlias,
       position: RelativeRect.fromRect(
         Rect.fromPoints(localPosition, localPosition),
@@ -630,8 +651,7 @@ class WorkspaceTabBar extends StatelessWidget {
       elevation: 10,
       color: palette.isDark ? palette.surfaceSoft : palette.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: colors.primary.withValues(alpha: .6)),
+        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
       ),
       child: SizedBox(
         width: sessionWidth,
@@ -743,7 +763,13 @@ class WorkspaceTabBar extends StatelessWidget {
           return FullscreenTabsOverlay(
             hover: hover,
             builder: (overlayContext) =>
-                _bar(overlayContext, chrome, colors, visibleTabs),
+                _bar(
+                  overlayContext,
+                  chrome,
+                  colors,
+                  visibleTabs,
+                  overPane: true,
+                ),
           );
         }
         return _bar(context, chrome, colors, visibleTabs);
@@ -755,8 +781,9 @@ class WorkspaceTabBar extends StatelessWidget {
     BuildContext context,
     WindowChromeController chrome,
     ColorScheme colors,
-    List<WorkspaceTab> visibleTabs,
-  ) {
+    List<WorkspaceTab> visibleTabs, {
+    bool overPane = false,
+  }) {
     final palette = context.palette;
     final customCaption = chrome.supported && chrome.state.customFrame;
     final mergedTitlebar =
@@ -790,24 +817,28 @@ class WorkspaceTabBar extends StatelessWidget {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(7),
+                        borderRadius: BorderRadius.circular(
+                          AppDensity.of(context).radiusMd,
+                        ),
                       ),
                     ),
             ),
             child: row,
           );
-    return AppleGlassBar(
-      fallbackColor: palette.rail,
-      sigma: 24,
-      border: Border(
-        bottom: BorderSide(
-          color: isAppleContext(context)
-              ? appleGlassRimColor(context)
-              : palette.line.withValues(alpha: .72),
-          width: isAppleContext(context) ? appleHairlineWidth(context) : 1.0,
-        ),
-      ),
-      child: SizedBox(
+    // The bar is glass in the canvas color: it reads as part of the window
+    // (a unified title bar), with the tabs as blocks on it. No bottom rule.
+    // Dropped down over a fullscreen pane it is opaque instead: nothing
+    // blurs live terminal or desktop content.
+    Widget surface(Widget child) => overPane
+        ? Material(color: palette.background, child: child)
+        : GlassSurface(
+            tint: palette.background,
+            opacity: .82,
+            sigma: 24,
+            child: child,
+          );
+    return surface(
+      SizedBox(
         key: const ValueKey('workspace_navigation_bar'),
         height: bar.height,
         child: LayoutBuilder(
@@ -841,7 +872,8 @@ class WorkspaceTabBar extends StatelessWidget {
                             ? 110.0
                             : 128.0;
                         final platform = Theme.of(context).platform;
-                        final compact = tabConstraints.maxWidth + menuWidth <
+                        final compact =
+                            tabConstraints.maxWidth + menuWidth <
                             homeSlot + 3 * 152;
                         if (platform == TargetPlatform.android && compact) {
                           return _CompactWorkspaceTabs(bar: this, metrics: bar);
@@ -975,6 +1007,17 @@ class WorkspaceTabBar extends StatelessWidget {
                       icon: const Icon(Icons.add_to_queue_outlined),
                     ),
                   ...actions,
+                  // What AI clients do through MCP, while MCP is in use.
+                  McpActivityButton(
+                    metrics: bar,
+                    showLabel: barConstraints.maxWidth >= 960,
+                    liveSessionIds: {
+                      for (final tab in tabs)
+                        if (!tab.isHome && !tab.isFile) tab.id,
+                    },
+                    onFocusSession: onSelect,
+                    onOpenSettings: onOpenMcpSettings,
+                  ),
                   const FullscreenToolsMenu(),
                   if (onSearch != null)
                     IconButton(
@@ -1214,7 +1257,10 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                       Icons.home_outlined,
                       size: widget.metrics.iconSize,
                     ),
-                    selectedIcon: Icon(Icons.home, size: widget.metrics.iconSize),
+                    selectedIcon: Icon(
+                      Icons.home,
+                      size: widget.metrics.iconSize,
+                    ),
                     onPressed: () {
                       if (_open) _hide();
                       bar.onSelect(home.id);
@@ -1231,13 +1277,14 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                 child: Material(
                   color: palette.isDark ? palette.surfaceSoft : palette.surface,
                   shape: appleSquircleBorder(
-                    BorderRadius.circular(8),
+                    BorderRadius.circular(AppDensity.of(context).radiusMd),
                     platform: Theme.of(context).platform,
-                    side: BorderSide(color: palette.line),
                   ),
                   child: InkWell(
                     key: const ValueKey('workspace-tab-list-button'),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(
+                      AppDensity.of(context).radiusMd,
+                    ),
                     onTap: _toggle,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
@@ -1400,19 +1447,12 @@ class _TabSurfaceChipState extends State<_TabSurfaceChip> {
     final palette = widget.palette;
     final colors = widget.colors;
     final selected = widget.selected;
+    // Selected tab: a solid block on the glass bar. Others: a faint fill that
+    // firms up under the pointer. No outlines.
     final targetFill = selected
         ? (palette.isDark ? palette.surfaceSoft : palette.surface)
-        : Color.alphaBlend(
-            colors.onSurface.withValues(alpha: _hovered ? .09 : .02),
-            palette.rail,
-          );
-    final borderColor = selected
-        ? (palette.isDark
-              ? colors.primary.withValues(alpha: .55)
-              : palette.line)
-        : (_hovered
-              ? colors.onSurface.withValues(alpha: .12)
-              : Colors.transparent);
+        : (_hovered ? palette.fillHover : palette.fill.withValues(alpha: .02));
+    final radius = BorderRadius.circular(AppDensity.of(context).radiusMd);
     final showCloseStrong = widget.mobile || selected || _hovered;
     final closeIconColor = colors.onSurfaceVariant.withValues(
       alpha: showCloseStrong ? .9 : .40,
@@ -1429,14 +1469,11 @@ class _TabSurfaceChipState extends State<_TabSurfaceChip> {
           key: ValueKey('workspace-tab-surface-${tab.id}'),
           color: color,
           animationDuration: AppMotion.duration(context, MotionDurations.quick),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(color: borderColor),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: radius),
           child: child,
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: radius,
           onTap: widget.onTap,
           child: SizedBox(
             key: ValueKey('workspace-tab-${tab.id}'),
@@ -1452,13 +1489,20 @@ class _TabSurfaceChipState extends State<_TabSurfaceChip> {
                       ? palette.accentText
                       : (selected ? palette.text : palette.muted),
                 ),
-                if (!tab.isHome && tab.isConnected) ...[
+                if (!tab.isHome && (tab.isConnected || tab.needsAttention)) ...[
                   const SizedBox(width: 4),
                   Container(
+                    key: ValueKey(
+                      tab.needsAttention
+                          ? 'workspace-tab-attention-${tab.id}'
+                          : 'workspace-tab-connected-${tab.id}',
+                    ),
                     width: 6,
                     height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF34C759),
+                    decoration: BoxDecoration(
+                      color: tab.needsAttention
+                          ? workspaceTabAttentionColor
+                          : workspaceTabConnectedColor,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -1508,9 +1552,9 @@ class _TabSurfaceChipState extends State<_TabSurfaceChip> {
 }
 
 /// The workspace menu: an icon-only button of its own at the start of the
-/// bar, in front of the Home tab. It only opens the menu; selecting Home is
-/// the Home tab's job.
-class _WorkspaceMenuButton extends StatefulWidget {
+/// bar, in front of the Home tab. It only opens the menu ([WorkspaceMenu],
+/// sections and submenus); selecting Home is the Home tab's job.
+class _WorkspaceMenuButton extends StatelessWidget {
   const _WorkspaceMenuButton({required this.actions, required this.metrics});
   final List<WorkspaceAction> actions;
   final WindowBarMetrics metrics;
@@ -1522,44 +1566,38 @@ class _WorkspaceMenuButton extends StatefulWidget {
   static double slotWidth(WindowBarMetrics metrics) => _width(metrics) + 10;
 
   @override
-  State<_WorkspaceMenuButton> createState() => _WorkspaceMenuButtonState();
-}
-
-class _WorkspaceMenuButtonState extends State<_WorkspaceMenuButton> {
-  bool _hovered = false;
-  @override
   Widget build(BuildContext context) {
-    final metrics = widget.metrics;
     final palette = context.palette;
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(8);
+    final radius = BorderRadius.circular(AppDensity.of(context).radiusMd);
     return Padding(
       padding: EdgeInsets.fromLTRB(8, metrics.tabInset, 2, metrics.tabInset),
-      // The bar is not a Material; the menu's ink needs one of its own.
+      // The bar is not a Material; the trigger's ink needs one of its own.
       child: Material(
         type: MaterialType.transparency,
-        child: WorkspaceOverflowMenu(
-          key: const ValueKey('workspace_host_menu'),
+        child: WorkspaceMenu(
+          triggerKey: const ValueKey('workspace_host_menu'),
           tooltip: context.l10n.hostMenuClickToOpen,
-          actions: widget.actions,
+          actions: actions,
           borderRadius: radius,
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: AnimatedContainer(
-              duration: AppMotion.duration(context, MotionDurations.quick),
-              curve: MotionCurves.move,
-              width: _WorkspaceMenuButton._width(metrics),
-              height: metrics.tabHeight,
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                color: colors.onSurface.withValues(alpha: _hovered ? .12 : .05),
-              ),
-              child: Icon(
-                Icons.menu_rounded,
-                size: metrics.iconSize,
-                color: _hovered ? palette.text : palette.muted,
-              ),
+          builder: (context, open, hovered) => AnimatedContainer(
+            duration: AppMotion.duration(context, MotionDurations.quick),
+            curve: MotionCurves.move,
+            width: _width(metrics),
+            height: metrics.tabHeight,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              color: open
+                  ? palette.accent.withValues(alpha: palette.isDark ? .24 : .16)
+                  : (hovered ? palette.fillHover : palette.fill),
+            ),
+            child: Icon(
+              open ? Icons.menu_open_rounded : Icons.menu_rounded,
+              size: metrics.iconSize,
+              color: open
+                  ? palette.accentText
+                  : hovered
+                  ? palette.text
+                  : palette.muted,
             ),
           ),
         ),

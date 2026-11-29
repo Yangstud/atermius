@@ -33,7 +33,7 @@ The client is one Flutter app:
 - RDP and VNC through direct engines where the platform build has them, or through the server's gateway.
 - Local encrypted profiles or a self-hosted synchronized Vault.
 - Organizations, member sharing and temporary links when enabled by the server.
-- Optional MCP access for external AI tools on desktop, Android and iOS. The iOS listener runs in the foreground.
+- Optional MCP access for external AI tools on desktop, Android and iOS: hosts, sessions, terminals (run commands visibly, incremental reads, search, wait, keys), SFTP and read-only diagnostics, with built-in documentation as MCP resources and prompts. Every AI action is shown in the terminal it touches and in a top-bar activity panel. The iOS listener runs in the foreground.
 - Chinese, Japanese, English and Russian UI; application accents and terminal palettes are separate settings.
 - Terminal keyword highlighting: errors, warnings, successes, IP/MAC addresses and links stand out in plain output; groups, colors and word lists are editable per device.
 
@@ -108,7 +108,7 @@ Daily builds are published as pre-releases on the [Releases](https://github.com/
 
 ## Support boundaries
 
-Native Windows RDP requires the bundled `atermius_rdp.dll` engine; other platforms use their own engine builds or the server gateway (see [remote desktop](docs/REMOTE-DESKTOP.md)). Browser SSH requires an enabled, restricted Relay. Temporary browser SSH/RDP is a separate trusted-gateway flow that can decrypt login capsules and observe sessions. The API image and browser image are separate. Cloud collaboration requires SQLite; PostgreSQL cloud routes remain closed. VNC through the gateway is explicit opt-in and has no live acceptance claim.
+Native Windows RDP requires the bundled `atermius_rdp.dll` engine; other platforms use their own engine builds or the server gateway (see [remote desktop](docs/REMOTE-DESKTOP.md)). Browser SSH requires the server Relay to be enabled. Temporary browser SSH/RDP is a separate trusted-gateway flow that can decrypt login capsules and observe sessions. The API image and browser image are separate. Cloud collaboration requires SQLite; PostgreSQL cloud routes remain closed. VNC through the gateway is explicit opt-in and has no live acceptance claim.
 
 Native platform build/device acceptance is separate from the Linux Dart/widget checks in CI. The full Flutter suite has disclosed historical failures. CI runs its documented focused checks; review the workflow and [validation documentation](docs/README.md) for their scope. Keep server state, account credentials and signing material outside Git.
 

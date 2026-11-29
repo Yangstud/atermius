@@ -473,13 +473,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountRecoveryIsBusy => 'Account recovery is busy.';
 
   @override
-  String get accountRelayPolicyResetToInherit =>
-      'Account relay policy reset to inherit.';
-
-  @override
-  String get accountRelayPolicySaved => 'Account relay policy saved.';
-
-  @override
   String accountStatusUpdatedToStatusRevokedsessions(
     String status,
     int revokedSessions,
@@ -566,21 +559,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enterTheAccountName => 'Enter the account name.';
 
   @override
-  String get groupRelayPolicyResetToInherit =>
-      'Group Relay policy reset to inherit.';
-
-  @override
-  String get groupRelayPolicySaved => 'Group Relay policy saved.';
-
-  @override
   String get groupDefault => 'Group default';
 
   @override
   String get groupDefaultIsUnavailableChooseA =>
       'Group default is unavailable. Choose a Host override or repair the Group default.';
-
-  @override
-  String get groupMembershipSaved => 'Group membership saved.';
 
   @override
   String get hostChangedRepeatedlyWhileSavingReopen =>
@@ -699,18 +682,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get loadAConsistentAccountAndInstance =>
-      'Load a consistent account and instance policy before resetting.';
-
-  @override
-  String get loadAConsistentAccountAndInstance2 =>
-      'Load a consistent account and instance policy before saving.';
-
-  @override
-  String get loadTheLatestSshRelayPolicy =>
-      'Load the latest SSH relay policy before saving.';
-
-  @override
   String get theMfaSignInResponseDoesnt =>
       'The MFA sign-in response doesn\'t match the current account or device.';
 
@@ -803,26 +774,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Referenced Credential changed after preview. Review the command and try again.';
 
   @override
-  String get reloadTheLatestAccountAndInstance =>
-      'Reload the latest account and instance policies before resetting.';
-
-  @override
-  String get reloadTheLatestAccountAndInstance2 =>
-      'Reload the latest account and instance policies before saving.';
-
-  @override
-  String get reloadTheLatestGroupAndInstance =>
-      'Reload the latest group and instance policies before resetting.';
-
-  @override
-  String get reloadTheLatestGroupAndInstance2 =>
-      'Reload the latest group and instance policies before saving.';
-
-  @override
-  String get reloadTheLatestPolicyAfterThe =>
-      'Reload the latest policy after the revision conflict before retrying.';
-
-  @override
   String get restoreIsEncryptedAndQueuedOn =>
       'Restore is encrypted and queued on this device; sync status will retry.';
 
@@ -884,9 +835,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String sshHostKeyVerificationEvidenceIs(String hostName) {
     return 'SSH host-key verification evidence is missing for $hostName. Reconnect before running a batch.';
   }
-
-  @override
-  String get sshRelayPolicySaved => 'SSH relay policy saved.';
 
   @override
   String get sshHostKeyTrustWasConfirmed =>
@@ -957,10 +905,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get selectAVaultBeforeResolvingThis2 =>
       'Select a Vault before resolving this Host.';
-
-  @override
-  String get selectAnActiveMemberOfThis =>
-      'Select an active member of this server-managed group.';
 
   @override
   String get selectedSessionRevoked => 'Selected session revoked.';
@@ -1041,10 +985,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The SSH exec request failed after dispatch.';
 
   @override
-  String get theAccountNowInheritsTheInstance =>
-      'The account now inherits the instance relay policy.';
-
-  @override
   String get theEffectiveSshCredentialIsUnavailable =>
       'The effective SSH credential is unavailable. Choose a valid Host override or repair the Group default.';
 
@@ -1059,30 +999,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get theExistingRecoveryDescriptorDoesNot =>
       'The existing Recovery descriptor does not match its wrapped identity.';
-
-  @override
-  String get theGroupNowInheritsTheInstance =>
-      'The group now inherits the instance Relay policy.';
-
-  @override
-  String get theInstanceRelayPolicyChangedWhile =>
-      'The instance Relay policy changed while this group was loading. Reload to get a consistent snapshot.';
-
-  @override
-  String get theInstanceRelayPolicyChangedReload =>
-      'The instance Relay policy changed. Reload this group before reviewing effective access.';
-
-  @override
-  String get theInstancePolicyChangedWhileResetting =>
-      'The instance policy changed while resetting. Reload the latest policies; your draft is preserved.';
-
-  @override
-  String get theInstancePolicyChangedWhileSaving =>
-      'The instance policy changed while saving. Reload the latest policies; your draft is preserved.';
-
-  @override
-  String get theInstanceRelayPolicyChangedWhile2 =>
-      'The instance relay policy changed while this account policy was loading. Reload to get a consistent snapshot.';
 
   @override
   String get theMergedHostRecordIsInvalid =>
@@ -1113,10 +1029,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The recovery response did not match this account.';
 
   @override
-  String get theRelayPolicyChangedElsewhereReload =>
-      'The relay policy changed elsewhere. Reload the latest settings before retrying.';
-
-  @override
   String theReviewedSshSessionForHostname(String hostName) {
     return 'The reviewed SSH session for $hostName changed before dispatch.';
   }
@@ -1124,10 +1036,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get theServerCouldNotVerifyAccess =>
       'The server could not verify access to the configured S3 backup bucket.';
-
-  @override
-  String get theServerDeploymentDoesNotCurrently =>
-      'The server deployment does not currently allow this relay setting. Your edits are still here; review the deployment limits and retry.';
 
   @override
   String get theServerOrAuthenticationStateChanged =>
@@ -1160,14 +1068,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tooManySshHostKeyChecks =>
       'Too many SSH host-key checks were requested for this route.';
-
-  @override
-  String get unableToLoadTheSshRelay =>
-      'Unable to load the SSH relay policy. Check your connection and retry.';
-
-  @override
-  String get unableToSaveTheSshRelay =>
-      'Unable to save the SSH relay policy. Check your connection and retry.';
 
   @override
   String get vaultChangedWhileSshHostKey =>
@@ -1990,10 +1890,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The record retained by an existing repair tombstone is inconsistent and needs a manual check.';
 
   @override
-  String get aServerAccessGroupWithThe =>
-      'A server access group with the same name already exists (ignoring case and Unicode compatibility characters).';
-
-  @override
   String get thePreviouslySubmittedMasterPasswordChange =>
       'The previously submitted master password change was confirmed; other sign-in sessions were revoked.';
 
@@ -2293,10 +2189,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The selected archive source is invalid. Refresh the source list and try again.';
 
   @override
-  String get theSelectedServerAccessGroupNo =>
-      'The selected server access group no longer exists. Refresh the list.';
-
-  @override
   String get theApprovalFileDoesntMatchThe =>
       'The approval file doesn\'t match the device request generated by this browser.';
 
@@ -2497,10 +2389,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get theServerHasntConfiguredIsolatedRestore =>
       'The server hasn\'t configured isolated restore storage. Contact the instance operator.';
-
-  @override
-  String get theServerAccessGroupWasUpdated =>
-      'The server access group was updated by another administrator. Reload the latest data; your current draft is kept.';
 
   @override
   String get theServersInitialVaultMembershipRecord =>
@@ -4991,7 +4879,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unableToConnectCheckTheDesktop =>
-      'Unable to connect. Check the desktop gateway, Relay policy, credentials and certificate trust.';
+      'Unable to connect. Check the desktop gateway, credentials and certificate trust.';
 
   @override
   String get theHostSettingsChangedReconnect =>
@@ -6052,12 +5940,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t establish the SSH relay WebSocket. Check the instance HTTPS/WSS address, relay origin settings and network, then try again.';
 
   @override
-  String get theServerRelayPolicyRejectedThis =>
-      'The server relay policy rejected this target address or port. Ask an administrator to check the SSH target allowlist.';
+  String get theServerRefusesToConnectToThis =>
+      'The server refuses to connect to this address. Loopback, link-local and cloud metadata addresses can\'t be reached through the server.';
 
   @override
   String get theServerHasntEnabledTheSsh =>
-      'The server hasn\'t enabled the SSH relay. Ask an administrator to configure the relay and target networks.';
+      'The server hasn\'t enabled the SSH relay. Ask an administrator to enable it.';
 
   @override
   String get localStorageNeedsRecoveryReadingEditing2 =>
@@ -6380,17 +6268,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get n0Auto => '0 = auto';
 
   @override
-  String get n180UnicodeCharactersUniqueWithout =>
-      '1–80 Unicode characters; unique without regard to case.';
-
-  @override
   String aHostCanHaveAtMost(int maxHostPortForwardProfiles) {
     return 'A Host can have at most $maxHostPortForwardProfiles port forward profiles.';
   }
-
-  @override
-  String get aConcurrentChangeWasDetectedYour =>
-      'A concurrent change was detected. Your name, membership and policy drafts are preserved.';
 
   @override
   String get aNewEncryptedRevisionWillBe =>
@@ -6432,10 +6312,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'A split Workspace needs at least two panes';
 
   @override
-  String get aUsersEffectiveRelayAccessAlso =>
-      'A user’s effective Relay access also intersects their account policy, every other server group, and the deployment limits.';
-
-  @override
   String get active => 'ACTIVE';
 
   @override
@@ -6464,12 +6340,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountId => 'Account ID';
-
-  @override
-  String get accountRelayPolicy => 'Account Relay policy';
-
-  @override
-  String get accountRelayPolicySaveFailed => 'Account Relay policy save failed';
 
   @override
   String get accountDeletion => 'Account deletion';
@@ -6540,14 +6410,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountRecoveryWasDisabled => 'Account recovery was disabled.';
 
   @override
-  String accountRevisionRevisionUpdatedFormattime(
-    int revision,
-    String formatTime,
-  ) {
-    return 'Account revision $revision · updated $formatTime';
-  }
-
-  @override
   String get accountSessions => 'Account sessions';
 
   @override
@@ -6565,9 +6427,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String activePaneValuevalue(int valueValue) {
     return 'Active Pane $valueValue';
   }
-
-  @override
-  String get activeAccountOnCurrentPage => 'Active account on current page';
 
   @override
   String get activeDevices => 'Active devices';
@@ -6618,10 +6477,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Adjust the search or group filter to see more hosts.';
 
   @override
-  String get advanceOnlyAfterEachPageIs =>
-      'Advance only after each page is persisted';
-
-  @override
   String get afterConfirmationThisFingerprintIsSaved =>
       'After confirmation, this fingerprint is saved as an encrypted record in the current Vault and syncs to its devices. The client rejects later connections when the key changes.';
 
@@ -6641,15 +6496,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get allowFuturePurge => 'Allow future purge';
 
   @override
-  String get allowedCidrNetworks => 'Allowed CIDR networks';
-
-  @override
-  String get allowedCidrsOnePerLine => 'Allowed CIDRs (one per line)';
-
-  @override
-  String get allowedPorts => 'Allowed ports';
-
-  @override
   String anEncryptedVaultArchiveCoveringPendingcount(int pendingCount) {
     String _temp0 = intl.Intl.pluralLogic(
       pendingCount,
@@ -6659,13 +6505,6 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return 'An encrypted Vault archive covering $_temp0 was exported recently. The outbox remains stored locally and will sync after reload.';
   }
-
-  @override
-  String get anonymousDiagnostics => 'Anonymous diagnostics';
-
-  @override
-  String get anonymousSyncDiagnosticsExported =>
-      'Anonymous sync diagnostics exported.';
 
   @override
   String appliedAppliedInventoryChangeSHost(int applied) {
@@ -6977,14 +6816,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get color2 => 'Color';
 
   @override
-  String get commaOrLineSeparatedPortNumbers =>
-      'Comma or line separated port numbers.';
-
-  @override
-  String get commaOrNewlineSeparatedForExample =>
-      'Comma or newline separated, for example 22, 2222';
-
-  @override
   String get commandHistory => 'Command history';
 
   @override
@@ -7008,10 +6839,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compareThisPublicFingerprintWithAnother =>
       'Compare this public fingerprint with another device or a trusted administrator over a separate channel to confirm the instance identity.';
-
-  @override
-  String get comparedWithTheLastVerifiedServer =>
-      'Compared with the last verified server metadata; this value may be stale while offline.';
 
   @override
   String get compatibilityReportNotReported =>
@@ -7060,19 +6887,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get conflictBranches => 'Conflict branches';
-
-  @override
   String get conflictResolutionSynced => 'Conflict resolution synced.';
 
   @override
   String conflictingSshKeysAreSavedFor(String join) {
     return 'Conflicting SSH keys are saved for $join. Connections are blocked. Revoke every key you do not intend to trust; if neither fingerprint is verified, revoke both, then approve a key only after checking it out of band.';
   }
-
-  @override
-  String get conflictingBranchesArePreservedUntilYou =>
-      'Conflicting branches are preserved until you choose the version to keep.';
 
   @override
   String get connect => 'Connect';
@@ -7166,10 +6986,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get couldNotEnableVaultHistorySync =>
       'Could not enable Vault history sync. Check that the active Vault is writable and try again.';
-
-  @override
-  String get couldNotExportAnonymousSyncDiagnostics =>
-      'Could not export anonymous sync diagnostics.';
 
   @override
   String get couldNotGrantInputControlCheck =>
@@ -7288,14 +7104,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get createdAt => 'Created at';
 
   @override
-  String createdFormattimeUpdatedFormattime2(
-    String formatTime,
-    String formatTime2,
-  ) {
-    return 'Created $formatTime · updated $formatTime2';
-  }
-
-  @override
   String createdFormat(String format) {
     return 'Created · $format';
   }
@@ -7376,9 +7184,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Current signed-in account · administrative actions hidden';
 
   @override
-  String get cursorPolicy => 'Cursor policy';
-
-  @override
   String get deletionScheduled => 'DELETION SCHEDULED';
 
   @override
@@ -7420,12 +7225,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteGroup4 => 'Delete group?';
 
   @override
-  String get deleteServerManagedGroup => 'Delete server-managed group';
-
-  @override
-  String get deleteServerManagedGroup2 => 'Delete server-managed group?';
-
-  @override
   String get deleteThisItem => 'Delete this item?';
 
   @override
@@ -7460,15 +7259,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deliveryWindowUtc => 'Delivery window (UTC)';
-
-  @override
-  String get deploymentCidrLimits => 'Deployment CIDR limits';
-
-  @override
-  String get deploymentPortLimits => 'Deployment port limits';
-
-  @override
-  String get deploymentRelayAvailability => 'Deployment relay availability';
 
   @override
   String get destinationOnSshTarget => 'Destination on SSH target';
@@ -7511,9 +7301,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get devicesActive => 'Devices active';
 
   @override
-  String get diagnosticsExportCancelled => 'Diagnostics export cancelled.';
-
-  @override
   String get direction => 'Direction';
 
   @override
@@ -7545,9 +7332,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String disableUsernameServerSessionsWillBe(String username) {
     return 'Disable $username? Server sessions will be revoked and they will not be able to sign in again. Cached device data will not be erased, and existing direct SSH connections may continue until their SSH servers close them.';
   }
-
-  @override
-  String get disabledByPolicy => 'Disabled by policy';
 
   @override
   String get discardIsolatedCopy => 'Discard isolated copy';
@@ -7647,52 +7431,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editText2 => 'Edit text';
 
   @override
-  String editableCeilingValuevalueCidrsSummarizePorts(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'Editable ceiling: $valueValue · CIDRs: $summarize · ports: $summarize2';
-  }
-
-  @override
   String get editorCanEditVaultRecords => 'Editor · can edit Vault records';
-
-  @override
-  String get effectiveSshRelayService => 'Effective SSH relay service';
-
-  @override
-  String effectiveGroupStateValuevalueCidrsSummarize(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'Effective group state: $valueValue · CIDRs: $summarize · ports: $summarize2';
-  }
-
-  @override
-  String effectiveStateValuevalueCidrsSummarizePorts(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'Effective state: $valueValue · CIDRs: $summarize · ports: $summarize2';
-  }
 
   @override
   String get enableBashCommandHistory => 'Enable Bash command history';
 
   @override
   String get enableBashIntegration => 'Enable Bash integration';
-
-  @override
-  String get enableRelayForThisAccount => 'Enable Relay for this account';
-
-  @override
-  String get enableRelayForThisGroup => 'Enable Relay for this group';
-
-  @override
-  String get enableSshRelay => 'Enable SSH relay';
 
   @override
   String get enableVaultSync => 'Enable Vault sync';
@@ -7738,10 +7483,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String encryptedObjectBlocksCount(int count) {
     return 'Encrypted object blocks: $count';
   }
-
-  @override
-  String get encryptedRecordsImmutableRetriesAndRecovery =>
-      'Encrypted records, immutable retries and recovery checkpoints for this Vault.';
 
   @override
   String get encryptedWithTheActiveVaultKey =>
@@ -7838,9 +7579,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportArchive => 'Export archive';
 
   @override
-  String get exportDiagnostics => 'Export diagnostics';
-
-  @override
   String get exportTheFixedServerHistoryCurrent =>
       'Export the fixed server history, current tombstones, local outbox/conflict branches and encrypted object blocks. A separate archive password protects the file with Argon2id and XChaCha20-Poly1305.';
 
@@ -7879,9 +7617,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get folderName => 'Folder name';
 
   @override
-  String get forExample104000 => 'For example: 10.40.0.0/16';
-
-  @override
   String get forwardType => 'Forward type';
 
   @override
@@ -7896,15 +7631,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get generation => 'Generation';
-
-  @override
-  String get generationCheckpoint => 'Generation checkpoint';
-
-  @override
-  String get generationMatches => 'Generation matches';
-
-  @override
-  String get generationMismatch => 'Generation mismatch';
 
   @override
   String get go => 'Go';
@@ -7922,24 +7648,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get grantInputControl => 'Grant input control';
 
   @override
-  String get groupRelayPolicy => 'Group Relay policy';
-
-  @override
   String groupActionsName2(String name) {
     return 'Group actions: $name';
   }
 
   @override
   String get groupName3 => 'Group name';
-
-  @override
-  String groupRevisionRevisionMembershipRevisionMembershiprevision(
-    int revision,
-    int membershipRevision,
-    int revision2,
-  ) {
-    return 'Group revision $revision · membership revision $membershipRevision · policy revision $revision2';
-  }
 
   @override
   String groupGroupname(Object groupName) {
@@ -7950,9 +7664,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String headShortauditid(String shortAuditId) {
     return 'Head $shortAuditId';
   }
-
-  @override
-  String get hideRelayPolicy => 'Hide Relay policy';
 
   @override
   String get hidePasswordSecret => 'Hide password secret';
@@ -8048,10 +7759,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get includesTheInstanceAccountAndEvery =>
-      'Includes the instance, account and every assigned server group.';
-
-  @override
   String get inputControlOff => 'Input control: off';
 
   @override
@@ -8093,14 +7800,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get instanceJobs => 'Instance jobs';
-
-  @override
-  String instanceRevisionRevisionUpdatedFormattime(
-    int revision,
-    String formatTime,
-  ) {
-    return 'Instance revision $revision · updated $formatTime';
-  }
 
   @override
   String get instanceSigningKeyFingerprintSha256 =>
@@ -8234,9 +7933,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lastChanged => 'Last changed';
 
   @override
-  String get lastPull => 'Last pull';
-
-  @override
   String get lastRun => 'Last run';
 
   @override
@@ -8244,9 +7940,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lastSuccessfulSync => 'Last successful sync';
-
-  @override
-  String get lastUpdated => 'Last updated';
 
   @override
   String lastVerifiedServerShortkey(String shortKey) {
@@ -8263,16 +7956,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get leaveSharedTerminal => 'Leave shared terminal';
 
   @override
-  String get loadRelayPolicies => 'Load Relay policies';
-
-  @override
   String get loadVaults => 'Load Vaults';
 
   @override
   String get loadAccountInvitations => 'Load account invitations';
-
-  @override
-  String get loadAccountsToAddMembers => 'Load accounts to add members';
 
   @override
   String get loadAdminAccounts => 'Load admin accounts';
@@ -8296,26 +7983,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loadPushHealth => 'Load push health';
 
   @override
-  String get loadRelayPolicy => 'Load relay policy';
-
-  @override
   String get loadReplicationStatus => 'Load replication status';
 
   @override
   String get loadRestoreSources => 'Load restore sources';
 
   @override
-  String get loadServerManagedGroups => 'Load server-managed groups';
-
-  @override
   String get loadStatus => 'Load status';
-
-  @override
-  String get loadingSshRelayPolicy => 'Loading SSH relay policy…';
-
-  @override
-  String get loadingAccountAndInstancePolicyRevisions =>
-      'Loading account and instance policy revisions…';
 
   @override
   String get loadingAccountInvitations => 'Loading account invitations…';
@@ -8331,13 +8005,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Loading encrypted archive sources…';
 
   @override
-  String get loadingGroupMembershipAndRelayPolicy =>
-      'Loading group membership and Relay policy…';
-
-  @override
-  String get loadingServerManagedGroups => 'Loading server-managed groups…';
-
-  @override
   String get local => 'Local';
 
   @override
@@ -8345,10 +8012,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get localDevice => 'Local device';
-
-  @override
-  String get localEditsAreEncryptedAndCommitted =>
-      'Local edits are encrypted and committed to the persistent outbox before any network request. A retry reuses the same operation IDs and ciphertext. The server never receives credentials or the Vault key.';
 
   @override
   String get localEncryptedArchiveUnavailable =>
@@ -8403,20 +8066,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Master password is used only for client-side key derivation.';
 
   @override
-  String get maxSshRelayConnectionsPerUser =>
-      'Max SSH relay connections per user';
-
-  @override
   String get maxRelayConnectionsPerUser => 'Max relay connections per user';
-
-  @override
-  String memberEffectiveRelayAccessValuevalueCidrs(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'Member effective Relay access: $valueValue · CIDRs: $summarize · ports: $summarize2';
-  }
 
   @override
   String get members => 'Members';
@@ -8500,9 +8150,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newMasterPassword => 'New master password';
 
   @override
-  String get newServerGroupName => 'New server group name';
-
-  @override
   String get newSnippet => 'New snippet';
 
   @override
@@ -8513,9 +8160,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get next => 'Next';
-
-  @override
-  String get nextAccounts => 'Next accounts';
 
   @override
   String get nextInvitations => 'Next invitations';
@@ -8561,9 +8205,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noActiveCredential => 'No active credential';
-
-  @override
-  String get noCheckpoint => 'No checkpoint';
 
   @override
   String get noCommandEventsReceivedYetPaste =>
@@ -8625,9 +8266,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'No newer bundle is available at this address yet. Update the self-hosted Web assets, then check again.';
 
   @override
-  String get noOpenConflicts => 'No open conflicts';
-
-  @override
   String get noOtherActiveVaultDevicesCan =>
       'No other active Vault devices can receive this terminal share.';
 
@@ -8648,9 +8286,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noScheduledBackupRunsRecorded =>
       'No scheduled backup runs recorded';
-
-  @override
-  String get noServerManagedGroupsYet => 'No server-managed groups yet.';
 
   @override
   String get noSessionsFound => 'No sessions found.';
@@ -8717,13 +8352,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get offlineDeviceCopiesAndRetainedBackups =>
       'Offline device copies and retained backups are not remotely erased.';
-
-  @override
-  String get offlineFirstCiphertextOnly => 'Offline-first, ciphertext-only';
-
-  @override
-  String get oneCanonicalNetworkCidrPerLine =>
-      'One canonical network CIDR per line.';
 
   @override
   String get oneTimePrometheusScrapeCredential =>
@@ -8795,9 +8423,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get otherSyncIssue => 'Other sync issue';
-
-  @override
-  String get outboxItems => 'Outbox items';
 
   @override
   String get outputIsEncryptedForThisDevice =>
@@ -8894,11 +8519,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Permanent purge is unavailable because this server did not provide a restore deadline.';
 
   @override
-  String permanentlyDeleteNameItsMembershipAnd(String name) {
-    return 'Permanently delete “$name”, its membership and Relay policy? Unused Relay tickets for its members will be revoked, and active sessions granted by this group will close after policy recheck.';
-  }
-
-  @override
   String get permanentlyPurge => 'Permanently purge';
 
   @override
@@ -8906,15 +8526,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get policyRevision => 'Policy revision';
-
-  @override
-  String policyRevisionRevisionInstanceRevisionInstancepolicyrevision(
-    int revision,
-    int instancePolicyRevision,
-    String formatTime,
-  ) {
-    return 'Policy revision $revision · instance revision $instancePolicyRevision · updated $formatTime';
-  }
 
   @override
   String get port => 'Port';
@@ -8953,10 +8564,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get previewDisconnectedLayout => 'Preview disconnected layout';
 
   @override
-  String get previewMemberEffectiveRelayAccess =>
-      'Preview member effective Relay access';
-
-  @override
   String get previewOnly => 'Preview only';
 
   @override
@@ -8965,9 +8572,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get previous => 'Previous';
-
-  @override
-  String get previousAccounts => 'Previous accounts';
 
   @override
   String get previousInvitations => 'Previous invitations';
@@ -9065,7 +8669,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readOnlyInstanceIdentityUsageAnd =>
-      'Read-only instance identity, usage and relay policy.';
+      'Read-only instance identity, usage and relay status.';
 
   @override
   String get readOnlyProviderConfigurationAggregateQueue =>
@@ -9113,9 +8717,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get recordsAreDecryptedOnlyOnThis =>
       'Records are decrypted only on this device. Restore creates a new signed revision if the same tombstone is still current.';
-
-  @override
-  String get recoveryDetails => 'Recovery details';
 
   @override
   String get recoveryInProgress => 'Recovery in progress';
@@ -9210,9 +8811,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshReadiness => 'Refresh readiness';
 
   @override
-  String get refreshRelayPolicy => 'Refresh relay policy';
-
-  @override
   String get refreshReplicationStatus => 'Refresh replication status';
 
   @override
@@ -9223,9 +8821,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refreshSchedule => 'Refresh schedule';
-
-  @override
-  String get refreshServerManagedGroups => 'Refresh server-managed groups';
 
   @override
   String get refreshStatus => 'Refresh status';
@@ -9241,39 +8836,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reject2 => 'Reject';
 
   @override
-  String get relayCidrs => 'Relay CIDRs';
-
-  @override
-  String get relayAvailable => 'Relay available';
-
-  @override
-  String get relayPolicy => 'Relay policy';
-
-  @override
-  String get relayPorts => 'Relay ports';
-
-  @override
   String get relayUnavailable => 'Relay unavailable';
 
   @override
-  String get reloadAccountAndInstanceRelayPolicies =>
-      'Reload account and instance Relay policies';
-
-  @override
   String get reloadFirstPage => 'Reload first page';
-
-  @override
-  String get reloadGroupAndInstancePoliciesKeep =>
-      'Reload group and instance policies, keep drafts';
-
-  @override
-  String get reloadLatestGroupKeepDrafts => 'Reload latest group, keep drafts';
-
-  @override
-  String get reloadLatestPolicy => 'Reload latest policy';
-
-  @override
-  String get reloadLatestPolicyKeepDraft => 'Reload latest policy, keep draft';
 
   @override
   String get remote => 'Remote';
@@ -9355,11 +8921,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get removeTmuxSessionReference => 'Remove tmux session reference?';
 
   @override
-  String removeUsernameFromGroupDraft(String username) {
-    return 'Remove $username from group draft';
-  }
-
-  @override
   String get rename => 'Rename';
 
   @override
@@ -9389,9 +8950,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reservedUploads => 'Reserved uploads';
-
-  @override
-  String get resetToInherit => 'Reset to inherit';
 
   @override
   String get resolutionSavedOnThisDeviceWaiting =>
@@ -9458,11 +9016,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get restoreThisRecord => 'Restore this record?';
 
   @override
-  String restoreUsernameInGroupDraft(String username) {
-    return 'Restore $username in group draft';
-  }
-
-  @override
   String get result => 'Result';
 
   @override
@@ -9494,12 +9047,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get retryDiscardSafely => 'Retry discard safely';
-
-  @override
-  String get retryGroupDetails => 'Retry group details';
-
-  @override
-  String get retryGroupList => 'Retry group list';
 
   @override
   String get retryPasswordChange => 'Retry password change';
@@ -9777,9 +9324,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sshRelay => 'SSH relay';
 
   @override
-  String get sshRelayPolicy => 'SSH relay policy';
-
-  @override
   String get sshSessionIsDisconnected => 'SSH session is disconnected.';
 
   @override
@@ -9816,25 +9360,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveEncryptedProfile => 'Save encrypted profile';
 
   @override
-  String get saveGroupOverride => 'Save group override';
-
-  @override
   String get saveLocalLayoutAsNamedCopy => 'Save local layout as named copy';
-
-  @override
-  String get saveMembership => 'Save membership';
 
   @override
   String get saveMergedCredential => 'Save merged Credential';
 
   @override
-  String get saveOverride => 'Save override';
-
-  @override
   String get saveQuota => 'Save quota';
-
-  @override
-  String get saveRelayPolicy => 'Save relay policy';
 
   @override
   String get saveReviewedTuple => 'Save reviewed tuple';
@@ -9875,10 +9407,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String savedCheckpointShortkey(String shortKey) {
     return 'Saved checkpoint: $shortKey';
   }
-
-  @override
-  String get savedSettingsCanOnlyNarrowThe =>
-      'Saved settings can only narrow the immutable limits configured by the server operator.';
 
   @override
   String get savedWorkspaces => 'Saved workspaces';
@@ -9944,18 +9472,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectedArchive => 'Selected archive';
 
   @override
-  String get selectedServerManagedGroup => 'Selected server-managed group';
-
-  @override
-  String selectedStateValuevalueCidrsSummarizePorts(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'Selected state: $valueValue · CIDRs: $summarize · ports: $summarize2';
-  }
-
-  @override
   String get sendANewInvitationFromSettings =>
       'Send a new invitation from Settings > Invite member.';
 
@@ -9971,25 +9487,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Server backup configuration ready';
 
   @override
-  String get serverGenerationUnknown => 'Server generation unknown';
-
-  @override
   String get serverSpaceId => 'Server space ID';
 
   @override
   String serverSpaceServerspaceid(String serverSpaceId) {
     return 'Server space: $serverSpaceId';
   }
-
-  @override
-  String get serverManagedAccessGroups => 'Server-managed access groups';
-
-  @override
-  String get serverManagedGroupActionFailed =>
-      'Server-managed group action failed';
-
-  @override
-  String get serverManagedGroupSaveFailed => 'Server-managed group save failed';
 
   @override
   String serverLocalConflictBranchesConflictcount(int conflictCount) {
@@ -10272,9 +9775,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncError => 'Sync error';
 
   @override
-  String get syncHealth => 'Sync health';
-
-  @override
   String get syncNow => 'Sync now';
 
   @override
@@ -10282,9 +9782,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncServiceError => 'Sync service error';
-
-  @override
-  String get syncStatus => 'Sync status';
 
   @override
   String get syncing => 'Syncing';
@@ -10429,14 +9926,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The default preference was confirmed after Vault sync.';
 
   @override
-  String get theDeploymentGateIsAvailableWith =>
-      'The deployment gate is available with ATERMIUS_RELAY_ENABLED=true. Effective authorization always remains limited by the configured CIDRs and ports.';
-
-  @override
-  String get theExportContainsARandomReport =>
-      'The export contains a random report ID, a fixed error code, client version, sync counts and dates rounded to UTC days. It never includes Vault records, account details, server addresses or device identifiers.';
-
-  @override
   String get theFullScriptIsReviewedBefore =>
       'The full script is reviewed before sending to the active PTY.';
 
@@ -10474,14 +9963,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The previous code was not confirmed as stored. Rotate recovery to show a replacement code.';
 
   @override
-  String get theSavedPolicyExceedsTheCurrent =>
-      'The saved policy exceeds the current deployment ceilings. Effective authorization remains restricted by the current limits. Narrow the CIDRs and ports below before saving; ATERMIUS_RELAY_ENABLED=true is also required for the relay service to run.';
-
-  @override
-  String get theSavedPolicyRemainsSelectedAs =>
-      'The saved policy remains selected as enabled, but the effective relay service is unavailable while the deployment gate is off. ATERMIUS_RELAY_ENABLED=true is required; turn off the selection before saving other changes. The Web UI cannot change this gate.';
-
-  @override
   String get theSecretIsReadFromThe =>
       'The secret is read from the encrypted Credential when you run this Snippet; it is never copied into the Snippet record or preview.';
 
@@ -10504,10 +9985,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get theServerCanCopyEncryptedInstance =>
       'The server can copy encrypted instance archives to an operator-configured S3-compatible target. The destination and credentials remain on the server. The access check performs HeadBucket only; it does not verify uploads, multipart operations, restore, or provider-wide interoperability.';
-
-  @override
-  String get theServerDeploymentGateMustAlso =>
-      'The server deployment gate must also be enabled.';
 
   @override
   String get theServerDidNotRequestA =>
@@ -10565,10 +10042,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get theUpdateCheckCouldNotConfirm =>
       'The update check could not confirm the current Web build.';
-
-  @override
-  String get theseInstanceGroupsControlSshRelay =>
-      'These instance groups control SSH Relay access. They are separate from encrypted Workspace groups and do not contain Vault data.';
 
   @override
   String get thisGroupDefaultIsUnavailableChoose =>
@@ -10655,9 +10128,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'This group changed on another device. Sync and reopen it before retrying.';
 
   @override
-  String get thisGroupHasNoMembers => 'This group has no members.';
-
-  @override
   String get thisImmediatelyRevokesEverySessionAnd =>
       'This immediately revokes every session and device. At the server purge deadline, personal Vaults and account data are deleted and your access to shared Vaults is removed. Other members’ shared Vault data is not deleted.';
 
@@ -10735,10 +10205,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get title => 'Title';
 
   @override
-  String get toEnableSshRelayTheServer =>
-      'To enable SSH relay, the server operator must set ATERMIUS_RELAY_ENABLED=true and configure deployment limits. The Web UI cannot change this gate.';
-
-  @override
   String get topLevelGroup2 => 'Top-level group';
 
   @override
@@ -10782,14 +10248,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get unableToLoadAccountRelayPolicy =>
-      'Unable to load account Relay policy';
-
-  @override
-  String get unableToLoadMemberEffectiveRelay =>
-      'Unable to load member effective Relay access';
-
-  @override
   String unableToLoadOffSiteBackup(String error) {
     return 'Unable to load off-site backup status: $error';
   }
@@ -10803,14 +10261,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String unableToLoadScheduledBackupsError(String error) {
     return 'Unable to load scheduled backups: $error';
   }
-
-  @override
-  String get unableToLoadServerManagedGroup =>
-      'Unable to load server-managed group details';
-
-  @override
-  String get unableToLoadServerManagedGroups =>
-      'Unable to load server-managed groups';
 
   @override
   String unableToPrepareIsolatedRestoreCopy(String error) {
@@ -11243,11 +10693,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String countPendingReview(int count) {
-    return '$count pending review';
-  }
-
-  @override
   String displaynameAndItsEncryptedPayloadsWill(String displayName) {
     return '$displayName and its encrypted payloads will be removed from active server state. This cannot be undone from the app.';
   }
@@ -11274,21 +10719,6 @@ class AppLocalizationsEn extends AppLocalizations {
     String format,
   ) {
     return '$labelFor · ID $substring · Deleted $format';
-  }
-
-  @override
-  String membercountMembersValuevalueRevisionRevision(
-    int memberCount,
-    String valueValue,
-    int revision,
-  ) {
-    String _temp0 = intl.Intl.pluralLogic(
-      memberCount,
-      locale: localeName,
-      other: '$memberCount members',
-      one: '1 member',
-    );
-    return '$_temp0 · $valueValue · revision $revision';
   }
 
   @override
@@ -11349,11 +10779,6 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 encrypted record',
     );
     return '$_temp0 could not be verified with the current Vault key/device directory or decoded as a supported record. Their ciphertext remains stored locally and is hidden from trusted data.';
-  }
-
-  @override
-  String unresolvedconflictcountNeedsReview(int unresolvedConflictCount) {
-    return '$unresolvedConflictCount needs review';
   }
 
   @override
@@ -11581,11 +11006,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Multi-factor authentication enabled';
 
   @override
-  String processedBranchesCount(int count) {
-    return 'Processed branches · $count';
-  }
-
-  @override
   String get multiFactorSignInStarted => 'Multi-factor sign-in started';
 
   @override
@@ -11694,10 +11114,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get passwordsAndKeysForNewHosts2 =>
       'Passwords and keys for new hosts are set in the host details.';
-
-  @override
-  String get newBranchesSyncAutomaticallyWithConflict =>
-      'New branches sync automatically with conflict notifications; you can also use Sync at the top to check the server inbox.';
 
   @override
   String get newLabel => 'New';
@@ -11933,9 +11349,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Each group layout can connect up to 32 hosts. Split the group and try again.';
 
   @override
-  String get noPendingCrossDeviceBranches => 'No pending cross-device branches';
-
-  @override
   String get browseFiles => 'Browse files';
 
   @override
@@ -12114,10 +11527,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Manage backups and restore copies, and check instance maintenance jobs.';
 
   @override
-  String get manageInstanceAccountsInvitationsRelayGroups =>
-      'Manage instance accounts, invitations, relay groups and connection policies.';
-
-  @override
   String get manageNotificationsAndClientUpdates =>
       'Manage notifications and client updates.';
 
@@ -12136,10 +11545,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editGroup => 'Edit group';
-
-  @override
-  String get letExternalAiAccessTheCurrent2 =>
-      'Let external AI access the current workspace.';
 
   @override
   String get theRecordChangedAgainDuringCommit =>
@@ -12220,19 +11625,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountDeletionScheduled => 'Account deletion scheduled';
 
   @override
-  String get crossDeviceConflictInbox => 'Cross-device conflict inbox';
-
-  @override
   String get theCrossDeviceBranchIsntVerified =>
       'The cross-device branch isn\'t verified yet; action and server version details are hidden.';
 
   @override
   String get thisDeviceDecryptsTheVerifiedBranch =>
       'This device decrypts the verified branch, re-signs it with this device\'s identity, then performs a CAS commit against the currently cached version. The original branch ciphertext is kept; the inbox shows this conflict until the commit or server resolution is confirmed.';
-
-  @override
-  String get concurrentBranchesSubmittedToTheServer =>
-      'Concurrent branches submitted to the server by other devices are shown here. They can be selected only after signature, Vault ownership and key generation are verified; viewing the inbox doesn\'t rewrite the current record.';
 
   @override
   String get remoteDesktop2 => 'Remote desktop';
@@ -14016,10 +13414,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authenticationType => 'Authentication type';
 
   @override
-  String get letExternalAiAccessTheCurrent =>
-      'Let external AI access the current local workspace.';
-
-  @override
   String get setLocalArchivePassphrase => 'Set local archive passphrase';
 
   @override
@@ -14164,16 +13558,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get defaultCredential => 'Default credential';
 
   @override
-  String get allLocalRecordsArePreflightedBefore =>
-      'All local records are preflighted before the new Vault is created. Unsupported preferences, tombstones, missing references, or attachment object references stop the migration before any server write.';
-
-  @override
-  String get cancelEmptyPreparation => 'Cancel empty preparation';
-
-  @override
-  String get continueMigration => 'Continue migration';
-
-  @override
   String get importedLocalProfiles => 'Imported local profiles';
 
   @override
@@ -14181,17 +13565,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get localProfilePassword => 'Local profile password';
-
-  @override
-  String localProfileUnlockedCountResumableMigration(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count resumable migrations',
-      one: '1 resumable migration',
-    );
-    return 'Local profile unlocked · $_temp0';
-  }
 
   @override
   String localProfileSubstring(String substring) {
@@ -14208,91 +13581,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get changeLocalProfilePassword => 'Change local profile password';
 
   @override
-  String get importLocalVaultToServer => 'Import LocalVault to server';
-
-  @override
   String get localImportServerChanged =>
       'The server identity or your sign-in session changed. Reconnect and sign in before importing.';
-
-  @override
-  String get migrateLocalProfiles => 'Migrate local profiles';
-
-  @override
-  String get migrationCompleted => 'Migration completed';
-
-  @override
-  String get migrationNeedsRecovery => 'Migration needs recovery';
-
-  @override
-  String get migrationStoppedLocalSourceKept =>
-      'Migration stopped · local source kept';
-
-  @override
-  String get moveLocalEncryptedRecordsToA =>
-      'Move local encrypted records to a new sync Vault';
-
-  @override
-  String get newSyncVaultName => 'New sync Vault name';
-
-  @override
-  String get noLocalOnlyProfileExistsIn =>
-      'No local-only profile exists in this browser yet. Create one from the Local profile workspace, add the records you want, then return here.';
-
-  @override
-  String get preflightAndMigrate => 'Preflight and migrate';
-
-  @override
-  String get startANewMigration => 'Start a new migration';
-
-  @override
-  String get stopAndKeepBoth => 'Stop and keep both';
-
-  @override
-  String get stopAndKeepLocalData => 'Stop and keep local data';
-
-  @override
-  String get stopMigrationAndKeepLocalData =>
-      'Stop migration and keep local data?';
-
-  @override
-  String get theClientDecryptsAndValidatesEvery =>
-      'The client decrypts and validates every source record, then encrypts it again for the approved server device. The server receives only signed ciphertext. Existing local records remain unchanged, and the local profile is write-frozen until the destination confirms every record.';
 
   @override
   String get theLocalSourceWillBecomeWritable =>
       'The local source will become writable again and its records will remain unchanged. The destination Vault, committed records, and queued operations will not be deleted or withdrawn; the destination may contain a partial copy.';
 
   @override
-  String get unlockALocalOnlyProfile => 'Unlock a local-only profile';
-
-  @override
-  String get unlockAndValidate => 'Unlock and validate';
-
-  @override
-  String stagedcountTotalcountEncryptedRecordsStaged(
-    int stagedCount,
-    int totalCount,
-  ) {
-    return '$stagedCount / $totalCount encrypted records staged';
-  }
-
-  @override
-  String stageditemcountItemcountEncryptedRecordsStagedTarget(
-    int stagedItemCount,
-    int itemCount,
-    String substring,
-  ) {
-    return '$stagedItemCount / $itemCount encrypted records staged · target $substring…';
-  }
-
-  @override
   String get theSyncServiceIdentityIsntVerified =>
       'The sync service identity isn\'t verified yet. Sign in again and retry.';
-
-  @override
-  String countCount2EncryptedRecordsSafelyStaged(int count, int count2) {
-    return '$count / $count2 encrypted records safely staged.';
-  }
 
   @override
   String get destinationDataIsAlreadyStagedThis =>
@@ -14303,59 +13601,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t stop the migration. The source data and staged ciphertext are kept; try again or continue the migration.';
 
   @override
-  String get thisMigrationCantBeResumedSafely =>
-      'This migration can\'t be resumed safely. The source data and staged ciphertext are unchanged; check the current device and server state.';
-
-  @override
   String get couldntUnlockOrVerifyThisLocal =>
       'Couldn\'t unlock or verify this local profile. Check the password and local storage, then try again.';
 
   @override
-  String get couldntReadTheLocalProfileList =>
-      'Couldn\'t read the local profile list. Close this page and try again.';
-
-  @override
   String get theStagedDestinationCiphertextHasAn =>
       'The staged destination ciphertext has an invalid format.';
-
-  @override
-  String get noVaultCreationRequestWasSent =>
-      'No Vault creation request was sent; the preparation journal was safely cancelled.';
-
-  @override
-  String get localDataWasFullyPreflightedAnd =>
-      'Local data was fully preflighted and frozen; preparing the new sync Vault…';
-
-  @override
-  String get localSourceSnapshotVerifiedResumingThe =>
-      'Local source snapshot verified; resuming the same sync destination…';
-
-  @override
-  String get theLocalProfileIsLocked => 'The local profile is locked.';
-
-  @override
-  String get encryptingAndStagingRecordsWithThe =>
-      'Encrypting and staging records with the destination Vault key…';
-
-  @override
-  String get syncingEncryptedRecordsToTheNew =>
-      'Syncing encrypted records to the new Vault…';
-
-  @override
-  String get confirmingTheSameDestinationVaultAnd =>
-      'Confirming the same destination Vault and checking previously staged records…';
-
-  @override
-  String get reVerifyingTheLocalSourceSnapshot =>
-      'Re-verifying the local source snapshot and staged encrypted data…';
-
-  @override
-  String get preflightingAllLocalRecordsWritesTo =>
-      'Preflighting all local records; writes to the source profile are temporarily blocked…';
-
-  @override
-  String get verifyingTheLocalProfileAndChecking =>
-      'Verifying the local profile and checking the recovery journal…';
 
   @override
   String get thisMigrationCantBeCancelledSafely =>
@@ -14366,10 +13617,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The destination Vault\'s sync preferences conflict; the migration isn\'t fully verified yet.';
 
   @override
-  String get recordsAreSavedEncryptedInThe =>
-      'Records are saved encrypted in the sync queue, but not all server confirmations have arrived. The source profile stays frozen; click \"Continue migration\" to retry safely.';
-
-  @override
   String get migrationPreparationHasntSavedTheVault =>
       'Migration preparation hasn\'t saved the Vault creation data yet.';
 
@@ -14378,24 +13625,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Migration ciphertext staging is incomplete.';
 
   @override
-  String get migrationStoppedTheLocalSourceData =>
-      'Migration stopped. The local source data is intact and writable again; data committed or pending sync in the destination Vault is kept.';
-
-  @override
-  String get migrationCompleteTheServerConfirmedEvery =>
-      'Migration complete. The server confirmed every record; the local profile still keeps the original data.';
-
-  @override
   String get theMigrationJournalDoesntMatchThe =>
       'The migration journal doesn\'t match the currently verified local source snapshot.';
 
   @override
   String get theMigrationJournalContainsDuplicateOr =>
       'The migration journal contains duplicate or extra records.';
-
-  @override
-  String get migrationIncompleteTheSourceDataIs =>
-      'Migration incomplete. The source data is unchanged; if a recovery journal was created, continue the same destination below.';
 
   @override
   String get theMigrationDestinationBelongsToA =>
@@ -14447,21 +13682,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account stays signed in. While locked, this device can receive and store signed ciphertext, but it cannot decrypt records or create or upload changes.';
 
   @override
-  String get sshConsoleSupportReadingTextAnd =>
-      'SSH / Console support reading text and input; SSH also supports standalone command execution and SFTP text file read/write. RDP / VNC support connections and tab management; screen recognition and mouse control aren\'t available yet.';
-
-  @override
-  String get onlyTheLast50ToolNames =>
-      'Only the last 50 tool names and results are kept in memory; commands, file contents and tokens aren\'t recorded.';
-
-  @override
-  String get listensOn127001 =>
-      'Listens on 127.0.0.1 only. A new token is generated each time it\'s enabled; authorization ends after locking, signing out or switching Vaults. Different windows can use different ports. Stopping MCP doesn\'t close sessions you\'ve opened.';
-
-  @override
-  String get stopAndRevokeToken => 'Stop and revoke token';
-
-  @override
   String get allowExternalAiToPerformActions =>
       'Allow external AI to perform actions';
 
@@ -14476,18 +13696,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readOnly => 'Read-only';
 
   @override
-  String get readOnlyModeCanStillRead =>
-      'Read-only still exposes terminal output and files. The configuration contains a token. Share it only with trusted MCP clients.';
-
-  @override
   String get availableTools => 'Available tools';
 
   @override
   String get enableMcp => 'Enable MCP';
-
-  @override
-  String get copyConnectionConfigIncludesToken =>
-      'Copy connection config (includes token)';
 
   @override
   String get externalAiAccess => 'External AI access';
@@ -14500,9 +13712,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get off => 'Off';
-
-  @override
-  String get copiedIncludesAccessToken => 'Copied (includes access token)';
 
   @override
   String get couldntStartMcpMakeSureThe =>
@@ -14535,10 +13744,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String runningValuevalue(String valueValue) {
     return 'Running · $valueValue';
   }
-
-  @override
-  String get letExternalAiUseTheHosts =>
-      'Let external AI use the hosts, sessions, terminals and remote files in the current workspace through MCP. No model API needs to be configured in Atermius.';
 
   @override
   String get rdpRemoteDesktop => 'RDP remote desktop';
@@ -16955,7 +16160,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountSettingsSignInBody =>
-      'The local profile will be locked and its open sessions closed. Local hosts stay on this device and are not uploaded. After signing in you can review moving them in Data and migration.';
+      'The local profile will be locked and its open sessions closed. Local hosts stay on this device and are not uploaded. After signing in you can import them into the server in Settings › Sync and conflicts › Local-only profiles.';
 
   @override
   String get themeSettingTitle => 'Theme';
@@ -17076,21 +16281,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String settingsThemeOverlayActive(String name) {
     return 'Terminals on this device show the device palette $name instead. Selecting the saved theme, or saving another one, switches them back.';
   }
-
-  @override
-  String get settingsTerminalDescription =>
-      'Set the terminal font size, colors, scrollback and keyword highlighting.';
-
-  @override
-  String get settingsConnectionsTitle => 'Connections';
-
-  @override
-  String get settingsConnectionsDescription =>
-      'Set how sessions reconnect and how SSH checks whether a connection is still alive.';
-
-  @override
-  String get settingsDataMigrationDescription =>
-      'Transfer hosts from other apps or import and export an encrypted archive.';
 
   @override
   String get settingsThemeDescription =>
@@ -17392,16 +16582,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get homeAddSerialConsoleDetail =>
       'Choose a port or enter its name to open a local 8N1 serial connection.';
-
-  @override
-  String get serialDetectedPorts => 'Detected ports';
-
-  @override
-  String get serialListFailed =>
-      'Couldn’t list serial ports. You can enter a port name below.';
-
-  @override
-  String get serialNoPorts => 'No serial ports detected.';
 
   @override
   String get homeSharingThisDevice => 'Online on this device';
@@ -18388,30 +17568,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mcpAccessModeReadWrite => 'Read & write';
 
   @override
-  String get mcpAccessModeDeniedDescription =>
-      'Hides the machine and its sessions.';
-
-  @override
-  String get mcpAccessModeReadOnlyDescription =>
-      'Reads open terminal output and files.';
-
-  @override
-  String get mcpAccessModeReadWriteDescription =>
-      'Can connect, send input, run commands and write files.';
-
-  @override
   String get mcpMachineAccessTitle => 'Machine access';
 
   @override
-  String get mcpMachineAccessDescription =>
-      'Choose what external AI may do on each machine. These settings are kept on this device for the current workspace and aren\'t synced. Stopping MCP revokes all access, whatever is chosen here.';
-
-  @override
   String get mcpDefaultAccessTitle => 'Default for all machines';
-
-  @override
-  String get mcpDefaultAccessDescription =>
-      'Applies to machines without an override, including new ones.';
 
   @override
   String get mcpPerMachineTitle => 'Per-machine settings';
@@ -18423,10 +17583,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpLocalDeviceName => 'This device (local console)';
-
-  @override
-  String get mcpLocalDeviceDetail =>
-      'Local terminal sessions that aren\'t tied to a saved host';
 
   @override
   String mcpHostUseDefault(String mode) {
@@ -18489,30 +17645,75 @@ class AppLocalizationsEn extends AppLocalizations {
       'For a computer connected over USB debugging, run this command on the computer, then use the connection configuration there.';
 
   @override
-  String get mcpAndroidBackgroundHint =>
-      'Allow notifications to keep MCP running in the background.';
-
-  @override
   String get mcpForegroundNotificationTitle => 'External AI access is on';
 
   @override
   String mcpForegroundNotificationText(int port) {
-    return 'MCP is listening on 127.0.0.1:$port. Stop it to revoke the access token.';
+    return 'MCP is listening on 127.0.0.1:$port. Stop it to end external AI access.';
   }
 
   @override
   String get mcpForegroundNotificationStop => 'Stop MCP';
 
   @override
-  String get mcpAndroidProtected =>
-      'Background access is protected by the MCP notification.';
-
-  @override
   String get mcpAndroidForegroundOnly =>
-      'MCP works while this app is visible. Leaving the app revokes access.';
+      'Listens only while the app is visible and resumes when you return.';
 
   @override
-  String get mcpAndroidStarting => 'Starting Android background protection…';
+  String get mcpAndroidProtectedNoNotification =>
+      'Running in the background, but its notification can\'t be shown.';
+
+  @override
+  String get mcpStop => 'Stop MCP';
+
+  @override
+  String get mcpAccessToken => 'Access token (Bearer)';
+
+  @override
+  String get mcpAccessTokenNotSaved =>
+      'The token couldn\'t be saved; it changes when the app restarts.';
+
+  @override
+  String get mcpTokenCopied => 'Token copied';
+
+  @override
+  String get mcpCopyConfig => 'Copy connection config';
+
+  @override
+  String get mcpResetToken => 'Reset token';
+
+  @override
+  String get mcpResetTokenTitle => 'Reset the access token?';
+
+  @override
+  String get mcpResetTokenBody =>
+      'A new token replaces the current one, which stops working immediately. Every AI client set up with it needs the new token.';
+
+  @override
+  String get mcpResetTokenFailed =>
+      'Couldn\'t reset the token. The current token still works.';
+
+  @override
+  String get mcpAutoStartFailed =>
+      'MCP is enabled but couldn\'t start by itself. Another window may be using the port.';
+
+  @override
+  String mcpTrayTooltip(int port) {
+    return 'Atermius — MCP running on port $port';
+  }
+
+  @override
+  String get mcpTrayOpen => 'Open Atermius';
+
+  @override
+  String get mcpTrayQuit => 'Quit Atermius';
+
+  @override
+  String get mcpTrayNoticeTitle => 'Atermius is still running';
+
+  @override
+  String get mcpTrayNoticeBody =>
+      'External AI can keep using MCP. Click the Atermius icon here to open the window again; right-click it to quit.';
 
   @override
   String get desktopKeyboardShow => 'Open keyboard and special keys';
@@ -19271,21 +18472,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Automatic adjusts for text contrast. Lower values show more of the wallpaper.';
 
   @override
-  String get mcpCopyExplanation => 'Copy MCP explainer';
-
-  @override
-  String get mcpExplanationCopied =>
-      'Copied. Paste into any AI chat for an explanation.';
-
-  @override
-  String get mcpExplanationCopyFailed =>
-      'Could not copy the MCP explainer. Try again.';
-
-  @override
-  String get mcpExplanationPrompt =>
-      'Explain Atermius MCP (Model Context Protocol) in plain English. An MCP-compatible AI can access Atermius terminal sessions and files within permissions granted by the user. Briefly compare Denied, Read-only and Read/write, give one read-only example, and explain why the connection token must be kept private. Explain only. Do not attempt to connect or take actions.';
-
-  @override
   String get mcpListenScope => 'Listen on';
 
   @override
@@ -19307,14 +18493,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mcpListenExposedWarning =>
       'Other devices can reach this port. Unencrypted HTTP can expose the token and data. Use a trusted network.';
-
-  @override
-  String get mcpListenTokenNote =>
-      'A new token is generated each time it\'s enabled; authorization ends after locking, signing out or switching Vaults. Different windows can use different ports. Stopping MCP doesn\'t close sessions you\'ve opened.';
-
-  @override
-  String get mcpEndpointsTitle =>
-      'Clients can connect to any of these addresses:';
 
   @override
   String get passwordRevealShow => 'Show password';
@@ -19713,14 +18891,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminPanelUsersDescription =>
-      'Review the accounts on this instance, disable or re-enable them, revoke their sessions, set per-account relay policy and issue invitations.';
+      'Review the accounts on this instance, disable or re-enable them, revoke their sessions and issue invitations.';
 
   @override
-  String get adminPanelAccessTitle => 'Access and relay policy';
+  String get adminPanelAccessTitle => 'Access';
 
   @override
   String get adminPanelAccessDescription =>
-      'Manage the instance-wide relay policy, relay groups and credential visibility.';
+      'Manage credential visibility: the default mode for new accounts and the escrow key.';
 
   @override
   String get adminPanelVaultsTitle => 'Vaults and quotas';
@@ -19905,9 +19083,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String waCleanup(int count) {
     return 'Old volumes awaiting cleanup · $count';
   }
-
-  @override
-  String get waAccess => 'Relay access policies';
 
   @override
   String get waNodeDetails => 'Node details';
@@ -20228,28 +19403,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'A new Web version is being downloaded in the background. You can keep working; this page stays on the current version until the download is complete and you reload.';
 
   @override
-  String get syncIncrementalComplete => 'Incremental sync complete';
+  String get syncUpToDate => 'Up to date';
 
   @override
-  String get syncHealthChangesApplied =>
-      'This device has applied the changes returned by the server. Nothing is waiting to upload.';
-
-  @override
-  String get syncHealthNotVerified => 'Sync not verified';
-
-  @override
-  String get syncHealthNotVerifiedHint =>
-      'Run Sync now to check this Vault for changes.';
-
-  @override
-  String get syncHealthRecordsUnavailable => 'Some records are unavailable';
-
-  @override
-  String get syncRebuildLocalCache => 'Rebuild local cache';
-
-  @override
-  String get syncRebuildLocalCacheHint =>
-      'Download and verify the current Vault from the server. Local changes waiting to upload are preserved.';
+  String get syncHealthAllSynced => 'This device is in sync with the server.';
 
   @override
   String get syncHealthSyncingNow =>
@@ -20269,29 +19426,6 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get syncOutboxCaption => 'Encrypted changes waiting to upload';
-
-  @override
-  String syncChangesReceived(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'changes received in the last sync',
-      one: 'change received in the last sync',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get syncConflictsCaption => 'Choose which version to keep below';
-
-  @override
-  String get syncSavedCheckpoint => 'Saved checkpoint';
-
-  @override
-  String get syncLastVerifiedServer => 'Last verified server';
 
   @override
   String get syncIssueSignInRequired => 'Sign-in required';
@@ -20413,6 +19547,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recordHistoryNoFieldChanges => 'No field changes';
 
   @override
+  String get recordHistoryFieldDetectedOs => 'Detected operating system';
+
+  @override
+  String get recordHistoryFieldAnsibleImport => 'Ansible inventory import';
+
+  @override
   String get recordHistoryEarliestKept => 'Earliest kept version';
 
   @override
@@ -20492,9 +19632,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncPolicyLoad => 'Load history limit';
-
-  @override
-  String get syncNodeId => 'Node ID';
 
   @override
   String get anAdministratorChangedTheRecordHistoryLimit =>
@@ -20878,11 +20015,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usbSerialDetached => 'The USB serial adapter was disconnected.';
 
   @override
-  String sshLegacyAlgorithmsNegotiated(String algorithms) {
-    return 'This connection uses older, weaker SSH algorithms: $algorithms.';
-  }
-
-  @override
   String get legacySshCompatibility => 'Legacy SSH compatibility';
 
   @override
@@ -21005,7 +20137,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateOtherWindows =>
-      'Close the other Atermius windows first, then restart.';
+      'Some Atermius windows did not close. Close them, then try again.';
+
+  @override
+  String get appUpdateCloseConfirmTitle =>
+      'Close the current workspace and update?';
+
+  @override
+  String appUpdateCloseConfirmBody(String version) {
+    return 'Atermius closes, installs $version and opens again.';
+  }
+
+  @override
+  String get appUpdateCloseOthersBody =>
+      'Other Atermius windows close as well, including one running in the background in the notification area.';
+
+  @override
+  String get appUpdateCloseAndUpdate => 'Close and update';
 
   @override
   String get appUpdateFailed =>
@@ -21053,4 +20201,298 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateDoneNoticeBody => 'Tap to open it again.';
+
+  @override
+  String get workspaceMenuNew => 'New';
+
+  @override
+  String workspaceMenuNewHost(String protocol) {
+    return '$protocol host';
+  }
+
+  @override
+  String get workspaceMenuGroup => 'Group';
+
+  @override
+  String get workspaceMenuLocalTerminal => 'Local terminal';
+
+  @override
+  String get workspaceMenuGoTo => 'Go to';
+
+  @override
+  String get workspaceMenuImportExport => 'Import and export';
+
+  @override
+  String get workspaceMenuCurrentSession => 'Current session';
+
+  @override
+  String get localImportButton => 'Import to server';
+
+  @override
+  String get localImportNoProfiles =>
+      'There is no local-only profile on this device.';
+
+  @override
+  String get localImportProfilesUnreadable =>
+      'Couldn\'t read the local profiles on this device.';
+
+  @override
+  String get localImportPreparing => 'Preparing the import…';
+
+  @override
+  String localImportEncrypting(int done, int total) {
+    return 'Encrypting $done / $total…';
+  }
+
+  @override
+  String localImportUploading(int done, int total) {
+    return 'Importing $done / $total…';
+  }
+
+  @override
+  String get localImportVerifying => 'Verifying the imported records…';
+
+  @override
+  String get localImportRunningNote =>
+      'The import continues in the background. Edits to this local profile are paused until it finishes.';
+
+  @override
+  String get localImportWaitingForServer =>
+      'Waiting for the server to confirm the remaining records; retrying automatically.';
+
+  @override
+  String localImportCompleted(int count, String vault) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Imported $count records into $vault',
+      one: 'Imported 1 record into $vault',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String localImportFailed(String reason) {
+    return 'Import stopped: $reason';
+  }
+
+  @override
+  String get localImportPausedSignedOut =>
+      'Import paused because the workspace was signed out or locked. It continues automatically after you sign in again.';
+
+  @override
+  String get localImportPausedOtherServer =>
+      'Import paused because another server is connected. It continues automatically when you sign in to the original server again.';
+
+  @override
+  String get localImportPausedVaultSwitched =>
+      'Import paused because another Vault was opened. Choose Resume import to finish it.';
+
+  @override
+  String get localImportOtherUnfinished =>
+      'This local profile has an unfinished import into another server. Abandon it before importing here.';
+
+  @override
+  String get localImportNoLongerInterrupted =>
+      'This import is no longer interrupted; it was finished or abandoned meanwhile.';
+
+  @override
+  String get localImportServerTimeout => 'The server didn\'t answer in time.';
+
+  @override
+  String get localImportAbandoned =>
+      'Import abandoned. The local profile can be edited again; records already in the server Vault stay there.';
+
+  @override
+  String get localImportPreparationCancelled =>
+      'Import cancelled before anything was sent. The local profile can be edited again.';
+
+  @override
+  String localImportInterrupted(int staged, int total) {
+    return 'An import was interrupted after preparing $staged of $total records. Edits to this local profile stay paused until it is resumed or abandoned.';
+  }
+
+  @override
+  String get localImportInterruptedOtherServer =>
+      'An import into another server was interrupted. Edits to this local profile stay paused until it is abandoned.';
+
+  @override
+  String get localImportInterruptedEmpty =>
+      'An import was interrupted before anything was sent. Edits to this local profile stay paused until it is resumed or cancelled.';
+
+  @override
+  String get localImportResume => 'Resume import';
+
+  @override
+  String get localImportAbandon => 'Abandon import';
+
+  @override
+  String get localImportAbandonTitle => 'Abandon this import?';
+
+  @override
+  String get localImportAbandonConfirm => 'Abandon';
+
+  @override
+  String get localImportCancelPreparation => 'Cancel import';
+
+  @override
+  String get localImportPasswordTitle => 'Unlock local profile';
+
+  @override
+  String get localImportPasswordBody =>
+      'This device doesn\'t keep the key of this local profile. Enter its password to continue.';
+
+  @override
+  String get localImportUnlock => 'Unlock';
+
+  @override
+  String get mcpActivityTitle => 'AI activity';
+
+  @override
+  String mcpActivityLabel(String tool) {
+    return 'AI · $tool';
+  }
+
+  @override
+  String mcpActivityRunning(String tool) {
+    return 'AI is running $tool';
+  }
+
+  @override
+  String mcpActivityRunningOn(String tool, String target) {
+    return 'AI is running $tool · $target';
+  }
+
+  @override
+  String get mcpActivityEmpty => 'No AI activity yet.';
+
+  @override
+  String mcpActivityListening(String endpoint) {
+    return 'Listening on $endpoint';
+  }
+
+  @override
+  String get mcpActivityNotListening => 'MCP is off.';
+
+  @override
+  String get mcpActivityStop => 'Stop MCP';
+
+  @override
+  String get mcpActivityOpenSettings => 'MCP settings';
+
+  @override
+  String get mcpActivityShowSession => 'Show the session';
+
+  @override
+  String get mcpActivityInProgress => 'Running…';
+
+  @override
+  String mcpActivityFailed(String code) {
+    return 'Failed · $code';
+  }
+
+  @override
+  String mcpActivityDurationMs(int milliseconds) {
+    return '$milliseconds ms';
+  }
+
+  @override
+  String mcpActivityDurationSeconds(String seconds) {
+    return '$seconds s';
+  }
+
+  @override
+  String mcpActivityVia(String caller) {
+    return 'via $caller';
+  }
+
+  @override
+  String mcpNoticeFromAi(String message) {
+    return 'AI: $message';
+  }
+
+  @override
+  String get mcpNoticeView => 'View';
+
+  @override
+  String get tabSettingsTitle => 'Tabs';
+
+  @override
+  String get tabDuplicateSwitchToCopy => 'Switch to a duplicated tab';
+
+  @override
+  String get tabDuplicateSwitchToCopyOff =>
+      'When off, Duplicate tab only adds the copy to the tab bar.';
+
+  @override
+  String get settingsTerminalDescription =>
+      'Set the terminal font size, colors, scrollback and keyword highlighting.';
+
+  @override
+  String get settingsConnectionsTitle => 'Connections';
+
+  @override
+  String get settingsConnectionsDescription =>
+      'Set how sessions reconnect and how SSH checks whether a connection is still alive.';
+
+  @override
+  String get settingsDataMigrationDescription =>
+      'Transfer hosts from other apps or import and export an encrypted archive.';
+
+  @override
+  String get serialDetectedPorts => 'Detected ports';
+
+  @override
+  String get serialListFailed =>
+      'Couldn’t list serial ports. You can enter a port name below.';
+
+  @override
+  String get serialNoPorts => 'No serial ports detected.';
+
+  @override
+  String get mcpCopyExplanation => 'Copy MCP explainer';
+
+  @override
+  String get mcpExplanationCopied =>
+      'Copied. Paste into any AI chat for an explanation.';
+
+  @override
+  String get mcpExplanationCopyFailed =>
+      'Could not copy the MCP explainer. Try again.';
+
+  @override
+  String get mcpExplanationPrompt =>
+      'Explain Atermius MCP (Model Context Protocol) in plain English. An MCP-compatible AI can access Atermius terminal sessions and files within permissions granted by the user. Briefly compare Denied, Read-only and Read/write, give one read-only example, and explain why the connection token must be kept private. Explain only. Do not attempt to connect or take actions.';
+
+  @override
+  String get syncIncrementalComplete => 'Incremental sync complete';
+
+  @override
+  String get syncHealthChangesApplied =>
+      'This device has applied the changes returned by the server. Nothing is waiting to upload.';
+
+  @override
+  String get syncConflictsCaption => 'Choose which version to keep below';
+
+  @override
+  String get syncHealthNotVerified => 'Sync not verified';
+
+  @override
+  String get syncHealthNotVerifiedHint =>
+      'Run Sync now to check this Vault for changes.';
+
+  @override
+  String get syncHealthRecordsUnavailable => 'Some records are unavailable';
+
+  @override
+  String get syncRebuildLocalCache => 'Rebuild local cache';
+
+  @override
+  String get syncRebuildLocalCacheHint =>
+      'Download and verify the current Vault from the server. Local changes waiting to upload are preserved.';
+
+  @override
+  String sshLegacyAlgorithmsNegotiated(String algorithms) {
+    return 'This connection uses older, weaker SSH algorithms: $algorithms.';
+  }
 }

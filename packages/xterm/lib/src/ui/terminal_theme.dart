@@ -54,4 +54,34 @@ class TerminalTheme {
   final Color searchHitBackground;
   final Color searchHitBackgroundCurrent;
   final Color searchHitForeground;
+
+  TerminalTheme withBaseColors({
+    required Color background,
+    required Color foreground,
+    required Color cursor,
+  }) => TerminalTheme(
+    background: background,
+    foreground: foreground,
+    cursor: cursor,
+    selection: selection,
+    black: black,
+    red: red,
+    green: green,
+    yellow: yellow,
+    blue: blue,
+    magenta: magenta,
+    cyan: cyan,
+    white: white,
+    brightBlack: brightBlack,
+    brightRed: brightRed,
+    brightGreen: brightGreen,
+    brightYellow: brightYellow,
+    brightBlue: brightBlue,
+    brightMagenta: brightMagenta,
+    brightCyan: brightCyan,
+    brightWhite: brightWhite,
+    searchHitBackground: searchHitBackground,
+    searchHitBackgroundCurrent: searchHitBackgroundCurrent,
+    searchHitForeground: searchHitForeground,
+  );
 }

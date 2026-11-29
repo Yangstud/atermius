@@ -103,10 +103,9 @@ void main() {
               find.byType(TermiusTransferDialog),
             );
             expect(dialog.allowLocalAppImport, isTrue);
-            final navigator = tester.state<NavigatorState>(
-              find.byType(Navigator),
-            );
-            navigator.pop();
+            Navigator.of(
+              tester.element(find.byType(TermiusTransferDialog)),
+            ).pop();
             await tester.pumpAndSettle();
           }
           if (_captureDir.isNotEmpty &&

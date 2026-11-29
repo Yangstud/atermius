@@ -1,27 +1,95 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import '../domain/models.dart';
 import 'mcp_access_policy.dart';
 import 'mcp_access_policy_store.dart';
+import 'mcp_call_summary.dart';
+import 'mcp_listen_settings_store.dart';
 import 'mcp_listener.dart';
 import 'mcp_native_bridge.dart';
 import 'mcp_protocol.dart';
+import 'mcp_token_store.dart';
 import 'mcp_workspace.dart';
 
 export 'mcp_access_policy.dart' show McpAccessMode, mcpLocalDeviceHostId;
 export 'mcp_native_bridge.dart'
     show McpNativeBridge, McpNativeGateway, mcpNativeChannelName;
 
+/// One tool call shown to the user (settings and the AI activity panel).
+/// Created when the call starts; [finish] records how it ended.
 class McpAuditEntry {
-  McpAuditEntry(this.tool, this.success) : at = DateTime.now();
+  McpAuditEntry({
+    required this.id,
+    required this.tool,
+    this.source = mcpExternalCaller,
+    this.sessionId,
+    this.target,
+    this.summary = '',
+    DateTime? at,
+  }) : at = at ?? clock.now();
+
+  final int id;
   final String tool;
-  final bool success;
+
+  /// [mcpExternalCaller] for HTTP clients, otherwise the caller ID of an
+  /// in-process gateway.
+  final String source;
+
+  /// The session the call acts on, when it names one.
+  final String? sessionId;
+
+  /// Display name of the session or host the call acts on.
+  final String? target;
+
+  /// The arguments on one printable line (never file contents).
+  final String summary;
   final DateTime at;
+  DateTime? _finishedAt;
+  bool? _success;
+  String? _error, _result, _openedSessionId;
+
+  bool get running => _success == null;
+  bool get success => _success ?? false;
+  DateTime? get finishedAt => _finishedAt;
+
+  /// Tool error code of a failed call.
+  String? get error => _error;
+
+  /// Short printable outcome of a successful call (for example `exit 0`).
+  String? get result => _result;
+  Duration? get duration => _finishedAt?.difference(at);
+
+  /// The session a successful call opened (`host_connect`, `console_open`).
+  String? get openedSessionId => _openedSessionId;
+
+  /// The session to show for this call: the one it acted on, or the one it
+  /// opened.
+  String? get focusSessionId => sessionId ?? _openedSessionId;
+
+  /// When the call last changed: its end, or its start while it runs.
+  DateTime get lastActivity => _finishedAt ?? at;
+
+  void finish(
+    bool success, {
+    String? error,
+    String? result,
+    String? openedSessionId,
+  }) {
+    if (!running) return;
+    _success = success;
+    _error = error;
+    _result = result;
+    _openedSessionId = openedSessionId;
+    _finishedAt = clock.now();
+  }
 }
+
+/// [McpAuditEntry.source] of calls from the HTTP listener.
+const mcpExternalCaller = 'external';
 
 /// Thrown by permission setters (and by [McpService.start]) when the policy
 /// for the current workspace is not loaded or could not be read.
@@ -32,19 +100,46 @@ class McpPermissionsUnavailable implements Exception {
 }
 
 class McpService extends ChangeNotifier {
-  McpService({McpAccessPolicyStore? policyStore})
-    : _store = policyStore ?? createMcpAccessPolicyStore();
+  McpService({
+    McpAccessPolicyStore? policyStore,
+    McpTokenStore? tokenStore,
+    McpListenSettingsStore? listenStore,
+  }) : _store = policyStore ?? createMcpAccessPolicyStore(),
+       _tokens = tokenStore ?? createMcpTokenStore(),
+       _listen = listenStore ?? createMcpListenSettingsStore();
 
   static final instance = McpService();
+
+  static const _tokenStoreTimeout = Duration(seconds: 5);
 
   /// Policy identity for hostless local shell/serial sessions.
   static const localDeviceHostId = mcpLocalDeviceHostId;
 
   final McpAccessPolicyStore _store;
+  final McpTokenStore _tokens;
+  final McpListenSettingsStore _listen;
   McpWorkspace? _workspace;
+
+  /// Start MCP by itself when a workspace is unlocked and the user left it
+  /// enabled on this device ([enable] without a later [disable]). Only the
+  /// main window turns this on: file and detached windows are separate
+  /// processes that must not compete for the port.
+  bool autoStart = false;
+  bool _autoStartFailed = false;
+
+  /// MCP is enabled on this device but could not start by itself (for
+  /// example the port is taken by another window). Cleared by any start.
+  bool get autoStartFailed => _autoStartFailed;
   McpListener? _listener;
   McpProtocol? _protocol;
+
+  /// [_scope]: the workspace the listener serves; [_token]: the bearer token
+  /// it accepts.
   String? _scope, _token;
+
+  /// Where the last listener started by the user listened, so the platform
+  /// lifecycle can bring it back after pausing it in the background.
+  ({int port, McpBind bind, String scope})? _resumable;
   int _generation = 0;
   int _nativeEpoch = 0;
   bool _starting = false;
@@ -63,6 +158,9 @@ class McpService extends ChangeNotifier {
   final _pending = <McpAccessPolicy>[]; // intents not yet persisted
   McpAccessPolicy? _floor; // restrictions whose save failed
   McpAccessPolicy? _enforced; // meet(committed, pending..., floor)
+  // The bearer token of [_policyScope], loaded with its policy.
+  String? _savedToken;
+  bool _tokenSaved = false;
   Future<void> _storeChain = Future.value();
 
   bool get supported => mcpListenerSupported;
@@ -105,6 +203,8 @@ class McpService extends ChangeNotifier {
     _policyScope = scope;
     _policyError = false;
     _committed = _requested = _floor = _enforced = null;
+    _savedToken = null;
+    _tokenSaved = false;
     _pending.clear();
     _policyLoading = scope != null;
     _protocol?.revalidate();
@@ -125,13 +225,158 @@ class McpService extends ChangeNotifier {
     } catch (_) {
       policy = null;
     }
+    final (token, saved) = await _loadToken(scope);
     if (_disposed || epoch != _policyEpoch) return;
     _policyLoading = false;
     _policyError = policy == null;
     _committed = _requested = policy;
+    _savedToken = token;
+    _tokenSaved = saved;
     _recompute();
     notifyListeners();
+    if (policy != null) unawaited(_autoStartFor(scope, epoch));
   });
+
+  /// After [scope]'s policy loaded: listen again if the user left MCP
+  /// enabled. Runs outside the store chain that [start] waits for.
+  Future<void> _autoStartFor(String scope, int epoch) async {
+    if (!autoStart || !supported) return;
+    final settings = await savedListenSettings();
+    if (!settings.enabled ||
+        _disposed ||
+        epoch != _policyEpoch ||
+        running ||
+        _starting ||
+        _workspace?.scope() != scope) {
+      return;
+    }
+    try {
+      await start(port: settings.port, bind: settings.bind);
+    } catch (_) {
+      if (_disposed || epoch != _policyEpoch) return;
+      _autoStartFailed = true;
+      notifyListeners();
+    }
+  }
+
+  /// Port, bind address and whether MCP is enabled, as saved on this device.
+  Future<McpListenSettings> savedListenSettings() async {
+    try {
+      return McpListenSettings.parse(
+        await _listen.read().timeout(const Duration(seconds: 2)),
+      );
+    } catch (_) {
+      return const McpListenSettings();
+    }
+  }
+
+  Future<void> _saveListenSettings(McpListenSettings settings) async {
+    try {
+      await _listen.write(settings.encode());
+    } catch (_) {
+      // A device preference: MCP itself is unaffected.
+    }
+  }
+
+  /// Starts MCP and keeps it enabled on this device: from now on it starts
+  /// by itself whenever this or another workspace is unlocked and whenever
+  /// Atermius starts, until [disable].
+  Future<void> enable({
+    int port = mcpDefaultPort,
+    McpBind bind = const McpBind.loopback(),
+  }) async {
+    await start(port: port, bind: bind);
+    await _saveListenSettings(
+      McpListenSettings(port: port, bind: bind, enabled: true),
+    );
+  }
+
+  /// Stops MCP and turns it off on this device until the next [enable].
+  Future<void> disable() async {
+    await stop();
+    final saved = await savedListenSettings();
+    if (saved.enabled) {
+      await _saveListenSettings(saved.copyWith(enabled: false));
+    }
+  }
+
+  /// The saved token of [scope], creating and saving one the first time.
+  /// When the store cannot be read, this run uses a token of its own and
+  /// leaves whatever is stored untouched.
+  Future<(String?, bool)> _loadToken(String scope) async {
+    if (!supported) return (null, false);
+    String? stored;
+    try {
+      // A keyring waiting for its password must not hold up the policy.
+      stored = await _tokens.read(scope).timeout(_tokenStoreTimeout);
+    } catch (_) {
+      return (newMcpToken(), false);
+    }
+    if (mcpTokenValid(stored)) return (stored, true);
+    final created = newMcpToken();
+    try {
+      await _tokens.write(scope, created).timeout(_tokenStoreTimeout);
+      return (created, true);
+    } catch (_) {
+      return (created, false);
+    }
+  }
+
+  /// The bearer token AI clients use for the current workspace, shown in
+  /// settings. It stays the same across stops, restarts and app launches and
+  /// changes only through [resetToken]. Null while locked or loading.
+  String? get token {
+    _syncScope();
+    return _policyScope != null && _policyScope == _liveScope
+        ? _savedToken
+        : null;
+  }
+
+  /// False when [token] could not be saved on this device (no usable secure
+  /// storage): it then lasts only until the app closes.
+  bool get tokenSaved => token != null && _tokenSaved;
+
+  /// Replaces the current workspace's token. The old token stops working at
+  /// once, also on a running listener, which keeps its port. Throws (and
+  /// keeps the old token) when the new one cannot be saved.
+  Future<void> resetToken() async {
+    if (_disposed) throw StateError('MCP service disposed.');
+    if (_starting) throw StateError('MCP is starting.');
+    _syncScope();
+    final scope = _policyScope;
+    final epoch = _policyEpoch;
+    if (scope == null || scope != _liveScope || _savedToken == null) {
+      throw const McpPermissionsUnavailable();
+    }
+    final next = newMcpToken();
+    var saved = true;
+    try {
+      await _enqueue(
+        () => _tokens.write(scope, next).timeout(_tokenStoreTimeout),
+      );
+    } catch (_) {
+      // The saved token would come back at the next launch.
+      if (_tokenSaved) rethrow;
+      saved = false;
+    }
+    if (_disposed || epoch != _policyEpoch) return;
+    _savedToken = next;
+    _tokenSaved = saved;
+    final listener = _listener;
+    if (listener != null && _scope == scope) {
+      if (listener is McpRekeyableListener) {
+        listener.replaceToken(next);
+        _token = next;
+      } else {
+        final port = listener.endpoint.port;
+        final bind = _bind;
+        await stop();
+        await start(port: port, bind: bind);
+        return;
+      }
+    }
+    notifyListeners();
+  }
 
   void _recompute() {
     final committed = _committed;
@@ -299,10 +544,86 @@ class McpService extends ChangeNotifier {
     return _enforced?.effective(hostKey) ?? McpAccessMode.denied;
   }
 
-  void _recordAudit(String name, bool success) {
-    _audit.add(McpAuditEntry(name, success));
+  int _nextAuditId = 1;
+
+  /// Calls that have started and not finished yet, oldest first.
+  List<McpAuditEntry> get activeCalls =>
+      List.unmodifiable(_audit.where((entry) => entry.running));
+
+  /// When the most recent call started or ended; null without calls.
+  DateTime? get lastActivity => _audit.isEmpty
+      ? null
+      : _audit
+            .map((entry) => entry.lastActivity)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+
+  McpCallEnd _beginCall(
+    String source,
+    String tool,
+    Map<String, dynamic> arguments,
+  ) {
+    final sessionId = switch (arguments['session_id']) {
+      final String id => id,
+      _ => null,
+    };
+    final entry = McpAuditEntry(
+      id: _nextAuditId++,
+      tool: tool,
+      source: source,
+      sessionId: sessionId,
+      target: _targetName(sessionId, arguments['host_id']),
+      summary: summarizeArguments(tool, arguments),
+    );
+    _audit.add(entry);
     if (_audit.length > 50) _audit.removeAt(0);
     if (!_disposed) notifyListeners();
+    return (success, {error, output}) {
+      entry.finish(
+        success,
+        error: error,
+        result: success ? summarizeResult(tool, output) : null,
+        openedSessionId: success ? _openedSession(output) : null,
+      );
+      if (!_disposed) notifyListeners();
+    };
+  }
+
+  /// Starts an audit entry as a tool call would, for widget tests of the
+  /// activity UI.
+  @visibleForTesting
+  McpCallEnd debugBeginCall(
+    String tool,
+    Map<String, dynamic> arguments, {
+    String source = mcpExternalCaller,
+  }) => _beginCall(source, tool, arguments);
+
+  /// Display name of the session or saved host a call names, looked up in
+  /// the attached workspace when the call starts.
+  String? _targetName(String? sessionId, Object? hostId) {
+    final workspace = _workspace;
+    if (workspace == null) return null;
+    try {
+      if (sessionId != null) {
+        for (final session in workspace.sessions()) {
+          if (session.id == sessionId) return session.name;
+        }
+      }
+      if (hostId is String) {
+        for (final host in workspace.hosts()) {
+          if (host.id == hostId) return host.name;
+        }
+      }
+    } catch (_) {
+      // A name is a convenience; the call itself reports real errors.
+    }
+    return null;
+  }
+
+  static String? _openedSession(Map<String, Object?>? output) {
+    if (output?['sessions'] case [final Map first, ...]) {
+      if (first['id'] case final String id) return id;
+    }
+    return null;
   }
 
   void _revalidateNativeGateways() {
@@ -387,10 +708,11 @@ class McpService extends ChangeNotifier {
       access: (hostKey) => workspace == null || scope == null
           ? McpAccessMode.denied
           : _resolveNative(hostKey, capturedEpoch, workspace, scope),
-      onCall: (name, success) {
-        if (!_disposed && capturedEpoch == _nativeEpoch) {
-          _recordAudit(name, success);
+      onCallBegin: (tool, arguments) {
+        if (_disposed || capturedEpoch != _nativeEpoch) {
+          return (success, {error, output}) {};
         }
+        return _beginCall(callerId, tool, arguments);
       },
     );
     if (workspace != null && scope != null && !_disposed) {
@@ -472,12 +794,10 @@ class McpService extends ChangeNotifier {
           'Workspace authorization expired.',
         );
       }
-      if (_policyScope != scope || _enforced == null) {
+      if (_policyScope != scope || _enforced == null || _savedToken == null) {
         throw const McpPermissionsUnavailable();
       }
-      _token = base64UrlEncode(
-        List<int>.generate(32, (_) => Random.secure().nextInt(256)),
-      ).replaceAll('=', '');
+      _token = _savedToken;
       protocol = McpProtocol(
         workspace: workspace,
         validateAccess: () {
@@ -491,8 +811,11 @@ class McpService extends ChangeNotifier {
           }
         },
         access: (hostKey) => _resolve(hostKey, generation, workspace, scope),
-        onCall: (name, success) {
-          if (generation == _generation) _recordAudit(name, success);
+        onCallBegin: (tool, arguments) {
+          if (generation != _generation) {
+            return (success, {error, output}) {};
+          }
+          return _beginCall(mcpExternalCaller, tool, arguments);
         },
       );
       _protocol = protocol;
@@ -508,6 +831,12 @@ class McpService extends ChangeNotifier {
         return;
       }
       _listener = listener;
+      _autoStartFailed = false;
+      _resumable = (
+        port: port == 0 ? listener.endpoint.port : port,
+        bind: bind,
+        scope: scope,
+      );
       if (listener is McpObservableListener) {
         unawaited(
           listener.done.then((_) {
@@ -545,6 +874,18 @@ class McpService extends ChangeNotifier {
     });
   }
 
+  /// Starts listening again where the user last enabled MCP, after the
+  /// platform lifecycle paused it in the background. Does nothing while MCP
+  /// runs or when the workspace has changed since.
+  Future<void> resume() async {
+    final last = _resumable;
+    if (_disposed || last == null || running || _starting) return;
+    if (_workspace?.scope() != last.scope) return;
+    await start(port: last.port, bind: last.bind);
+  }
+
+  /// Stops listening. The workspace's token stays saved and is used again by
+  /// the next [start].
   Future<void> stop() async {
     ++_generation;
     _starting = false;

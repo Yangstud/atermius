@@ -6,6 +6,7 @@ import '../console/local_console.dart';
 import '../console/local_shell_l10n.dart';
 import '../l10n/l10n.dart';
 import 'workspace_controls.dart';
+import 'app_motion.dart';
 
 /// Plus-menu entries for embedded local shells, shared by the account
 /// workspace and the local Profile. On desktop: the system default shell
@@ -68,7 +69,7 @@ List<WorkspaceAction> localShellWorkspaceActions(
 }
 
 Future<void> showLocalShellUnavailable(BuildContext context) =>
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('local_shell_unavailable_dialog'),
@@ -89,7 +90,7 @@ Future<LocalShellLaunch?> showLocalShellOptionsDialog(
   BuildContext context, {
   required List<LocalShellKind> kinds,
   LocalShellLaunch initial = LocalShellLaunch.systemDefault,
-}) => showDialog<LocalShellLaunch>(
+}) => showAppDialog<LocalShellLaunch>(
   context: context,
   builder: (_) => _LocalShellOptionsDialog(kinds: kinds, initial: initial),
 );
@@ -196,3 +197,28 @@ class _LocalShellOptionsDialogState extends State<_LocalShellOptionsDialog> {
     );
   }
 }
+
+/// The workspace menu's "Local terminal" submenu: [localShellWorkspaceActions]
+/// with the options entry set apart from the shells it starts.
+WorkspaceAction localShellWorkspaceMenu(
+  BuildContext context, {
+  required String idPrefix,
+  required FutureOr<void> Function(LocalShellLaunch launch) onLaunch,
+  bool enabled = true,
+}) => WorkspaceAction.submenu(
+  'workspace_menu_local_terminal',
+  context.l10n.workspaceMenuLocalTerminal,
+  Icons.terminal_rounded,
+  [
+    for (final action in localShellWorkspaceActions(
+      context,
+      idPrefix: idPrefix,
+      onLaunch: onLaunch,
+      enabled: enabled,
+    )) ...[
+      if (action.id == '${idPrefix}_shell_options')
+        const WorkspaceAction.divider(),
+      action,
+    ],
+  ],
+);

@@ -4,7 +4,7 @@
 
 | Workflow / 功能 | Native clients / 原生客户端 | Browser / 浏览器 |
 | --- | --- | --- |
-| SSH + SFTP/SCP | Direct SSH; OS/network permissions apply / 直接连接 | Regular account workspace uses the server's restricted Relay / 账户模式需 Relay |
+| SSH + SFTP/SCP | Direct SSH; OS/network permissions apply / 直接连接 | Regular account workspace uses the server's Relay / 账户模式需 Relay |
 | Local encrypted profile / 加密本地资料 | Device-local persistence / 设备端保存 | Browser-origin storage; no direct OS TCP / 站点存储，无直接系统 TCP |
 | Encrypted sync / 加密同步 | Optional self-hosted account / 可选自托管账户 | Same Vault/device protocol / 同一 Vault 与设备协议 |
 | Local shell / 本机终端 | Windows, Linux and macOS; installed shell required / 桌面端，需已安装 Shell | Unavailable / 不支持 |
@@ -16,6 +16,18 @@
 | Organizations and member Host sharing / 组织与成员分享 | Requires server capabilities / 需服务端能力 | Requires server capabilities / 需服务端能力 |
 | Temporary guest SSH/RDP / 临时访客访问 | Open its URL in a supported browser / 在支持的浏览器打开链接 | Separate account-free trusted-gateway flow / 独立免账户受信网关流程 |
 | External MCP / 外部 MCP | Opt-in listener on desktop, Android and iOS. iOS revokes the token on backgrounding. / 桌面、Android 和 iOS 可显式启用监听。iOS 进入后台时撤销令牌。 | No OS listener / 不监听系统端口 |
+
+## Dialogs stay in their pane / 弹窗只盖住所在窗格
+
+Dialogs, side sheets (the Host editor, Host properties), confirmations and prompts open over the pane they belong to, not over the whole window. In a split, the Host editor of one pane fills only that pane, and the tab row and the other panes stay usable. On Home a dialog covers the Home area below the tab row. A dialog that belongs to a tab stays with it: selecting another tab hides it with everything typed so far, and it is back when the tab is selected again. Closing the tab cancels it. Dialogs opened from the tab row or the ☰ menu use the pane that is selected (or Home). Android Back closes the dialog on screen first. On iPhone, sheets and alerts keep the full-screen system style.
+
+弹窗、侧边面板（主机编辑、主机属性）、确认框和提示都只盖住所属的窗格，不再覆盖整个窗口。分屏时，某个窗格的主机编辑器只占这个窗格，顶部标签栏和其他窗格照常可用；在 Home 上，弹窗只盖住标签栏下方的 Home 区域。属于某个标签的弹窗跟着这个标签：切到别的标签时它连同已输入的内容一起隐藏，切回来时还在；关闭标签则取消这个弹窗。从标签栏或 ☰ 菜单打开的弹窗出现在当前选中的窗格（或 Home）。Android 返回键先关闭屏幕上的弹窗。iPhone 上的表单和提示仍是系统的全屏样式。
+
+## Duplicate tab / 复制标签
+
+Duplicate tab (in a tab's right-click or long-press menu, a pane's menu or duplicate button, and the compact tab switcher on narrow screens) only adds the copy to the tab bar: the tab or page you are on, Home included, stays in front. This applies to SSH, Telnet, RDP/VNC, Console (local shell and serial) and SFTP/SCP file tabs, in the account workspace and the local profile. Right-clicking a tab selects it before its menu opens, so duplicating a background tab from its own menu brings that tab to the front, not the copy. Turn on Settings → Workspace → Tabs → **Switch to a duplicated tab** (off by default) to select the copy instead. The choice is stored on this device only; it is not synced or exported.
+
+复制标签（标签的右键或长按菜单、窗格菜单或复制按钮、窄屏上的紧凑标签切换器）只把副本加到标签栏，当前所在的标签或页面（包括 Home）保持在前。SSH、Telnet、RDP/VNC、Console（本机 Shell 和串口）以及 SFTP/SCP 文件标签都是如此，账户工作区和本地资料相同。右键标签会先选中它再打开菜单，因此从后台标签自己的菜单复制时，切到前面的是原标签，不是副本。打开 设置 → 工作区 → 标签页 →「**复制标签后切换到副本**」（默认关闭）则改为切换到副本。该选项只保存在本设备，不同步，也不导出。
 
 ## Terminal scrollback / 终端回滚缓冲
 

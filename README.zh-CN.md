@@ -33,7 +33,7 @@
 - RDP 与 VNC：平台构建带有直连引擎时直接连接，否则经服务端网关。
 - 加密本地资料，或连接自托管服务端使用同步 Vault。
 - 服务端启用相应能力后，提供组织、成员分享与临时链接。
-- 桌面端、Android 和 iOS 可选开启 MCP，供外部 AI 工具接入。iOS 仅在应用前台监听。
+- 桌面端、Android 和 iOS 可选开启 MCP，供外部 AI 工具接入：主机、会话、终端（可见地执行命令、增量读取、搜索、等待、按键）、SFTP 和只读诊断，并以 MCP 资源和提示词的形式自带文档。AI 的每一步操作都显示在它操作的终端里和顶栏的活动面板中。iOS 仅在应用前台监听。
 - 中、日、英、俄四种界面语言；应用强调色与终端配色分开设置。
 - 终端关键词高亮：普通输出中的错误、警告、成功、IP/MAC 地址和链接会着色显示；分组、颜色和词语列表可按设备编辑。
 
@@ -108,7 +108,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.w
 
 ## 支持范围
 
-Windows 原生 RDP 需要配套的 `atermius_rdp.dll` 引擎；其他平台使用各自构建的引擎或服务端网关，见[远程桌面](docs/REMOTE-DESKTOP.md)。浏览器常规 SSH 需要启用并限制目标范围的 Relay；临时浏览器 SSH/RDP 是独立的受信网关流程，网关可解密登录胶囊并观察会话。API 与浏览器前端分别构建。云端协作目前要求 SQLite，PostgreSQL 云端路由保持关闭；经网关的 VNC 需显式启用，尚未完成真实连接验收。
+Windows 原生 RDP 需要配套的 `atermius_rdp.dll` 引擎；其他平台使用各自构建的引擎或服务端网关，见[远程桌面](docs/REMOTE-DESKTOP.md)。浏览器常规 SSH 需要服务端启用 Relay；临时浏览器 SSH/RDP 是独立的受信网关流程，网关可解密登录胶囊并观察会话。API 与浏览器前端分别构建。云端协作目前要求 SQLite，PostgreSQL 云端路由保持关闭；经网关的 VNC 需显式启用，尚未完成真实连接验收。
 
 Linux 上的 Dart/组件 CI 不代表各原生平台已完成构建或设备验收。完整 Flutter 套件仍有已披露的历史失败；仓库 CI 执行工作流中列出的针对性检查，具体范围见[验证与文档导航](docs/README.md)。服务端数据、账户凭据和签名材料不应提交到 Git。
 

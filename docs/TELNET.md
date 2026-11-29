@@ -32,7 +32,7 @@ around SSH or an OS `telnet` binary. No external program is launched.
 | Mode | Transport |
 | --- | --- |
 | Native (desktop/mobile), account or LocalVault | Direct TCP (`dart:io` `Socket`), 15 s connect timeout |
-| Web, signed in to a server | Authenticated server Relay: `createRelayTicket` + `connectRelaySocket` (one-use ticket in the first frame, same CIDR/port allowlist, per-user/group policy and audit as SSH). The administrator must allow the destination port (e.g. 23); defaults are not changed. |
+| Web, signed in to a server | Authenticated server Relay: `createRelayTicket` + `connectRelaySocket` (one-use ticket in the first frame; same destination rule, limits and audit as SSH, so port 23 needs no extra configuration). |
 | Web LocalVault profile | Not supported (browsers cannot open raw TCP); an explicit message is shown. |
 
 ## Supported options (RFC 854/855, RFC 1143 Q method)
@@ -75,9 +75,10 @@ around SSH or an OS `telnet` binary. No external program is launched.
 - Quick connect: `telnet host`, `telnet host:2323`, `telnet -p 2323 host`,
   `telnet --port=2323 host`, `telnet [2001:db8::1]:23`, `telnet 2001:db8::1`.
   `user@host` and `-l` are rejected (login is interactive).
-- Tabs: independent duplicate, split (cloud peer selection includes live
-  Telnet), saved window-set restore (`kind: telnet`), saved-workspace panes
-  (reuse of a live Telnet pane, Vault-bound restore).
+- Tabs: independent duplicate (added in the background; Settings › Workspace ›
+  Tabs › Switch to a duplicated tab selects it), split (cloud peer selection
+  includes live Telnet), saved window-set restore (`kind: telnet`),
+  saved-workspace panes (reuse of a live Telnet pane, Vault-bound restore).
 - MCP: sessions report `kind: "telnet"`, `terminal_read`/`terminal_write`
   work, `ssh_exec_available` and `sftp_available` are false.
 

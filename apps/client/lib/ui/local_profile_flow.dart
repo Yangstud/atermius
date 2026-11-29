@@ -1,4 +1,5 @@
 import '../domain/host_sort.dart';
+import 'dialog_frames.dart';
 import 'host_sort_menu.dart';
 import 'terminal_font_zoom.dart';
 import 'app_menu.dart';
@@ -107,6 +108,7 @@ import '../import/termius_keychain_bridge.dart';
 import 'termius_transfer_dialog.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
+import 'surfaces.dart';
 import 'home_sidebar.dart';
 import 'host_editor_panel.dart';
 import 'keychain_page.dart';
@@ -120,6 +122,7 @@ import 'terminal_keyword_highlight_settings.dart';
 import 'terminal_palette_picker.dart';
 import 'session_reconnect_setting.dart';
 import 'terminal_scrollback_setting.dart';
+import 'tab_duplicate_setting.dart';
 import 'terminal_shortcut_editor.dart';
 import 'terminal_keybar.dart';
 import 'workspace_mode_settings.dart';
@@ -236,7 +239,34 @@ class LocalProfileFlow extends StatefulWidget {
 }
 
 class _LocalProfileFlowState extends State<LocalProfileFlow>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, DialogFrameOwner<LocalProfileFlow> {
+  /// Window-level dialogs: each pane and the Home area is a frame of its own.
+  @override
+  late final DialogFrameController dialogFrames = DialogFrameController(
+    currentFrame: _currentDialogFrame,
+  );
+
+  /// The frame of the Home area, one per page.
+  String get _homeDialogFrame => 'home:${_workspace.name}';
+
+  /// Where a dialog opened from outside every frame (tab row, ☰ menu,
+  /// prompts) goes: the selected pane, else the Home area.
+  String? _currentDialogFrame() {
+    if (!mounted) return null;
+    if (_selectedTabId == 'hosts') return _homeDialogFrame;
+    return _layout.selectedId ?? _selectedTabId;
+  }
+
+  /// Frames of tabs that are gone end with their dialogs; Home's stay.
+  void _retainDialogFrames() {
+    final live = {
+      for (final session in _sessions) session.id,
+      for (final entry in _files.entries) entry.id,
+    };
+    dialogFrames.retain((id) => id.startsWith('home:') || live.contains(id));
+    dialogFrames.ensure(live);
+  }
+
   final _toolsWorkspace = TerminalToolsWorkspace();
   final _homeSearch = TextEditingController();
   late final McpWorkspace _mcpWorkspace;
@@ -251,6 +281,10 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       'sessions': _sessions.length,
     },
     hosts: () => List.of(_hosts),
+    groups: () => [
+      for (final group in _groups)
+        McpGroup(id: group.id, name: group.name, parentId: group.parentId),
+    ],
     sessions: () => _sessions
         .map(
           (session) => McpSession(
@@ -268,6 +302,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
             terminal: session.desktop == null ? session.terminal : null,
             connection: session.connection,
             notice: session.desktop?.showNotice,
+            isFocused: () => _selectedTabId == session.id,
             input: (text) => session.terminal.onOutput?.call(text),
             focus: () => _selectTerminalTab(session.id),
             close: () => _closeTerminalSession(session.id),
@@ -490,6 +525,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
 
   @override
   void dispose() {
+    dialogFrames.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _unregisterTrackedFileProvider?.call();
     TrackedFilesWindows.instance.removeListener(_onTrackedFilesChanged);
@@ -1753,15 +1789,19 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     }
   }
 
-  void _addDeviceSession(_LocalTerminalSession session) {
+  /// [select] false only adds the tab to the tab bar (a background
+  /// Duplicate tab); the selected tab or page stays in front.
+  void _addDeviceSession(_LocalTerminalSession session, {bool select = true}) {
     _installLocalRecovery(session);
     session.connected.addListener(_onSessionChanged);
     // The tab bar and status bar name a tab that is still connecting.
     session.progress.addListener(_onConnectProgressChanged);
     setState(() {
       _sessions.add(session);
-      _selectedTabId = session.id;
-      _layout.activate(session.id);
+      if (select) {
+        _selectedTabId = session.id;
+        _layout.activate(session.id);
+      }
     });
     session.recovery?.update(connected: session.connected.value,
       connecting: session.telnetState == 'connecting' || session.desktop?.state == 'connecting');
@@ -1854,6 +1894,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     int baudRate = 115200,
     LocalShellLaunch? shell,
     _LocalTerminalSession? reuseSession,
+    bool select = true,
   }) async {
     final opener = localProfileConsoleOpenerForTesting;
     // Android has the serial Console (USB adapters) but never a shell.
@@ -1918,12 +1959,19 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         baudRate: serialPort == null ? null : baudRate,
         shell: launch,
       );
-      _addDeviceSession(session);
+      _addDeviceSession(session, select: select);
       return session.id;
     } on LocalShellException catch (error) {
       final message = localShellIssueMessage(context.l10n, error.issue);
       _showMessage(message);
-      _reportConsoleFailure(reuseSession, launch, serialPort, baudRate, message);
+      _reportConsoleFailure(
+        reuseSession,
+        launch,
+        serialPort,
+        baudRate,
+        message,
+        select: select,
+      );
     } on LocalConsoleStartException catch (error) {
       if (!mounted || _disposing) return null;
       _showMessage(error.message);
@@ -1933,13 +1981,21 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         serialPort,
         baudRate,
         error.message,
+        select: select,
       );
     } catch (error) {
       final message = error is UnsupportedError
           ? error.message ?? context.l10n.thisConsoleIsntSupportedOnThis
           : context.l10n.couldntStartTheConsole;
       _showMessage(message);
-      _reportConsoleFailure(reuseSession, launch, serialPort, baudRate, message);
+      _reportConsoleFailure(
+        reuseSession,
+        launch,
+        serialPort,
+        baudRate,
+        message,
+        select: select,
+      );
     }
     return null;
   }
@@ -1951,8 +2007,9 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     LocalShellLaunch? launch,
     String? serialPort,
     int baudRate,
-    String message,
-  ) {
+    String message, {
+    bool select = true,
+  }) {
     if (!mounted || _disposing) return;
     final session =
         reuseSession ??
@@ -1970,7 +2027,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       message,
     );
     if (reuseSession == null) {
-      _addDeviceSession(session);
+      _addDeviceSession(session, select: select);
     } else {
       setState(() {});
     }
@@ -2118,17 +2175,25 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     onStop: () => unawaited(_stopLocalConnect(session)),
     onRetry: () => unawaited(_retryLocalSession(session)),
     onClose: () => _closeTerminalTab(session.id),
+    questionBuilder: (context, request, answer) =>
+        request is LocalKnownHostApprovalRequest
+        ? _localHostKeyReview(context, request, answer)
+        : const SizedBox.shrink(),
     child: child,
   );
 
   /// Independent copy of a Console session: serial stays serial (same port and
   /// baud), a shell keeps its kind and current/launch working directory.
-  Future<String?> _duplicateConsole(_LocalTerminalSession source) async {
+  Future<String?> _duplicateConsole(
+    _LocalTerminalSession source, {
+    bool select = true,
+  }) async {
     final serialPort = source.consoleSerialPort;
     if (serialPort != null) {
       return _openConsole(
         serialPort: serialPort,
         baudRate: source.consoleBaudRate ?? 115200,
+        select: select,
       );
     }
     var launch = source.consoleShell ?? LocalShellLaunch.systemDefault;
@@ -2142,7 +2207,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       }
     }
     if (!mounted || _disposing || !_sessions.contains(source)) return null;
-    return _openConsole(shell: launch);
+    return _openConsole(shell: launch, select: select);
   }
 
   VoidCallback? _dismissHostSearch;
@@ -2257,6 +2322,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     void Function(_LocalTerminalSession session)? onTabCreated,
     _LocalTerminalSession? reuseSession,
     bool userStarted = true,
+    bool select = true,
   }) async {
     if (reuseSession == null && userStarted && _activeProfile != null &&
         !_busy && shouldContinue?.call() != false) {
@@ -2301,7 +2367,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
           if (mounted && !_disposing) _onSessionChanged();
         },
       );
-      _addDeviceSession(tab);
+      _addDeviceSession(tab, select: select);
       onTabCreated?.call(tab);
       onSessionOpened?.call(tab);
       await tab.telnetReady;
@@ -2464,7 +2530,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         );
       }
       if (reuseSession == null) {
-        _addDeviceSession(tab);
+        _addDeviceSession(tab, select: select);
         onTabCreated?.call(tab);
       } else if (mounted) {
         setState(() {});
@@ -2493,7 +2559,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         ? session.progress.begin()
         : null;
     if (reuseSession == null) {
-      _addDeviceSession(session);
+      _addDeviceSession(session, select: select);
       onTabCreated?.call(session);
     }
     final cancellation = SshConnectCancellation();
@@ -2581,9 +2647,8 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
             request,
             isCurrent: attemptCurrent,
             repository: repository,
-            // A new tab or a retry brings its tab forward for the review; a
-            // background reconnect never changes the selected tab.
-            session: attempt == null ? null : session,
+            // Reviewed inside its own tab, also for a background reconnect.
+            session: session,
             stored: stored.future,
           );
           if (approved) advance(ConnectStage.verifyingHost);
@@ -2697,8 +2762,10 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   int _hostKeyApprovalsStored = 0;
 
   /// SSH tabs connect independently, so several can reach an unknown host key
-  /// at once. Their reviews are shown one at a time, each over its own tab,
-  /// and one whose attempt ended while it waited is never shown. The next
+  /// at once. Their reviews are shown one at a time, each inside the pane of
+  /// its own tab (never over the whole window, and the tab is not selected
+  /// for it: it shows a yellow dot), and one whose attempt ended while it
+  /// waited is never shown. The next
   /// review starts when a key trusted in this one is stored ([stored]):
   /// panes that connect to the same new Host ask about the same key, and the
   /// ones that waited then find it trusted instead of asking again. Storing
@@ -2724,11 +2791,16 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         return approved = isCurrent();
       }
       if (!isCurrent()) return false;
-      if (session != null &&
-          _selectedTabId != session.id &&
-          _visibleSessions.contains(session)) {
-        _selectTerminalTab(session.id);
+      if (session != null && mounted && _visibleSessions.contains(session)) {
+        final answer = session.progress.ask(request);
+        setState(() {});
+        try {
+          return approved = await answer;
+        } finally {
+          if (mounted) setState(() {});
+        }
       }
+      // A tab shown in another window asks here instead.
       return approved = await _confirmLocalHostKey(request);
     } finally {
       if (approved && stored != null) {
@@ -2802,24 +2874,77 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     return await showAppDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(title),
-          scrollable: true,
-          content: SelectableText(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(context.l10n.reject),
-            ),
-            FilledButton(
-              key: const ValueKey('local_ssh_host_key_approve'),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(context.l10n.verifyAndTrustThisKey),
-            ),
-          ],
+        builder: (dialogContext) => _localHostKeyReview(
+          context,
+          request,
+          (approved) => Navigator.pop(dialogContext, approved),
         ),
       ) ??
       false;
+  }
+
+  /// The SSH host key review, shown in the pane of the tab that asks
+  /// ([ConnectProgressView.questionBuilder]) or, for a tab in another window,
+  /// as a dialog ([_confirmLocalHostKey]).
+  Widget _localHostKeyReview(
+    BuildContext context,
+    LocalKnownHostApprovalRequest request,
+    ValueChanged<bool> answer,
+  ) {
+    final l10n = context.l10n;
+    final title = request.previouslyRevoked
+        ? l10n.thisHostKeyWasRevokedBefore
+        : l10n.firstConnectionUnknownSshHostKey;
+    final message = [
+      l10n.targetHostPortAlgorithmAlgorithmFingerprint(
+        request.host,
+        request.port,
+        request.algorithm,
+        request.fingerprint,
+        request.previouslyRevoked
+            ? l10n.thisKeyWasRevokedBeforeOnly
+            : l10n.verifyThisFingerprintOverATrusted,
+      ),
+      if (request.legacyAlgorithms.isNotEmpty)
+        l10n.sshLegacyAlgorithmsNegotiated(request.legacyAlgorithms.join(', ')),
+    ].join('\n\n');
+    if (isIosPhone(context)) {
+      return CupertinoAlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          CupertinoDialogAction(
+            key: const ValueKey('local_ssh_host_key_reject'),
+            onPressed: () => answer(false),
+            child: Text(l10n.reject),
+          ),
+          CupertinoDialogAction(
+            key: const ValueKey('local_ssh_host_key_approve'),
+            isDefaultAction: !request.previouslyRevoked,
+            isDestructiveAction: request.previouslyRevoked,
+            onPressed: () => answer(true),
+            child: Text(l10n.verifyAndTrustThisKey),
+          ),
+        ],
+      );
+    }
+    return AlertDialog(
+      title: Text(title),
+      scrollable: true,
+      content: SelectableText(message),
+      actions: [
+        TextButton(
+          key: const ValueKey('local_ssh_host_key_reject'),
+          onPressed: () => answer(false),
+          child: Text(l10n.reject),
+        ),
+        FilledButton(
+          key: const ValueKey('local_ssh_host_key_approve'),
+          onPressed: () => answer(true),
+          child: Text(l10n.verifyAndTrustThisKey),
+        ),
+      ],
+    );
   }
 
   Future<void> _manageLocalKnownHosts() async {
@@ -3110,6 +3235,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         _selectedTabId = _layout.selectedId ?? liveIds.lastOrNull ?? 'hosts';
         if (_selectedTabId != 'hosts') _layout.activate(_selectedTabId);
       }
+      _retainDialogFrames();
     }
     if (mounted && !_disposing) setState(() {});
   }
@@ -3129,6 +3255,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       session.connected.removeListener(_onSessionChanged);
       if (!_disposing) _layout.remove(session.id);
     }
+    if (!_disposing) _retainDialogFrames();
     await Future.wait(closing.map((session) => session.close()));
   }
 
@@ -3162,6 +3289,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
           if (_selectedTabId != 'hosts') _layout.activate(_selectedTabId);
         }
       });
+      _retainDialogFrames();
     } else {
       _sessions.remove(session);
       _detached.remove(id);
@@ -3206,7 +3334,11 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     setState(() => _tabOrder.move(id, beforeId));
   }
 
+  /// Duplicate tab. Unless the user chose to switch to the copy (Settings ›
+  /// Workspace › Tabs), the copy is only added to the tab bar: the selected
+  /// tab, or Home, stays in front.
   Future<void> _duplicateWorkspaceTab(String id) async {
+    final switchToCopy = TabDuplicateController.instance.switchToCopy;
     final file = _files.find(id);
     if (file != null) {
       if (file.controller.isClosed) return;
@@ -3218,15 +3350,15 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         initialPath: file.controller.path,
         reuseExisting: false,
       );
-      _selectTerminalTab(copy.id);
+      if (switchToCopy) _selectTerminalTab(copy.id);
       return;
     }
     final source = _visibleSessions.where((s) => s.id == id).firstOrNull;
     if (source == null || _busy) return;
     if (source.console != null) {
-      await _duplicateConsole(source);
+      await _duplicateConsole(source, select: switchToCopy);
     } else {
-      await _connectLocalHost(source.host);
+      await _connectLocalHost(source.host, select: switchToCopy);
     }
   }
 
@@ -5182,10 +5314,170 @@ _showMessage(
     final activeSession = _sessions
         .where((session) => session.id == _selectedTabId)
         .firstOrNull;
+    // Sections: the selected session, create and open, go somewhere, the
+    // profile itself. Related actions sit in submenus so the top level stays
+    // short.
     final List<WorkspaceAction> homeActions = _storageRecoveryRequired
         ? const []
         : [
+            if (activeSession != null && activeSession.connection != null) ...[
+              WorkspaceAction.submenu(
+                'workspace_menu_current_session',
+                context.l10n.workspaceMenuCurrentSession,
+                Icons.terminal_rounded,
+                [
+                  WorkspaceAction(
+                    'local_ssh_open_sftp',
+                    context.l10n.sftpFileManager,
+                    Icons.folder_open_outlined,
+                    () => _openSessionFiles(activeSession),
+                  ),
+                  WorkspaceAction(
+                    'local_ssh_open_scp',
+                    context.l10n.scpFileManager,
+                    Icons.folder_copy_outlined,
+                    () => _openSessionFiles(
+                      activeSession,
+                      protocol: SshTransferProtocol.scp,
+                    ),
+                  ),
+                  WorkspaceAction(
+                    'local_ssh_port_forwarding',
+                    sshPortForwardingMenuLabel(
+                      context.l10n.sshPortForwarding2,
+                      activeSession.connection!.portForwards,
+                    ),
+                    Icons.hub_outlined,
+                    () => _openPortForwarding(
+                      activeSession.host,
+                      session: activeSession,
+                    ),
+                    enabled: !_busy,
+                  ),
+                  WorkspaceAction(
+                    'local_ssh_live_tools',
+                    sshLiveToolsMenuLabel(context),
+                    Icons.monitor_heart_outlined,
+                    () => unawaited(
+                      showSshLiveToolsSheet(
+                        context,
+                        host: activeSession.host,
+                        connection: activeSession.connection!,
+                      ),
+                    ),
+                    enabled: !_busy,
+                  ),
+                  WorkspaceAction(
+                    'local_ssh_search',
+                    context.l10n.searchTerminal,
+                    Icons.search,
+                    () => activeSession.viewKey.currentState?._openSearch(),
+                  ),
+                  const WorkspaceAction.divider(),
+                  WorkspaceAction(
+                    'local_ssh_properties',
+                    context.l10n.connectionProperties,
+                    Icons.info_outline,
+                    () => _terminalProperties(activeSession.id),
+                  ),
+                  WorkspaceAction(
+                    'local_ssh_disconnect',
+                    context.l10n.disconnect,
+                    Icons.link_off,
+                    () => _disconnectTerminalSession(activeSession.id),
+                    enabled:
+                        activeSession.connected.value ||
+                        activeSession.recovery?.automaticEnabled == true,
+                  ),
+                ],
+              ),
+              const WorkspaceAction.divider(),
+            ],
             if (active != null) ...[
+              WorkspaceAction.submenu(
+                'workspace_menu_new',
+                context.l10n.workspaceMenuNew,
+                Icons.add_rounded,
+                [
+                  for (final protocol in HostProtocol.values)
+                    WorkspaceAction(
+                      protocol == HostProtocol.ssh
+                          ? 'local_host_add'
+                          : 'local_new_${protocol.name}',
+                      context.l10n.workspaceMenuNewHost(protocol.label),
+                      hostProtocolIcon(protocol),
+                      () => _addHost(protocol),
+                      enabled: !_busy,
+                    ),
+                  const WorkspaceAction.divider(),
+                  WorkspaceAction(
+                    'local_host_add_group',
+                    context.l10n.workspaceMenuGroup,
+                    Icons.create_new_folder_outlined,
+                    _addGroup,
+                    enabled: !_busy,
+                  ),
+                ],
+              ),
+              localShellWorkspaceMenu(
+                context,
+                idPrefix: 'local',
+                onLaunch: (launch) => _openConsole(shell: launch),
+                enabled: !_busy,
+              ),
+            ],
+            if (supportsNewWindow)
+              WorkspaceAction(
+                'local_new_window',
+                context.l10n.newWindow,
+                Icons.open_in_new,
+                _newWindow,
+              ),
+            if (active != null) ...[
+              const WorkspaceAction.divider(),
+              WorkspaceAction.submenu(
+                'workspace_menu_go_to',
+                context.l10n.workspaceMenuGoTo,
+                Icons.explore_outlined,
+                [
+                  WorkspaceAction(
+                    'local_profile_hosts_toggle',
+                    context.l10n.hosts,
+                    Icons.dns_outlined,
+                    () => setState(() {
+                      _selectedTabId = 'hosts';
+                      _workspace = _LocalWorkspace.hosts;
+                    }),
+                    enabled: !_busy,
+                  ),
+                  WorkspaceAction(
+                    'local_profile_groups_toggle',
+                    context.l10n.groups,
+                    Icons.folder_outlined,
+                    () => setState(() {
+                      _selectedTabId = 'hosts';
+                      _workspace = _LocalWorkspace.groups;
+                    }),
+                    enabled: !_busy,
+                  ),
+                  WorkspaceAction(
+                    'local_profile_snippets_toggle',
+                    context.l10n.snippet,
+                    Icons.code,
+                    () => setState(() {
+                      _selectedTabId = 'hosts';
+                      _workspace = _LocalWorkspace.snippets;
+                    }),
+                    enabled: !_busy,
+                  ),
+                ],
+              ),
+              WorkspaceAction(
+                'local_host_layout',
+                _hostGrid ? context.l10n.listView : context.l10n.gridView,
+                _hostGrid ? Icons.view_list_outlined : Icons.grid_view,
+                () => setState(() => _hostGrid = !_hostGrid),
+              ),
               WorkspaceAction(
                 'local_save_window_combination',
                 context.l10n.saveWindowSet,
@@ -5198,37 +5490,37 @@ _showMessage(
                         _files.entries.isNotEmpty ||
                         TrackedFilesWindows.instance.hasWindows(_windowOwner)),
               ),
-              WorkspaceAction(
-                'local_profile_hosts_toggle',
-                context.l10n.hosts,
-                Icons.dns_outlined,
-                () => setState(() {
-                  _selectedTabId = 'hosts';
-                  _workspace = _LocalWorkspace.hosts;
-                }),
-                enabled: !_busy,
-              ),
-              WorkspaceAction(
-                'local_profile_groups_toggle',
-                context.l10n.groups,
-                Icons.folder_outlined,
-                () => setState(() {
-                  _selectedTabId = 'hosts';
-                  _workspace = _LocalWorkspace.groups;
-                }),
-                enabled: !_busy,
-              ),
-              WorkspaceAction(
-                'local_profile_snippets_toggle',
-                context.l10n.snippet,
-                Icons.code,
-                () => setState(() {
-                  _selectedTabId = 'hosts';
-                  _workspace = _LocalWorkspace.snippets;
-                }),
-                enabled: !_busy,
+              WorkspaceAction.submenu(
+                'workspace_menu_import_export',
+                context.l10n.workspaceMenuImportExport,
+                Icons.import_export_rounded,
+                [
+                  WorkspaceAction(
+                    'local_profile_archive_export',
+                    context.l10n.exportLocalEncryptedArchive,
+                    Icons.download_outlined,
+                    _exportLocalArchive,
+                    enabled: !_busy,
+                  ),
+                  WorkspaceAction(
+                    'local_profile_archive_import',
+                    context.l10n.importLocalEncryptedArchive,
+                    Icons.upload_file_outlined,
+                    _importLocalArchive,
+                    enabled: !_busy,
+                  ),
+                ],
               ),
             ],
+            const WorkspaceAction.divider(),
+            if (active != null)
+              WorkspaceAction(
+                'local_known_hosts_manage',
+                context.l10n.manageSshHostKeyTrust,
+                Icons.verified_user_outlined,
+                _manageLocalKnownHosts,
+                enabled: !_busy,
+              ),
             WorkspaceAction(
               'local_profile_preferences_toggle',
               context.l10n.settings,
@@ -5242,28 +5534,7 @@ _showMessage(
               },
               enabled: !_busy,
             ),
-            if (supportsNewWindow)
-              WorkspaceAction(
-                'local_new_window',
-                context.l10n.newWindow,
-                Icons.open_in_new,
-                _newWindow,
-              ),
-            if (active != null) ...[
-              WorkspaceAction(
-                'local_profile_archive_export',
-                context.l10n.exportLocalEncryptedArchive,
-                Icons.download_outlined,
-                _exportLocalArchive,
-                enabled: !_busy,
-              ),
-              WorkspaceAction(
-                'local_profile_archive_import',
-                context.l10n.importLocalEncryptedArchive,
-                Icons.upload_file_outlined,
-                _importLocalArchive,
-                enabled: !_busy,
-              ),
+            if (active != null)
               WorkspaceAction(
                 'local_profile_lock',
                 context.l10n.lockProfile,
@@ -5271,110 +5542,10 @@ _showMessage(
                 _lockProfile,
                 enabled: !_busy,
               ),
-            ],
-
-            if (active != null) ...[
-              WorkspaceAction(
-                'local_host_add_group',
-                context.l10n.newGroup,
-                Icons.create_new_folder_outlined,
-                _addGroup,
-                enabled: !_busy,
-              ),
-              WorkspaceAction(
-                'local_host_layout',
-                _hostGrid ? context.l10n.listView : context.l10n.gridView,
-                _hostGrid ? Icons.view_list_outlined : Icons.grid_view,
-                () => setState(() => _hostGrid = !_hostGrid),
-              ),
-              WorkspaceAction(
-                'local_known_hosts_manage',
-                context.l10n.manageSshHostKeyTrust,
-                Icons.verified_user_outlined,
-                _manageLocalKnownHosts,
-                enabled: !_busy,
-              ),
-              for (final protocol in HostProtocol.values)
-                WorkspaceAction(
-                  protocol == HostProtocol.ssh
-                      ? 'local_host_add'
-                      : 'local_new_${protocol.name}',
-                  context.l10n.newTouppercaseHost(protocol.name.toUpperCase()),
-                  hostProtocolIcon(protocol),
-                  () => _addHost(protocol),
-                  enabled: !_busy,
-                ),
-              ...localShellWorkspaceActions(
-                context,
-                idPrefix: 'local',
-                onLaunch: (launch) => _openConsole(shell: launch),
-                enabled: !_busy,
-              ),
-            ],
-            if (activeSession != null && activeSession.connection != null) ...[
-              WorkspaceAction(
-                'local_ssh_open_sftp',
-                context.l10n.sftpFileManager,
-                Icons.folder_open_outlined,
-                () => _openSessionFiles(activeSession),
-              ),
-              WorkspaceAction(
-                'local_ssh_open_scp',
-                context.l10n.scpFileManager,
-                Icons.folder_copy_outlined,
-                () => _openSessionFiles(
-                  activeSession,
-                  protocol: SshTransferProtocol.scp,
-                ),
-              ),
-              WorkspaceAction(
-                'local_ssh_port_forwarding',
-                sshPortForwardingMenuLabel(
-                  context.l10n.sshPortForwarding2,
-                  activeSession.connection!.portForwards,
-                ),
-                Icons.hub_outlined,
-                () => _openPortForwarding(
-                  activeSession.host,
-                  session: activeSession,
-                ),
-                enabled: !_busy,
-              ),
-              WorkspaceAction(
-                'local_ssh_live_tools',
-                sshLiveToolsMenuLabel(context),
-                Icons.monitor_heart_outlined,
-                () => unawaited(
-                  showSshLiveToolsSheet(
-                    context,
-                    host: activeSession.host,
-                    connection: activeSession.connection!,
-                  ),
-                ),
-                enabled: !_busy,
-              ),
-              WorkspaceAction(
-                'local_ssh_search',
-                context.l10n.searchTerminal,
-                Icons.search,
-                () => activeSession.viewKey.currentState?._openSearch(),
-              ),
-              WorkspaceAction(
-                'local_ssh_properties',
-                context.l10n.connectionProperties,
-                Icons.info_outline,
-                () => _terminalProperties(activeSession.id),
-              ),
-              WorkspaceAction(
-                'local_ssh_disconnect',
-                context.l10n.disconnect,
-                Icons.link_off,
-                () => _disconnectTerminalSession(activeSession.id),
-                enabled: activeSession.connected.value || activeSession.recovery?.automaticEnabled == true,
-              ),
-            ],
           ];
-    final Widget homeSurface = SafeArea(
+    final Widget homeSurface = DialogFrame(
+      id: _homeDialogFrame,
+      child: SafeArea(
       top: !iosPhone,
       bottom: !iosPhone,
       left: !iosPhone,
@@ -5448,6 +5619,7 @@ _showMessage(
                 ),
               ),
             ),
+      ),
     );
     final toolsSession = activeSession?.viewKey.currentState != null ? activeSession :
         _sessions.where((session) => _layout.sessionIds.contains(session.id) &&
@@ -5551,7 +5723,11 @@ _showMessage(
                                   textStyle: TerminalStyle(
                                     fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
                                   ),
-                                  theme: terminalColorThemeOf(context, _savedTerminalThemeChoice),
+                                  theme: terminalColorThemeOf(
+                                    context,
+                                    _savedTerminalThemeChoice,
+                                    usesWallpaper: true,
+                                  ),
                                 ),
                               ),
                             ),
@@ -5579,7 +5755,11 @@ _showMessage(
                                   textStyle: TerminalStyle(
                                     fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
                                   ),
-                                  theme: terminalColorThemeOf(context, _savedTerminalThemeChoice),
+                                  theme: terminalColorThemeOf(
+                                    context,
+                                    _savedTerminalThemeChoice,
+                                    usesWallpaper: true,
+                                  ),
                                 ),
                               ),
                             ),
@@ -5627,6 +5807,8 @@ _showMessage(
           bottom: !iosPhone,
           left: !iosPhone,
           right: !iosPhone,
+          child: DialogFrameLayer(
+          controller: dialogFrames,
           child: Column(
             children: [
               if (!iosPhone)
@@ -5651,6 +5833,16 @@ _showMessage(
                   onSearch: active == null || _storageRecoveryRequired
                       ? null
                       : () => unawaited(_openHostSearch()),
+                  onOpenMcpSettings: active == null || _storageRecoveryRequired
+                      ? null
+                      : () {
+                          if (_busy) return;
+                          SettingsScaffold.requestSection('mcp');
+                          setState(() {
+                            _selectedTabId = 'hosts';
+                            _workspace = _LocalWorkspace.preferences;
+                          });
+                        },
                   onSftp: (id) => unawaited(_openSessionFilesById(id)),
                   onScp: (id) => unawaited(
                     _openSessionScp(id, SshTransferDirection.upload),
@@ -5676,7 +5868,10 @@ _showMessage(
                                         .firstOrNull ??
                                     session.host,
                           isConnected: session.connected.value,
-                          status: session.progress.isLoading
+                          needsAttention: session.progress.question != null,
+                          status: session.progress.question != null
+                              ? context.l10n.connectProgressStageAwaitingUser
+                              : session.progress.isLoading
                               ? context.l10n.terminalStateConnecting
                               : null,
                           canDisconnect:
@@ -5785,6 +5980,7 @@ _showMessage(
               if (!iosPhone && terminalTouchKeyboardOnDemand)
                 _sharedTerminalKeybar(activeSession, body.maxHeight),
             ],
+          ),
           ),
         ),
       ),
@@ -5959,7 +6155,7 @@ _showMessage(
     if (active == null) return body;
     if (isIosPhone(context)) return _iosHomeShell(context, active);
     final termius = _termiusTransferAction();
-    return AppleAmbientBackdrop(
+    return AmbientCanvas(
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6412,19 +6608,15 @@ _showMessage(
     HostCardMetrics metrics, {
     required bool showMeta,
   }) {
-    final apple = shouldUseAppleGlass(context);
     final palette = context.palette;
-    final cardShape = appleSquircleBorder(
-      BorderRadius.circular(apple ? 14 : 12),
-      platform: Theme.of(context).platform,
-      side: BorderSide(
-        color: apple ? appleGlassRimColor(context) : palette.line,
-        width: apple ? appleHairlineWidth(context) : 1.0,
-      ),
-    );
+    // An outline-free block on the canvas; hover/press lift its fill. The
+    // icon tile's corner is concentric with the card's.
+    final cardShape = HostCardMetrics.cardShape(context);
+    final cardPadding = HostCardMetrics.padding.copyWith(right: 4);
     final tileContent = InkWell(
       key: ValueKey('local_host_${host.id}'),
       customBorder: cardShape,
+      overlayColor: HostCardMetrics.overlayColor(context),
       onTap: _busy || kIsWeb
           ? null
           : () {
@@ -6437,7 +6629,7 @@ _showMessage(
         _hostActions(host),
       ),
       child: Padding(
-        padding: HostCardMetrics.padding.copyWith(right: 4),
+        padding: cardPadding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -6445,16 +6637,15 @@ _showMessage(
               children: [
                 DecoratedBox(
                   decoration: ShapeDecoration(
-                    color: palette.accent.withValues(alpha: apple ? .22 : .16),
+                    color: palette.accent.withValues(alpha: .16),
                     shape: appleSquircleBorder(
-                      BorderRadius.circular(8),
+                      BorderRadius.circular(
+                        metrics.iconTileRadius(
+                          context,
+                          leading: cardPadding.left,
+                        ),
+                      ),
                       platform: Theme.of(context).platform,
-                      side: apple
-                          ? BorderSide(
-                              color: palette.accentText.withValues(alpha: 0.25),
-                              width: appleHairlineWidth(context),
-                            )
-                          : BorderSide.none,
                     ),
                   ),
                   child: Padding(
@@ -6498,6 +6689,9 @@ _showMessage(
                 WorkspaceOverflowMenu(
                   tooltip: context.l10n.hostActions,
                   actions: _hostActions(host),
+                  borderRadius: BorderRadius.circular(
+                    AppDensity.of(context).radiusMd,
+                  ),
                   child: SizedBox.square(
                     dimension: metrics.buttonExtent,
                     child: const Icon(Icons.more_horiz, size: 18),
@@ -6525,32 +6719,12 @@ _showMessage(
         ),
       ),
     );
-    if (!apple) {
-      return Card(
-        clipBehavior: Clip.antiAlias,
-        margin: EdgeInsets.zero,
-        child: tileContent,
-      );
-    }
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: cardShape,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              Colors.white.withValues(alpha: palette.isDark ? 0.08 : 0.55),
-              palette.surface.withValues(alpha: palette.isDark ? 0.62 : 0.76),
-            ),
-            palette.surface.withValues(alpha: palette.isDark ? 0.52 : 0.68),
-          ],
-        ),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: tileContent,
-      ),
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      color: HostCardMetrics.cardFill(context),
+      shape: cardShape,
+      child: tileContent,
     );
   }
 
@@ -6792,6 +6966,7 @@ _showMessage(
           children: [
             const SettingsCard(child: AppLanguageSettings()),
             ScopedWorkspaceModeSettings(onSwitch: _exit),
+            const SettingsCard(child: TabDuplicateSetting()),
             SettingsCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -9358,7 +9533,11 @@ throw StateError(context.l10n.snippetChanged);
                     fontSize: widget.fontSize.toDouble() * fontScale,
                     fontFamily: 'monospace',
                   ),
-                  theme: terminalColorThemeOf(context, widget.theme),
+                  theme: terminalColorThemeOf(
+                    context,
+                    widget.theme,
+                    usesWallpaper: true,
+                  ),
                 ),
               ),
             ),

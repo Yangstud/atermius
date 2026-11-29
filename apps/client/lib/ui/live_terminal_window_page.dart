@@ -225,6 +225,7 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                         theme: terminalColorThemeOf(
                           context,
                           VaultPreferenceRecord.defaultTerminalTheme,
+                          usesWallpaper: true,
                         ),
                         autofocus: true,
                         focusNode: _focus,

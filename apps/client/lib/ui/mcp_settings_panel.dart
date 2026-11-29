@@ -5,16 +5,21 @@ import 'package:flutter/services.dart';
 import '../credential_visibility/sensitive_clipboard.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
+import '../mcp/mcp_call_summary.dart' show mcpToolTitle;
 import '../mcp/mcp_listen_settings_store.dart';
 import '../mcp/mcp_listener.dart'
     show McpBind, McpBindMode, McpListenSettings, normalizeMcpAddress;
 import '../mcp/mcp_listener_lifecycle.dart';
 import '../mcp/mcp_service.dart';
+import 'app_density.dart';
+import 'app_motion.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'ios_native/ios_native.dart';
+import 'mcp_activity_panel.dart';
 import 'responsive_layout.dart';
 import 'settings_scaffold.dart';
+import 'surfaces.dart';
 
 /// Localized name of an MCP access level, shared by every MCP surface.
 String mcpAccessModeLabel(AppLocalizations l10n, McpAccessMode mode) =>
@@ -22,13 +27,6 @@ String mcpAccessModeLabel(AppLocalizations l10n, McpAccessMode mode) =>
       McpAccessMode.denied => l10n.mcpAccessModeDenied,
       McpAccessMode.readOnly => l10n.mcpAccessModeReadOnly,
       McpAccessMode.readWrite => l10n.mcpAccessModeReadWrite,
-    };
-
-String mcpAccessModeDescription(AppLocalizations l10n, McpAccessMode mode) =>
-    switch (mode) {
-      McpAccessMode.denied => l10n.mcpAccessModeDeniedDescription,
-      McpAccessMode.readOnly => l10n.mcpAccessModeReadOnlyDescription,
-      McpAccessMode.readWrite => l10n.mcpAccessModeReadWriteDescription,
     };
 
 IconData mcpAccessModeIcon(McpAccessMode mode) => switch (mode) {
@@ -84,9 +82,12 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   McpService get service => widget.service ?? McpService.instance;
   String? _error;
   String? _accessError;
-  bool _configurationCopied = false;
+  String? _tokenError;
+  bool _copied = false;
   bool _copying = false;
   bool? _explanationCopied;
+  bool _tokenCopied = false;
+  bool _resettingToken = false;
   bool _defaultPending = false;
   final _pendingHosts = <String>{};
 
@@ -192,18 +193,12 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     }
     setState(() {
       _error = null;
-      _configurationCopied = false;
+      _copied = false;
     });
     try {
-      await service.start(port: port, bind: bind);
-      // Remembered for the next time; a failed save changes nothing now.
-      try {
-        await _listenStore.write(
-          McpListenSettings(port: port, bind: bind).encode(),
-        );
-      } on Object {
-        /* Device preference only. */
-      }
+      // Also remembered on this device: MCP starts again by itself after a
+      // lock or restart until it is stopped here.
+      await service.enable(port: port, bind: bind);
     } catch (_) {
       if (mounted) {
         setState(() => _error = context.l10n.couldntStartMcpMakeSureThe);
@@ -232,7 +227,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     if (!mounted) return;
     setState(() {
       _copying = false;
-      _configurationCopied = copied;
+      _copied = copied;
       if (!copied) {
         _error = context.l10n.couldntCopyTheConfigurationCheckClipboard;
       }
@@ -258,7 +253,10 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     setState(() {
       _copying = false;
       _explanationCopied = copied;
-      if (copied) _configurationCopied = false;
+      if (copied) {
+        _copied = false;
+        _tokenCopied = false;
+      }
     });
   }
 
@@ -283,6 +281,184 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
         copied ? l10n.mcpExplanationCopied : l10n.mcpExplanationCopyFailed,
         style: style,
       ),
+    );
+  }
+
+  /// The bearer token itself, for clients configured field by field.
+  Future<void> _copyToken() async {
+    final token = service.token;
+    if (_copying || token == null) return;
+    setState(() {
+      _copying = true;
+      _explanationCopied = null;
+      _error = null;
+    });
+    var copied = false;
+    try {
+      SensitiveClipboard.markSecret(token);
+      await Clipboard.setData(ClipboardData(text: token));
+      copied = true;
+    } catch (_) {
+      // Report a clipboard failure next to the controls.
+    }
+    if (!mounted) return;
+    setState(() {
+      _copying = false;
+      _tokenCopied = copied;
+      if (!copied) {
+        _error = context.l10n.couldntCopyTheConfigurationCheckClipboard;
+      }
+    });
+  }
+
+  Future<bool> _confirmResetToken() async {
+    final l10n = context.l10n;
+    if (isIosPhone(context)) {
+      final confirmed = await showCupertinoDialog<bool>(
+        context: context,
+        builder: (dialogContext) => CupertinoAlertDialog(
+          key: const ValueKey('mcp_confirm_reset_token'),
+          title: Text(l10n.mcpResetTokenTitle),
+          content: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(l10n.mcpResetTokenBody),
+          ),
+          actions: [
+            CupertinoDialogAction(
+              key: const ValueKey('mcp_confirm_reset_token_cancel'),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancel),
+            ),
+            CupertinoDialogAction(
+              key: const ValueKey('mcp_confirm_reset_token_accept'),
+              isDestructiveAction: true,
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.mcpResetToken),
+            ),
+          ],
+        ),
+      );
+      return confirmed == true;
+    }
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const ValueKey('mcp_confirm_reset_token'),
+        title: Text(l10n.mcpResetTokenTitle),
+        content: Text(l10n.mcpResetTokenBody),
+        actions: [
+          TextButton(
+            key: const ValueKey('mcp_confirm_reset_token_cancel'),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('mcp_confirm_reset_token_accept'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.mcpResetToken),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _resetToken() async {
+    if (_resettingToken) return;
+    if (!await _confirmResetToken() || !mounted) return;
+    setState(() {
+      _resettingToken = true;
+      _tokenError = null;
+      _tokenCopied = false;
+      _copied = false;
+    });
+    try {
+      await service.resetToken();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _tokenError = context.l10n.mcpResetTokenFailed);
+      }
+    } finally {
+      if (mounted) setState(() => _resettingToken = false);
+    }
+  }
+
+  bool get _canResetToken => !_resettingToken && !service.starting;
+
+  /// The token as text on screen, with Copy and Reset.
+  Widget _tokenSection(BuildContext context) {
+    final l10n = context.l10n;
+    final token = service.token;
+    if (token == null) return const SizedBox.shrink();
+    return Column(
+      key: const ValueKey('mcp_token_section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Text(
+          l10n.mcpAccessToken,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: context.palette.codeBackground,
+            borderRadius: BorderRadius.circular(_wellRadius(context)),
+          ),
+          child: SelectableText(
+            token,
+            key: const ValueKey('mcp_token'),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 13,
+              color: context.palette.codeText,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              key: const ValueKey('mcp_copy_token'),
+              onPressed: _copying ? null : _copyToken,
+              icon: const Icon(Icons.copy),
+              label: Text(_tokenCopied ? l10n.mcpTokenCopied : l10n.copyToken),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey('mcp_reset_token'),
+              onPressed: _canResetToken ? _resetToken : null,
+              icon: const Icon(Icons.refresh),
+              label: Text(l10n.mcpResetToken),
+            ),
+          ],
+        ),
+        if (!service.tokenSaved)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              l10n.mcpAccessTokenNotSaved,
+              key: const ValueKey('mcp_token_hint'),
+              style: TextStyle(
+                color: context.palette.orange,
+                fontSize: 12,
+                height: 1.5,
+              ),
+            ),
+          ),
+        if (_tokenError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              _tokenError!,
+              key: const ValueKey('mcp_token_error'),
+              style: TextStyle(color: context.palette.red),
+            ),
+          ),
+      ],
     );
   }
 
@@ -316,7 +492,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
       return confirmed == true;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('mcp_confirm_read_write_default'),
@@ -418,9 +594,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     final canConfigure = !service.running && !service.starting;
     final canToggle =
         !service.starting && (service.running || service.workspaceReady);
-    final exposed =
-        (service.running ? service.bind : _chosenBind)?.exposed ??
-        _bindMode != McpBindMode.loopback;
+
     final explanationAction = IosListActionRow(
       key: const ValueKey('mcp_copy_explanation'),
       label: l10n.mcpCopyExplanation,
@@ -509,7 +683,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                       if (next) {
                         _start();
                       } else {
-                        service.stop();
+                        service.disable();
                       }
                     },
             ),
@@ -581,62 +755,122 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
               ),
             ),
           ],
-          if (service.running) ...[
+          if (service.token case final token?) ...[
             separator(),
-            IosListActionRow(
-              key: const ValueKey('mcp_copy_configuration'),
-              label: _configurationCopied
-                  ? l10n.copiedIncludesAccessToken
-                  : l10n.copyConnectionConfigIncludesToken,
-              icon: IosIcons.copy,
-              onTap: _copying ? null : _copyConfiguration,
-            ),
-          ],
-          if (service.running || exposed || _error != null) ...[
-            separator(0),
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                IosMetrics.rowPaddingH,
-                10,
-                IosMetrics.rowPaddingH,
-                12,
+              padding: const EdgeInsets.symmetric(
+                horizontal: IosMetrics.rowPaddingH,
+                vertical: 10,
               ),
               child: Column(
+                key: const ValueKey('mcp_token_section'),
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6,
                 children: [
-                  if (service.running) ...[
-                    Text(
-                      l10n.readOnlyModeCanStillRead,
-                      style: IosType.footnote.copyWith(
-                        color: colors.secondaryLabel,
-                      ),
+                  Text(
+                    l10n.mcpAccessToken,
+                    style: IosType.footnote.copyWith(
+                      color: colors.secondaryLabel,
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    token,
+                    key: const ValueKey('mcp_token'),
+                    style: IosType.mono.copyWith(color: colors.label),
+                  ),
+                  if (!service.tokenSaved) ...[
+                    const SizedBox(height: 4),
                     Text(
-                      l10n.mcpAndroidForegroundOnly,
+                      l10n.mcpAccessTokenNotSaved,
+                      key: const ValueKey('mcp_token_hint'),
                       style: IosType.footnote.copyWith(
-                        color: colors.secondaryLabel,
+                        color: colors.destructive,
                       ),
                     ),
                   ],
-                  if (exposed)
-                    Text(
-                      l10n.mcpListenExposedWarning,
-                      key: const ValueKey('mcp_bind_warning'),
-                      style: IosType.footnote.copyWith(color: colors.warning),
-                    ),
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      key: const ValueKey('mcp_error'),
-                      style: IosType.footnote.copyWith(
-                        color: colors.destructive,
+                  if (_tokenError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        _tokenError!,
+                        key: const ValueKey('mcp_token_error'),
+                        style: IosType.footnote.copyWith(
+                          color: colors.destructive,
+                        ),
                       ),
                     ),
                 ],
               ),
             ),
+            separator(),
+            IosListActionRow(
+              key: const ValueKey('mcp_copy_token'),
+              label: _tokenCopied ? l10n.mcpTokenCopied : l10n.copyToken,
+              icon: IosIcons.copy,
+              onTap: _copying ? null : _copyToken,
+            ),
+            separator(),
+            IosListActionRow(
+              key: const ValueKey('mcp_reset_token'),
+              label: l10n.mcpResetToken,
+              icon: Icons.refresh_rounded,
+              destructive: true,
+              onTap: _canResetToken ? _resetToken : null,
+            ),
           ],
+          if (service.running) ...[
+            separator(),
+            IosListActionRow(
+              key: const ValueKey('mcp_copy_configuration'),
+              label: _copied ? l10n.copied : l10n.mcpCopyConfig,
+              icon: IosIcons.copy,
+              onTap: _copying ? null : _copyConfiguration,
+            ),
+          ],
+          separator(0),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              IosMetrics.rowPaddingH,
+              10,
+              IosMetrics.rowPaddingH,
+              12,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if ((service.running ? service.bind : _chosenBind)?.exposed ??
+                    _bindMode != McpBindMode.loopback) ...[
+                  Text(
+                    l10n.mcpListenExposedWarning,
+                    key: const ValueKey('mcp_bind_warning'),
+                    style: IosType.footnote.copyWith(color: colors.warning),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                if (service.running)
+                  Text(
+                    l10n.mcpAndroidForegroundOnly,
+                    style: IosType.footnote.copyWith(color: colors.secondaryLabel),
+                  ),
+                if (service.autoStartFailed && !service.running) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.mcpAutoStartFailed,
+                    key: const ValueKey('mcp_auto_start_failed'),
+                    style: IosType.footnote.copyWith(color: colors.destructive),
+                  ),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _error!,
+                    key: const ValueKey('mcp_error'),
+                    style: IosType.footnote.copyWith(color: colors.destructive),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -747,13 +981,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  l10n.mcpDefaultAccessDescription,
-                  style: IosType.footnote.copyWith(
-                    color: colors.secondaryLabel,
-                  ),
-                ),
               ],
             ),
           ),
@@ -777,8 +1004,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                       color: selected ? colors.tint : colors.secondaryLabel,
                     ),
                     title: Text(mcpAccessModeLabel(l10n, mode)),
-                    subtitle: Text(mcpAccessModeDescription(l10n, mode)),
-                    minHeight: 56,
                     accessory: selected
                         ? IosRowAccessory.checkmark
                         : IosRowAccessory.none,
@@ -866,7 +1091,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                 context,
                 id: mcpLocalDeviceHostId,
                 name: l10n.mcpLocalDeviceName,
-                detail: l10n.mcpLocalDeviceDetail,
                 icon: Icons.phone_iphone_rounded,
               ),
             ],
@@ -901,7 +1125,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     BuildContext context, {
     required String id,
     required String name,
-    required String detail,
+    String? detail,
     required IconData icon,
   }) {
     final l10n = context.l10n;
@@ -951,23 +1175,24 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              IosMetrics.rowPaddingH + 26,
-              2,
-              IosMetrics.rowPaddingH,
-              0,
-            ),
-            child: Text(
-              detail,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: IosType.mono.copyWith(
-                fontSize: 12,
-                color: colors.secondaryLabel,
+          if (detail != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                IosMetrics.rowPaddingH + 26,
+                2,
+                IosMetrics.rowPaddingH,
+                0,
+              ),
+              child: Text(
+                detail,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: IosType.mono.copyWith(
+                  fontSize: 12,
+                  color: colors.secondaryLabel,
+                ),
               ),
             ),
-          ),
           KeyedSubtree(
             key: ValueKey(
               'mcp_host_choice_${id}_${override?.name}_$_resetEpoch',
@@ -1016,9 +1241,23 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
               IosMetrics.rowPaddingH,
               10,
             ),
-            child: Text(
-              context.l10n.recentCalls,
-              style: IosType.headline.copyWith(color: colors.label),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.l10n.recentCalls,
+                  style: IosType.headline.copyWith(color: colors.label),
+                ),
+                if (entries.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    context.l10n.noCallsYet,
+                    style: IosType.subheadline.copyWith(
+                      color: colors.secondaryLabel,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           for (var i = 0; i < entries.length; i++) ...[
@@ -1031,24 +1270,68 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                 child: ColoredBox(color: colors.separator),
               ),
             ),
-            IosListRow(
-              leading: Icon(
-                entries[i].success ? IosIcons.success : IosIcons.warning,
-                size: 20,
-                color: entries[i].success ? colors.online : colors.warning,
-              ),
-              title: Text(entries[i].tool),
-              subtitle: Text(
-                entries[i].at.toLocal().toString().split('.').first,
-              ),
-              monoSubtitle: true,
-              value: entries[i].success
-                  ? context.l10n.done
-                  : context.l10n.failed,
-            ),
+            _iosAuditRow(context, entries[i]),
           ],
         ],
       ),
+    );
+  }
+
+  Widget _iosAuditRow(BuildContext context, McpAuditEntry entry) {
+    final colors = IosColors.of(context);
+    final l10n = context.l10n;
+    final failed = !entry.running && !entry.success;
+    final meta = [
+      mcpClockTime(entry.at),
+      if (!entry.running)
+        if (entry.duration case final duration?)
+          mcpCallDuration(l10n, duration),
+      if (failed) l10n.mcpActivityFailed(entry.error ?? '?') else ?entry.result,
+      if (entry.source != mcpExternalCaller) l10n.mcpActivityVia(entry.source),
+    ].join(' · ');
+    return IosListRow(
+      key: ValueKey('mcp_audit_${entry.id}'),
+      leading: entry.running
+          ? const CupertinoActivityIndicator(radius: 9)
+          : Icon(
+              entry.success ? IosIcons.success : IosIcons.warning,
+              size: 20,
+              color: entry.success ? colors.online : colors.warning,
+            ),
+      title: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: mcpToolTitle(entry.tool)),
+            if (entry.target case final target?)
+              TextSpan(
+                text: ' · $target',
+                style: TextStyle(color: colors.secondaryLabel),
+              ),
+          ],
+        ),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (entry.summary.isNotEmpty)
+            Text(
+              entry.summary,
+              key: ValueKey('mcp_call_summary_${entry.id}'),
+              maxLines: 2,
+            ),
+          Text(
+            meta,
+            maxLines: 1,
+            style: IosType.footnote.copyWith(color: colors.secondaryLabel),
+          ),
+        ],
+      ),
+      monoSubtitle: true,
+      value: entry.running
+          ? l10n.mcpActivityInProgress
+          : entry.success
+          ? l10n.done
+          : l10n.failed,
     );
   }
 
@@ -1057,10 +1340,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     final ready = service.permissionsReady && !service.permissionsLoading;
     final defaultMode = ready ? service.defaultAccess : McpAccessMode.denied;
     final endpoint = service.endpoint;
-    final platform = Theme.of(context).platform;
-    final lifecycle = identical(service, McpService.instance)
-        ? McpListenerLifecycle.installed
-        : null;
     return SettingsCard(
       // Holds fields and buttons: keep each control its own a11y node.
       semanticContainer: false,
@@ -1108,23 +1387,38 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                     : context.palette.muted,
               ),
             ),
-            if (service.running && platform == TargetPlatform.android)
+            if (service.autoStartFailed && !service.running)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  switch (lifecycle?.mode) {
-                    null => l10n.mcpAndroidBackgroundHint,
-                    McpBackgroundMode.protected => l10n.mcpAndroidProtected,
-                    McpBackgroundMode.foregroundOnly =>
-                      l10n.mcpAndroidForegroundOnly,
-                    _ => l10n.mcpAndroidStarting,
-                  },
-                  key: lifecycle == null
-                      ? const ValueKey('mcp_android_background_hint')
-                      : const ValueKey('mcp_android_lifecycle_status'),
-                  style: TextStyle(color: context.palette.muted),
+                  l10n.mcpAutoStartFailed,
+                  key: const ValueKey('mcp_auto_start_failed'),
+                  style: TextStyle(color: context.palette.red),
                 ),
               ),
+            // Only the Android states that differ from "keeps running in the
+            // background" are worth a line.
+            if (McpListenerLifecycle.installed case final lifecycle?
+                when service.running &&
+                    identical(service, McpService.instance) &&
+                    Theme.of(context).platform == TargetPlatform.android)
+              if (switch (lifecycle.mode) {
+                    McpBackgroundMode.protected
+                        when !lifecycle.notificationsVisible =>
+                      l10n.mcpAndroidProtectedNoNotification,
+                    McpBackgroundMode.foregroundOnly =>
+                      l10n.mcpAndroidForegroundOnly,
+                    _ => null,
+                  }
+                  case final status?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    status,
+                    key: const ValueKey('mcp_android_lifecycle_status'),
+                    style: TextStyle(color: context.palette.orange),
+                  ),
+                ),
             const SizedBox(height: 12),
             Text(
               l10n.mcpListenScope,
@@ -1189,6 +1483,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
               textInputAction: TextInputAction.done,
               decoration: InputDecoration(labelText: l10n.localListeningPort),
             ),
+            _tokenSection(context),
             const SizedBox(height: 12),
             Wrap(
               spacing: 10,
@@ -1201,7 +1496,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                           (!service.running && !service.workspaceReady)
                       ? null
                       : service.running
-                      ? () => service.stop()
+                      ? () => service.disable()
                       : _start,
                   icon: Icon(
                     service.running
@@ -1212,7 +1507,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                     service.starting
                         ? l10n.starting
                         : service.running
-                        ? l10n.stopAndRevokeToken
+                        ? l10n.mcpStop
                         : l10n.enableMcp,
                   ),
                 ),
@@ -1221,30 +1516,11 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                     key: const ValueKey('mcp_copy_configuration'),
                     onPressed: _copying ? null : _copyConfiguration,
                     icon: const Icon(Icons.copy),
-                    label: Text(
-                      _configurationCopied
-                          ? l10n.copiedIncludesAccessToken
-                          : l10n.copyConnectionConfigIncludesToken,
-                    ),
+                    label: Text(_copied ? l10n.copied : l10n.mcpCopyConfig),
                   ),
               ],
             ),
-            if (service.running) ...[
-              const SizedBox(height: 8),
-              Text(
-                l10n.readOnlyModeCanStillRead,
-                style: TextStyle(color: context.palette.muted, fontSize: 12),
-              ),
-            ],
             if (endpoint != null) ...[
-              if (service.endpoints.length > 1)
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Text(
-                    l10n.mcpEndpointsTitle,
-                    style: TextStyle(color: context.palette.muted),
-                  ),
-                ),
               for (final (index, url) in service.endpoints.indexed)
                 Padding(
                   padding: EdgeInsets.only(top: index == 0 ? 14 : 4),
@@ -1255,11 +1531,11 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                         : ValueKey('mcp_endpoint_$index'),
                   ),
                 ),
-              if (platform == TargetPlatform.android &&
+              if (Theme.of(context).platform == TargetPlatform.android &&
                   service.bind.mode == McpBindMode.loopback)
                 _AndroidForwardingHint(port: endpoint.port),
             ],
-            if (service.running && platform == TargetPlatform.iOS) ...[
+            if (Theme.of(context).platform == TargetPlatform.iOS) ...[
               const SizedBox(height: 8),
               Text(
                 l10n.mcpAndroidForegroundOnly,
@@ -1367,8 +1643,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
-          Text(l10n.mcpDefaultAccessDescription, style: muted),
-          const SizedBox(height: 4),
           RadioGroup<McpAccessMode>(
             groupValue: ready ? defaultMode : null,
             onChanged: (mode) {
@@ -1384,18 +1658,13 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                     contentPadding: EdgeInsets.zero,
                     secondary: Icon(mcpAccessModeIcon(mode)),
                     title: Text(mcpAccessModeLabel(l10n, mode)),
-                    subtitle: Text(
-                      mcpAccessModeDescription(l10n, mode),
-                      style: muted,
-                    ),
                   ),
               ],
             ),
           ),
           if (ready) ...[
-            const SizedBox(height: 12),
-            Divider(height: 1, color: context.palette.line),
-            const SizedBox(height: 16),
+            // A gap, not a rule, opens the per-machine section.
+            const SizedBox(height: 28),
             Text(
               l10n.mcpPerMachineTitle,
               style: const TextStyle(fontWeight: FontWeight.w600),
@@ -1412,7 +1681,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                 context,
                 id: mcpLocalDeviceHostId,
                 name: l10n.mcpLocalDeviceName,
-                detail: l10n.mcpLocalDeviceDetail,
                 icon: switch (Theme.of(context).platform) {
                   TargetPlatform.android => Icons.phone_android_outlined,
                   TargetPlatform.iOS => Icons.phone_iphone_outlined,
@@ -1484,7 +1752,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     BuildContext context, {
     required String id,
     required String name,
-    required String detail,
+    String? detail,
     required IconData icon,
   }) {
     final l10n = context.l10n;
@@ -1557,12 +1825,13 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                 ],
               ],
             ),
-            Text(
-              detail,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: context.palette.muted, fontSize: 12),
-            ),
+            if (detail != null)
+              Text(
+                detail,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: context.palette.muted, fontSize: 12),
+              ),
           ],
         ),
         // Keyed by the stored override (and failed-save epoch) so an
@@ -1584,20 +1853,17 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
           context.l10n.recentCalls,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
+        if (service.audit.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(context.l10n.noCallsYet),
+          ),
+        if (service.audit.isNotEmpty) const SizedBox(height: 6),
         for (final entry in service.audit.take(10))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              entry.success ? Icons.check_circle_outline : Icons.error_outline,
-              color: entry.success
-                  ? context.palette.lime
-                  : context.palette.orange,
-            ),
-            title: Text(entry.tool),
-            subtitle: Text(entry.at.toLocal().toString().split('.').first),
-            trailing: Text(
-              entry.success ? context.l10n.done : context.l10n.failed,
-            ),
+          McpCallTile(
+            key: ValueKey('mcp_audit_${entry.id}'),
+            entry: entry,
+            padding: const EdgeInsets.symmetric(vertical: 8),
           ),
       ],
     ),
@@ -1628,7 +1894,7 @@ class _AndroidForwardingHint extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: context.palette.codeBackground,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(_wellRadius(context)),
           ),
           child: SelectableText(
             'adb forward tcp:$port tcp:$port',
@@ -1697,7 +1963,7 @@ class _Tag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
         color: context.palette.accentText.withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusSm),
       ),
       child: Text(
         text,
@@ -1705,4 +1971,15 @@ class _Tag extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Corner radius of a code well inside a settings card: concentric with the
+/// card, never below the control radius.
+double _wellRadius(BuildContext context) {
+  final density = AppDensity.of(context);
+  return SurfaceScope.concentric(
+    context,
+    fallback: density.radiusMd,
+    floor: density.radiusMd,
+  );
 }

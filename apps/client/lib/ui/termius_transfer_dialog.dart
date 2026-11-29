@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 
 import '../import/mobaxterm_sessions.dart';
 import '../import/openssh_config_import.dart';
-import '../import/termius_csv.dart';
 import '../import/termius_export_file.dart';
 import '../import/termius_import_picker.dart';
 import '../import/termius_json.dart';
@@ -20,8 +19,21 @@ import '../import/termius_seed_sync.dart';
 import '../import/termius_transfer.dart';
 import '../import/termius_transfer_target.dart';
 import '../l10n/l10n.dart';
+import 'app_density.dart';
 import 'app_motion.dart';
 import 'ios_native/ios_native.dart';
+import 'surfaces.dart';
+
+/// Corner radius of a filled box in the dialog: concentric with the dialog
+/// (or the block around it), no outline.
+double _boxRadius(BuildContext context) {
+  final density = AppDensity.of(context);
+  return SurfaceScope.concentric(
+    context,
+    fallback: density.radiusMd,
+    floor: density.radiusMd,
+  );
+}
 
 class TermiusTransferSettingsCard extends StatelessWidget {
   const TermiusTransferSettingsCard({
@@ -251,7 +263,6 @@ Future<TermiusTransferOutcome?> runOneClickTermiusImport(
   if (!target.canWrite) return null;
   final l10n = context.l10n;
   final iosPhone = isIosPhone(context);
-  final navigator = Navigator.of(context, rootNavigator: true);
   final messenger = ScaffoldMessenger.maybeOf(context);
 
   void showImportNotice(String msg, {bool isError = false}) {
@@ -272,11 +283,26 @@ Future<TermiusTransferOutcome?> runOneClickTermiusImport(
   // Present lightweight non-dismissible progress modal while OS keychain
   // authorization and in-memory decryption run.
   var progressOpen = true;
+  // The progress dialog's own route (in a workspace it is in a frame's
+  // navigator, not the root one).
+  ModalRoute<dynamic>? progressRoute;
   final progressText = l10n.termiusLocalProgress;
   showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => PopScope(
+    builder: (dialogContext) {
+      progressRoute ??= ModalRoute.of(dialogContext);
+      if (!progressOpen) {
+        // The import ended before the dialog was built: take this route
+        // away, not whatever dialog came after it.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final route = progressRoute;
+          if (route != null && route.isActive) {
+            route.navigator?.removeRoute(route);
+          }
+        });
+      }
+      return PopScope(
       canPop: false,
       child: isIosPhone(dialogContext)
           ? CupertinoAlertDialog(
@@ -308,13 +334,19 @@ Future<TermiusTransferOutcome?> runOneClickTermiusImport(
                 ],
               ),
             ),
-    ),
+    );
+    },
   ).whenComplete(() => progressOpen = false);
 
   void closeProgress() {
-    if (progressOpen && navigator.mounted) {
-      navigator.pop();
-      progressOpen = false;
+    if (!progressOpen) return;
+    progressOpen = false;
+    final route = progressRoute;
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      route.navigator?.pop();
+    } else {
+      route.navigator?.removeRoute(route);
     }
   }
 
@@ -582,7 +614,9 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
     final injected = widget.pickBytesForTesting;
     if (injected != null) return injected(source);
     final limit = switch (source) {
-      TermiusImportSource.csv => maxTermiusCsvBytes,
+      // A MobaXterm.ini picked here is larger than any CSV; the CSV and JSON
+      // parsers still refuse files over their own limit.
+      TermiusImportSource.csv => maxMobaXtermFileBytes,
       TermiusImportSource.openSshConfig => maxOpenSshConfigBytes,
       TermiusImportSource.openSshBundle => maxTermiusBundleBytes,
       TermiusImportSource.json => maxTermiusJsonBytes,
@@ -1087,11 +1121,8 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: theme.colorScheme.primary.withValues(alpha: 0.45),
-            ),
+            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(_boxRadius(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1221,8 +1252,7 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: theme.dividerColor),
+            borderRadius: BorderRadius.circular(_boxRadius(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1467,7 +1497,7 @@ class _TermiusTransferDialogState extends State<TermiusTransferDialog> {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(_boxRadius(context)),
             ),
             child: Text(
               l10n.r7ImportExportSecretWarning,
@@ -2264,7 +2294,7 @@ class _IssuePanel extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: blocking ? scheme.errorContainer : scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(_boxRadius(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

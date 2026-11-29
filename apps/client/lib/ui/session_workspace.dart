@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 
 import 'app_motion.dart';
 import 'app_density.dart';
+import 'app_theme.dart';
+import 'dialog_frames.dart';
 import 'wallpaper.dart';
 import '../l10n/l10n.dart';
 import '../platform/fullscreen.dart';
@@ -389,6 +391,10 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
           canPop: !immersive,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop || !immersive) return;
+            // Back closes a pane's dialog first (DialogFrameLayer).
+            if (DialogFrames.controllerOf(context)?.hasVisibleDialog == true) {
+              return;
+            }
             // Back first retracts a dropped-down strip, then leaves fullscreen.
             peek.visible ? peek.hide() : toggleAppFullscreen(context);
           },
@@ -402,6 +408,9 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                   child: Offstage(
                     offstage:
                         immersive && widget.controller.selectedId != pane.id,
+                    // Each pane is a frame: its dialogs cover only the pane.
+                    child: DialogFrame(
+                    id: pane.id,
                     child: _SessionPaneDropTarget(
                       key: _paneKeys.putIfAbsent(pane.id, () => GlobalKey()),
                       sessionId: pane.id,
@@ -485,6 +494,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                         widget.onSelect?.call(source);
                       },
                       child: widget.terminalBuilder(context, pane.id),
+                    ),
                     ),
                   ),
                 ),
@@ -955,8 +965,9 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
             elevation: 10,
             color: colors.surfaceContainerHigh,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: colors.primary.withValues(alpha: .6)),
+              borderRadius: BorderRadius.circular(
+                AppDensity.of(context).radiusMd,
+              ),
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 192),
@@ -1019,10 +1030,10 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
               child: Container(
                 width: 24,
                 height: 4,
+                // A white capsule; its shadow sets it off from light content.
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(3),
-                  border: Border.all(color: const Color(0x33000000), width: .5),
                   boxShadow: const [
                     BoxShadow(color: Color(0x55000000), blurRadius: 3),
                   ],
@@ -1136,20 +1147,25 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
                 _showControls(false);
               }
             },
-            // Paint-only: the pane border colour eases between panes; the
-            // live child is never faded, moved or re-keyed.
+            // Paint-only, no outline: in a split the panes that are not
+            // selected are dimmed a little with the canvas colour (like
+            // inactive split panes in desktop terminals), and the dim eases
+            // between panes. A lone pane is always the selected one. The
+            // live child is never faded, moved or re-keyed, and the dim does
+            // not take part in hit testing.
             child: TweenAnimationBuilder<Color?>(
               tween: ColorTween(
-                end: widget.selected
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.transparent,
+                end: context.palette.background.withValues(
+                  alpha: widget.selected
+                      ? 0
+                      : (context.palette.isDark ? .3 : .26),
+                ),
               ),
               duration: AppMotion.duration(context, MotionDurations.quick),
               curve: MotionCurves.move,
               builder: (context, color, child) => DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: color ?? Colors.transparent),
-                ),
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(color: color),
                 child: child,
               ),
               child: Stack(
@@ -1235,7 +1251,7 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
 
   Widget _actions(BuildContext context) => Material(
     elevation: 3,
-    borderRadius: BorderRadius.circular(7),
+    borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
     color: Theme.of(context).colorScheme.surfaceContainerHigh,
     child: Wrap(
       alignment: WrapAlignment.center,

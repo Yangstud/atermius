@@ -157,6 +157,8 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   bool _bracketedPasteMode = false;
 
+  static final _pasteLineEnd = RegExp(r'\r\n|\n');
+
   /* State getters */
 
   /// Number of cells in a terminal row.
@@ -325,9 +327,14 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   /// sequences to indicate that it is a paste operation. Prefer this method
   /// over [textInput] when pasting text.
   ///
+  /// Line ends are sent as CR, the byte of the Enter key, as other terminals
+  /// send them (xterm, VTE, xterm.js). A CR LF pair from a Windows clipboard
+  /// would otherwise reach the program as two line breaks.
+  ///
   /// See also:
   /// - [textInput]
   void paste(String text) {
+    text = text.replaceAll(_pasteLineEnd, '\r');
     if (_bracketedPasteMode) {
       onOutput?.call(_emitter.bracketedPaste(text));
     } else {

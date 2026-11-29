@@ -32,6 +32,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
             id: session.id,
             title: session.host.name,
             isConnected: session.connected.value,
+            needsAttention: session.progress.question != null,
             canDisconnect:
                 session.console == null &&
                 session.desktop == null &&
@@ -426,7 +427,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     final media = MediaQuery.of(context);
     final keyboardBottom = media.viewInsets.bottom;
     final hasKeybar = _hasSharedTerminalKeybar(activeSession);
-    final sshActions = homeActions
+    final sshActions = flattenWorkspaceActions(homeActions)
         .where((action) => action.id.startsWith('local_ssh_'))
         .toList(growable: false);
 
@@ -482,9 +483,6 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
                   backgroundColor: isFileTab
                       ? null
                       : terminalPalette.background,
-                  foregroundColor: isFileTab
-                      ? null
-                      : terminalPalette.foreground,
                   sessionSubtitles: _iosSessionSubtitles(barContext),
                   onNewConnection: () {
                     _selectTerminalTab('hosts');
@@ -795,6 +793,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
       children: [
         const SettingsCard(child: AppLanguageSettings()),
         ScopedWorkspaceModeSettings(onSwitch: _exit),
+        const SettingsCard(child: TabDuplicateSetting()),
         IosListSection(
           margin: EdgeInsets.zero,
           children: [

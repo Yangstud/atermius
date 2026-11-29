@@ -1,4 +1,5 @@
 import '../domain/host_sort.dart';
+import 'dialog_frames.dart';
 import 'host_sort_menu.dart';
 import 'terminal_font_zoom.dart';
 import 'cloud_access/organizations_page.dart' show CloudAccessAccountCard;
@@ -16,6 +17,7 @@ import '../platform/server_hosted.dart';
 import '../domain/open_workspace_snapshot.dart';
 import 'open_workspace_restore.dart';
 import 'app_density.dart';
+import 'surfaces.dart';
 import '../telnet/telnet_ui.dart';
 import 'app_motion.dart';
 import 'window_combinations.dart';
@@ -57,7 +59,6 @@ import 'package:xterm/xterm.dart';
 
 import '../app_controller.dart';
 import '../api/api_client.dart';
-import '../attachments/attachment_file_saver.dart';
 import '../archive/portable_vault_archive.dart';
 import '../crypto/vault_crypto.dart';
 import '../domain/conflict_feed.dart';
@@ -81,6 +82,7 @@ import 'terminal_link_dialog.dart';
 import 'session_reconnect_setting.dart';
 import 'ssh_keepalive_setting.dart';
 import 'terminal_scrollback_setting.dart';
+import 'tab_duplicate_setting.dart';
 import 'terminal_shortcut_editor.dart';
 import '../domain/snippet_invocation.dart';
 import '../domain/vault_preference.dart';
@@ -97,7 +99,8 @@ import '../ssh/ssh_service.dart';
 import '../ssh/host_operating_system_probe.dart';
 import '../ssh/host_operating_system_persistence.dart';
 import '../sync/sync_repository.dart';
-import '../sync/sync_diagnostics_export.dart';
+import '../sync/local_vault_import.dart';
+import 'local_vault_import_card.dart';
 import 'app_theme.dart';
 import 'ssh_forwarding_cloud_source.dart';
 import 'ssh_forwarding_page.dart';
@@ -147,10 +150,6 @@ import 'wallpaper.dart';
 import 'wallpaper_settings.dart';
 
 const _uuid = Uuid();
-const _syncDiagnosticsClientVersion =
-    '${String.fromEnvironment('FLUTTER_BUILD_NAME', defaultValue: '0.1.0')}'
-    '+${String.fromEnvironment('FLUTTER_BUILD_NUMBER', defaultValue: '1')}';
-
 // AppController records the sync status and a user-facing error before it
 // rethrows foreground failures. Button callbacks cannot propagate that Future
 // to a caller, so contain it here after the controller has updated the UI.
@@ -179,15 +178,23 @@ Future<void> _refreshVaultReadinessFromUi(AppController app) async {
 }
 
 /// Sessions that restarting the app would cut off.
+/// Sessions a restart would end: every open tab that is connected or
+/// connecting, whatever its protocol (SSH, Telnet, RDP/VNC, shell, serial).
 int _openSessionCount(AppController app) => app.terminalTabs
-    .where((tab) => tab.connection != null || tab.state == 'connecting')
+    .where(
+      (tab) =>
+          !tab.closed &&
+          (tab.connection != null ||
+              tab.state == 'connected' ||
+              tab.state == 'connecting'),
+    )
     .length;
 
 class AppShell extends StatefulWidget {
   const AppShell({
     required this.controller,
     this.filesLaunch,
-    this.onOpenLocalMigration,
+    this.localImport,
     this.webAppUpdateMonitor,
     this.enableWebCommandSuggestionsForTesting = false,
     super.key,
@@ -195,7 +202,10 @@ class AppShell extends StatefulWidget {
 
   final AppController controller;
   final FilesWindowLaunch? filesLaunch;
-  final Future<void> Function(BuildContext context)? onOpenLocalMigration;
+
+  /// Imports local-only profiles in the background (Settings › Sync and
+  /// conflicts); null where there is no local profile storage.
+  final LocalVaultImport? localImport;
   final WebAppUpdateMonitor? webAppUpdateMonitor;
   @visibleForTesting
   final bool enableWebCommandSuggestionsForTesting;
@@ -204,8 +214,46 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   PageAddressBinding? _pageAddress;
+
+  /// Window-level dialogs: each pane and the Home area is a frame of its own.
+  @override
+  late final DialogFrameController dialogFrames = DialogFrameController(
+    currentFrame: _currentDialogFrame,
+  );
+
+  /// Whether the session area (panes, file tabs) is shown rather than Home.
+  bool get _sessionAreaShown =>
+      app.page == WorkspacePage.terminal || _selectedFileId != null;
+
+  /// The frame of the Home area: one per page, so a dialog stays with the
+  /// page it was opened on.
+  String? get _homeDialogFrame {
+    if (_adminSiteShown) return 'admin';
+    if (_sessionAreaShown) return null;
+    final page = app.page == WorkspacePage.admin
+        ? WorkspacePage.hosts
+        : app.page;
+    return 'home:${page.name}';
+  }
+
+  /// Where a dialog opened from outside every frame (tab row, ☰ menu,
+  /// controller prompts) goes: the selected pane, else the Home area.
+  String? _currentDialogFrame() {
+    if (!mounted) return null;
+    if (_homeDialogFrame case final home?) return home;
+    return _selectedFileId ?? _sessionWorkspace.selectedId;
+  }
+
+  /// Frames of tabs that are gone end with their dialogs; Home's stay. Open
+  /// tabs get their host right away.
+  void _retainDialogFrames(Set<String> liveTabs) {
+    dialogFrames.retain(
+      (id) => id == 'admin' || id.startsWith('home:') || liveTabs.contains(id),
+    );
+    dialogFrames.ensure(liveTabs);
+  }
 
   /// Browser client: remembers the open tabs and brings them back.
   OpenWorkspaceKeeper? _openWorkspace;
@@ -413,6 +461,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    dialogFrames.dispose();
     _unregisterTrackedFileProvider?.call();
     TrackedFilesWindows.instance.removeListener(_onTrackedFilesChanged);
     unawaited(TrackedFilesWindows.instance.releaseOwner(app));
@@ -573,17 +622,21 @@ class _AppShellState extends State<AppShell> {
       _confirmSshHostKey(context, endpoint: endpoint, fingerprint: fingerprint);
 
   Future<bool> _askTrustHostApproval(KnownHostApprovalRequest request) {
-    // Reviews arrive one at a time; each is shown over the tab (or split
-    // pane) that asks for it.
+    // Reviews arrive one at a time. Each is shown inside the pane of the tab
+    // that asks for it, never over the whole window, and the tab is not
+    // selected for it: its tab shows a yellow dot until it is answered.
     final tabId = request.tabId;
-    if (tabId != null &&
-        mounted &&
-        app.visibleTerminalTabs.any((tab) => tab.id == tabId) &&
-        (app.page != WorkspacePage.terminal ||
-            _selectedFileId != null ||
-            app.activeTerminalTabId != tabId)) {
-      _selectWorkspaceTab(tabId);
+    final tab = tabId == null || !mounted
+        ? null
+        : app.visibleTerminalTabs.where((tab) => tab.id == tabId).firstOrNull;
+    if (tab != null) {
+      final answer = tab.connectProgress.ask(request);
+      setState(() {});
+      return answer.whenComplete(() {
+        if (mounted) setState(() {});
+      });
     }
+    // A tab shown in another window (or no tab at all) asks here instead.
     return _confirmSshHostKey(
       context,
       endpoint: request.endpoint,
@@ -635,6 +688,7 @@ class _AppShellState extends State<AppShell> {
     }.toList()) {
       if (!liveIds.contains(id)) _sessionWorkspace.remove(id);
     }
+    _retainDialogFrames(liveIds);
     if (_fileTabs.find(_selectedFileId ?? '') == null) {
       _selectedFileId = _fileTabs.find(_sessionWorkspace.selectedId ?? '')?.id;
       if (hadSelectedFile &&
@@ -780,7 +834,10 @@ class _AppShellState extends State<AppShell> {
       _scopeGeneration++;
       _filesScope = scope;
       unawaited(TrackedFilesWindows.instance.releaseOwner(app));
-      _sessionWorkspace.restore(null);
+      // Terminal tabs outlive a Vault change, and so do their splits: only
+      // the user takes a pane out of a split (or closes its tab). Panes of
+      // tabs that are gone, the file tabs closed here included, leave the
+      // layout below.
       _selectedFileId = null;
       unawaited(_fileTabs.closeAll());
     }
@@ -801,6 +858,7 @@ class _AppShellState extends State<AppShell> {
     }.toList()) {
       if (!visible.contains(id)) _sessionWorkspace.remove(id);
     }
+    _retainDialogFrames(visible);
     final active = _selectedFileId ?? app.activeTerminalTabId;
     if (active != null &&
         visible.contains(active) &&
@@ -1571,7 +1629,11 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     app.showWorkspacePage(WorkspacePage.terminal);
   }
 
+  /// Duplicate tab. Unless the user chose to switch to the copy (Settings ›
+  /// Workspace › Tabs), the copy is only added to the tab bar: the selected
+  /// tab, or Home, stays in front.
   Future<void> _duplicateWorkspaceTab(String id) async {
+    final switchToCopy = TabDuplicateController.instance.switchToCopy;
     final file = _fileTabs.find(id);
     if (file != null) {
       if (file.controller.isClosed || _currentFilesScope == null) return;
@@ -1583,20 +1645,22 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         initialPath: file.controller.path,
         reuseExisting: false,
       );
-      _selectWorkspaceTab(copy.id);
+      if (switchToCopy) _selectWorkspaceTab(copy.id);
       return;
     }
     final tab = app.terminalTabFor(id);
     if (tab == null || tab.closed) return;
-    setState(() => _selectedFileId = null);
+    if (switchToCopy) setState(() => _selectedFileId = null);
     try {
       if (tab.console != null) {
         // Serial stays serial; a shell keeps its kind and working directory.
-        await app.duplicateConsoleTab(id);
+        await app.duplicateConsoleTab(id, activate: switchToCopy);
       } else if (tab.host != null) {
-        await app.openTerminalTab(tab.host!);
+        await app.openTerminalTab(tab.host!, activate: switchToCopy);
       }
-      if (mounted) app.showWorkspacePage(WorkspacePage.terminal);
+      if (mounted && switchToCopy) {
+        app.showWorkspacePage(WorkspacePage.terminal);
+      }
     } catch (error) {
       if (mounted) _snack(context, app.friendlyError(error), error: true);
     }
@@ -2088,7 +2152,12 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       // which is also the window's title bar and leads back to the sessions.
       final adminSite = _adminSiteShown;
       final scaffold = Scaffold(
-        body: SafeArea(
+        // Faint accent glows on the canvas give the glass bars something
+        // to refract (skipped under a wallpaper).
+        body: AmbientCanvas(
+          child: SafeArea(
+          child: DialogFrameLayer(
+          controller: dialogFrames,
           child: Column(
             children: [
               if (!(adminSite && serverHostedClient))
@@ -2129,6 +2198,11 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                 onSearch: app.activeVault == null
                     ? null
                     : () => unawaited(_openHostSearch()),
+                onOpenMcpSettings: () {
+                  SettingsScaffold.requestSection('mcp');
+                  setState(() => _selectedFileId = null);
+                  app.showWorkspacePage(WorkspacePage.settings);
+                },
                 onToggleTools:
                     app.page == WorkspacePage.terminal &&
                         _fileTabs.find(_sessionWorkspace.selectedId ?? '') ==
@@ -2137,83 +2211,40 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         app.activeTerminalTab!.desktop == null
                     ? () => _terminalPageKey.currentState?.toggleTools()
                     : null,
+                // Sections: create and open, go somewhere, account. Related
+                // actions sit in submenus so the top level stays short.
                 homeMenuActions: [
-                  WorkspaceAction(
-                    'cloud_add_group',
-                    context.l10n.addGroup,
-                    Icons.create_new_folder_outlined,
-                    () => showAppDialog<void>(
-                      context: context,
-                      builder: (_) => _ServerGroupEditorDialog(app: app),
-                    ),
-                    enabled: app.activeVault?.canWrite == true,
-                  ),
-                  WorkspaceAction(
-                    'host_import_openssh_config',
-                    context.l10n.importSshConfig,
-                    Icons.file_open_outlined,
-                    () => _importOpenSshConfig(context, app),
-                    enabled: app.activeVault?.canWrite == true,
-                  ),
-                  WorkspaceAction(
-                    'host_termius_transfer',
-                    context.l10n.r7ImportMenuAction,
-                    Icons.swap_horiz_outlined,
-                    () => _openCloudTermiusTransfer(context, app),
-                    enabled: app.activeVault != null,
-                  ),
-                  WorkspaceAction(
-                    'host_import_ansible_inventory',
-                    context.l10n.importAnsibleInventory,
-                    Icons.inventory_2_outlined,
-                    () => _importAnsibleInventory(context, app),
-                    enabled: app.activeVault?.canWrite == true,
-                  ),
-                  WorkspaceAction(
-                    'recycle_bin_open',
-                    context.l10n.recycleBin,
-                    Icons.delete_outline,
-                    () => showAppDialog<void>(
-                      context: context,
-                      builder: (_) => _RecycleBinDialog(app: app),
-                    ),
-                    enabled: app.activeVault != null,
-                  ),
-                  WorkspaceAction(
-                    'cloud_save_window_combination',
-                    context.l10n.saveWindowSet,
-                    Icons.dashboard_customize_outlined,
-                    _saveWindowCombination,
-                    enabled:
-                        app.activeVault?.canWrite == true &&
-                        (app.terminalTabs.any((t) => !t.closed) ||
-                            TrackedFilesWindows.instance.hasWindows(app)) &&
-                        !_openingCombination,
-                  ),
-                  ..._cloudFunctionsActions(app, (page) {
-                    setState(() => _selectedFileId = null);
-                    app.showWorkspacePage(page);
-                  }, forwarding: _forwardingPageBuilder != null),
-                  if (app.isInstanceAdmin)
-                    WorkspaceAction(
-                      'cloud_admin_console',
-                      context.l10n.adminSiteOpen,
-                      Icons.admin_panel_settings_outlined,
-                      () => app.showWorkspacePage(WorkspacePage.admin),
-                    ),
-                  for (final protocol in HostProtocol.values)
-                    WorkspaceAction(
-                      'cloud_new_${protocol.name}',
-                      context.l10n.newTouppercaseHost(protocol.name.toUpperCase()),
-                      hostProtocolIcon(protocol),
-                      () => _showCloudHostEditor(
-                        context,
-                        app,
-                        initialProtocol: protocol,
+                  WorkspaceAction.submenu(
+                    'workspace_menu_new',
+                    context.l10n.workspaceMenuNew,
+                    Icons.add_rounded,
+                    [
+                      for (final protocol in HostProtocol.values)
+                        WorkspaceAction(
+                          'cloud_new_${protocol.name}',
+                          context.l10n.workspaceMenuNewHost(protocol.label),
+                          hostProtocolIcon(protocol),
+                          () => _showCloudHostEditor(
+                            context,
+                            app,
+                            initialProtocol: protocol,
+                          ),
+                          enabled: app.activeVault?.canWrite == true,
+                        ),
+                      const WorkspaceAction.divider(),
+                      WorkspaceAction(
+                        'cloud_add_group',
+                        context.l10n.workspaceMenuGroup,
+                        Icons.create_new_folder_outlined,
+                        () => showAppDialog<void>(
+                          context: context,
+                          builder: (_) => _ServerGroupEditorDialog(app: app),
+                        ),
+                        enabled: app.activeVault?.canWrite == true,
                       ),
-                      enabled: app.activeVault?.canWrite == true,
-                    ),
-                  ...localShellWorkspaceActions(
+                    ],
+                  ),
+                  localShellWorkspaceMenu(
                     context,
                     idPrefix: 'cloud',
                     onLaunch: (launch) async {
@@ -2231,13 +2262,6 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                       }
                     },
                   ),
-                  if (supportsNewWindow)
-                    WorkspaceAction(
-                      'cloud_new_window',
-                      context.l10n.newWindow,
-                      Icons.open_in_new,
-                      openNewWindow,
-                    ),
                   // Without a session there is no pane handle menu to join
                   // a shared terminal from.
                   if (_terminalCollaborationEnabled(app))
@@ -2248,6 +2272,97 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                       () => _joinTerminalShare(context, app),
                       enabled: app.activeVault?.status == 'active',
                     ),
+                  if (supportsNewWindow)
+                    WorkspaceAction(
+                      'cloud_new_window',
+                      context.l10n.newWindow,
+                      Icons.open_in_new,
+                      openNewWindow,
+                    ),
+                  const WorkspaceAction.divider(),
+                  _cloudGoToMenu(app, (page) {
+                    setState(() => _selectedFileId = null);
+                    app.showWorkspacePage(page);
+                  }, forwarding: _forwardingPageBuilder != null),
+                  WorkspaceAction(
+                    'cloud_save_window_combination',
+                    context.l10n.saveWindowSet,
+                    Icons.dashboard_customize_outlined,
+                    _saveWindowCombination,
+                    enabled:
+                        app.activeVault?.canWrite == true &&
+                        (app.terminalTabs.any((t) => !t.closed) ||
+                            TrackedFilesWindows.instance.hasWindows(app)) &&
+                        !_openingCombination,
+                  ),
+                  WorkspaceAction(
+                    'recycle_bin_open',
+                    context.l10n.recycleBin,
+                    Icons.delete_outline,
+                    () => showAppDialog<void>(
+                      context: context,
+                      builder: (_) => _RecycleBinDialog(app: app),
+                    ),
+                    enabled: app.activeVault != null,
+                  ),
+                  WorkspaceAction.submenu(
+                    'workspace_menu_import_export',
+                    context.l10n.workspaceMenuImportExport,
+                    Icons.import_export_rounded,
+                    [
+                      WorkspaceAction(
+                        'host_import_openssh_config',
+                        context.l10n.importSshConfig,
+                        Icons.file_open_outlined,
+                        () => _importOpenSshConfig(context, app),
+                        enabled: app.activeVault?.canWrite == true,
+                      ),
+                      if (hasLocalTermiusInstallation())
+                        WorkspaceAction(
+                          'host_termius_one_click',
+                          context.l10n.termiusLocalOneClickAction,
+                          Icons.bolt_rounded,
+                          () => _runCloudOneClickTermiusImport(context, app),
+                          enabled: app.activeVault?.canWrite == true,
+                        ),
+                      WorkspaceAction(
+                        'host_termius_transfer',
+                        context.l10n.r7ImportMenuAction,
+                        Icons.swap_horiz_outlined,
+                        () async {
+                          final outcome = await showTermiusTransferDialog(
+                            context,
+                            target: CloudTermiusTransferTarget(app),
+                            certificates:
+                                const KeychainTermiusCertificateBridge(),
+                          );
+                          if (!context.mounted || outcome == null) return;
+                          _snack(
+                            context,
+                            outcome.exported
+                                ? currentL10n.r7ImportExported
+                                : currentL10n.r7ImportDone(
+                                    outcome.importedHosts,
+                                    outcome.createdGroups,
+                                  ),
+                          );
+                        },
+                        enabled: app.activeVault != null,
+                      ),
+                      WorkspaceAction(
+                        'host_import_ansible_inventory',
+                        context.l10n.importAnsibleInventory,
+                        Icons.inventory_2_outlined,
+                        () => _importAnsibleInventory(context, app),
+                        enabled: app.activeVault?.canWrite == true,
+                      ),
+                    ],
+                  ),
+                  const WorkspaceAction.divider(),
+                  ..._cloudAccountActions(app, (page) {
+                    setState(() => _selectedFileId = null);
+                    app.showWorkspacePage(page);
+                  }, forwarding: _forwardingPageBuilder != null),
                 ],
                 tabs: [
                   WorkspaceTab(id: 'hosts', title: context.l10n.home, isHome: true),
@@ -2270,12 +2385,15 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                                       .firstOrNull ??
                                   tab.host,
                         isConnected: tab.state == 'connected',
+                        needsAttention: tab.connectProgress.question != null,
                         canDisconnect: tab.host?.protocol.isTerminal == true && tab.console == null &&
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
                         canOpenFiles:
                             tab.host?.protocol == HostProtocol.ssh &&
                             (kIsWeb || tab.connection != null),
-                        status: terminalStateLabel(context.l10n, tab.state),
+                        status: tab.connectProgress.question != null
+                            ? context.l10n.connectProgressStageAwaitingUser
+                            : terminalStateLabel(context.l10n, tab.state),
                         canDetach:
                             ApplicationWindows.instance.supported &&
                             (tab.connection != null ||
@@ -2362,6 +2480,10 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                   ),
                 ),
               Expanded(
+                // Home (each page) and the admin site are frames; on the
+                // session area every pane is one (SessionWorkspaceView).
+                child: DialogFrame(
+                id: _homeDialogFrame,
                 child: adminSite
                     ? AdminPanel(
                         app: app,
@@ -2440,7 +2562,7 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                               dragScope: _cloudDragScope,
                               enableWebCommandSuggestionsForTesting:
                                   widget.enableWebCommandSuggestionsForTesting,
-                              onOpenLocalMigration: widget.onOpenLocalMigration,
+                              localImport: widget.localImport,
                               webAppUpdateMonitor: _webUpdateMonitor,
                               onArchiveExportStarting: _onArchiveExportStarting,
                               onArchiveExport: _onArchiveExported,
@@ -2452,10 +2574,13 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                     ),
                   ],
                 ),
+                ),
               ),
               if (!adminSite) _statusBar(),
             ],
           ),
+          ),
+        ),
         ),
       );
       final active = app.activeTerminalTab;
@@ -2762,10 +2887,37 @@ Future<bool> _confirmSshHostKey(
   bool previouslyRevoked = false,
   bool offlineTransportUnavailable = false,
 }) async {
+  // Window-level like every dialog: the current pane or Home if one is on
+  // screen, else the whole window.
   final result = await showAppDialog<bool>(
     context: context,
-    useRootNavigator: true,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => _sshHostKeyReview(
+      context,
+      endpoint: endpoint,
+      fingerprint: fingerprint,
+      algorithm: algorithm,
+      legacyAlgorithms: legacyAlgorithms,
+      previouslyRevoked: previouslyRevoked,
+      offlineTransportUnavailable: offlineTransportUnavailable,
+      answer: (approved) => Navigator.pop(dialogContext, approved),
+    ),
+  );
+  return result == true;
+}
+
+/// The SSH host key review, shown in the pane of the tab that asks
+/// ([ConnectProgressView.questionBuilder]) or, for a tab in another window,
+/// as a dialog ([_confirmSshHostKey]).
+Widget _sshHostKeyReview(
+  BuildContext context, {
+  required String endpoint,
+  required String fingerprint,
+  required ValueChanged<bool> answer,
+  String? algorithm,
+  List<String> legacyAlgorithms = const [],
+  bool previouslyRevoked = false,
+  bool offlineTransportUnavailable = false,
+}) => AlertDialog(
       scrollable: true,
       icon: Icon(Icons.gpp_maybe_outlined, color: context.palette.orange),
       title: Text(context.l10n.verifySshHostKey),
@@ -2818,11 +2970,13 @@ Future<bool> _confirmSshHostKey(
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
+          key: const ValueKey('ssh-host-key-reject'),
+          onPressed: () => answer(false),
           child: Text(context.l10n.reject2),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
+          key: const ValueKey('ssh-host-key-trust'),
+          onPressed: () => answer(true),
           child: Text(
             offlineTransportUnavailable
                 ? context.l10n.queueApprovalAndStop
@@ -2830,10 +2984,7 @@ Future<bool> _confirmSshHostKey(
           ),
         ),
       ],
-    ),
-  );
-  return result == true;
-}
+    );
 
 class _SideNavigation extends StatelessWidget {
   const _SideNavigation({
@@ -2883,7 +3034,15 @@ class _SideNavigation extends StatelessWidget {
     };
     final phone = MediaQuery.sizeOf(context).width < 600;
     final itemHeight = touch ? 48.0 : 38.0;
-    final itemInset = wide ? 8.0 : touch ? 1.0 : 6.0;
+    final density = AppDensity.of(context);
+    // A floating glass block beside the pages; the phone rail stays flush
+    // with the window edge. Rows sit itemInset in, with the concentric radius.
+    final floating = !phone;
+    final blockRadius = floating ? density.radiusLg : 0.0;
+    final itemInset = touch && !wide ? 1.0 : density.blockInset;
+    final itemRadius = floating
+        ? concentricRadius(blockRadius, itemInset)
+        : density.radiusMd;
     // The signed-in account's own name; the id prefix is only a fallback for
     // a session whose username is not known on this device.
     final username = app.authenticatedUsername?.trim();
@@ -2904,20 +3063,23 @@ class _SideNavigation extends StatelessWidget {
               (app.activeVault != null || _pageWorksWithoutVault(item.page)),
         )
         .toList(growable: false);
-    return Container(
+    return SizedBox(
       width: wide ? 200 : phone ? 52 : 72,
-      decoration: BoxDecoration(
-        color: wallpaperWindowFill(context, context.palette.rail, opacity: .72),
-        border: Border(right: BorderSide(color: context.palette.line)),
-      ),
-      child: Column(
+      child: Padding(
+        padding: floating
+            ? const EdgeInsets.fromLTRB(8, 2, 0, 8)
+            : EdgeInsets.zero,
+        child: GlassSurface(
+          tint: wallpaperWindowFill(context, context.palette.rail, opacity: .72),
+          borderRadius: BorderRadius.circular(blockRadius),
+          child: Column(
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              wide ? 16 : 8,
-              19,
-              wide ? 16 : 8,
-              25,
+              wide ? 12 : 4,
+              17,
+              wide ? 12 : 4,
+              23,
             ),
             child: Row(
               mainAxisAlignment: wide
@@ -2929,7 +3091,7 @@ class _SideNavigation extends StatelessWidget {
                   height: 32,
                   decoration: BoxDecoration(
                     color: context.palette.lime,
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(density.radiusMd),
                   ),
                   child: Icon(
                     Icons.terminal_rounded,
@@ -2969,7 +3131,7 @@ class _SideNavigation extends StatelessWidget {
           ),
           if (wide)
             Padding(
-              padding: const EdgeInsets.fromLTRB(19, 0, 16, 9),
+              padding: const EdgeInsets.fromLTRB(15, 0, 12, 9),
               child: Row(
                 children: [
                   // Both labels shrink with ellipsis so large text scales and
@@ -3020,6 +3182,11 @@ class _SideNavigation extends StatelessWidget {
                     app.page == item.page ||
                     (app.page == WorkspacePage.sync &&
                         item.page == WorkspacePage.settings);
+                // Sync and conflicts lives in Settings: unresolved conflicts
+                // show on its item, which then opens that section.
+                final conflicts = item.page == WorkspacePage.settings
+                    ? app.unresolvedConflictCount
+                    : 0;
                 return Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: itemInset,
@@ -3030,12 +3197,18 @@ class _SideNavigation extends StatelessWidget {
                     // tooltip repeating it made every item read "Hosts
                     // Hosts" and, once shown, covered the item below so a
                     // click there went nowhere. An empty message shows none.
-                    message: wide ? '' : item.label(context.l10n),
+                    message: wide
+                        ? ''
+                        : conflicts > 0
+                        ? '${item.label(context.l10n)} · ${context.l10n.syncAndConflicts} $conflicts'
+                        : item.label(context.l10n),
                     excludeFromSemantics: wide,
                     child: InkWell(
                       key: ValueKey('home_nav_${item.page.name}'),
-                      borderRadius: BorderRadius.circular(11),
-                      onTap: () => app.showWorkspacePage(item.page),
+                      borderRadius: BorderRadius.circular(itemRadius),
+                      onTap: () => app.showWorkspacePage(
+                        conflicts > 0 ? WorkspacePage.sync : item.page,
+                      ),
                       child: AnimatedContainer(
                         duration: AppMotion.duration(
                           context,
@@ -3048,26 +3221,26 @@ class _SideNavigation extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? context.palette.lime.withValues(alpha: .105)
+                              ? context.palette.lime.withValues(alpha: .16)
                               : Colors.transparent,
-                          borderRadius: BorderRadius.circular(11),
-                          border: selected
-                              ? Border.all(
-                                  color: context.palette.lime.withValues(alpha: .18),
-                                )
-                              : null,
+                          borderRadius: BorderRadius.circular(itemRadius),
                         ),
                         child: Row(
                           mainAxisAlignment: wide
                               ? MainAxisAlignment.start
                               : MainAxisAlignment.center,
                           children: [
-                            Icon(
-                              item.icon,
-                              size: 19,
-                              color: selected
-                                  ? context.palette.lime
-                                  : context.palette.muted,
+                            Badge(
+                              isLabelVisible: conflicts > 0 && !wide,
+                              smallSize: 7,
+                              backgroundColor: context.palette.orange,
+                              child: Icon(
+                                item.icon,
+                                size: 19,
+                                color: selected
+                                    ? context.palette.lime
+                                    : context.palette.muted,
+                              ),
                             ),
                             if (wide) ...[
                               const SizedBox(width: 12),
@@ -3087,6 +3260,11 @@ class _SideNavigation extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              if (conflicts > 0)
+                                _CountBadge(
+                                  key: const ValueKey('home_nav_conflicts'),
+                                  count: conflicts,
+                                ),
                             ],
                           ],
                         ),
@@ -3107,6 +3285,7 @@ class _SideNavigation extends StatelessWidget {
                       app: app,
                       wide: wide,
                       height: itemHeight,
+                      radius: itemRadius,
                     ),
                   ),
               ],
@@ -3130,7 +3309,7 @@ class _SideNavigation extends StatelessWidget {
                   message: wide ? '' : context.l10n.r7NavImportExport,
                   child: InkWell(
                     key: const ValueKey('home_nav_import_export'),
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(itemRadius),
                     onTap: () => controller.isOpen
                         ? controller.close()
                         : controller.open(),
@@ -3177,12 +3356,11 @@ class _SideNavigation extends StatelessWidget {
           if (wide)
             Container(
               key: const ValueKey('home_nav_user_card'),
-              margin: const EdgeInsets.all(14),
+              margin: EdgeInsets.all(itemInset),
               padding: const EdgeInsets.fromLTRB(13, 9, 7, 9),
               decoration: BoxDecoration(
-                color: context.palette.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: context.palette.line),
+                color: context.palette.fill,
+                borderRadius: BorderRadius.circular(itemRadius),
               ),
               child: Row(
                 children: [
@@ -3257,8 +3435,10 @@ class _SideNavigation extends StatelessWidget {
               onPressed: () => app.lock(),
               icon: Icon(Icons.lock_outline, color: context.palette.muted),
             ),
-          const SizedBox(height: 9),
+          SizedBox(height: wide ? 0 : 9),
         ],
+      ),
+        ),
       ),
     );
   }
@@ -3272,11 +3452,15 @@ class _AdminConsoleNavRow extends StatelessWidget {
     required this.app,
     required this.wide,
     required this.height,
+    required this.radius,
   });
 
   final AppController app;
   final bool wide;
   final double height;
+
+  /// Concentric radius of the sidebar rows.
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -3290,7 +3474,7 @@ class _AdminConsoleNavRow extends StatelessWidget {
         excludeFromSemantics: true,
         child: InkWell(
           key: const ValueKey('home_nav_admin_console'),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(radius),
           onTap: () => app.showWorkspacePage(WorkspacePage.admin),
           child: SizedBox(
             height: height,
@@ -3427,6 +3611,25 @@ String terminalStateLabel(AppLocalizations l10n, String state) =>
       _ => state,
     };
 
+/// Number of unresolved sync conflicts beside the Settings item.
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({required this.count, super.key});
+  final int count;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(
+      color: context.palette.orange.withValues(alpha: .15),
+      // A capsule.
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      '$count',
+      style: TextStyle(fontSize: 10, color: context.palette.orange),
+    ),
+  );
+}
+
 class _NavItem {
   const _NavItem(this.page, this.icon, this.labelId);
   final WorkspacePage page;
@@ -3513,43 +3716,107 @@ bool _pageWorksWithoutVault(WorkspacePage page) =>
     page == WorkspacePage.devices ||
     page == WorkspacePage.admin;
 
-List<WorkspaceAction> _cloudFunctionsActions(
+/// The workspace menu's "Go to" submenu: every page the account may open
+/// except Settings, which has a place of its own in the menu's last section.
+WorkspaceAction _cloudGoToMenu(
   AppController app,
   ValueChanged<WorkspacePage> onNavigate, {
   bool forwarding = false,
-}) => [
-  for (final item in _SideNavigation._items.where(
-    (item) => _cloudNavItemAvailable(app, item, forwarding: forwarding),
-  ))
-    WorkspaceAction(
-      'cloud-page-${item.page.name}',
-      item.label(currentL10n),
-      item.icon,
-      () => onNavigate(item.page),
-      enabled: app.activeVault != null || _pageWorksWithoutVault(item.page),
+}) => WorkspaceAction.submenu(
+  'workspace_menu_go_to',
+  currentL10n.workspaceMenuGoTo,
+  Icons.explore_outlined,
+  [
+    for (final item in _SideNavigation._items.where(
+      (item) =>
+          item.page != WorkspacePage.settings &&
+          _cloudNavItemAvailable(app, item, forwarding: forwarding),
+    ))
+      _cloudPageAction(app, item, onNavigate),
+  ],
+);
+
+WorkspaceAction _cloudPageAction(
+  AppController app,
+  _NavItem item,
+  ValueChanged<WorkspacePage> onNavigate,
+) => WorkspaceAction(
+  'cloud-page-${item.page.name}',
+  item.label(currentL10n),
+  item.icon,
+  () => onNavigate(item.page),
+  enabled: app.activeVault != null || _pageWorksWithoutVault(item.page),
+);
+
+/// The workspace menu's last section: which Vault is open (a submenu once
+/// there is a choice), sync, Settings, the admin console and lock.
+List<WorkspaceAction> _cloudAccountActions(
+  AppController app,
+  ValueChanged<WorkspacePage> onNavigate, {
+  bool forwarding = false,
+}) {
+  WorkspaceAction vaultAction(String vaultId) => WorkspaceAction(
+    'cloud-vault-$vaultId',
+    // credential-visibility: mark admin-visible Vaults in the switcher.
+    credentialVisibilityVaultMenuLabel(
+      currentL10n,
+      app.vaults.firstWhere((vault) => vault.id == vaultId),
+      currentL10n.vaultVaultname(teamVaultDisplayName(app, vaultId)),
     ),
-  if (app.activeVault != null)
-    WorkspaceAction(
-      'cloud-sync-now',
-      _topBarSyncLabel(app.syncDisplayStatus, app.pendingCount),
-      _syncIcon(app.syncDisplayStatus),
-      () => _runSyncFromUi(app),
-      enabled: !app.syncing,
+    teamVaultIcon(app, vaultId),
+    () => app.selectVault(vaultId),
+    checked: app.activeVault?.id == vaultId,
+  );
+  final active = app.activeVault;
+  final settings = _SideNavigation._items
+      .where(
+        (item) =>
+            item.page == WorkspacePage.settings &&
+            _cloudNavItemAvailable(app, item, forwarding: forwarding),
+      )
+      .firstOrNull;
+  return [
+    WorkspaceAction.submenu(
+      'workspace_menu_vaults',
+      active == null
+          ? currentL10n.vaults
+          : currentL10n.vaultVaultname(teamVaultDisplayName(app, active.id)),
+      active == null ? Icons.lock_outline : teamVaultIcon(app, active.id),
+      [for (final vault in app.vaults) vaultAction(vault.id)],
     ),
-  for (final vault in app.vaults)
-    WorkspaceAction(
-      'cloud-vault-${vault.id}',
-      // credential-visibility: mark admin-visible Vaults in the switcher.
-      credentialVisibilityVaultMenuLabel(
-        currentL10n,
-        vault,
-        currentL10n.vaultVaultname(teamVaultDisplayName(app, vault.id)),
+    if (active != null)
+      WorkspaceAction(
+        'cloud-sync-now',
+        _topBarSyncLabel(app.syncDisplayStatus, app.pendingCount),
+        _syncIcon(app.syncDisplayStatus),
+        () => _runSyncFromUi(app),
+        enabled: !app.syncing,
       ),
-      teamVaultIcon(app, vault.id),
-      () => app.selectVault(vault.id),
+    // Sync and conflicts lives in Settings; while conflicts wait, the menu
+    // leads there directly, as the sidebar's Settings item does.
+    if (app.unresolvedConflictCount > 0)
+      WorkspaceAction(
+        'cloud-sync-conflicts',
+        '${currentL10n.syncAndConflicts} · ${app.unresolvedConflictCount}',
+        Icons.warning_amber_rounded,
+        () => onNavigate(WorkspacePage.sync),
+      ),
+    if (settings != null) _cloudPageAction(app, settings, onNavigate),
+    if (app.isInstanceAdmin)
+      WorkspaceAction(
+        'cloud_admin_console',
+        currentL10n.adminSiteOpen,
+        Icons.admin_panel_settings_outlined,
+        () => onNavigate(WorkspacePage.admin),
+      ),
+    WorkspaceAction(
+      'cloud-lock',
+      currentL10n.lockWorkspace,
+      Icons.lock_outline,
+      app.lock,
     ),
-  WorkspaceAction('cloud-lock', currentL10n.lockWorkspace, Icons.lock_outline, app.lock),
-];
+  ];
+}
 
 IconData _syncIcon(String status) => switch (status) {
   'idle' => Icons.cloud_done_outlined,
@@ -3598,7 +3865,7 @@ class _WorkspacePage extends StatelessWidget {
     this.onWorkspaceSplit,
     this.workspaceSplitTargets,
     this.enableWebCommandSuggestionsForTesting = false,
-    this.onOpenLocalMigration,
+    this.localImport,
     this.webAppUpdateMonitor,
     this.onArchiveExportStarting,
     this.onArchiveExport,
@@ -3626,7 +3893,7 @@ class _WorkspacePage extends StatelessWidget {
   final Iterable<String> Function()? workspaceSplitTargets;
   final String dragScope;
   final bool enableWebCommandSuggestionsForTesting;
-  final Future<void> Function(BuildContext context)? onOpenLocalMigration;
+  final LocalVaultImport? localImport;
   final WebAppUpdateMonitor? webAppUpdateMonitor;
   final Future<void> Function()? onArchiveExportStarting;
   final VoidCallback? onArchiveExport;
@@ -3703,7 +3970,7 @@ class _WorkspacePage extends StatelessWidget {
       WorkspacePage.settings || WorkspacePage.sync => _SettingsPage(
         app: app,
         sectionToOpen: _shownPage == WorkspacePage.sync ? 'sync' : null,
-        onOpenLocalMigration: onOpenLocalMigration,
+        localImport: localImport,
         webAppUpdateMonitor: webAppUpdateMonitor,
         onArchiveExportStarting: onArchiveExportStarting,
         onArchiveExport: onArchiveExport,
@@ -3966,9 +4233,12 @@ class _HostsPageState extends State<_HostsPage> {
                   DecoratedBox(
                     key: ValueKey('cloud_group_tile_${group.id}'),
                     decoration: BoxDecoration(
-                      color: context.palette.surface,
-                      border: Border.all(color: context.palette.line),
-                      borderRadius: BorderRadius.circular(10),
+                      color: context.palette.blockFill(
+                        SurfaceScope.depthOf(context) + 1,
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        AppDensity.of(context).radiusMd,
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -4165,7 +4435,7 @@ class _HostsPageState extends State<_HostsPage> {
     SshTransferDirection? scpDirection,
   }) async {
     if (!_connectingHosts.add(host.id)) return;
-    final routeContext = Navigator.of(context, rootNavigator: true).context;
+    final routeContext = DialogFrames.stableContextOf(context);
     try {
       if (kIsWeb && scpDirection != null) {
         final tab = await resolveHostFileSession<TerminalTabSession>(
@@ -4756,7 +5026,6 @@ class _AutomaticPurgeConsentDialogState
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: context.l10n.typeEnableAutomaticPurge,
-              border: const OutlineInputBorder(),
             ),
           ),
         ],
@@ -5315,6 +5584,18 @@ class _GroupCardGrid extends StatelessWidget {
   );
 }
 
+/// Radius of a block on a workspace page: the block radius on the canvas, or
+/// the concentric radius inside an enclosing block (see surfaces.dart).
+double _blockRadius(BuildContext context) => SurfaceScope.concentric(
+  context,
+  fallback: AppDensity.of(context).radiusLg,
+  floor: AppDensity.of(context).radiusMd,
+);
+
+/// Fill of a block at this depth: one level above whatever encloses it.
+Color _blockFill(BuildContext context) =>
+    context.palette.blockFill(SurfaceScope.depthOf(context) + 1);
+
 /// One Group: its colour and name, where it sits, what it holds and which
 /// credential its hosts fall back to.
 class _GroupCard extends StatelessWidget {
@@ -5356,7 +5637,10 @@ class _GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final radius = BorderRadius.circular(AppDensity.of(context).radiusLg + 2);
+    final density = AppDensity.of(context);
+    final blockRadius = _blockRadius(context);
+    final radius = BorderRadius.circular(blockRadius);
+    final fillColor = _blockFill(context);
     final credentialMissing =
         defaultCredentialSet && defaultCredentialName == null;
     final credentialLabel = !defaultCredentialSet
@@ -5414,9 +5698,11 @@ class _GroupCard extends StatelessWidget {
           width: 40,
           height: 40,
           decoration: BoxDecoration(
-            color: color.withValues(alpha: .16),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: color.withValues(alpha: .4)),
+            color: color.withValues(alpha: .18),
+            // 14px in from the card's corner.
+            borderRadius: BorderRadius.circular(
+              concentricRadius(blockRadius, 14, floor: density.radiusSm),
+            ),
           ),
           child: Icon(Icons.folder_copy_outlined, size: 20, color: color),
         ),
@@ -5446,11 +5732,8 @@ class _GroupCard extends StatelessWidget {
       container: true,
       button: onTap != null,
       child: Material(
-        color: palette.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: palette.line),
-        ),
+        color: fillColor,
+        shape: RoundedRectangleBorder(borderRadius: radius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -5460,11 +5743,8 @@ class _GroupCard extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color.alphaBlend(
-                    color.withValues(alpha: .09),
-                    palette.surface,
-                  ),
-                  palette.surface,
+                  Color.alphaBlend(color.withValues(alpha: .12), fillColor),
+                  fillColor,
                 ],
                 stops: const [0, .6],
               ),
@@ -5526,12 +5806,8 @@ class _GroupCard extends StatelessWidget {
                     ),
                   ],
                   if (fill) const Spacer(),
-                  const SizedBox(height: 12),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Divider(height: 1, color: palette.line),
-                  ),
-                  const SizedBox(height: 10),
+                  // The credential footer is set apart by space, not a rule.
+                  const SizedBox(height: 23),
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: Row(
@@ -5625,9 +5901,8 @@ class _ProtocolCountChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(7, 3, 8, 3),
       decoration: BoxDecoration(
-        color: palette.surfaceRaised,
+        color: palette.fill,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: palette.line.withValues(alpha: .7)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -5675,9 +5950,8 @@ class _GroupsRepairNotice extends StatelessWidget {
     final tone = palette.orange;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.alphaBlend(tone.withValues(alpha: .09), palette.surface),
-        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusLg),
-        border: Border.all(color: tone.withValues(alpha: .35)),
+        color: palette.tinted(tone, base: _blockFill(context)),
+        borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 16, 6),
@@ -5727,7 +6001,7 @@ class _ToneChip extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
     decoration: BoxDecoration(
       color: tone.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppDensity.of(context).radiusSm),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -5772,9 +6046,8 @@ class _PageSummaryPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.line),
+        color: palette.fill,
+        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -5804,19 +6077,13 @@ class _PageEmptyPanel extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusLg + 2,
-        ),
-        border: Border.all(color: palette.line),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: _blockFill(context),
+      borderRadius: BorderRadius.circular(_blockRadius(context)),
+    ),
+    child: child,
+  );
 }
 
 class _ServerGroupEditorDialog extends StatefulWidget {
@@ -6238,7 +6505,14 @@ class _HostCard extends StatelessWidget {
                       DecoratedBox(
                         decoration: BoxDecoration(
                           color: _hostColor(context, host.color).withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(6),
+                          // Concentric with the card's corner.
+                          borderRadius: BorderRadius.circular(
+                            concentricRadius(
+                              AppDensity.of(context).radiusLg,
+                              compact ? 8 : HostCardMetrics.padding.left,
+                              floor: AppDensity.of(context).radiusSm,
+                            ),
+                          ),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(
@@ -6865,17 +7139,8 @@ class _KeychainFilterChip extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected
-            ? Color.alphaBlend(
-                palette.teal.withValues(alpha: .14),
-                palette.surface,
-              )
-            : palette.surface,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: selected ? palette.teal.withValues(alpha: .5) : palette.line,
-          ),
-        ),
+        color: selected ? palette.teal.withValues(alpha: .18) : palette.fill,
+        shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -6907,7 +7172,7 @@ class _KeychainFilterChip extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: selected
                         ? palette.teal.withValues(alpha: .2)
-                        : palette.surfaceRaised,
+                        : palette.fill,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
@@ -6929,40 +7194,29 @@ class _KeychainFilterChip extends StatelessWidget {
   }
 }
 
-/// The Keychain items as one bordered list with hairline separators.
+/// The Keychain items as one filled block with soft separators.
 class _KeychainList extends StatelessWidget {
   const _KeychainList({required this.rows});
 
   final List<Widget> rows;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Material(
-      color: palette.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusLg + 2,
-        ),
-        side: BorderSide(color: palette.line),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                color: palette.line.withValues(alpha: .7),
-              ),
-            rows[i],
-          ],
+  Widget build(BuildContext context) => Material(
+    color: _blockFill(context),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(_blockRadius(context)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const Divider(height: 1, thickness: 1),
+          rows[i],
         ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 /// One Keychain item: type badge, name, sign-in details and where it is
@@ -7005,7 +7259,14 @@ class _CloudKeychainRow extends StatelessWidget {
               height: 38,
               decoration: BoxDecoration(
                 color: tone.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(10),
+                // 12px in from the list's corner.
+                borderRadius: BorderRadius.circular(
+                  concentricRadius(
+                    _blockRadius(context),
+                    12,
+                    floor: AppDensity.of(context).radiusSm,
+                  ),
+                ),
               ),
               child: Icon(icon, size: 19, color: tone),
             ),
@@ -7109,7 +7370,7 @@ class _KeychainTypePill extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
       color: tone.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(AppDensity.of(context).radiusSm),
     ),
     child: Text(
       label,
@@ -7820,7 +8081,14 @@ class _SnippetCard extends StatelessWidget {
           height: 36,
           decoration: BoxDecoration(
             color: tone.withValues(alpha: .13),
-            borderRadius: BorderRadius.circular(10),
+            // 14px in from the card's corner.
+            borderRadius: BorderRadius.circular(
+              concentricRadius(
+                _blockRadius(context),
+                14,
+                floor: density.radiusSm,
+              ),
+            ),
           ),
           child: Icon(
             structured ? Icons.data_object_rounded : Icons.code_rounded,
@@ -7877,7 +8145,6 @@ class _SnippetCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.codeBackground,
         borderRadius: BorderRadius.circular(density.radiusMd),
-        border: Border.all(color: palette.line.withValues(alpha: .7)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -7943,11 +8210,10 @@ class _SnippetCard extends StatelessWidget {
       explicitChildNodes: true,
       label: l10n.snippetTitle3(snippet.title),
       child: Material(
-        color: palette.surface,
+        color: _blockFill(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(density.radiusLg + 2),
-          side: BorderSide(color: palette.line),
+          borderRadius: BorderRadius.circular(_blockRadius(context)),
         ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, 14, compact ? 8 : 10, 16),
@@ -8095,15 +8361,8 @@ class _LibraryChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: tone == null
-            ? palette.surfaceRaised
-            : tone.withValues(alpha: .12),
+        color: tone == null ? palette.fill : tone.withValues(alpha: .14),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: tone == null
-              ? palette.line.withValues(alpha: .8)
-              : tone.withValues(alpha: .3),
-        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -8163,9 +8422,8 @@ class _LibraryEmptyState extends StatelessWidget {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: palette.teal.withValues(alpha: .12),
+              color: palette.teal.withValues(alpha: .14),
               shape: BoxShape.circle,
-              border: Border.all(color: palette.teal.withValues(alpha: .25)),
             ),
             child: Icon(icon, size: 24, color: palette.teal),
           ),
@@ -8197,12 +8455,9 @@ class _LibraryEmptyState extends StatelessWidget {
       ),
     );
     return Material(
-      color: palette.surface,
+      color: _blockFill(context),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusLg + 2,
-        ),
-        side: BorderSide(color: palette.line),
+        borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
       child: fill
           ? Center(child: SingleChildScrollView(child: content))
@@ -8503,19 +8758,15 @@ class _SavedWorkspaceCard extends StatelessWidget {
             ],
           );
 
+    final cardFill = _blockFill(context);
     return Material(
       key: ValueKey('saved-workspace-${workspace.id}'),
-      color: palette.surface,
+      color: missingCount > 0
+          ? palette.tinted(palette.orange, base: cardFill)
+          : cardFill,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusLg + 2,
-        ),
-        side: BorderSide(
-          color: missingCount > 0
-              ? palette.orange.withValues(alpha: .45)
-              : palette.line,
-        ),
+        borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
@@ -8564,11 +8815,7 @@ class _SavedWorkspaceCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Divider(height: 1, color: palette.line.withValues(alpha: .7)),
-                  const SizedBox(height: 12),
-                  footer,
-                ],
+                children: [const SizedBox(height: 13), footer],
               ),
             ),
           ],
@@ -8595,6 +8842,15 @@ class _WorkspaceLayoutThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final density = AppDensity.of(context);
+    // The miniature sits 14px in from the card's corner; its cells 4px in
+    // from its own.
+    final thumbRadius = concentricRadius(
+      _blockRadius(context),
+      14,
+      floor: density.radiusSm,
+    );
+    final cellRadius = concentricRadius(thumbRadius, 4, floor: 2);
     final numbers = {
       for (final (index, pane) in workspace.panes.indexed) pane.paneId: index,
     };
@@ -8611,11 +8867,8 @@ class _WorkspaceLayoutThumbnail extends StatelessWidget {
       final emphasis = strong(paneId, hostId);
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: tone.withValues(alpha: emphasis ? .22 : .1),
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(
-            color: tone.withValues(alpha: emphasis ? .75 : .3),
-          ),
+          color: tone.withValues(alpha: emphasis ? .34 : .14),
+          borderRadius: BorderRadius.circular(cellRadius),
         ),
         child: Center(
           child: FittedBox(
@@ -8680,7 +8933,7 @@ class _WorkspaceLayoutThumbnail extends StatelessWidget {
                         color: toneOf(pane.paneId, pane.hostId).withValues(
                           alpha: strong(pane.paneId, pane.hostId) ? .75 : .3,
                         ),
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(cellRadius),
                       ),
                     ),
                   ),
@@ -8699,9 +8952,8 @@ class _WorkspaceLayoutThumbnail extends StatelessWidget {
         height: compact ? 42 : 48,
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: palette.surfaceRaised,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: palette.line),
+          color: palette.fill,
+          borderRadius: BorderRadius.circular(thumbRadius),
         ),
         child: body,
       ),
@@ -8834,20 +9086,11 @@ class _WorkspacePaneSummary extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(10, 4, trailing is TextButton ? 2 : 8, 4),
       decoration: BoxDecoration(
         color: missing
-            ? palette.orange.withValues(alpha: .07)
+            ? palette.orange.withValues(alpha: .14)
             : active
-            ? palette.teal.withValues(alpha: .07)
-            : palette.surfaceRaised.withValues(alpha: .45),
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusMd - 1,
-        ),
-        border: Border.all(
-          color: missing
-              ? palette.orange.withValues(alpha: .3)
-              : active
-              ? palette.teal.withValues(alpha: .28)
-              : palette.line.withValues(alpha: .55),
-        ),
+            ? palette.teal.withValues(alpha: .14)
+            : palette.fill,
+        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
       ),
       child: stacked
           ? Column(
@@ -9282,12 +9525,15 @@ class _CreateSplitWorkspaceDialogState
                       margin: const EdgeInsets.only(bottom: 5),
                       padding: const EdgeInsets.fromLTRB(8, 3, 5, 3),
                       decoration: BoxDecoration(
-                        color: context.palette.surface,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(
-                          color: _selectedPaneId == pane.paneId
-                              ? context.palette.teal
-                              : context.palette.line,
+                        color: _selectedPaneId == pane.paneId
+                            ? context.palette.tinted(
+                                context.palette.teal,
+                                base: _blockFill(context),
+                                strength: .18,
+                              )
+                            : _blockFill(context),
+                        borderRadius: BorderRadius.circular(
+                          AppDensity.of(context).radiusMd,
                         ),
                       ),
                       child: Row(
@@ -9415,8 +9661,7 @@ class _CreateSplitWorkspaceDialogState
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  const Divider(height: 13),
+                  const SizedBox(height: 21),
                   Row(
                     children: [
                       Icon(
@@ -9442,9 +9687,10 @@ class _CreateSplitWorkspaceDialogState
                       padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                       margin: const EdgeInsets.only(top: 5),
                       decoration: BoxDecoration(
-                        color: context.palette.surface,
-                        border: Border.all(color: context.palette.line),
-                        borderRadius: BorderRadius.circular(8),
+                        color: _blockFill(context),
+                        borderRadius: BorderRadius.circular(
+                          AppDensity.of(context).radiusMd,
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -9541,23 +9787,26 @@ class _CreateSplitWorkspaceDialogState
                     runSpacing: 5,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      DropdownButton<WorkspaceSplitAxis>(
-                        key: const ValueKey('workspace-split-new-axis'),
-                        value: _newSplitAxis,
-                        onChanged: (axis) {
-                          if (axis != null)
-                            setState(() => _newSplitAxis = axis);
-                        },
-                        items: [
-                          DropdownMenuItem(
-                            value: WorkspaceSplitAxis.horizontal,
-                            child: Text(context.l10n.newSplitSideBySide),
-                          ),
-                          DropdownMenuItem(
-                            value: WorkspaceSplitAxis.vertical,
-                            child: Text(context.l10n.newSplitStacked),
-                          ),
-                        ],
+                      DropdownWell(
+                        child: DropdownButton<WorkspaceSplitAxis>(
+                          key: const ValueKey('workspace-split-new-axis'),
+                          isDense: true,
+                          value: _newSplitAxis,
+                          onChanged: (axis) {
+                            if (axis != null)
+                              setState(() => _newSplitAxis = axis);
+                          },
+                          items: [
+                            DropdownMenuItem(
+                              value: WorkspaceSplitAxis.horizontal,
+                              child: Text(context.l10n.newSplitSideBySide),
+                            ),
+                            DropdownMenuItem(
+                              value: WorkspaceSplitAxis.vertical,
+                              child: Text(context.l10n.newSplitStacked),
+                            ),
+                          ],
+                        ),
                       ),
                       SizedBox(
                         width: 112,
@@ -9661,9 +9910,8 @@ class _SplitPreviewHostCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(6),
     decoration: BoxDecoration(
-      color: context.palette.surface,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: context.palette.line),
+      color: _blockFill(context),
+      borderRadius: BorderRadius.circular(_blockRadius(context)),
     ),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -10155,7 +10403,6 @@ Future<void> _runSnippetBatch(
                               hintText: parameter.defaultValue == null
                                   ? context.l10n.requiredTextValue
                                   : context.l10n.defaultDefaultvalue('${parameter.defaultValue}'),
-                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ],
@@ -10197,8 +10444,9 @@ Future<void> _runSnippetBatch(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: context.palette.codeBackground,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: context.palette.line),
+                            borderRadius: BorderRadius.circular(
+                              AppDensity.of(context).radiusMd,
+                            ),
                           ),
                           child: Semantics(
                             key: ValueKey('snippet-batch-preview-$index'),
@@ -10549,7 +10797,6 @@ Future<void> _runSnippet(
                               hintText: parameter.defaultValue == null
                                   ? context.l10n.requiredTextValue
                                   : context.l10n.defaultDefaultvalue('${parameter.defaultValue}'),
-                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ],
@@ -10586,8 +10833,9 @@ Future<void> _runSnippet(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: context.palette.codeBackground,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: context.palette.line),
+                          borderRadius: BorderRadius.circular(
+                            AppDensity.of(context).radiusMd,
+                          ),
                         ),
                         child: Semantics(
                           key: const ValueKey('snippet_execution_preview'),
@@ -10829,8 +11077,7 @@ Widget _snippetExecutionOutput(BuildContext context, SshExecResult result) {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: context.palette.codeBackground,
-      borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: context.palette.line),
+      borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
     ),
     child: SingleChildScrollView(
       child: Semantics(
@@ -11511,6 +11758,12 @@ class _TerminalPageState extends State<_TerminalPage> {
     // row above the sessions; with nothing connected it is the content.
     final stagedBar =
         stagedWorkspace != null && (showsSession || liveSplitReady);
+    // The share status strip is a tinted band, not a ruled-off row.
+    final shareTone = shareStatus?.phase == 'active'
+        ? context.palette.teal
+        : shareStatus?.phase == 'failed'
+        ? context.palette.red
+        : context.palette.orange;
     return LayoutBuilder(
       builder: (context, constraints) => Column(
         children: [
@@ -11528,8 +11781,9 @@ class _TerminalPageState extends State<_TerminalPage> {
               height: 34,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: context.palette.line),
+                color: context.palette.tinted(
+                  shareTone,
+                  base: context.palette.surface,
                 ),
               ),
               child: Row(
@@ -11942,6 +12196,19 @@ class _TerminalPageState extends State<_TerminalPage> {
       onStop: () => unawaited(app.cancelTerminalConnect(id)),
       onRetry: () => unawaited(app.retryTerminalConnect(id)),
       onClose: () => widget.onWorkspaceClose(id),
+      questionBuilder: (context, request, answer) =>
+          request is KnownHostApprovalRequest
+          ? _sshHostKeyReview(
+              context,
+              endpoint: request.endpoint,
+              fingerprint: request.fingerprint,
+              algorithm: request.algorithm,
+              legacyAlgorithms: request.legacyAlgorithms,
+              previouslyRevoked: request.previouslyRevoked,
+              offlineTransportUnavailable: request.offlineTransportUnavailable,
+              answer: answer,
+            )
+          : const SizedBox.shrink(),
       child: child,
     );
   }
@@ -12027,7 +12294,11 @@ return DesktopView(
                 fontSize: app.terminalFontSize.toDouble() * fontScale,
                 fontFamily: 'monospace',
               ),
-              theme: terminalColorThemeOf(context, app.terminalTheme),
+              theme: terminalColorThemeOf(
+                context,
+                app.terminalTheme,
+                usesWallpaper: true,
+              ),
             ),
           );
     return GestureDetector(
@@ -12146,7 +12417,11 @@ return DesktopView(
           fontSize: app.terminalFontSize.toDouble() * fontScale,
           fontFamily: 'monospace',
         ),
-        theme: terminalColorThemeOf(context, app.terminalTheme),
+        theme: terminalColorThemeOf(
+          context,
+          app.terminalTheme,
+          usesWallpaper: true,
+        ),
       ),
     );
 
@@ -12266,21 +12541,27 @@ return DesktopView(
                 fontSize: app.terminalFontSize.toDouble() * fontScale,
                 fontFamily: 'monospace',
               ),
-              theme: terminalColorThemeOf(context, app.terminalTheme),
+              theme: terminalColorThemeOf(
+                context,
+                app.terminalTheme,
+                usesWallpaper: true,
+              ),
             ),
           ),
         ),
       );
     }
 
-    return Container(
+    // Each live split pane is a frame of its own, like a session pane.
+    return DialogFrame(
+      id: tab.id,
+      child: Container(
       key: ValueKey(
         'workspace-live-split-pane-${workspace.panes[index].paneId}',
       ),
       decoration: BoxDecoration(
         color: wallpaperWindowFill(context, const Color(0xFF080C11)),
-        border: Border.all(color: context.palette.line),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
       ),
       clipBehavior: Clip.antiAlias,
       // Stable slot: follow-splits wallpaper for this pane (incl. its chrome).
@@ -12364,6 +12645,7 @@ return DesktopView(
         ],
         ),
       ),
+      ),
     );
   }
 
@@ -12387,13 +12669,14 @@ return DesktopView(
               ),
             ),
           );
-    return Container(
+    return DialogFrame(
+      id: tab?.id,
+      child: Container(
       key: ValueKey('workspace-live-split-pane-${pane.paneId}'),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: context.palette.surface,
-        border: Border.all(color: context.palette.line),
-        borderRadius: BorderRadius.circular(8),
+        color: _blockFill(context),
+        borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -12403,6 +12686,7 @@ return DesktopView(
           ),
           ?menu,
         ],
+      ),
       ),
     );
   }
@@ -13235,13 +13519,8 @@ class _StagedWorkspacePreview extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
-            Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: context.palette.surface,
-                border: Border.all(color: context.palette.line),
-                borderRadius: BorderRadius.circular(12),
-              ),
+            AppBlock(
+              clip: true,
               child: _StagedWorkspaceLayout(app: app, workspace: workspace),
             ),
           ],
@@ -13273,10 +13552,8 @@ class _StagedWorkspaceBar extends StatelessWidget {
     key: const ValueKey('workspace-staged-bar'),
     height: height,
     padding: const EdgeInsets.only(left: 12, right: 6),
-    decoration: BoxDecoration(
-      color: context.palette.surface,
-      border: Border(bottom: BorderSide(color: context.palette.line)),
-    ),
+    // Set apart from the sessions below by its fill.
+    decoration: BoxDecoration(color: context.palette.surface),
     child: Row(
       children: [
         Icon(
@@ -13580,7 +13857,6 @@ class _StagedSplitWorkspacePane extends StatelessWidget {
         minimumSize: Size.zero,
         padding: EdgeInsets.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        side: BorderSide.none,
         visualDensity: VisualDensity.compact,
       ),
       onPressed: host == null
@@ -13607,9 +13883,16 @@ class _StagedSplitWorkspacePane extends StatelessWidget {
           key: ValueKey('workspace-split-pane-$index'),
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
           decoration: BoxDecoration(
-            color: context.palette.surface,
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: context.palette.line),
+            color: _blockFill(context),
+            // 10px in from the preview block's corner.
+            borderRadius: BorderRadius.circular(
+              SurfaceScope.concentric(
+                context,
+                inset: 10,
+                fallback: AppDensity.of(context).radiusSm,
+                floor: AppDensity.of(context).radiusSm,
+              ),
+            ),
           ),
           child: narrow && !short
               ? Column(
@@ -14376,7 +14659,7 @@ class _TerminalObserverDialogState extends State<_TerminalObserverDialog> {
                     ],
                   ),
                 ),
-                const Divider(height: 1),
+                // The dark terminal below sets itself apart; no rule.
                 Expanded(
                   child: Container(
                     color: const Color(0xFF080C11),
@@ -14477,7 +14760,9 @@ class _TerminalWelcome extends StatelessWidget {
           height: 58,
           decoration: BoxDecoration(
             color: context.palette.lime.withValues(alpha: .1),
-            borderRadius: BorderRadius.circular(17),
+            borderRadius: BorderRadius.circular(
+              AppDensity.of(context).radiusLg,
+            ),
           ),
           child: Icon(
             Icons.terminal_rounded,
@@ -14599,72 +14884,16 @@ class _SftpPage extends StatelessWidget {
 }
 
 class _SyncSettingsSection extends StatelessWidget {
-  const _SyncSettingsSection({required this.app, this.onOpenLocalMigration});
+  const _SyncSettingsSection({required this.app, this.localImport});
 
   final AppController app;
-  final Future<void> Function(BuildContext context)? onOpenLocalMigration;
+  final LocalVaultImport? localImport;
 
-  Widget _localVaultImport(
-    BuildContext context,
-    Future<void> Function(BuildContext) openMigration,
-  ) => PagePanel(
-    icon: Icons.upload_rounded,
-    title: context.l10n.localOnlyProfiles,
-    subtitle: context.l10n.moveEncryptedLocalHostsCredentialsGroups,
-    children: [
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: OutlinedButton.icon(
-          key: const ValueKey('local_to_sync_migration_open'),
-          onPressed: () => openMigration(context),
-          icon: const Icon(Icons.upload_rounded),
-          label: Text(context.l10n.importLocalVaultToServer),
-        ),
-      ),
-    ],
+  /// The whole LocalVault import UI; the import runs in the background.
+  Widget _localVaultImport(LocalVaultImport import) => LocalVaultImportCard(
+    import: import,
+    insecureServerOrigin: app.insecureServerOrigin,
   );
-
-  Future<void> _exportAnonymousDiagnostics(BuildContext context) async {
-    try {
-      final checkpointGeneration = app.syncCheckpointServerGeneration;
-      final verifiedGeneration = app.instance?.generation;
-      final report = SyncDiagnosticsExport.create(
-        syncStatus: app.syncStatus,
-        generationChanged:
-            checkpointGeneration != null &&
-            checkpointGeneration.isNotEmpty &&
-            verifiedGeneration != null &&
-            verifiedGeneration.isNotEmpty &&
-            checkpointGeneration != verifiedGeneration,
-        pendingCount: app.pendingCount,
-        receivedCount: app.receivedCount,
-        conflictCount: app.unresolvedConflictCount,
-        unavailableRecordCount: app.unavailableRecordCount,
-        lastSuccessfulSyncAt: app.lastSuccessfulSyncAt,
-        clientVersion: _syncDiagnosticsClientVersion,
-      );
-      final saved = await saveAttachmentFile(
-        fileName: 'atermius-sync-diagnostics.json',
-        mediaType: 'application/json',
-        bytes: report.toBytes(),
-      );
-      if (!context.mounted) return;
-      _snack(
-        context,
-        saved
-            ? context.l10n.anonymousSyncDiagnosticsExported
-            : context.l10n.diagnosticsExportCancelled,
-      );
-    } on Object {
-      if (context.mounted) {
-        _snack(
-          context,
-          context.l10n.couldNotExportAnonymousSyncDiagnostics,
-          error: true,
-        );
-      }
-    }
-  }
 
   /// What the summary says under the status: the problem when there is one,
   /// otherwise what the healthy state means for the user's data.
@@ -14793,238 +15022,57 @@ class _SyncSettingsSection extends StatelessWidget {
     ];
   }
 
-  Widget _metrics(BuildContext context) {
-    final palette = context.palette;
-    final generation = _syncGenerationState(app);
-    return MetricGrid(
-      children: [
-        MetricTile(
-          icon: Icons.upload_rounded,
-          label: context.l10n.outboxItems,
-          value: '${app.pendingCount}',
-          caption: context.l10n.syncOutboxCaption,
-          tone: app.pendingCount > 0 ? palette.lime : palette.teal,
-        ),
-        MetricTile(
-          icon: Icons.download_rounded,
-          label: context.l10n.lastPull,
-          value: '${app.receivedCount}',
-          caption: context.l10n.syncChangesReceived(app.receivedCount),
-          tone: palette.teal,
-        ),
-        MetricTile(
-          icon: Icons.compare_arrows_rounded,
-          label: context.l10n.openConflicts,
-          value: '${app.unresolvedConflictCount}',
-          caption: app.unresolvedConflictCount > 0
-              ? context.l10n.syncConflictsCaption
-              : null,
-          tone: app.unresolvedConflictCount > 0 ? palette.orange : palette.teal,
-        ),
-        MetricTile(
-          icon: Icons.dns_outlined,
-          label: context.l10n.generationCheckpoint,
-          value: _syncGenerationStatus(app),
-          textual: true,
-          tone: switch (generation) {
-            _SyncGenerationState.matches => palette.teal,
-            _SyncGenerationState.mismatch => palette.orange,
-            _ => palette.muted,
-          },
-        ),
-      ],
-    );
-  }
-
-  /// Cards of the conflict lists sit flush with the section titles.
-  Widget _flushCards(BuildContext context, List<Widget> cards) {
+  /// Concurrent edits merge on their own. The few that cannot (a host key
+  /// trust decision, a draft the server cleaned up, a branch another device
+  /// left) are listed here, and only while there are any.
+  List<Widget> _conflicts(BuildContext context) {
+    final count = app.openConflicts.length + app.openFeedConflictItems.length;
+    if (count == 0) return const [];
     final theme = Theme.of(context);
-    return Theme(
-      data: theme.copyWith(
-        cardTheme: theme.cardTheme.copyWith(
-          margin: const EdgeInsets.only(bottom: 10),
-        ),
+    return [
+      SectionHeader(
+        title: context.l10n.openConflicts,
+        trailing: CountTag(label: '$count', tone: context.palette.orange),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: cards,
-      ),
-    );
-  }
-
-  Widget _conflicts(BuildContext context) {
-    final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionHeader(
-          title: context.l10n.conflictBranches,
-          trailing: app.unresolvedConflictCount > 0
-              ? CountTag(
-                  label: context.l10n.unresolvedconflictcountNeedsReview(
-                    app.unresolvedConflictCount,
-                  ),
-                  tone: palette.orange,
-                )
-              : null,
+      Theme(
+        data: theme.copyWith(
+          cardTheme: theme.cardTheme.copyWith(
+            margin: const EdgeInsets.only(bottom: 10),
+          ),
         ),
-        if (app.openConflicts.isEmpty)
-          EmptyRow(
-            icon: Icons.check_rounded,
-            title: context.l10n.noOpenConflicts,
-            body: context.l10n.conflictingBranchesArePreservedUntilYou,
-          )
-        else
-          _flushCards(context, [
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             for (final conflict in app.openConflicts)
               _ConflictCard(app: app, conflict: conflict),
-          ]),
-        const SizedBox(height: 24),
-        SectionHeader(
-          title: context.l10n.crossDeviceConflictInbox,
-          description: context.l10n.concurrentBranchesSubmittedToTheServer,
-          trailing: app.openFeedConflictItems.isNotEmpty
-              ? CountTag(
-                  label: context.l10n.countPendingReview(
-                    app.openFeedConflictItems.length,
-                  ),
-                  tone: palette.orange,
-                )
-              : null,
-        ),
-        if (app.openFeedConflictItems.isEmpty)
-          EmptyRow(
-            icon: Icons.inbox_outlined,
-            title: context.l10n.noPendingCrossDeviceBranches,
-            body: context.l10n.newBranchesSyncAutomaticallyWithConflict,
-          )
-        else
-          _flushCards(context, [
             for (final item in app.openFeedConflictItems)
               _ConflictFeedCard(app: app, item: item),
-          ]),
-        if (app.resolvedFeedConflictItems.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          _flushCards(context, [
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: ExpansionTile(
-                shape: const Border(),
-                collapsedShape: const Border(),
-                leading: Icon(Icons.task_alt_outlined, color: palette.teal),
-                title: Text(
-                  context.l10n.processedBranchesCount(
-                    app.resolvedFeedConflictItems.length,
-                  ),
-                ),
-                children: app.resolvedFeedConflictItems
-                    .map((item) => _ConflictFeedCard(app: app, item: item))
-                    .toList(growable: false),
-              ),
-            ),
-          ]),
-        ],
-      ],
-    );
-  }
-
-  Widget _details(BuildContext context) {
-    final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PagePanel(
-          icon: Icons.fact_check_outlined,
-          title: context.l10n.recoveryDetails,
-          subtitle: context.l10n.comparedWithTheLastVerifiedServer,
-          children: [
-            DetailRow(
-              label: context.l10n.syncSavedCheckpoint,
-              value: _shortKey(app.syncCheckpointServerGeneration),
-            ),
-            DetailRow(
-              label: context.l10n.syncLastVerifiedServer,
-              value: _shortKey(app.instance?.generation),
-            ),
-            DetailRow(
-              label: context.l10n.instance,
-              value: app.instance?.instanceId ?? '—',
-            ),
-            DetailRow(
-              label: context.l10n.generation,
-              value: app.instance?.generation ?? '—',
-            ),
-            DetailRow(
-              label: context.l10n.protocol,
-              value: 'v${app.instance?.protocolVersion ?? 1}',
-            ),
-            DetailRow(
-              label: context.l10n.currentVault2,
-              value: app.currentVaultId,
-            ),
-            if (app.identity?.deviceId case final nodeId?)
-              DetailRow(
-                key: const ValueKey('sync_node_id'),
-                label: context.l10n.syncNodeId,
-                value: nodeId,
-              ),
-            DetailRow(
-              label: context.l10n.cursorPolicy,
-              value: context.l10n.advanceOnlyAfterEachPageIs,
-              monospace: false,
-            ),
           ],
         ),
-        const SizedBox(height: 12),
-        PagePanel(
-          icon: Icons.privacy_tip_outlined,
-          title: context.l10n.anonymousDiagnostics,
-          subtitle: context.l10n.theExportContainsARandomReport,
-          children: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                onPressed: () => _exportAnonymousDiagnostics(context),
-                icon: const Icon(Icons.download_outlined),
-                label: Text(context.l10n.exportDiagnostics),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        PagePanel(
-          icon: Icons.offline_pin_outlined,
-          title: context.l10n.offlineFirstCiphertextOnly,
-          subtitle: context.l10n.localEditsAreEncryptedAndCommitted,
-          trailing: Icon(Icons.lock_outline, size: 16, color: palette.hint),
-          children: const [],
-        ),
-      ],
-    );
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final openMigration = onOpenLocalMigration;
+    final import = localImport;
     if (app.activeVault == null) {
-      return openMigration == null
+      return import == null
           ? const SizedBox.shrink()
-          : _localVaultImport(context, openMigration);
+          : _localVaultImport(import);
     }
 
     final lastSync = app.lastSuccessfulSyncAt?.toLocal();
-    final notices = _notices(context);
     final displayStatus = app.syncDisplayStatus;
+    final conflicts = _conflicts(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(title: context.l10n.syncHealth),
         RelativeTimeTicker(
           builder: (context, now) => StatusHero(
             icon: _syncIcon(displayStatus),
             tone: _syncColor(context, displayStatus),
             busy: app.syncing || app.snapshotRecoveryActive,
-            overline: context.l10n.syncStatus,
             title: _title(context),
             description: _summary(context),
             facts: [
@@ -15055,39 +15103,32 @@ class _SyncSettingsSection extends StatelessWidget {
             actions: _actions(context),
           ),
         ),
-        for (final notice in notices) ...[const SizedBox(height: 10), notice],
-        const SizedBox(height: 14),
-        _metrics(context),
-        if (openMigration != null) ...[
-          const SizedBox(height: 14),
-          _localVaultImport(context, openMigration),
+        for (final notice in _notices(context)) ...[
+          const SizedBox(height: 10),
+          notice,
         ],
-        const SizedBox(height: 26),
-        LayoutBuilder(
-          builder: (context, box) {
-            if (box.maxWidth < 1000) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _conflicts(context),
-                  const SizedBox(height: 26),
-                  _details(context),
-                ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 7, child: _conflicts(context)),
-                const SizedBox(width: 20),
-                Expanded(flex: 5, child: _details(context)),
-              ],
-            );
-          },
-        ),
+        if (conflicts.isNotEmpty) ...[const SizedBox(height: 24), ...conflicts],
+        if (import != null)
+          ListenableBuilder(
+            listenable: import,
+            builder: (context, _) => _importHasWork(import)
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: _localVaultImport(import),
+                  )
+                : const SizedBox.shrink(),
+          ),
       ],
     );
   }
+
+  /// With a Vault open the import card only appears when there is a local
+  /// profile to import, an import running, or a problem to act on.
+  static bool _importHasWork(LocalVaultImport import) =>
+      import.storageRecoveryRequired ||
+      import.progress != null ||
+      import.profiles.isNotEmpty ||
+      (import.loaded && import.listFailed);
 }
 
 /// What the user can expect or do in an issue [status] (see
@@ -15103,20 +15144,6 @@ String _syncIssueHint(String status) => switch (status) {
   'epoch_update_required' => currentL10n.syncHintKeyUpdate,
   _ => currentL10n.syncHintError,
 };
-
-enum _SyncGenerationState { noCheckpoint, unknown, matches, mismatch }
-
-_SyncGenerationState _syncGenerationState(AppController app) {
-  final checkpoint = app.syncCheckpointServerGeneration;
-  final current = app.instance?.generation;
-  if (checkpoint == null || checkpoint.isEmpty) {
-    return _SyncGenerationState.noCheckpoint;
-  }
-  if (current == null || current.isEmpty) return _SyncGenerationState.unknown;
-  return checkpoint == current
-      ? _SyncGenerationState.matches
-      : _SyncGenerationState.mismatch;
-}
 
 /// "Just now", "5 minutes ago", "3 hours ago"; older times as a date.
 String _syncRelativeTime(BuildContext context, DateTime at, DateTime now) {
@@ -15391,9 +15418,13 @@ class _ConflictFeedCardState extends State<_ConflictFeedCard> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: (item.isVerified ? context.palette.teal : context.palette.orange)
-                      .withValues(alpha: .08),
-                  borderRadius: BorderRadius.circular(9),
+                  color: context.palette.tinted(
+                    item.isVerified
+                        ? context.palette.teal
+                        : context.palette.orange,
+                    base: _blockFill(context),
+                  ),
+                  borderRadius: BorderRadius.circular(_blockRadius(context)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -15893,8 +15924,13 @@ class _CredentialConflictMergeDialogState
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: context.palette.orange.withValues(alpha: .1),
-                        borderRadius: BorderRadius.circular(9),
+                        color: context.palette.tinted(
+                          context.palette.orange,
+                          base: _blockFill(context),
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          _blockRadius(context),
+                        ),
                       ),
                       child: Text(
                         context.l10n.theCurrentVaultVersionChangedWhile,
@@ -16066,7 +16102,6 @@ class _SameCredentialField extends StatelessWidget {
     child: InputDecorator(
       decoration: InputDecoration(
         labelText: label,
-        border: const OutlineInputBorder(),
       ),
       child: Row(
         children: [
@@ -16773,7 +16808,7 @@ class _AuditPage extends StatelessWidget {
   }
 }
 
-/// The bordered surface the audit timeline, its loading row and a pager
+/// The filled block the audit timeline, its loading row and a pager
 /// without events sit on.
 class _AuditFrame extends StatelessWidget {
   const _AuditFrame({required this.children});
@@ -16782,13 +16817,11 @@ class _AuditFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final radius = BorderRadius.circular(AppDensity.of(context).radiusLg + 2);
+    final radius = BorderRadius.circular(_blockRadius(context));
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.surface,
+        color: _blockFill(context),
         borderRadius: radius,
-        border: Border.all(color: palette.line),
       ),
       child: ClipRRect(
         borderRadius: radius,
@@ -16811,7 +16844,6 @@ class _AuditTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final groups = <({DateTime day, List<AuditEvent> events})>[];
     for (final event in events) {
       final day = DateUtils.dateOnly(event.occurredAt.toLocal());
@@ -16821,18 +16853,15 @@ class _AuditTimeline extends StatelessWidget {
         groups.last.events.add(event);
       }
     }
-    final divider = Divider(height: 1, thickness: 1, color: palette.line);
+    // Day headers are tinted bands, so only events of one day keep a soft
+    // separator between them.
+    const divider = Divider(height: 1, thickness: 1);
     return _AuditFrame(
       children: [
         for (var g = 0; g < groups.length; g++) ...[
-          if (g > 0) divider,
           _AuditDayHeader(day: groups[g].day, events: groups[g].events),
-          for (final event in groups[g].events) ...[
-            Divider(
-              height: 1,
-              thickness: 1,
-              color: palette.line.withValues(alpha: .6),
-            ),
+          for (final (i, event) in groups[g].events.indexed) ...[
+            if (i > 0) divider,
             _AuditEventCard(event: event),
           ],
         ],
@@ -16956,7 +16985,14 @@ class _AuditEventCard extends StatelessWidget {
       height: 32,
       decoration: BoxDecoration(
         color: tone.withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(9),
+        // Concentric with the timeline block, 16px in.
+        borderRadius: BorderRadius.circular(
+          concentricRadius(
+            _blockRadius(context),
+            16,
+            floor: AppDensity.of(context).radiusSm,
+          ),
+        ),
       ),
       child: Icon(_auditActionIcon(event), size: 17, color: tone),
     );
@@ -17163,14 +17199,8 @@ class _AuditErrorPanel extends StatelessWidget {
     final palette = context.palette;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          palette.red.withValues(alpha: .08),
-          palette.surface,
-        ),
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusLg + 2,
-        ),
-        border: Border.all(color: palette.red.withValues(alpha: .35)),
+        color: palette.tinted(palette.red, base: _blockFill(context)),
+        borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
@@ -17346,8 +17376,10 @@ String _instanceAdminAuditActionLabel(String action) => switch (action) {
   'admin.maintenance_interrupted' => currentL10n.adminMaintenanceJobInterrupted,
   'admin.maintenance_requested' => currentL10n.anAdministratorRequestedAMaintenanceJob,
   'admin.maintenance_started' => currentL10n.adminMaintenanceJobStarted,
-  'admin.relay_policy_updated' => currentL10n.anAdministratorUpdatedTheSshRelay,
   'admin.sync_policy_updated' => currentL10n.anAdministratorChangedTheRecordHistoryLimit,
+  // The relay policy and relay groups are gone, but the audit log keeps the
+  // events recorded while they existed.
+  'admin.relay_policy_updated' => currentL10n.anAdministratorUpdatedTheSshRelay,
   'admin.relay_group_created' => currentL10n.anAdministratorCreatedAnSshRelay,
   'admin.relay_group_renamed' => currentL10n.anAdministratorRenamedAnSshRelay,
   'admin.relay_group_deleted' => currentL10n.anAdministratorDeletedAnSshRelay,
@@ -17463,12 +17495,12 @@ class _VaultRedactionReadinessPanel extends StatelessWidget {
         if (readiness.isNotEmpty) ...[
           const SizedBox(height: 10),
           ClipRRect(
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
               value: readyCount / readiness.length,
               minHeight: 6,
               color: tone,
-              backgroundColor: palette.line.withValues(alpha: .7),
+              backgroundColor: palette.fill,
             ),
           ),
         ],
@@ -17594,45 +17626,39 @@ class _VaultRedactionDeviceReadinessRow extends StatelessWidget {
       key: ValueKey('vault_redaction_device-$deviceId'),
       container: true,
       label: context.l10n.vaultDeviceNameStatuslabel(name, statusLabel),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: palette.line.withValues(alpha: .6)),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: name,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w500,
-                        color: palette.text,
-                      ),
+      // Rows of the panel are told apart by rhythm, not by rules.
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: name,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w500,
+                      color: palette.text,
                     ),
-                    TextSpan(
-                      text: ' · $shortId',
-                      style: TextStyle(
-                        color: palette.hint,
-                        fontFamily: 'monospace',
-                        fontSize: 11.5,
-                      ),
+                  ),
+                  TextSpan(
+                    text: ' · $shortId',
+                    style: TextStyle(
+                      color: palette.hint,
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
                     ),
-                  ],
-                ),
-                style: const TextStyle(fontSize: 12.5, height: 1.4),
+                  ),
+                ],
               ),
-              _WrapStatusChip(label: statusLabel, tone: statusColor),
-            ],
-          ),
+              style: const TextStyle(fontSize: 12.5, height: 1.4),
+            ),
+            _WrapStatusChip(label: statusLabel, tone: statusColor),
+          ],
         ),
       ),
     );
@@ -17793,11 +17819,8 @@ class _DevicesEmptyRow extends StatelessWidget {
     final palette = context.palette;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(
-          AppDensity.of(context).radiusLg + 2,
-        ),
-        border: Border.all(color: palette.line),
+        color: _blockFill(context),
+        borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -17884,7 +17907,9 @@ class _TrustedDeviceTile extends StatelessWidget {
         : active
         ? palette.teal
         : palette.muted;
-    final radius = BorderRadius.circular(AppDensity.of(context).radiusLg + 2);
+    final blockRadius = _blockRadius(context);
+    final radius = BorderRadius.circular(blockRadius);
+    final cardFill = _blockFill(context);
 
     final actions = <Widget>[
       if (!current && active && signedIn == true)
@@ -17906,7 +17931,6 @@ class _TrustedDeviceTile extends StatelessWidget {
             style: OutlinedButton.styleFrom(
               visualDensity: VisualDensity.compact,
               foregroundColor: palette.red,
-              side: BorderSide(color: palette.red.withValues(alpha: .45)),
             ),
             onPressed: () async {
               if (await _confirmRevokeDevice(context, name) != true) {
@@ -17938,9 +17962,8 @@ class _TrustedDeviceTile extends StatelessWidget {
 
     final details = DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.surfaceRaised.withValues(alpha: .55),
+        color: palette.fill,
         borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
-        border: Border.all(color: palette.line.withValues(alpha: .6)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
@@ -17970,15 +17993,9 @@ class _TrustedDeviceTile extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: current
-            ? Color.alphaBlend(
-                palette.lime.withValues(alpha: .05),
-                palette.surface,
-              )
-            : palette.surface,
+            ? palette.tinted(palette.lime, base: cardFill)
+            : cardFill,
         borderRadius: radius,
-        border: Border.all(
-          color: current ? palette.lime.withValues(alpha: .45) : palette.line,
-        ),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
@@ -17993,7 +18010,14 @@ class _TrustedDeviceTile extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: tone.withValues(alpha: .13),
-                    borderRadius: BorderRadius.circular(11),
+                    // 13px in from the card's corner.
+                    borderRadius: BorderRadius.circular(
+                      concentricRadius(
+                        blockRadius,
+                        13,
+                        floor: AppDensity.of(context).radiusSm,
+                      ),
+                    ),
                   ),
                   child: Icon(
                     switch (platform) {
@@ -18503,9 +18527,8 @@ class VaultLifecycleTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       decoration: BoxDecoration(
-        color: context.palette.surfaceSoft,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: context.palette.line),
+        color: _blockFill(context),
+        borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -18535,7 +18558,7 @@ class VaultLifecycleTile extends StatelessWidget {
             ),
           ),
           if (deleting) ...[
-            const Divider(height: 14),
+            const SizedBox(height: 14),
             Text(
               context.l10n.readOnlyGracePeriodAllMembers,
               style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
@@ -18572,7 +18595,7 @@ class VaultLifecycleTile extends StatelessWidget {
               ),
             ],
           ] else if (vault.status == 'active' && vault.role == 'owner') ...[
-            const Divider(height: 14),
+            const SizedBox(height: 14),
             Text(
               context.l10n.deletingThisVaultStartsTheServer,
               style: TextStyle(
@@ -18593,7 +18616,7 @@ class VaultLifecycleTile extends StatelessWidget {
               ),
             ),
           ] else if (!vault.canWrite) ...[
-            const Divider(height: 14),
+            const SizedBox(height: 14),
             Text(
               context.l10n.thisVaultIsReadOnlyFor,
               style: TextStyle(
@@ -18715,14 +18738,14 @@ class _SettingsPage extends StatelessWidget {
   const _SettingsPage({
     required this.app,
     this.sectionToOpen,
-    this.onOpenLocalMigration,
+    this.localImport,
     this.webAppUpdateMonitor,
     this.onArchiveExportStarting,
     this.onArchiveExport,
   });
   final AppController app;
   final String? sectionToOpen;
-  final Future<void> Function(BuildContext context)? onOpenLocalMigration;
+  final LocalVaultImport? localImport;
   final WebAppUpdateMonitor? webAppUpdateMonitor;
   final Future<void> Function()? onArchiveExportStarting;
   final VoidCallback? onArchiveExport;
@@ -18744,6 +18767,7 @@ class _SettingsPage extends StatelessWidget {
             children: [
               const SettingsCard(child: AppLanguageSettings()),
               const ScopedWorkspaceModeSettings(),
+              const SettingsCard(child: TabDuplicateSetting()),
               if (app.activeVault != null)
                 _VaultSyncedPreferencesPanel(app: app),
               Card(
@@ -18769,16 +18793,14 @@ class _SettingsPage extends StatelessWidget {
                 : null,
           ),
         ),
-        if (app.activeVault != null || onOpenLocalMigration != null)
+        if (app.activeVault != null || localImport != null)
           SettingsSection(
             id: 'sync',
-            title: context.l10n.syncAndConflicts,
+            title: context.l10n.syncSettingsTitle,
             icon: Icons.sync_rounded,
             wide: true,
-            builder: (_) => _SyncSettingsSection(
-              app: app,
-              onOpenLocalMigration: onOpenLocalMigration,
-            ),
+            builder: (_) =>
+                _SyncSettingsSection(app: app, localImport: localImport),
           ),
         SettingsSection(
           id: 'mcp',
@@ -19187,13 +19209,13 @@ List<AdminPanelSection> _adminPanelSections(
     id: 'access',
     icon: Icons.admin_panel_settings_outlined,
     title: (l10n) => l10n.adminPanelAccessTitle,
+    // Credential visibility is all the section holds; without it there is
+    // nothing to show.
+    available: credentialVisibilitySupported,
     builder: (_, app) => SettingsCards(
       children: [
-        _InstanceAdminRelayPolicyCard(app: app),
-        _AdminRelayGroupsCard(app: app),
         // credential-visibility: default mode, escrow key, viewer.
-        if (credentialVisibilitySupported(app))
-          CredentialVisibilityAdminCard(app: app),
+        CredentialVisibilityAdminCard(app: app),
       ],
     ),
   ),
@@ -19306,7 +19328,7 @@ class _InstanceAdminPushHealthCard extends StatelessWidget {
                 Text(context.l10n.noPushProviderSnapshotIsAvailable)
               else
                 for (final provider in value.providers) ...[
-                  const Divider(height: 18),
+                  const SizedBox(height: 18),
                   Text(
                     _pushProviderLabel(provider.provider),
                     style: const TextStyle(fontWeight: FontWeight.w600),
@@ -19445,7 +19467,7 @@ class _InstanceAdminOverviewCard extends StatelessWidget {
                 label: context.l10n.protocolVersion,
                 value: 'v${value.protocolVersion}',
               ),
-              const Divider(height: 20),
+              const SizedBox(height: 20),
               _DetailLine(
                 label: context.l10n.accounts,
                 value:
@@ -19465,27 +19487,17 @@ class _InstanceAdminOverviewCard extends StatelessWidget {
                 value:
                     '${_formatAdminBytes(value.storedBytes)} used · ${_formatAdminBytes(value.reservedUploadBytes)} reserved · ${_formatAdminBytes(value.vaultQuotaBytes)} quota',
               ),
-              const Divider(height: 20),
-              _DetailLine(
-                label: context.l10n.sshRelay,
-                value: value.relayEnabled ? 'Enabled' : 'Disabled',
-              ),
-              _DetailLine(
-                label: context.l10n.relayCidrs,
-                value: value.relayAllowCidrs.isEmpty
-                    ? 'None'
-                    : value.relayAllowCidrs.join(', '),
-              ),
-              _DetailLine(
-                label: context.l10n.relayPorts,
-                value: value.relayAllowPorts.isEmpty
-                    ? 'None'
-                    : value.relayAllowPorts.join(', '),
-              ),
-              _DetailLine(
-                label: context.l10n.maxRelayConnectionsPerUser,
-                value: _adminCount(value.relayMaxConnectionsPerUser),
-              ),
+              const SizedBox(height: 20),
+              if (value.relayEnabled case final enabled?)
+                _DetailLine(
+                  label: context.l10n.sshRelay,
+                  value: enabled ? 'Enabled' : 'Disabled',
+                ),
+              if (value.relayMaxConnectionsPerUser case final limit?)
+                _DetailLine(
+                  label: context.l10n.maxRelayConnectionsPerUser,
+                  value: _adminCount(limit),
+                ),
               _DetailLine(
                 label: context.l10n.generatedAt,
                 value: DateFormat.yMMMd().add_jm().format(
@@ -19770,279 +19782,6 @@ class _InstanceAdminMetricsCredentialCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _InstanceAdminRelayPolicyCard extends StatefulWidget {
-  const _InstanceAdminRelayPolicyCard({required this.app});
-
-  final AppController app;
-
-  @override
-  State<_InstanceAdminRelayPolicyCard> createState() =>
-      _InstanceAdminRelayPolicyCardState();
-}
-
-class _InstanceAdminRelayPolicyCardState
-    extends State<_InstanceAdminRelayPolicyCard> {
-  late final TextEditingController _cidrsController;
-  late final TextEditingController _portsController;
-  InstanceAdminRelayPolicy? _observedPolicy;
-  bool _enabled = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _cidrsController = TextEditingController();
-    _portsController = TextEditingController();
-    _observedPolicy = widget.app.instanceAdminRelayPolicy;
-    _applyPolicy(_observedPolicy);
-    widget.app.addListener(_syncPolicyDraft);
-  }
-
-  @override
-  void didUpdateWidget(covariant _InstanceAdminRelayPolicyCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.app != widget.app) {
-      oldWidget.app.removeListener(_syncPolicyDraft);
-      _observedPolicy = widget.app.instanceAdminRelayPolicy;
-      _applyPolicy(_observedPolicy);
-      widget.app.addListener(_syncPolicyDraft);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.app.removeListener(_syncPolicyDraft);
-    _cidrsController.dispose();
-    _portsController.dispose();
-    super.dispose();
-  }
-
-  void _syncPolicyDraft() {
-    final policy = widget.app.instanceAdminRelayPolicy;
-    if (identical(policy, _observedPolicy)) return;
-    _observedPolicy = policy;
-    _applyPolicy(policy);
-  }
-
-  void _applyPolicy(InstanceAdminRelayPolicy? value) {
-    _enabled = value?.policy.enabled ?? false;
-    _cidrsController.text = value?.policy.allowCidrs.join('\n') ?? '';
-    _portsController.text = value?.policy.allowPorts.join(', ') ?? '';
-  }
-
-  Future<void> _save() async {
-    await widget.app.saveInstanceAdminRelayPolicy(
-      enabled: _enabled,
-      allowCidrsText: _cidrsController.text,
-      allowPortsText: _portsController.text,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final app = widget.app;
-    final value = app.instanceAdminRelayPolicy;
-    final busy =
-        app.instanceAdminRelayPolicyLoading ||
-        app.instanceAdminRelayPolicySaving;
-    final limits = value?.deploymentLimits;
-    final conflict = app.instanceAdminRelayPolicyConflict;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(17),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.l10n.sshRelayPolicy,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              context.l10n.savedSettingsCanOnlyNarrowThe,
-              style: TextStyle(color: context.palette.muted, fontSize: 12),
-            ),
-            if (app.instanceAdminRelayPolicyLoading) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 7),
-              Text(context.l10n.loadingSshRelayPolicy),
-            ],
-            if (app.instanceAdminRelayPolicyError case final error?) ...[
-              const SizedBox(height: 10),
-              Semantics(
-                label: error,
-                liveRegion: true,
-                child: Text(
-                  error,
-                  style: TextStyle(color: context.palette.red),
-                ),
-              ),
-            ],
-            if (value case final policy?) ...[
-              const Divider(height: 20),
-              _DetailLine(
-                label: context.l10n.deploymentRelayAvailability,
-                value: policy.deploymentLimits.relayAvailable
-                    ? 'Available'
-                    : 'Unavailable',
-              ),
-              _DetailLine(
-                label: context.l10n.effectiveSshRelayService,
-                value: !policy.deploymentLimits.relayAvailable
-                    ? 'Unavailable (deployment gate)'
-                    : !policy.policy.enabled
-                    ? context.l10n.disabledByPolicy
-                    : policy.policyWithinDeploymentLimits
-                    ? 'Enabled (deployment limits apply)'
-                    : 'Enabled (current limits restrict effective access)',
-              ),
-              _DetailLine(
-                label: context.l10n.deploymentCidrLimits,
-                value: policy.deploymentLimits.allowCidrs.isEmpty
-                    ? 'None'
-                    : policy.deploymentLimits.allowCidrs.join(', '),
-              ),
-              _DetailLine(
-                label: context.l10n.deploymentPortLimits,
-                value: policy.deploymentLimits.allowPorts.isEmpty
-                    ? 'None'
-                    : policy.deploymentLimits.allowPorts.join(', '),
-              ),
-              _DetailLine(
-                label: context.l10n.maxSshRelayConnectionsPerUser,
-                value: _adminCount(policy.maxConnectionsPerUser),
-              ),
-              _DetailLine(
-                label: context.l10n.policyRevision,
-                value: policy.revision.toString(),
-              ),
-              _DetailLine(
-                label: context.l10n.lastUpdated,
-                value: policy.updatedAt == null
-                    ? 'Never'
-                    : '${DateFormat.yMMMd().add_jm().format(policy.updatedAt!.toLocal())} (local time)',
-              ),
-              const SizedBox(height: 9),
-              Text(
-                !policy.deploymentLimits.relayAvailable && policy.policy.enabled
-                    ? context.l10n.theSavedPolicyRemainsSelectedAs
-                    : !policy.policyWithinDeploymentLimits
-                    ? context.l10n.theSavedPolicyExceedsTheCurrent
-                    : policy.deploymentLimits.relayAvailable
-                    ? context.l10n.theDeploymentGateIsAvailableWith
-                    : context.l10n.toEnableSshRelayTheServer,
-                style: TextStyle(color: context.palette.muted, fontSize: 12),
-              ),
-              SwitchListTile.adaptive(
-                key: const ValueKey('admin-relay-policy-enabled'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.enableSshRelay),
-                subtitle: Text(
-                  context.l10n.theServerDeploymentGateMustAlso,
-                ),
-                value: _enabled,
-                onChanged:
-                    busy ||
-                        conflict ||
-                        (!policy.deploymentLimits.relayAvailable && !_enabled)
-                    ? null
-                    : (enabled) {
-                        if (enabled &&
-                            !policy.deploymentLimits.relayAvailable) {
-                          return;
-                        }
-                        setState(() => _enabled = enabled);
-                      },
-              ),
-              TextField(
-                key: const ValueKey('admin-relay-policy-cidrs'),
-                controller: _cidrsController,
-                enabled: !busy && !conflict,
-                minLines: 2,
-                maxLines: 5,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  labelText: context.l10n.allowedCidrsOnePerLine,
-                  hintText: context.l10n.forExample104000,
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 9),
-              TextField(
-                key: const ValueKey('admin-relay-policy-ports'),
-                controller: _portsController,
-                enabled: !busy && !conflict,
-                minLines: 1,
-                maxLines: 3,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  labelText: context.l10n.allowedPorts,
-                  hintText: context.l10n.commaOrNewlineSeparatedForExample,
-                  alignLabelWithHint: true,
-                ),
-              ),
-              if (app.instanceAdminRelayPolicySaveError case final error?) ...[
-                const SizedBox(height: 9),
-                Semantics(
-                  label: error,
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(color: context.palette.red),
-                  ),
-                ),
-              ],
-              if (app.instanceAdminRelayPolicyNotice case final notice?) ...[
-                const SizedBox(height: 9),
-                Semantics(
-                  label: notice,
-                  liveRegion: true,
-                  child: Text(
-                    notice,
-                    style: TextStyle(color: context.palette.lime),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                key: const ValueKey('admin-relay-policy-save'),
-                onPressed: busy || conflict || limits == null ? null : _save,
-                icon: app.instanceAdminRelayPolicySaving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save_outlined),
-                label: Text(
-                  app.instanceAdminRelayPolicySaving
-                      ? context.l10n.saving
-                      : context.l10n.saveRelayPolicy,
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              key: const ValueKey('admin-relay-policy-load'),
-              onPressed: busy
-                  ? null
-                  : () => unawaited(app.loadInstanceAdminRelayPolicy()),
-              icon: const Icon(Icons.refresh_rounded),
-              label: Text(
-                conflict
-                    ? context.l10n.reloadLatestPolicy
-                    : value == null
-                    ? context.l10n.loadRelayPolicy
-                    : context.l10n.refreshRelayPolicy,
-              ),
             ),
           ],
         ),
@@ -20910,7 +20649,7 @@ class _InstanceAdminRestoreStageCardState
               ),
             ],
             if (restoreJob case final stageJob?) ...[
-              const Divider(height: 22),
+              const SizedBox(height: 22),
               Row(
                 children: [
                   Expanded(
@@ -21917,9 +21656,6 @@ class _AdminAccountsCardState extends State<_AdminAccountsCard> {
     if (app.adminAccountSessionsUserId == userId) {
       unawaited(app.toggleAdminAccountSessions(userId: userId));
     }
-    if (app.adminAccountRelayPolicyUserId == userId) {
-      unawaited(app.toggleAdminAccountRelayPolicy(userId: userId));
-    }
     setState(() => _openUserId = null);
   }
 
@@ -22113,734 +21849,6 @@ class _AdminAccountsCardState extends State<_AdminAccountsCard> {
   }
 }
 
-class _AdminRelayGroupsCard extends StatefulWidget {
-  const _AdminRelayGroupsCard({required this.app});
-
-  final AppController app;
-
-  @override
-  State<_AdminRelayGroupsCard> createState() => _AdminRelayGroupsCardState();
-}
-
-class _AdminRelayGroupsCardState extends State<_AdminRelayGroupsCard> {
-  late final TextEditingController _createNameController;
-  late final TextEditingController _renameController;
-  late final TextEditingController _cidrsController;
-  late final TextEditingController _portsController;
-  String? _selectedMemberId;
-
-  AppController get app => widget.app;
-
-  @override
-  void initState() {
-    super.initState();
-    _createNameController = TextEditingController();
-    _renameController = TextEditingController(
-      text: app.adminRelayGroupNameDraft,
-    );
-    _cidrsController = TextEditingController(
-      text: app.adminRelayGroupPolicyCidrsDraft,
-    );
-    _portsController = TextEditingController(
-      text: app.adminRelayGroupPolicyPortsDraft,
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant _AdminRelayGroupsCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncController(_renameController, app.adminRelayGroupNameDraft);
-    _syncController(_cidrsController, app.adminRelayGroupPolicyCidrsDraft);
-    _syncController(_portsController, app.adminRelayGroupPolicyPortsDraft);
-  }
-
-  void _syncController(TextEditingController controller, String value) {
-    if (controller.text == value) return;
-    controller.value = TextEditingValue(
-      text: value,
-      selection: TextSelection.collapsed(offset: value.length),
-    );
-  }
-
-  @override
-  void dispose() {
-    _createNameController.dispose();
-    _renameController.dispose();
-    _cidrsController.dispose();
-    _portsController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _createGroup() async {
-    final created = await app.createAdminRelayGroup(
-      name: _createNameController.text,
-    );
-    if (created && mounted) _createNameController.clear();
-  }
-
-  Future<void> _deleteGroup() async {
-    final detail = app.adminRelayGroupDetail;
-    if (detail == null) return;
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.deleteServerManagedGroup2),
-        content: Text(
-          context.l10n.permanentlyDeleteNameItsMembershipAnd(detail.name),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel2),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.deleteGroup3),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) await app.deleteAdminRelayGroup();
-  }
-
-  String _summarize(List<Object> values) {
-    if (values.isEmpty) return 'none';
-    final visible = values.take(6).join(', ');
-    final remaining = values.length - 6;
-    return remaining > 0 ? '$visible, and $remaining more' : visible;
-  }
-
-  String _formatTime(DateTime? value) =>
-      value == null ? '—' : DateFormat.yMMMd().add_jm().format(value.toLocal());
-
-  @override
-  Widget build(BuildContext context) {
-    final detail = app.adminRelayGroupDetail;
-    final instancePolicy = app.adminRelayGroupInstancePolicy;
-    final groups = app.adminRelayGroups;
-    final isBusy =
-        app.adminRelayGroupsLoading ||
-        app.adminRelayGroupSaving ||
-        app.adminRelayGroupDetailLoading ||
-        app.adminRelayGroupDetailSaving;
-    final accountsPage = app.adminAccountsPage;
-    final availableMembers = (accountsPage?.accounts ?? const [])
-        .where(
-          (account) =>
-              account.status == 'active' &&
-              !app.adminRelayGroupMemberIdsDraft.contains(account.userId),
-        )
-        .toList(growable: false);
-    final canAddMember = availableMembers.any(
-      (account) => account.userId == _selectedMemberId,
-    );
-    final selectedPolicy = detail?.policy.policy;
-    final effectivePolicy = detail?.policy.effectivePolicy;
-    final limits = instancePolicy?.effectiveUserRelayPolicyLimits;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(17),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.l10n.serverManagedAccessGroups,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        context.l10n.theseInstanceGroupsControlSshRelay,
-                        style: TextStyle(color: context.palette.muted, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: const ValueKey('admin_relay_groups_refresh'),
-                  tooltip: groups.isEmpty
-                      ? context.l10n.loadServerManagedGroups
-                      : context.l10n.refreshServerManagedGroups,
-                  onPressed: isBusy
-                      ? null
-                      : () => unawaited(app.loadAdminRelayGroups()),
-                  icon: app.adminRelayGroupsLoading
-                      ? const SizedBox(
-                          width: 17,
-                          height: 17,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-            if (app.adminRelayGroupsError case final error?) ...[
-              const SizedBox(height: 10),
-              Semantics(
-                label: context.l10n.unableToLoadServerManagedGroups,
-                child: Text(
-                  error,
-                  style: TextStyle(color: context.palette.red),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: isBusy
-                    ? null
-                    : () => unawaited(app.loadAdminRelayGroups()),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(context.l10n.retryGroupList),
-              ),
-            ],
-            if (app.adminRelayGroupActionError case final error?) ...[
-              const SizedBox(height: 8),
-              Semantics(
-                label: context.l10n.serverManagedGroupActionFailed,
-                child: Text(
-                  error,
-                  style: TextStyle(color: context.palette.red),
-                ),
-              ),
-            ],
-            if (app.adminRelayGroupNotice case final notice?) ...[
-              const SizedBox(height: 8),
-              Text(notice, style: TextStyle(color: context.palette.lime)),
-            ],
-            if (app.adminRelayGroupsLoading && groups.isEmpty) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              Text(context.l10n.loadingServerManagedGroups),
-            ] else if (groups.isEmpty && app.adminRelayGroupsError == null) ...[
-              const SizedBox(height: 10),
-              Text(context.l10n.noServerManagedGroupsYet),
-            ],
-            if (groups.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              ...groups.map((group) {
-                final selected = group.groupId == app.adminRelayGroupId;
-                return Card(
-                  key: ValueKey('server_relay_group_${group.groupId}'),
-                  margin: const EdgeInsets.only(bottom: 6),
-                  child: ListTile(
-                    selected: selected,
-                    leading: Icon(
-                      selected
-                          ? Icons.folder_open_rounded
-                          : Icons.group_outlined,
-                    ),
-                    title: Text(group.name),
-                    subtitle: Text(
-                      context.l10n.membercountMembersValuevalueRevisionRevision(group.memberCount, group.policyInherited ? 'inherits instance Relay policy' : 'group Relay override', group.revision),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: isBusy
-                        ? null
-                        : () => unawaited(
-                            app.selectAdminRelayGroup(groupId: group.groupId),
-                          ),
-                  ),
-                );
-              }),
-            ],
-            const SizedBox(height: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  key: const ValueKey('admin_relay_group_create_name'),
-                  controller: _createNameController,
-                  enabled: !isBusy,
-                  maxLength: 80,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => unawaited(_createGroup()),
-                  decoration: InputDecoration(
-                    labelText: context.l10n.newServerGroupName,
-                    helperText: context.l10n.n180UnicodeCharactersUniqueWithout,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: FilledButton.icon(
-                    onPressed: isBusy ? null : () => unawaited(_createGroup()),
-                    icon: app.adminRelayGroupSaving
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.add_rounded),
-                    label: Text(context.l10n.createGroup),
-                  ),
-                ),
-              ],
-            ),
-            if (app.adminRelayGroupDetailLoading && detail == null) ...[
-              const SizedBox(height: 14),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              Text(context.l10n.loadingGroupMembershipAndRelayPolicy),
-            ],
-            if (app.adminRelayGroupDetailError case final error?) ...[
-              const SizedBox(height: 10),
-              Semantics(
-                label: context.l10n.unableToLoadServerManagedGroup,
-                child: Text(
-                  error,
-                  style: TextStyle(color: context.palette.red),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: isBusy || app.adminRelayGroupId == null
-                    ? null
-                    : () => unawaited(
-                        app.loadAdminRelayGroupDetail(
-                          groupId: app.adminRelayGroupId!,
-                          preserveDraft: true,
-                        ),
-                      ),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(context.l10n.retryGroupDetails),
-              ),
-            ],
-            if (detail != null) ...[
-              const Divider(height: 26),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.l10n.selectedServerManagedGroup,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.l10n.reloadGroupAndInstancePoliciesKeep,
-                    onPressed: isBusy
-                        ? null
-                        : () => unawaited(
-                            app.loadAdminRelayGroupDetail(
-                              groupId: detail.groupId,
-                              preserveDraft: true,
-                            ),
-                          ),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                  IconButton(
-                    tooltip: context.l10n.deleteServerManagedGroup,
-                    onPressed: isBusy || app.adminRelayGroupConflict
-                        ? null
-                        : () => unawaited(_deleteGroup()),
-                    icon: const Icon(Icons.delete_outline_rounded),
-                  ),
-                ],
-              ),
-              Text(
-                context.l10n.groupRevisionRevisionMembershipRevisionMembershiprevision(detail.revision, detail.membershipRevision, detail.policy.revision),
-                style: TextStyle(color: context.palette.muted, fontSize: 11),
-              ),
-              Text(
-                context.l10n.createdFormattimeUpdatedFormattime2(_formatTime(detail.createdAt), _formatTime(detail.updatedAt)),
-                style: TextStyle(color: context.palette.muted, fontSize: 11),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('admin_relay_group_rename'),
-                      controller: _renameController,
-                      enabled: !isBusy,
-                      maxLength: 80,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.groupName3,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: app.editAdminRelayGroupNameDraft,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: OutlinedButton.icon(
-                      onPressed:
-                          isBusy ||
-                              app.adminRelayGroupConflict ||
-                              app.adminRelayGroupNameDraft.trim() == detail.name
-                          ? null
-                          : () => unawaited(app.saveAdminRelayGroupName()),
-                      icon: const Icon(Icons.save_outlined),
-                      label: Text(context.l10n.rename),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context.l10n.members,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              if (detail.members.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(context.l10n.thisGroupHasNoMembers),
-                ),
-              ...detail.members.map((member) {
-                final selected = app.adminRelayGroupMemberIdsDraft.contains(
-                  member.userId,
-                );
-                return ListTile(
-                  key: ValueKey('server_relay_group_member_${member.userId}'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(member.username),
-                  subtitle: Text(member.userId),
-                  trailing: IconButton(
-                    tooltip: selected
-                        ? context.l10n.removeUsernameFromGroupDraft(member.username)
-                        : context.l10n.restoreUsernameInGroupDraft(member.username),
-                    onPressed: isBusy
-                        ? null
-                        : () {
-                            final next = [...app.adminRelayGroupMemberIdsDraft];
-                            if (selected) {
-                              next.remove(member.userId);
-                            } else {
-                              next.add(member.userId);
-                            }
-                            app.editAdminRelayGroupMemberIdsDraft(next);
-                          },
-                    icon: Icon(
-                      selected
-                          ? Icons.person_remove_outlined
-                          : Icons.undo_rounded,
-                    ),
-                  ),
-                );
-              }),
-              if (accountsPage == null || accountsPage.accounts.isEmpty) ...[
-                const SizedBox(height: 6),
-                OutlinedButton.icon(
-                  onPressed: app.adminAccountsLoading || isBusy
-                      ? null
-                      : () => unawaited(app.loadAdminAccounts(offset: 0)),
-                  icon: app.adminAccountsLoading
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.person_search_outlined),
-                  label: Text(context.l10n.loadAccountsToAddMembers),
-                ),
-              ] else ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(
-                          'admin_relay_group_member_picker_${accountsPage.offset}',
-                        ),
-                        initialValue: canAddMember ? _selectedMemberId : null,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.activeAccountOnCurrentPage,
-                          border: const OutlineInputBorder(),
-                        ),
-                        items: availableMembers
-                            .map(
-                              (account) => DropdownMenuItem(
-                                value: account.userId,
-                                child: Text(
-                                  account.username,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(growable: false),
-                        onChanged: isBusy
-                            ? null
-                            : (value) =>
-                                  setState(() => _selectedMemberId = value),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: isBusy || !canAddMember
-                          ? null
-                          : () {
-                              app.editAdminRelayGroupMemberIdsDraft([
-                                ...app.adminRelayGroupMemberIdsDraft,
-                                _selectedMemberId!,
-                              ]);
-                              setState(() => _selectedMemberId = null);
-                            },
-                      icon: const Icon(Icons.person_add_alt_1_rounded),
-                      label: Text(context.l10n.add),
-                    ),
-                  ],
-                ),
-                if (accountsPage.hasPrevious || accountsPage.hasNext)
-                  Row(
-                    children: [
-                      OutlinedButton(
-                        onPressed:
-                            !accountsPage.hasPrevious ||
-                                app.adminAccountsLoading ||
-                                isBusy
-                            ? null
-                            : () => unawaited(app.previousAdminAccountsPage()),
-                        child: Text(context.l10n.previousAccounts),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed:
-                            !accountsPage.hasNext ||
-                                app.adminAccountsLoading ||
-                                isBusy
-                            ? null
-                            : () => unawaited(app.nextAdminAccountsPage()),
-                        child: Text(context.l10n.nextAccounts),
-                      ),
-                    ],
-                  ),
-              ],
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                onPressed:
-                    isBusy ||
-                        app.adminRelayGroupConflict ||
-                        app.adminRelayGroupMemberIdsDraft.toSet().length ==
-                                detail.members.length &&
-                            app.adminRelayGroupMemberIdsDraft
-                                .toSet()
-                                .containsAll(
-                                  detail.members.map((member) => member.userId),
-                                )
-                    ? null
-                    : () => unawaited(app.saveAdminRelayGroupMembers()),
-                icon: const Icon(Icons.save_outlined),
-                label: Text(context.l10n.saveMembership),
-              ),
-              if (detail.members.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    'admin_relay_group_effective_preview_${detail.groupId}',
-                  ),
-                  initialValue:
-                      detail.members.any(
-                        (member) =>
-                            member.userId == app.adminRelayGroupPreviewUserId,
-                      )
-                      ? app.adminRelayGroupPreviewUserId
-                      : null,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.previewMemberEffectiveRelayAccess,
-                    helperText: context.l10n.includesTheInstanceAccountAndEvery,
-                    border: const OutlineInputBorder(),
-                  ),
-                  items: detail.members
-                      .map(
-                        (member) => DropdownMenuItem(
-                          value: member.userId,
-                          child: Text(
-                            member.username,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: isBusy
-                      ? null
-                      : (userId) => unawaited(
-                          app.loadAdminRelayGroupMemberEffectivePolicy(
-                            userId: userId,
-                          ),
-                        ),
-                ),
-                if (app.adminRelayGroupMemberEffectivePolicyLoading) ...[
-                  const SizedBox(height: 8),
-                  const LinearProgressIndicator(),
-                ],
-                if (app.adminRelayGroupMemberEffectivePolicyError
-                    case final previewError?) ...[
-                  const SizedBox(height: 8),
-                  Semantics(
-                    label: context.l10n.unableToLoadMemberEffectiveRelay,
-                    child: Text(
-                      previewError,
-                      style: TextStyle(color: context.palette.red),
-                    ),
-                  ),
-                ],
-                if (app.adminRelayGroupMemberEffectivePolicy
-                    case final memberPolicy?) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    context.l10n.memberEffectiveRelayAccessValuevalueCidrs(memberPolicy.effectivePolicy.enabled ? 'enabled' : 'disabled', _summarize(memberPolicy.effectivePolicy.allowCidrs), _summarize(memberPolicy.effectivePolicy.allowPorts)),
-                    key: const ValueKey(
-                      'admin_relay_group_member_effective_policy',
-                    ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ],
-              ],
-              const Divider(height: 26),
-              Text(
-                context.l10n.groupRelayPolicy,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                detail.policy.inherited
-                    ? 'Selection: inherited from the instance Relay policy'
-                    : 'Selection: group override',
-                style: TextStyle(color: context.palette.muted, fontSize: 12),
-              ),
-              Text(
-                context.l10n.policyRevisionRevisionInstanceRevisionInstancepolicyrevision(detail.policy.revision, detail.policy.instancePolicyRevision, _formatTime(detail.policy.updatedAt)),
-                style: TextStyle(color: context.palette.muted, fontSize: 11),
-              ),
-              if (selectedPolicy != null)
-                Text(
-                  context.l10n.selectedStateValuevalueCidrsSummarizePorts(selectedPolicy.enabled ? 'enabled' : 'disabled', _summarize(selectedPolicy.allowCidrs), _summarize(selectedPolicy.allowPorts)),
-                  style: const TextStyle(fontSize: 12),
-                ),
-              if (effectivePolicy != null)
-                Text(
-                  context.l10n.effectiveGroupStateValuevalueCidrsSummarize(effectivePolicy.enabled ? 'enabled' : 'disabled', _summarize(effectivePolicy.allowCidrs), _summarize(effectivePolicy.allowPorts)),
-                  style: const TextStyle(fontSize: 12),
-                ),
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 8),
-                child: Text(
-                  context.l10n.aUsersEffectiveRelayAccessAlso,
-                  style: TextStyle(color: context.palette.muted, fontSize: 11),
-                ),
-              ),
-              if (limits != null)
-                Text(
-                  context.l10n.editableCeilingValuevalueCidrsSummarizePorts(limits.relayAvailable ? context.l10n.relayAvailable : context.l10n.relayUnavailable, _summarize(limits.allowCidrs), _summarize(limits.allowPorts)),
-                  style: TextStyle(color: context.palette.muted, fontSize: 11),
-                ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.enableRelayForThisGroup),
-                value: app.adminRelayGroupPolicyEnabledDraft,
-                onChanged: isBusy
-                    ? null
-                    : (value) => app.editAdminRelayGroupPolicyDraft(
-                        enabled: value ?? false,
-                      ),
-              ),
-              TextField(
-                key: const ValueKey('admin_relay_group_policy_cidrs'),
-                controller: _cidrsController,
-                enabled: !isBusy,
-                minLines: 2,
-                maxLines: 5,
-                decoration: InputDecoration(
-                  labelText: context.l10n.allowedCidrNetworks,
-                  helperText: context.l10n.oneCanonicalNetworkCidrPerLine,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (value) =>
-                    app.editAdminRelayGroupPolicyDraft(allowCidrsText: value),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const ValueKey('admin_relay_group_policy_ports'),
-                controller: _portsController,
-                enabled: !isBusy,
-                decoration: InputDecoration(
-                  labelText: context.l10n.allowedPorts,
-                  helperText: context.l10n.commaOrLineSeparatedPortNumbers,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (value) =>
-                    app.editAdminRelayGroupPolicyDraft(allowPortsText: value),
-              ),
-              if (app.adminRelayGroupDetailSaveError case final error?) ...[
-                const SizedBox(height: 8),
-                Semantics(
-                  label: context.l10n.serverManagedGroupSaveFailed,
-                  child: Text(
-                    error,
-                    style: TextStyle(color: context.palette.red),
-                  ),
-                ),
-              ],
-              if (app.adminRelayGroupDetailNotice case final notice?) ...[
-                const SizedBox(height: 8),
-                Text(notice, style: TextStyle(color: context.palette.lime)),
-              ],
-              if (app.adminRelayGroupConflict) ...[
-                const SizedBox(height: 8),
-                Text(
-                  context.l10n.aConcurrentChangeWasDetectedYour,
-                  style: TextStyle(color: context.palette.red),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy
-                      ? null
-                      : () => unawaited(
-                          app.loadAdminRelayGroupDetail(
-                            groupId: detail.groupId,
-                            preserveDraft: true,
-                          ),
-                        ),
-                  icon: const Icon(Icons.sync_rounded),
-                  label: Text(context.l10n.reloadLatestGroupKeepDrafts),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  FilledButton.icon(
-                    onPressed: isBusy || app.adminRelayGroupConflict
-                        ? null
-                        : () => unawaited(app.saveAdminRelayGroupPolicy()),
-                    icon: app.adminRelayGroupDetailSaving
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.save_outlined),
-                    label: Text(context.l10n.saveGroupOverride),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed:
-                        isBusy ||
-                            app.adminRelayGroupConflict ||
-                            detail.policy.inherited
-                        ? null
-                        : () => unawaited(
-                            app.resetAdminRelayGroupPolicyToInherit(),
-                          ),
-                    icon: const Icon(Icons.restart_alt_rounded),
-                    label: Text(context.l10n.resetToInherit),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _AdminAccountInvitationIssueDialog extends StatefulWidget {
   const _AdminAccountInvitationIssueDialog({required this.app});
 
@@ -22912,7 +21920,6 @@ class _AdminAccountInvitationIssueDialogState
               keyboardType: TextInputType.emailAddress,
               decoration: InputDecoration(
                 labelText: context.l10n.invitationUsername,
-                border: const OutlineInputBorder(),
                 isDense: true,
               ),
             ),
@@ -22922,7 +21929,6 @@ class _AdminAccountInvitationIssueDialogState
               initialValue: _expiresInDays,
               decoration: InputDecoration(
                 labelText: context.l10n.invitationExpiresInDays,
-                border: const OutlineInputBorder(),
                 isDense: true,
               ),
               items: [
@@ -23058,9 +22064,10 @@ class _AdminAccountInvitationTokenDialogState
             const SizedBox(height: 6),
             DecoratedBox(
               decoration: BoxDecoration(
-                color: context.palette.surfaceRaised,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.palette.line),
+                color: context.palette.fill,
+                borderRadius: BorderRadius.circular(
+                  AppDensity.of(context).radiusMd,
+                ),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -23511,8 +22518,8 @@ class _AdminAccountsTable extends StatelessWidget {
           key: const ValueKey('admin_accounts_table'),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: palette.line),
+            color: _blockFill(context),
+            borderRadius: BorderRadius.circular(_blockRadius(context)),
           ),
           child: Material(
             type: MaterialType.transparency,
@@ -23568,8 +22575,9 @@ class _AdminAccountsTable extends StatelessWidget {
                     ),
                   ),
                 for (final (index, account) in accounts.indexed) ...[
-                  if (index > 0 || !compact)
-                    Divider(height: 1, thickness: 1, color: palette.line),
+                  // The header is a band of its own; rows keep a soft
+                  // separator between them.
+                  if (index > 0) const Divider(height: 1, thickness: 1),
                   _AdminAccountRow(
                     key: ValueKey('admin_account_${account.userId}'),
                     account: account,
@@ -23649,7 +22657,7 @@ class _AdminAccountRow extends StatelessWidget {
       child: InkWell(
       onTap: onTap,
       child: Container(
-        color: open ? palette.lime.withValues(alpha: .08) : null,
+        color: open ? palette.lime.withValues(alpha: .14) : null,
         padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
         child: compact
             ? Row(
@@ -23742,9 +22750,8 @@ class _AdminAccountStatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .10),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: .28)),
+        color: color.withValues(alpha: .14),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         _adminAccountStatusLabel(context, status),
@@ -23894,8 +22901,6 @@ class _AdminAccountDetails extends StatelessWidget {
     final isDeleting = account.status == 'deleting';
     final isBusy = app.adminAccountActionBusyId == account.userId;
     final expanded = app.adminAccountSessionsUserId == account.userId;
-    final relayPolicyExpanded =
-        app.adminAccountRelayPolicyUserId == account.userId;
     final actionsEnabled =
         !isCurrentAccount &&
         !isDeleting &&
@@ -24044,42 +23049,11 @@ class _AdminAccountDetails extends StatelessWidget {
                 ),
                 label: Text(expanded ? context.l10n.hideSessions : context.l10n.viewSessions),
               ),
-              OutlinedButton.icon(
-                key: ValueKey(
-                  'admin_account_relay_policy_${account.userId}',
-                ),
-                onPressed:
-                    !relayPolicyExpanded &&
-                        (app.adminAccountActionBusyId != null ||
-                            app.adminAccountsLoading)
-                    ? null
-                    : () => unawaited(
-                        app.toggleAdminAccountRelayPolicy(
-                          userId: account.userId,
-                        ),
-                      ),
-                icon: Icon(
-                  relayPolicyExpanded
-                      ? Icons.expand_less_rounded
-                      : Icons.policy_outlined,
-                ),
-                label: Text(
-                  relayPolicyExpanded
-                      ? context.l10n.hideRelayPolicy
-                      : context.l10n.relayPolicy,
-                ),
-              ),
             ],
           ),
         ],
         if (expanded && !isCurrentAccount && !isDeleting)
           _AdminAccountSessionsPanel(app: app, account: account),
-        if (relayPolicyExpanded && !isCurrentAccount && !isDeleting)
-          _AdminAccountRelayPolicyPanel(
-            key: ValueKey('account_relay_policy_${account.userId}'),
-            app: app,
-            account: account,
-          ),
       ],
     );
   }
@@ -24094,309 +23068,6 @@ String _adminAccountStatusLabel(BuildContext context, String status) =>
       'deleting' => context.l10n.adminPanelAccountStatusDeleting,
       _ => status,
     };
-
-class _AdminAccountRelayPolicyPanel extends StatefulWidget {
-  const _AdminAccountRelayPolicyPanel({
-    required this.app,
-    required this.account,
-    super.key,
-  });
-
-  final AppController app;
-  final AdminAccountMetadata account;
-
-  @override
-  State<_AdminAccountRelayPolicyPanel> createState() =>
-      _AdminAccountRelayPolicyPanelState();
-}
-
-class _AdminAccountRelayPolicyPanelState
-    extends State<_AdminAccountRelayPolicyPanel> {
-  late final TextEditingController _cidrsController;
-  late final TextEditingController _portsController;
-
-  AppController get app => widget.app;
-  AdminAccountMetadata get account => widget.account;
-
-  @override
-  void initState() {
-    super.initState();
-    _cidrsController = TextEditingController(
-      text: app.adminAccountRelayPolicyCidrsDraft,
-    );
-    _portsController = TextEditingController(
-      text: app.adminAccountRelayPolicyPortsDraft,
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant _AdminAccountRelayPolicyPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncTextController(
-      _cidrsController,
-      app.adminAccountRelayPolicyCidrsDraft,
-    );
-    _syncTextController(
-      _portsController,
-      app.adminAccountRelayPolicyPortsDraft,
-    );
-  }
-
-  void _syncTextController(TextEditingController controller, String text) {
-    if (controller.text == text) return;
-    controller.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-
-  @override
-  void dispose() {
-    _cidrsController.dispose();
-    _portsController.dispose();
-    super.dispose();
-  }
-
-  String _formatTime(DateTime? value) =>
-      value == null ? '—' : DateFormat.yMMMd().add_jm().format(value.toLocal());
-
-  String _summarize<T>(List<T> values) {
-    if (values.isEmpty) return 'none';
-    final visible = values.take(8).join(', ');
-    final remaining = values.length - 8;
-    return remaining > 0 ? '$visible, and $remaining more' : visible;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final userPolicy = app.adminAccountRelayUserPolicy;
-    final instancePolicy = app.adminAccountRelayInstancePolicy;
-    final isBusy =
-        app.adminAccountRelayPolicyLoading ||
-        app.adminAccountRelayPolicySaving ||
-        app.adminAccountRelayPolicyResetting;
-    final limits = instancePolicy?.effectiveUserRelayPolicyLimits;
-    final selectedPolicy = userPolicy?.policy;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Divider(),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.l10n.accountRelayPolicy,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              IconButton(
-                tooltip: context.l10n.reloadAccountAndInstanceRelayPolicies,
-                onPressed: isBusy
-                    ? null
-                    : () => unawaited(
-                        app.loadAdminAccountRelayPolicy(
-                          userId: account.userId,
-                          preserveDraft: true,
-                        ),
-                      ),
-                icon: app.adminAccountRelayPolicyLoading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh_rounded, size: 20),
-              ),
-            ],
-          ),
-          if (app.adminAccountRelayPolicyLoading && userPolicy == null) ...[
-            const LinearProgressIndicator(),
-            const SizedBox(height: 8),
-            Text(context.l10n.loadingAccountAndInstancePolicyRevisions),
-          ],
-          if (app.adminAccountRelayPolicyError case final error?) ...[
-            const SizedBox(height: 6),
-            Semantics(
-              label: context.l10n.unableToLoadAccountRelayPolicy,
-              child: Text(error, style: TextStyle(color: context.palette.red)),
-            ),
-          ],
-          if (userPolicy != null && instancePolicy != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              userPolicy.inherited
-                  ? 'Selection: inherited from the instance policy'
-                  : 'Selection: account override',
-              style: TextStyle(color: context.palette.muted, fontSize: 12),
-            ),
-            Text(
-              context.l10n.accountRevisionRevisionUpdatedFormattime(userPolicy.revision, _formatTime(userPolicy.updatedAt)),
-              style: TextStyle(color: context.palette.muted, fontSize: 11),
-            ),
-            Text(
-              context.l10n.instanceRevisionRevisionUpdatedFormattime(instancePolicy.revision, _formatTime(instancePolicy.updatedAt)),
-              style: TextStyle(color: context.palette.muted, fontSize: 11),
-            ),
-            const SizedBox(height: 8),
-            if (selectedPolicy != null)
-              Text(
-                context.l10n.selectedStateValuevalueCidrsSummarizePorts(selectedPolicy.enabled ? 'enabled' : 'disabled', _summarize(selectedPolicy.allowCidrs), _summarize(selectedPolicy.allowPorts)),
-                style: const TextStyle(fontSize: 12),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              context.l10n.effectiveStateValuevalueCidrsSummarizePorts(userPolicy.effectivePolicy.enabled ? 'enabled' : 'disabled', _summarize(userPolicy.effectivePolicy.allowCidrs), _summarize(userPolicy.effectivePolicy.allowPorts)),
-              style: const TextStyle(fontSize: 12),
-            ),
-            if (limits != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                context.l10n.editableCeilingValuevalueCidrsSummarizePorts(limits.relayAvailable ? context.l10n.relayAvailable : context.l10n.relayUnavailable, _summarize(limits.allowCidrs), _summarize(limits.allowPorts)),
-                style: TextStyle(color: context.palette.muted, fontSize: 11),
-              ),
-            ],
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(context.l10n.enableRelayForThisAccount),
-              value: app.adminAccountRelayPolicyEnabledDraft,
-              onChanged: isBusy
-                  ? null
-                  : (value) => app.editAdminAccountRelayPolicyDraft(
-                      userId: account.userId,
-                      enabled: value ?? false,
-                    ),
-            ),
-            TextField(
-              key: ValueKey('relay_policy_cidrs_${account.userId}'),
-              enabled: !isBusy,
-              minLines: 2,
-              maxLines: 5,
-              decoration: InputDecoration(
-                labelText: context.l10n.allowedCidrNetworks,
-                helperText: context.l10n.oneCanonicalNetworkCidrPerLine,
-                border: const OutlineInputBorder(),
-              ),
-              controller: _cidrsController,
-              onChanged: (value) => app.editAdminAccountRelayPolicyDraft(
-                userId: account.userId,
-                allowCidrsText: value,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: ValueKey('relay_policy_ports_${account.userId}'),
-              enabled: !isBusy,
-              decoration: InputDecoration(
-                labelText: context.l10n.allowedPorts,
-                helperText: context.l10n.commaOrLineSeparatedPortNumbers,
-                border: const OutlineInputBorder(),
-              ),
-              controller: _portsController,
-              onChanged: (value) => app.editAdminAccountRelayPolicyDraft(
-                userId: account.userId,
-                allowPortsText: value,
-              ),
-            ),
-            if (app.adminAccountRelayPolicySaveError case final error?) ...[
-              const SizedBox(height: 8),
-              Semantics(
-                label: context.l10n.accountRelayPolicySaveFailed,
-                child: Text(
-                  error,
-                  style: TextStyle(color: context.palette.red),
-                ),
-              ),
-            ],
-            if (app.adminAccountRelayPolicyNotice case final notice?) ...[
-              const SizedBox(height: 8),
-              Text(notice, style: TextStyle(color: context.palette.lime)),
-            ],
-            if (app.adminAccountRelayPolicyConflict) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: isBusy
-                    ? null
-                    : () => unawaited(
-                        app.loadAdminAccountRelayPolicy(
-                          userId: account.userId,
-                          preserveDraft: true,
-                        ),
-                      ),
-                icon: const Icon(Icons.sync_rounded),
-                label: Text(context.l10n.reloadLatestPolicyKeepDraft),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                FilledButton.icon(
-                  onPressed: isBusy || app.adminAccountRelayPolicyConflict
-                      ? null
-                      : () => unawaited(
-                          app.saveAdminAccountRelayPolicyDraft(
-                            userId: account.userId,
-                          ),
-                        ),
-                  icon: app.adminAccountRelayPolicySaving
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(context.l10n.saveOverride),
-                ),
-                OutlinedButton.icon(
-                  onPressed:
-                      isBusy ||
-                          app.adminAccountRelayPolicyConflict ||
-                          userPolicy.inherited
-                      ? null
-                      : () => unawaited(
-                          app.resetAdminAccountRelayPolicyToInherit(
-                            userId: account.userId,
-                          ),
-                        ),
-                  icon: app.adminAccountRelayPolicyResetting
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.restart_alt_rounded),
-                  label: Text(context.l10n.resetToInherit),
-                ),
-              ],
-            ),
-          ] else if (!app.adminAccountRelayPolicyLoading) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: isBusy
-                  ? null
-                  : () => unawaited(
-                      app.loadAdminAccountRelayPolicy(
-                        userId: account.userId,
-                        preserveDraft: true,
-                      ),
-                    ),
-              icon: const Icon(Icons.refresh_rounded),
-              label: Text(
-                app.adminAccountRelayPolicyConflict
-                    ? context.l10n.reloadLatestPolicyKeepDraft
-                    : context.l10n.loadRelayPolicies,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
 
 class _AdminAccountSessionsPanel extends StatelessWidget {
   const _AdminAccountSessionsPanel({required this.app, required this.account});
@@ -24414,7 +23085,7 @@ class _AdminAccountSessionsPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Divider(),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -25014,11 +23685,13 @@ class _VaultSyncedPreferencesPanelState
               Container(
                 key: const ValueKey('vault_preference_conflict_repair'),
                 decoration: BoxDecoration(
-                  color: context.palette.surfaceRaised,
-                  border: Border.all(
-                    color: context.palette.orange.withValues(alpha: 0.55),
+                  color: context.palette.tinted(
+                    context.palette.orange,
+                    base: _blockFill(context),
                   ),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(
+                    AppDensity.of(context).radiusMd,
+                  ),
                 ),
                 padding: const EdgeInsets.all(12),
                 child: Material(
@@ -25469,11 +24142,13 @@ class _TerminalFontSizePreferenceSectionState
           Container(
             key: const ValueKey('terminal_font_size_conflict'),
             decoration: BoxDecoration(
-              color: context.palette.surfaceRaised,
-              border: Border.all(
-                color: context.palette.orange.withValues(alpha: .55),
+              color: context.palette.tinted(
+                context.palette.orange,
+                base: _blockFill(context),
               ),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(
+                AppDensity.of(context).radiusMd,
+              ),
             ),
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -25918,11 +24593,13 @@ class _TerminalThemePreferenceSectionState
           Container(
             key: const ValueKey('terminal_theme_conflict'),
             decoration: BoxDecoration(
-              color: context.palette.surfaceRaised,
-              border: Border.all(
-                color: context.palette.orange.withValues(alpha: .55),
+              color: context.palette.tinted(
+                context.palette.orange,
+                base: _blockFill(context),
               ),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(
+                AppDensity.of(context).radiusMd,
+              ),
             ),
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -26423,11 +25100,13 @@ class _TerminalShortcutsPreferenceSectionState
           Container(
             key: const ValueKey('terminal_shortcuts_conflict'),
             decoration: BoxDecoration(
-              color: context.palette.surfaceRaised,
-              border: Border.all(
-                color: context.palette.orange.withValues(alpha: .55),
+              color: context.palette.tinted(
+                context.palette.orange,
+                base: _blockFill(context),
               ),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(
+                AppDensity.of(context).radiusMd,
+              ),
             ),
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -27297,10 +25976,12 @@ class _KnownHostTrustPanel extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: context.palette.orange.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: context.palette.orange.withValues(alpha: 0.5),
+                  color: context.palette.tinted(
+                    context.palette.orange,
+                    base: _blockFill(context),
+                  ),
+                  borderRadius: BorderRadius.circular(
+                    AppDensity.of(context).radiusMd,
                   ),
                 ),
                 child: Text(
@@ -27337,9 +26018,10 @@ class _KnownHostTrustPanel extends StatelessWidget {
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.fromLTRB(10, 7, 4, 7),
                   decoration: BoxDecoration(
-                    color: context.palette.surfaceSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.palette.line),
+                    color: context.palette.fill,
+                    borderRadius: BorderRadius.circular(
+                      AppDensity.of(context).radiusMd,
+                    ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -28375,8 +27057,7 @@ Future<void> _inviteVaultMember(BuildContext context, AppController app) async {
                   },
                 ),
                 if (recipient != null) ...[
-                  const SizedBox(height: 16),
-                  const Divider(),
+                  const SizedBox(height: 32),
                   Text(
                     context.l10n.confirmTargetName(recipient!.name),
                     style: const TextStyle(fontWeight: FontWeight.w600),
@@ -28714,7 +27395,6 @@ class _VaultMembersDialogState extends State<_VaultMembersDialog> {
     final username = _label(member);
     final confirmed = await showAppDialog<bool>(
       context: context,
-      useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         icon: Icon(Icons.key_outlined, color: context.palette.lime),
         title: Text(context.l10n.rotateKeyAndChangeRole),
@@ -28757,7 +27437,6 @@ class _VaultMembersDialogState extends State<_VaultMembersDialog> {
     final pending = member['state'] == 'invited';
     final confirmed = await showAppDialog<bool>(
       context: context,
-      useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         icon: Icon(
           Icons.person_remove_alt_1_outlined,
@@ -28802,7 +27481,6 @@ class _VaultMembersDialogState extends State<_VaultMembersDialog> {
     final username = _label(member);
     final confirmed = await showAppDialog<bool>(
       context: context,
-      useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         icon: Icon(
           Icons.admin_panel_settings_outlined,
@@ -28841,7 +27519,8 @@ class _VaultMembersDialogState extends State<_VaultMembersDialog> {
       userId,
       () => app.transferVaultOwnership(newOwnerUserId: userId),
     );
-    if (completed && mounted) Navigator.of(context, rootNavigator: true).pop();
+    // The members dialog is in this window's frame, not the root.
+    if (completed && mounted) Navigator.of(context).pop();
   }
 
   Future<bool> _runChange(String userId, Future<void> Function() change) async {
@@ -29177,8 +27856,10 @@ class _EmptyState extends StatelessWidget {
             width: AppDensity.of(context).isCompact ? 44 : 48,
             height: AppDensity.of(context).isCompact ? 44 : 48,
             decoration: BoxDecoration(
-              color: context.palette.surfaceRaised,
-              borderRadius: BorderRadius.circular(15),
+              color: context.palette.fill,
+              borderRadius: BorderRadius.circular(
+                AppDensity.of(context).radiusLg,
+              ),
             ),
             child: Icon(icon, color: context.palette.muted),
           ),
@@ -29217,8 +27898,8 @@ class _Tag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
     decoration: BoxDecoration(
-      color: context.palette.surfaceRaised,
-      borderRadius: BorderRadius.circular(6),
+      color: context.palette.fill,
+      borderRadius: BorderRadius.circular(AppDensity.of(context).radiusSm),
     ),
     child: Text(
       label,
@@ -29235,7 +27916,7 @@ class _Pill extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
     decoration: BoxDecoration(
       color: context.palette.lime.withValues(alpha: .1),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(999),
     ),
     child: Text(
       label,
@@ -29342,9 +28023,11 @@ class _MessageBoxLikeWarning extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
-      color: context.palette.orange.withValues(alpha: .08),
-      border: Border.all(color: context.palette.orange.withValues(alpha: .25)),
-      borderRadius: BorderRadius.circular(11),
+      color: context.palette.tinted(
+        context.palette.orange,
+        base: _blockFill(context),
+      ),
+      borderRadius: BorderRadius.circular(_blockRadius(context)),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -29443,14 +28126,6 @@ String _syncIssueCategoryLabel(String status) => switch (status) {
   'error' => currentL10n.syncServiceError,
   _ => currentL10n.otherSyncIssue,
 };
-
-String _syncGenerationStatus(AppController app) =>
-    switch (_syncGenerationState(app)) {
-      _SyncGenerationState.noCheckpoint => currentL10n.noCheckpoint,
-      _SyncGenerationState.unknown => currentL10n.serverGenerationUnknown,
-      _SyncGenerationState.matches => currentL10n.generationMatches,
-      _SyncGenerationState.mismatch => currentL10n.generationMismatch,
-    };
 
 String _topBarSyncLabel(String status, int pendingCount) {
   if ((status == 'idle' || status == 'pending') && pendingCount > 0) {

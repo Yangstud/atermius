@@ -84,7 +84,7 @@ Future<void> _pumpSyncPage(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // The previous page laid its counters out in a fixed-ratio grid whose text
+  // An earlier page laid counters out in a fixed-ratio grid whose text
   // overflowed the tiles on phone widths.
   for (final lang in ['en', 'zh', 'ru']) {
     for (final width in [320.0, 390.0]) {
@@ -133,8 +133,20 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Issue category'), findsNothing);
-        expect(find.text('12'), findsOneWidget);
         expect(find.text('Sync now'), findsOneWidget);
+        // The page is the status card only: no counters, recovery details,
+        // diagnostics or empty conflict sections.
+        for (final gone in [
+          '12',
+          'Recovery details',
+          'Conflict branches',
+          'Cross-device conflict inbox',
+          'Open conflicts',
+          'Export diagnostics',
+          'Sync status',
+        ]) {
+          expect(find.text(gone), findsNothing, reason: gone);
+        }
       },
     );
   });

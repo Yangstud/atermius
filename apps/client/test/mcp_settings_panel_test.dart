@@ -37,6 +37,12 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   final hostCalls = <(String, McpAccessMode?)>[];
   var stopCalls = 0;
   var configurationReads = 0;
+  McpListenSettingsStore? listenStore;
+  bool autoFailed = false;
+  String? currentToken = 'A' * 43;
+  bool saved = true;
+  bool failReset = false;
+  var resets = 0;
 
   void changed() => notifyListeners();
 
@@ -67,8 +73,9 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
     });
   }
 
+  List<McpAuditEntry> auditEntries = const [];
   @override
-  List<McpAuditEntry> get audit => const [];
+  List<McpAuditEntry> get audit => auditEntries;
   @override
   bool get permissionsLoading => loading;
   @override
@@ -132,6 +139,41 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   }
 
   @override
+  bool get autoStartFailed => autoFailed;
+
+  @override
+  Future<void> enable({
+    int port = 8765,
+    McpBind bind = const McpBind.loopback(),
+  }) async {
+    await start(port: port, bind: bind);
+    autoFailed = false;
+    await listenStore?.write(
+      McpListenSettings(port: port, bind: bind, enabled: true).encode(),
+    );
+  }
+
+  @override
+  Future<void> disable() async {
+    await stop();
+    final saved = McpListenSettings.parse(await listenStore?.read());
+    await listenStore?.write(saved.copyWith(enabled: false).encode());
+  }
+
+  @override
+  String? get token => currentToken;
+  @override
+  bool get tokenSaved => saved;
+
+  @override
+  Future<void> resetToken() async {
+    resets++;
+    if (failReset) throw StateError('store unavailable');
+    currentToken = 'B' * 43;
+    notifyListeners();
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
 }
@@ -160,6 +202,8 @@ Future<void> _pump(
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
+  final store = listenStore ?? MemoryMcpListenSettingsStore();
+  service.listenStore = store;
   await tester.pumpWidget(
     MaterialApp(
       locale: locale,
@@ -178,10 +222,8 @@ Future<void> _pump(
               title: 'AI / MCP',
               icon: Icons.hub_outlined,
               description: 'MCP',
-              builder: (_) => McpSettingsPanel(
-                service: service,
-                listenStore: listenStore ?? MemoryMcpListenSettingsStore(),
-              ),
+              builder: (_) =>
+                  McpSettingsPanel(service: service, listenStore: store),
             ),
           ],
         ),
@@ -516,7 +558,7 @@ void main() {
       await tapCopy(configuration);
       expect(service.configurationReads, 1);
       expect(clipboard.last, contains('Bearer test-secret-token'));
-      expect(find.text(l10n.copiedIncludesAccessToken), findsOneWidget);
+      expect(find.text(l10n.copied), findsOneWidget);
       expect(find.text(l10n.mcpExplanationCopied), findsNothing);
 
       rejectClipboardWrite = true;
@@ -581,10 +623,9 @@ void main() {
           expect(field.right, lessThanOrEqualTo(card.right));
           expect(field.height, greaterThanOrEqualTo(40), reason: 'touch');
         }
-        // Each mode description is readable (wraps instead of clipping).
         for (final mode in McpAccessMode.values) {
           expect(
-            find.text(mcpAccessModeDescription(l10n, mode)),
+            find.byKey(ValueKey('mcp_default_access_${mode.name}')),
             findsOneWidget,
           );
         }
@@ -593,7 +634,6 @@ void main() {
           find.byKey(const ValueKey('mcp_android_forward_command')),
         );
         expect(find.text('adb forward tcp:8765 tcp:8765'), findsOneWidget);
-        expect(find.text(l10n.mcpAndroidBackgroundHint), findsOneWidget);
         expect(
           find.text(l10n.mcpRunningDefaultAccess(l10n.mcpAccessModeReadOnly)),
           findsOneWidget,
@@ -633,10 +673,14 @@ void main() {
           find.byKey(const ValueKey('mcp_android_forward_command')),
           platform == TargetPlatform.android ? findsOneWidget : findsNothing,
         );
-        expect(
-          find.byKey(const ValueKey('mcp_android_background_hint')),
-          platform == TargetPlatform.android ? findsOneWidget : findsNothing,
-        );
+        // No explanatory notes under the controls.
+        for (final key in [
+          'mcp_android_background_hint',
+          'mcp_listen_note',
+          'mcp_auto_start_note',
+        ]) {
+          expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+        }
       },
     );
   }
@@ -859,13 +903,9 @@ void main() {
         // Text from elsewhere in the same cards must not leak into a field.
         final unrelated = [
           l10n.externalAiAccess,
-          l10n.letExternalAiUseTheHosts,
           l10n.off,
-          l10n.readOnlyModeCanStillRead,
-          l10n.listensOn127001,
-          l10n.mcpAndroidBackgroundHint,
+          l10n.mcpAccessToken,
           l10n.mcpMachineAccessTitle,
-          l10n.mcpMachineAccessDescription,
           l10n.mcpDefaultAccessTitle,
         ];
 
@@ -966,29 +1006,222 @@ void main() {
               )
               .getSemanticsData();
           expect(data.label, contains(mcpAccessModeLabel(l10n, mode)));
-          expect(data.label, isNot(contains(l10n.mcpMachineAccessDescription)));
+          expect(data.label, isNot(contains(l10n.mcpDefaultAccessTitle)));
         }
         semantics.dispose();
       },
     );
   }
 
-  testWidgets('stopping revokes from the same button on every platform', (
-    tester,
-  ) async {
-    final service = _FakeMcpService();
-    await _pump(tester, service, size: phone);
-    await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
-    await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
-    await tester.pumpAndSettle();
-    expect(service.stopCalls, 1);
-    expect(find.byKey(const ValueKey('mcp_endpoint')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('mcp_android_forward_command')),
-      findsNothing,
-    );
-    // Policy stays editable while stopped, so access can be set up first.
-    expect(_hostField('host-0'), findsOneWidget);
+  testWidgets(
+    'stopping from the same button on every platform keeps the token',
+    (tester) async {
+      final service = _FakeMcpService();
+      await _pump(tester, service, size: phone);
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.mcpStop), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.pumpAndSettle();
+      expect(service.stopCalls, 1);
+      expect(find.text('A' * 43), findsOneWidget);
+      expect(find.byKey(const ValueKey('mcp_endpoint')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('mcp_android_forward_command')),
+        findsNothing,
+      );
+      // Policy stays editable while stopped, so access can be set up first.
+      expect(_hostField('host-0'), findsOneWidget);
+    },
+  );
+
+  group('background service', () {
+    testWidgets('enabling is remembered and Stop turns it off', (tester) async {
+      final service = _FakeMcpService()..isRunning = false;
+      final store = MemoryMcpListenSettingsStore();
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.windows,
+        listenStore: store,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.pumpAndSettle();
+      expect(McpListenSettings.parse(store.value).enabled, isTrue);
+      await tester.ensureVisible(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.tap(find.byKey(const ValueKey('mcp_toggle')));
+      await tester.pumpAndSettle();
+      expect(service.stopCalls, 1);
+      expect(McpListenSettings.parse(store.value).enabled, isFalse);
+    });
+
+    testWidgets('a failed automatic start is shown', (tester) async {
+      final service = _FakeMcpService()
+        ..isRunning = false
+        ..autoFailed = true;
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.android,
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.mcpAutoStartFailed), findsOneWidget);
+    });
+  });
+
+  group('access token', () {
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      final finder = find.byKey(ValueKey(key));
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is on screen, copies, and changes only on a confirmed reset', (
+      tester,
+    ) async {
+      String? clipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboard = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final service = _FakeMcpService()..isRunning = false;
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.windows,
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      // Shown before MCP is enabled, so a client can be set up first.
+      expect(
+        tester
+            .widget<SelectableText>(find.byKey(const ValueKey('mcp_token')))
+            .data,
+        'A' * 43,
+      );
+      // A saved token needs no explanation under it.
+      expect(find.byKey(const ValueKey('mcp_token_hint')), findsNothing);
+
+      await tapKey(tester, 'mcp_copy_token');
+      expect(clipboard, 'A' * 43);
+      expect(find.text(l10n.mcpTokenCopied), findsOneWidget);
+
+      await tapKey(tester, 'mcp_toggle');
+      await tapKey(tester, 'mcp_toggle');
+      expect(find.text('A' * 43), findsOneWidget);
+      expect(service.resets, 0);
+
+      await tapKey(tester, 'mcp_reset_token');
+      expect(
+        find.byKey(const ValueKey('mcp_confirm_reset_token')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('mcp_confirm_reset_token_cancel')),
+      );
+      await tester.pumpAndSettle();
+      expect(service.resets, 0);
+      expect(find.text('A' * 43), findsOneWidget);
+
+      await tapKey(tester, 'mcp_reset_token');
+      await tester.tap(
+        find.byKey(const ValueKey('mcp_confirm_reset_token_accept')),
+      );
+      await tester.pumpAndSettle();
+      expect(service.resets, 1);
+      expect(find.text('B' * 43), findsOneWidget);
+      expect(find.text('A' * 43), findsNothing);
+      expect(find.text(l10n.copyToken), findsOneWidget);
+    });
+
+    testWidgets('a failed reset keeps the token and says so', (tester) async {
+      final service = _FakeMcpService()..failReset = true;
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.linux,
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      await tapKey(tester, 'mcp_reset_token');
+      await tester.tap(
+        find.byKey(const ValueKey('mcp_confirm_reset_token_accept')),
+      );
+      await tester.pumpAndSettle();
+      expect(service.resets, 1);
+      expect(find.text('A' * 43), findsOneWidget);
+      expect(find.text(l10n.mcpResetTokenFailed), findsOneWidget);
+    });
+
+    testWidgets('a token that could not be saved is flagged', (tester) async {
+      final service = _FakeMcpService()..saved = false;
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.windows,
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.mcpAccessTokenNotSaved), findsOneWidget);
+    });
+
+    testWidgets('nothing is shown while the workspace is locked', (
+      tester,
+    ) async {
+      final service = _FakeMcpService()
+        ..isRunning = false
+        ..currentToken = null;
+      await _pump(
+        tester,
+        service,
+        size: const Size(900, 1400),
+        platform: TargetPlatform.windows,
+      );
+      expect(find.byKey(const ValueKey('mcp_token_section')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_reset_token')), findsNothing);
+    });
+
+    testWidgets('iPhone shows the token with copy and reset rows', (
+      tester,
+    ) async {
+      final service = _FakeMcpService();
+      await _pump(
+        tester,
+        service,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+      );
+      expect(
+        tester
+            .widget<SelectableText>(find.byKey(const ValueKey('mcp_token')))
+            .data,
+        'A' * 43,
+      );
+      expect(find.byKey(const ValueKey('mcp_copy_token')), findsOneWidget);
+      await tapKey(tester, 'mcp_reset_token');
+      await tester.tap(
+        find.byKey(const ValueKey('mcp_confirm_reset_token_accept')),
+      );
+      await tester.pumpAndSettle();
+      expect(service.resets, 1);
+      expect(find.text('B' * 43), findsOneWidget);
+    });
   });
 
   group('settings scaffold on touch devices', () {
@@ -1107,6 +1340,70 @@ void main() {
       lessThan(AppBreakpoints.settingsNavigation),
     );
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('recent calls show title, target, summary and outcome '
+        '(${platform.name}, 390 px)', (tester) async {
+      final service = _FakeMcpService();
+      final ok = McpAuditEntry(
+        id: 1,
+        tool: 'ssh_exec',
+        sessionId: 's1',
+        target: 'production-database-primary-eu-west-replica-0',
+        summary:
+            'systemctl restart nginx && journalctl -u nginx -n 200 '
+            '--no-pager | grep -i error | tail -n 50',
+      )..finish(true, result: 'exit 0');
+      final failed = McpAuditEntry(
+        id: 2,
+        tool: 'terminal_write',
+        source: 'apple_intelligence',
+        target: 'web-01',
+        summary: r'rm -rf /tmp/cache\n',
+      )..finish(false, error: 'read_only');
+      final running = McpAuditEntry(
+        id: 3,
+        tool: 'sftp_list',
+        target: 'web-01',
+        summary: '/var/log',
+      );
+      service.auditEntries = [running, failed, ok];
+      await _pump(
+        tester,
+        service,
+        size: const Size(390, 2400),
+        platform: platform,
+        settle: false,
+      );
+      expect(tester.takeException(), isNull);
+      for (final entry in [ok, failed, running]) {
+        final row = find.byKey(ValueKey('mcp_audit_${entry.id}'));
+        await tester.ensureVisible(row);
+        await tester.pump();
+        expect(row, findsOneWidget);
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byKey(ValueKey('mcp_call_summary_${entry.id}')),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getRect(row).right, lessThanOrEqualTo(390));
+      }
+      expect(
+        find.textContaining(
+          'Run a command (separate SSH channel) · '
+          'production-database-primary',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('exit 0'), findsOneWidget);
+      expect(find.textContaining('Failed · read_only'), findsOneWidget);
+      expect(find.textContaining('via apple_intelligence'), findsOneWidget);
+      expect(find.textContaining('Running…'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('every MCP access label exists in all four catalogs with matching '
       'placeholders', () {

@@ -9,6 +9,7 @@ import 'package:xterm/src/core/buffer/cell_offset.dart';
 
 import 'package:xterm/src/core/input/keys.dart';
 import 'package:xterm/src/terminal.dart';
+import 'package:xterm/src/ui/browser_paste.dart';
 import 'package:xterm/src/ui/controller.dart';
 import 'package:xterm/src/ui/cursor_type.dart';
 import 'package:xterm/src/ui/custom_text_edit.dart';
@@ -209,21 +210,42 @@ class TerminalViewState extends State<TerminalView> {
   @override
   void initState() {
     _focusNode = widget.focusNode ?? FocusNode();
+    _focusNode.addListener(_onFocusChange);
     _controller = widget.controller ?? TerminalController();
     _scrollController = widget.scrollController ?? ScrollController();
     _shortcutManager = ShortcutManager(
       shortcuts: widget.shortcuts ?? defaultTerminalShortcuts,
     );
     super.initState();
+    _onFocusChange();
+  }
+
+  /// The focused terminal takes the text the browser would insert into the
+  /// Web text input itself (see browser_paste_web.dart).
+  void _onFocusChange() {
+    if (_focusNode.hasFocus) {
+      claimBrowserPaste(this, _takeBrowserPaste);
+    } else {
+      releaseBrowserPaste(this);
+    }
+  }
+
+  bool _takeBrowserPaste(String text) {
+    if (widget.readOnly) return false;
+    _pasteText(text);
+    return true;
   }
 
   @override
   void didUpdateWidget(TerminalView oldWidget) {
     if (oldWidget.focusNode != widget.focusNode) {
+      _focusNode.removeListener(_onFocusChange);
       if (oldWidget.focusNode == null) {
         _focusNode.dispose();
       }
       _focusNode = widget.focusNode ?? FocusNode();
+      _focusNode.addListener(_onFocusChange);
+      _onFocusChange();
     }
     if (oldWidget.controller != widget.controller) {
       if (oldWidget.controller == null) {
@@ -243,6 +265,8 @@ class TerminalViewState extends State<TerminalView> {
 
   @override
   void dispose() {
+    releaseBrowserPaste(this);
+    _focusNode.removeListener(_onFocusChange);
     if (widget.focusNode == null) {
       _focusNode.dispose();
     }
@@ -390,7 +414,7 @@ class TerminalViewState extends State<TerminalView> {
           _viewportKey.currentContext?.findRenderObject() as RenderTerminal?,
       textStyle: widget.textStyle,
       readOnly: widget.readOnly,
-      onPaste: _onTouchPaste,
+      onPaste: _pasteText,
       child: child,
     );
 
@@ -479,7 +503,9 @@ class TerminalViewState extends State<TerminalView> {
     widget.onSecondaryTapUp?.call(details, offset);
   }
 
-  void _onTouchPaste(String text) {
+  /// Pastes [text] the way the paste shortcut does: through
+  /// [TerminalView.onBeforePaste], then [Terminal.paste].
+  void _pasteText(String text) {
     if (widget.readOnly) return;
     final interceptor = widget.onBeforePaste;
     if (interceptor == null) {
@@ -506,6 +532,16 @@ class TerminalViewState extends State<TerminalView> {
   }
 
   void _onInsert(String text) {
+    // A keyboard commit with a line break and text is pasted text (a phone
+    // keyboard's clipboard, a text expander): typing sends Enter as a key or
+    // an input action, never inside a commit. Sent as typing, the program
+    // would run it line by line, and an editor would indent every line
+    // again on top of the indentation the text already has.
+    if (_isPastedCommit(text)) {
+      _pasteText(text);
+      return;
+    }
+
     final key = charToTerminalKey(text.trim());
 
     // On mobile platforms there is no guarantee that virtual keyboard will
@@ -519,6 +555,12 @@ class TerminalViewState extends State<TerminalView> {
 
     _scrollToBottom();
   }
+
+  static final _lineBreaks = RegExp('[\r\n]');
+
+  static bool _isPastedCommit(String text) =>
+      text.contains(_lineBreaks) &&
+      text.replaceAll(_lineBreaks, '').isNotEmpty;
 
   void _onComposing(String? text) {
     setState(() => _composingText = text);

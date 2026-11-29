@@ -11,11 +11,13 @@ import '../domain/models.dart';
 import '../domain/quick_connect.dart';
 import '../l10n/l10n.dart';
 import '../telnet/telnet_ui.dart';
+import 'app_density.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'local_shell_menu.dart';
 import 'usb_serial_console_dialog.dart';
 import 'workspace_controls.dart';
+import 'app_motion.dart';
 
 /// Server presence leases expire after this long (`VaultPresenceSnapshot`
 /// only accepts `ttl_seconds == 90`). A device is shown online only while its
@@ -144,27 +146,15 @@ class HomeAddSharingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final platform = Theme.of(context).platform;
-    final apple = isAppleContext(context);
-    final palette = context.palette;
-    final hairline = apple ? appleHairlineWidth(context) : 1.0;
     final l10n = context.l10n;
-    final buttonRadius = BorderRadius.circular(apple ? 11 : 10);
-    final addShape = appleSquircleBorder(
-      buttonRadius,
-      platform: platform,
-      side: apple
-          ? BorderSide(
-              color: palette.accentText.withValues(
-                alpha: palette.isDark ? 0.28 : 0.22,
-              ),
-              width: hairline,
-            )
-          : BorderSide.none,
-    );
+    // Standalone controls: tonal fills with the control radius, no outline.
+    final buttonRadius = BorderRadius.circular(AppDensity.of(context).radiusMd);
+    final addShape = appleSquircleBorder(buttonRadius, platform: platform);
     final add = WorkspaceOverflowMenu(
       key: ValueKey('${idPrefix}_home_add'),
       tooltip: l10n.homeAddTooltip,
       actions: _actions(context),
+      borderRadius: buttonRadius,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 40, minWidth: 88),
         child: DecoratedBox(
@@ -215,7 +205,7 @@ class HomeAddSharingRow extends StatelessWidget {
 }
 
 Future<void> showHomeSerialConsoleUnavailable(BuildContext context) =>
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('home_serial_console_unavailable_dialog'),
@@ -241,7 +231,7 @@ Future<QuickConnectRequest?> showHomeSerialConsoleDialog(
   Future<List<String>> Function() listPorts = availableDesktopSerialPorts,
 }) => usb != null
     ? showUsbSerialConsoleDialog(context, access: usb)
-    : showDialog<QuickConnectRequest>(
+    : showAppDialog<QuickConnectRequest>(
         context: context,
         builder: (_) => _HomeSerialConsoleDialog(listPorts: listPorts),
       );
@@ -848,27 +838,11 @@ class HomeSharingCluster extends StatelessWidget {
     final hidden = people.skip(visible.length).toList();
     final status = _status(context);
     final scheme = Theme.of(context).colorScheme;
-    final platform = Theme.of(context).platform;
-    final apple = isAppleContext(context);
     final palette = context.palette;
     final local = snapshot.mode == HomeSharingMode.local;
-    final clusterRadius = BorderRadius.circular(apple ? 12 : 20);
-    final clusterShape = appleSquircleBorder(
-      clusterRadius,
-      platform: platform,
-      side: apple
-          ? BorderSide(
-              color: palette.line.withValues(
-                alpha: palette.isDark ? 0.45 : 0.62,
-              ),
-              width: appleHairlineWidth(context),
-            )
-          : BorderSide.none,
-    );
-    final hitShape = appleSquircleBorder(
-      clusterRadius,
-      platform: platform,
-    );
+    // A tonal capsule, concentric with the round avatars inside it; the
+    // ink highlight takes the same shape.
+    const clusterShape = StadiumBorder();
     return Semantics(
       container: true,
       button: true,
@@ -880,16 +854,12 @@ class HomeSharingCluster extends StatelessWidget {
         excludeFromSemantics: true,
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: apple
-                ? palette.surfaceRaised.withValues(
-                    alpha: palette.isDark ? 0.55 : 0.72,
-                  )
-                : Colors.transparent,
+            color: palette.fill,
             shape: clusterShape,
           ),
           child: InkWell(
             key: ValueKey('${idPrefix}_home_sharing'),
-            customBorder: hitShape,
+            customBorder: clusterShape,
             onTap: () {
               AppleHaptics.selection(context);
               onOpenDetails();
@@ -1014,17 +984,17 @@ class _Avatar extends StatelessWidget {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
+              // Filled discs, no rings; a pending invitation is a faded
+              // fill of the member's color instead of an outlined circle.
               Container(
                 width: 30,
                 height: 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: dashed ? Colors.transparent : background,
+                  color: dashed
+                      ? background.withValues(alpha: background.a * .4)
+                      : background,
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: dashed ? scheme.outline : scheme.surface,
-                    width: dashed ? 1 : 1.5,
-                  ),
                 ),
                 child: icon != null
                     ? Icon(icon, size: 17, color: foreground)
@@ -1048,7 +1018,6 @@ class _Avatar extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: dot,
                       shape: BoxShape.circle,
-                      border: Border.all(color: scheme.surface, width: 1.5),
                     ),
                   ),
                 ),
@@ -1062,7 +1031,7 @@ class _Avatar extends StatelessWidget {
 
 /// Truthful read-only detail for a local Profile: nothing is shared.
 Future<void> showHomeLocalSharingDetails(BuildContext context) =>
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('home_local_sharing_dialog'),

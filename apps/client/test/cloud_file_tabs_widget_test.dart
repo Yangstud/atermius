@@ -9,9 +9,14 @@ import 'package:aterm_client/ssh/port_forward_runtime.dart';
 import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/storage/client_database.dart';
+import 'package:aterm_client/storage/database_quarantine.dart';
 import 'package:aterm_client/storage/secure_store.dart';
+import 'package:aterm_client/sync/local_vault_import.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/app_motion.dart';
+import 'package:aterm_client/ui/dialog_frames.dart';
+import 'package:aterm_client/ui/host_editor_panel.dart';
 import 'package:aterm_client/ui/remote_file_workspace.dart';
 import 'package:aterm_client/ui/group_session_layout.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
@@ -31,6 +36,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import 'support/settings_navigation.dart';
+import 'support/workspace_menu_driver.dart';
 
 const _vault = '11111111-1111-4111-8111-111111111111';
 const _a = HostRecord(
@@ -108,20 +114,270 @@ void main() {
   );
 
   testWidgets(
+    'a split stays split while the selected Vault changes and comes back',
+    (tester) async {
+      final fixture = await _fixture();
+      try {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        await tester.runAsync(() => fixture.app.openTerminalTab(_a));
+        await tester.runAsync(() => fixture.app.openTerminalTab(_b));
+        await tester.pumpWidget(_shell(fixture.app));
+        await tester.pumpAndSettle();
+        final layout = tester
+            .widget<SessionWorkspaceView>(find.byType(SessionWorkspaceView))
+            .controller;
+        final ids = fixture.app.terminalTabs.map((tab) => tab.id).toList();
+        layout.split(ids.first, ids.last, SessionSplitEdge.right);
+        await tester.pumpAndSettle();
+        expect(layout.root, isA<SessionWorkspaceSplit>());
+        expect(layout.groupedSessionIds, [
+          [ids.last, ids.first],
+        ]);
+        expect(find.byType(TerminalView), findsNWidgets(2));
+
+        // Another Vault is selected for a moment (a membership refresh used
+        // to do this), then the one before. The open tabs stay, and so does
+        // their split.
+        const other = VaultDescriptor(
+          id: '22222222-2222-4222-8222-222222222222',
+          role: 'owner',
+          activeKeyEpoch: '1',
+          membershipVersion: '1',
+        );
+        final original = fixture.app.activeVault;
+        fixture.app.activeVault = other;
+        fixture.app.notifyListeners();
+        await tester.pumpAndSettle();
+        expect(fixture.app.terminalTabs.map((tab) => tab.id), ids);
+        expect(layout.root, isA<SessionWorkspaceSplit>());
+        fixture.app.activeVault = original;
+        fixture.app.notifyListeners();
+        await tester.pumpAndSettle();
+
+        expect(layout.root, isA<SessionWorkspaceSplit>());
+        expect(layout.groupedSessionIds, [
+          [ids.last, ids.first],
+        ]);
+        expect(find.byType(TerminalView), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+      } finally {
+        await _cleanup(tester, fixture);
+      }
+    },
+  );
+
+  testWidgets(
+    'the Host editor of a split pane covers only that pane and stays with its tab',
+    (tester) async {
+      final fixture = await _fixture();
+      try {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        await tester.runAsync(() => fixture.app.openTerminalTab(_a));
+        await tester.runAsync(() => fixture.app.openTerminalTab(_b));
+        await tester.pumpWidget(_shell(fixture.app));
+        await tester.pumpAndSettle();
+        final layout = tester
+            .widget<SessionWorkspaceView>(find.byType(SessionWorkspaceView))
+            .controller;
+        final ids = fixture.app.terminalTabs.map((tab) => tab.id).toList();
+        layout.split(ids.first, ids.last, SessionSplitEdge.right);
+        tester
+            .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+            .onSelect(ids.first);
+        await tester.pumpAndSettle();
+        Finder frame(String id) => find.byWidgetPredicate(
+          (widget) => widget is DialogFrame && widget.id == id,
+        );
+        // ids.first was dropped on the right edge of ids.last.
+        final pane = tester.getRect(frame(ids.first));
+        final other = tester.getRect(frame(ids.last));
+        expect(other.right, lessThanOrEqualTo(pane.left));
+
+        final saved = showHostEditorPanel(
+          tester.element(
+            find.descendant(
+              of: frame(ids.first),
+              matching: find.byType(TerminalView),
+            ),
+          ),
+          existing: _a,
+          groups: const [],
+          hosts: const [_a, _b],
+        );
+        await tester.pumpAndSettle();
+        final editor = find.byType(HostEditorPanel);
+        expect(editor, findsOneWidget);
+        final sheet = tester.getRect(editor);
+        expect(pane.inflate(0.5).contains(sheet.topLeft), isTrue,
+            reason: 'editor $sheet inside its pane $pane');
+        expect(pane.inflate(0.5).contains(sheet.bottomRight), isTrue,
+            reason: 'editor $sheet inside its pane $pane');
+        // The side sheet keeps to the pane's right edge, full pane height.
+        expect(sheet.right, closeTo(pane.right, 1));
+        expect(sheet.height, closeTo(pane.height, 1));
+        // The tab row and the other pane stay usable.
+        expect(find.byType(WorkspaceTabBar).hitTestable(), findsOneWidget);
+        expect(
+          find
+              .descendant(of: frame(ids.last), matching: find.byType(TerminalView))
+              .hitTestable(),
+          findsOneWidget,
+        );
+
+        // Home and back: the editor waits with its tab.
+        tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar)).onSelect('hosts');
+        await tester.pumpAndSettle();
+        expect(editor.hitTestable(), findsNothing);
+        tester
+            .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+            .onSelect(ids.first);
+        await tester.pumpAndSettle();
+        expect(editor.hitTestable(), findsOneWidget);
+
+        Navigator.of(tester.element(editor)).pop();
+        await tester.pumpAndSettle();
+        expect(await saved, isNull);
+        expect(editor, findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await _cleanup(tester, fixture);
+      }
+    },
+  );
+
+  testWidgets('a pane menu opens its dialog in that pane, not the selected one', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+    try {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      await tester.runAsync(() => fixture.app.openTerminalTab(_a));
+      await tester.runAsync(() => fixture.app.openTerminalTab(_b));
+      await tester.pumpWidget(_shell(fixture.app));
+      await tester.pumpAndSettle();
+      final layout = tester
+          .widget<SessionWorkspaceView>(find.byType(SessionWorkspaceView))
+          .controller;
+      final ids = fixture.app.terminalTabs.map((tab) => tab.id).toList();
+      layout.split(ids.first, ids.last, SessionSplitEdge.right);
+      tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar)).onSelect(ids.first);
+      await tester.pumpAndSettle();
+      final owner = tester.state(find.byType(AppShell)) as DialogFrameOwner;
+      Finder frame(String id) => find.byWidgetPredicate(
+        (widget) => widget is DialogFrame && widget.id == id,
+      );
+      // Reveal the other pane's handle actions with a mouse and open its
+      // terminal menu.
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await gesture.moveTo(
+        tester.getCenter(find.byKey(ValueKey('pane-handle-${ids.last}'))),
+      );
+      await tester.pumpAndSettle();
+      final menu = find.descendant(
+        of: frame(ids.last),
+        matching: find.byKey(const ValueKey('terminal_function_menu')),
+      );
+      expect(menu, findsOneWidget);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Properties').last);
+      await tester.pumpAndSettle();
+      expect(owner.dialogFrames.hasDialogs(ids.last), isTrue);
+      expect(owner.dialogFrames.hasDialogs(ids.first), isFalse);
+    } finally {
+      await _cleanup(tester, fixture);
+    }
+  });
+
+  testWidgets('the other pane takes typing while a pane shows a dialog', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+    try {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      await tester.runAsync(() => fixture.app.openTerminalTab(_a));
+      await tester.runAsync(() => fixture.app.openTerminalTab(_b));
+      await tester.pumpWidget(_shell(fixture.app));
+      await tester.pumpAndSettle();
+      final layout = tester
+          .widget<SessionWorkspaceView>(find.byType(SessionWorkspaceView))
+          .controller;
+      final ids = fixture.app.terminalTabs.map((tab) => tab.id).toList();
+      layout.split(ids.first, ids.last, SessionSplitEdge.right);
+      tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar)).onSelect(ids.first);
+      await tester.pumpAndSettle();
+      Finder frame(String id) => find.byWidgetPredicate(
+        (widget) => widget is DialogFrame && widget.id == id,
+      );
+      unawaited(
+        showAppDialog<void>(
+          context: tester.element(
+            find.descendant(of: frame(ids.first), matching: find.byType(TerminalView)),
+          ),
+          builder: (_) => const AlertDialog(
+            content: TextField(key: ValueKey('dialog-field'), autofocus: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('dialog-field')), 'in dialog');
+      await tester.pump();
+      // Into the other pane's terminal.
+      await tester.tap(
+        find.descendant(of: frame(ids.last), matching: find.byType(TerminalView)),
+      );
+      await tester.pumpAndSettle();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(text: 'typed'),
+      );
+      await tester.pump();
+      final other = fixture.app.terminalTabFor(ids.last)!.connection! as _Connection;
+      final mine = fixture.app.terminalTabFor(ids.first)!.connection! as _Connection;
+      expect(other.inputs.join(), contains('typed'));
+      expect(mine.inputs.join(), isNot(contains('typed')));
+    } finally {
+      await _cleanup(tester, fixture);
+    }
+  });
+
+  testWidgets('a dialog from the tab row covers the Home area, not the tab row', (
+    tester,
+  ) async {
+    final fixture = await _fixture();
+    try {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      await tester.pumpWidget(_shell(fixture.app));
+      await tester.pumpAndSettle();
+      final tabs = find.byType(WorkspaceTabBar);
+      unawaited(
+        showHostEditorPanel(
+          tester.element(tabs),
+          groups: const [],
+          hosts: const [_a, _b],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sheet = tester.getRect(find.byType(HostEditorPanel));
+      final tabRow = tester.getRect(tabs);
+      expect(sheet.top, greaterThanOrEqualTo(tabRow.bottom - 0.5));
+      expect(tabs.hitTestable(), findsOneWidget);
+      Navigator.of(tester.element(find.byType(HostEditorPanel))).pop();
+      await tester.pumpAndSettle();
+    } finally {
+      await _cleanup(tester, fixture);
+    }
+  });
+
+  testWidgets(
     'cloud functions stay in top tabs without duplicate page header',
     (tester) async {
       final fixture = await _fixture();
-      var migrationOpens = 0;
+      final localImport = _RecordingLocalImport(fixture.app);
       try {
         await tester.binding.setSurfaceSize(const Size(1280, 900));
-        await tester.pumpWidget(
-          _shell(
-            fixture.app,
-            onOpenLocalMigration: (_) async {
-              migrationOpens++;
-            },
-          ),
-        );
+        await tester.pumpWidget(_shell(fixture.app, localImport: localImport));
         await tester.pumpAndSettle();
         expect(find.text('Hosts'), findsOneWidget); // Top Host menu only.
         expect(find.byType(ChoiceChip), findsNothing);
@@ -135,8 +391,6 @@ void main() {
           find.ancestor(of: menu, matching: find.byType(WorkspaceTabBar)),
           findsOneWidget,
         );
-        await tester.tap(menu);
-        await tester.pumpAndSettle();
         for (final key in [
           'cloud_new_ssh',
           'cloud_add_group',
@@ -148,6 +402,7 @@ void main() {
           'cloud-vault-$_vault',
           'cloud-lock',
         ]) {
+          await revealWorkspaceMenuItem(tester, key);
           expect(find.byKey(ValueKey(key)), findsOneWidget);
         }
         expect(
@@ -161,12 +416,14 @@ void main() {
         await tester.pumpAndSettle();
         await openSettingsCategory(tester, 'sync');
         final import = find.byKey(const ValueKey('local_to_sync_migration_open'));
-        expect(find.text('Sync health'), findsOneWidget);
-        expect(find.text('Import LocalVault to server'), findsOneWidget);
+        expect(find.text('Last successful sync'), findsOneWidget);
+        expect(find.text('Import to server'), findsOneWidget);
         await tester.ensureVisible(import);
         await tester.tap(import);
         await tester.pumpAndSettle();
-        expect(migrationOpens, 1);
+        expect(localImport.imports, 1);
+        // The import runs in the background: no page was pushed.
+        expect(find.text('Last successful sync'), findsOneWidget);
 
         await openSettingsCategory(tester, 'data');
         expect(import, findsNothing);
@@ -180,6 +437,7 @@ void main() {
         expect(import, findsNothing);
       } finally {
         await _cleanup(tester, fixture);
+        localImport.dispose();
       }
     },
   );
@@ -191,17 +449,10 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       final fixture = await _fixture();
       fixture.app.activeVault = null;
-      var migrationOpens = 0;
+      final localImport = _RecordingLocalImport(fixture.app);
       try {
         await tester.binding.setSurfaceSize(const Size(390, 844));
-        await tester.pumpWidget(
-          _shell(
-            fixture.app,
-            onOpenLocalMigration: (_) async {
-              migrationOpens++;
-            },
-          ),
-        );
+        await tester.pumpWidget(_shell(fixture.app, localImport: localImport));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('home_nav_settings')));
         await tester.pumpAndSettle();
@@ -211,10 +462,11 @@ void main() {
         expect(import, findsOneWidget);
         expect(find.text('Sync now'), findsNothing);
         await tester.tap(import);
-        expect(migrationOpens, 1);
+        expect(localImport.imports, 1);
         expect(tester.takeException(), isNull);
       } finally {
         await _cleanup(tester, fixture);
+        localImport.dispose();
         debugDefaultTargetPlatformOverride = null;
       }
     });
@@ -294,9 +546,17 @@ void main() {
         final inputCount = fixture.connections.single.inputs.length;
         await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
         expect(fixture.connections.single.inputs.length, inputCount);
+        final tabsBefore = bar().tabs.map((tab) => tab.id).toSet();
         bar().onDuplicate!(fileId);
         await tester.pumpAndSettle();
-        final copyId = bar().selectedId;
+        // The copy is only added to the tab bar; the source stays in front.
+        expect(bar().selectedId, fileId);
+        final copyId = bar().tabs
+            .map((tab) => tab.id)
+            .where((id) => !tabsBefore.contains(id))
+            .single;
+        bar().onSelect(copyId);
+        await tester.pumpAndSettle();
         final copy = tester
             .widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace))
             .controller;
@@ -756,15 +1016,59 @@ void main() {
 Widget _shell(
   AppController app, {
   FilesWindowLaunch? launch,
-  Future<void> Function(BuildContext)? onOpenLocalMigration,
+  LocalVaultImport? localImport,
 }) => MaterialApp(
   theme: buildAppTheme(),
   home: AppShell(
     controller: app,
     filesLaunch: launch,
-    onOpenLocalMigration: onOpenLocalMigration,
+    localImport: localImport,
   ),
 );
+
+/// One local profile whose key is stored; records import requests.
+class _RecordingLocalImport extends LocalVaultImport {
+  _RecordingLocalImport(AppController app)
+    : super(
+        destination: AppControllerImportDestination(app),
+        crypto: app.crypto,
+        openStorage: () async => null,
+        quarantine: DatabaseQuarantineRegistry(),
+        autoResume: false,
+      );
+
+  int imports = 0;
+  static final _profile = LocalImportProfile(
+    profileId: '0a000000-0000-4000-8000-00000000000a',
+    createdAt: DateTime.utc(2026, 11, 1),
+    keyStored: true,
+    journals: const [],
+  );
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  bool get loaded => true;
+
+  @override
+  List<LocalImportProfile> get profiles => [_profile];
+
+  @override
+  String? get selectedProfileId => _profile.profileId;
+
+  @override
+  LocalImportProfile? get selectedProfile => _profile;
+
+  @override
+  Future<LocalImportAccess> importProfile(
+    String profileId, {
+    String? password,
+  }) async {
+    imports++;
+    return LocalImportAccess.started;
+  }
+}
 
 class _Fixture {
   _Fixture(this.app, this.database, this.connections, this.calls);
@@ -803,11 +1107,16 @@ class _TestApp extends AppController {
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
+    bool activate = true,
   }) {
     attempts.add(host.id);
     if (host.id == failedHost)
       return Future.error(StateError('Connection denied'));
-    return super.openTerminalTab(host, onTabOpened: onTabOpened);
+    return super.openTerminalTab(
+      host,
+      onTabOpened: onTabOpened,
+      activate: activate,
+    );
   }
 }
 

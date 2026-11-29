@@ -1154,6 +1154,16 @@ double wallpaperTerminalBackgroundOpacity(BuildContext context) {
   return visibility!.overlay ?? wallpaperTerminalOpacity;
 }
 
+bool wallpaperTerminalActive(BuildContext context) =>
+    _WallpaperVisibility.of(context)?.anyActive == true;
+
+AppPalette wallpaperDarkPaletteOf(BuildContext context) =>
+    AppPalette.resolve(AppPalette.of(context).scheme, Brightness.dark);
+
+/// Whether the whole-window wallpaper is shown behind the app chrome.
+bool wallpaperWindowActive(BuildContext context) =>
+    _WallpaperVisibility.of(context)?.windowActive == true;
+
 /// [color] made translucent while the whole-window wallpaper is shown, so
 /// large chrome fills (rail, terminal frame) let it through; else [color].
 Color wallpaperWindowFill(
@@ -1350,7 +1360,7 @@ class WallpaperTerminalBackdrop extends StatelessWidget {
                   child: CompositedTransformFollower(
                     link: viewport.link,
                     showWhenUnlinked: false,
-                    child: WallpaperImageLayer._terminal(
+                    child: WallpaperImageLayer.terminal(
                       controller: viewport.controller,
                       pane: viewport.pane,
                     ),
@@ -1410,7 +1420,7 @@ class WallpaperImageLayer extends StatelessWidget {
     super.key,
   }) : _terminalPane = null;
 
-  const WallpaperImageLayer._terminal({
+  const WallpaperImageLayer.terminal({
     required this.controller,
     required bool pane,
   }) : scrim = true,
@@ -1422,11 +1432,10 @@ class WallpaperImageLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appPalette = AppPalette.of(context);
     final terminal = _terminalPane != null;
     final palette = terminal
-        ? AppPalette.resolve(appPalette.scheme, Brightness.dark)
-        : appPalette;
+        ? wallpaperDarkPaletteOf(context)
+        : AppPalette.of(context);
     return IgnorePointer(
       child: ExcludeSemantics(
         child: RepaintBoundary(

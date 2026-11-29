@@ -49,6 +49,57 @@ Map<String, String> _read(Directory dir) => {
       p.relative(entity.path, from: dir.path): entity.readAsStringSync(),
 };
 
+/// The backup directories a switch left in [dir].
+List<String> _backups(Directory dir) => [
+  for (final entity in dir.listSync(followLinks: false))
+    if (AppUpdateDesktopLayout.isBackupName(p.basename(entity.path)))
+      p.basename(entity.path),
+];
+
+final _root = Process.runSync('id', ['-u']).stdout.toString().trim() == '0';
+
+/// Makes the directory [path] impossible to rename, delete, or add to or
+/// remove from, the way a file held by an antivirus scanner or owned by
+/// another user is: immutable for root, read-only for anyone else.
+void _pin(String path) {
+  final result = _root
+      ? Process.runSync('chattr', ['+i', path])
+      : Process.runSync('chmod', ['555', path]);
+  if (result.exitCode != 0) throw StateError('cannot pin $path: ${result.stderr}');
+  addTearDown(() => _unpin(path));
+}
+
+void _unpin(String path) {
+  if (!FileSystemEntity.isDirectorySync(path)) return;
+  _root
+      ? Process.runSync('chattr', ['-i', path])
+      : Process.runSync('chmod', ['755', path]);
+}
+
+/// Null when [_pin] works on this file system, else why it does not.
+String? _pinningUnsupported() {
+  final dir = Directory.systemTemp.createTempSync('atermius-pin-test-');
+  final inner = Directory(p.join(dir.path, 'inner'))..createSync();
+  try {
+    final pin = _root
+        ? Process.runSync('chattr', ['+i', inner.path])
+        : Process.runSync('chmod', ['555', inner.path]);
+    if (pin.exitCode != 0) return 'cannot make directories immutable here';
+    try {
+      inner.renameSync(p.join(dir.path, 'moved'));
+      return 'a pinned directory can still be moved here';
+    } on FileSystemException {
+      return null;
+    }
+  } catch (_) {
+    return 'chattr/chmod unavailable';
+  } finally {
+    _unpin(inner.path);
+    _unpin(p.join(dir.path, 'moved'));
+    dir.deleteSync(recursive: true);
+  }
+}
+
 List<int> _tarGz(Map<String, String> files, {String prefix = 'atermius-linux-x64/'}) {
   final archive = Archive();
   for (final entry in files.entries) {
@@ -147,15 +198,67 @@ void main() {
         sha256: sha256.convert(bytes).toString(),
       );
 
-  DesktopAppUpdateBackend backend({Future<void> Function()? quit}) =>
-      DesktopAppUpdateBackend(
-        layout: layout,
-        client: client,
-        quit: quit ?? () async {},
-        currentTag: _current,
-        switchAckTimeout: const Duration(seconds: 3),
-        instanceLock: AppUpdateInstanceLock(layout.instanceLockFile),
-      );
+  DesktopAppUpdateBackend backend({
+    Future<void> Function()? quit,
+    Duration closeOthersTimeout = const Duration(seconds: 10),
+  }) => DesktopAppUpdateBackend(
+    layout: layout,
+    client: client,
+    quit: quit ?? () async {},
+    currentTag: _current,
+    switchAckTimeout: const Duration(seconds: 3),
+    closeOthersTimeout: closeOthersTimeout,
+    closeRequestPoll: const Duration(milliseconds: 50),
+    instanceLock: AppUpdateInstanceLock(layout.instanceLockFile),
+  );
+
+  /// Another main window, as a separate process (file locks are per
+  /// process): holds a share of the instance lock until it ends. With
+  /// [obey] it ends as soon as a close request appears, as a window does.
+  Future<Process> otherWindow({bool obey = false}) async {
+    layout.root.createSync(recursive: true);
+    final process = await Process.start('python3', [
+      '-c',
+      '''
+import fcntl, os, sys, time
+lock, request, obey = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+f = open(lock, "a+")
+fcntl.lockf(f, fcntl.LOCK_SH)
+print("held", flush=True)
+end = time.time() + 30
+while time.time() < end:
+    if obey and os.path.exists(request):
+        break
+    time.sleep(0.05)
+''',
+      layout.instanceLockFile.path,
+      layout.closeRequestFile.path,
+      obey ? '1' : '0',
+    ]);
+    addTearDown(process.kill);
+    await process.stdout.transform(utf8.decoder).firstWhere(
+      (line) => line.contains('held'),
+    );
+    return process;
+  }
+
+  /// A stand-in for the new version that acknowledges like the real one
+  /// and writes down its arguments.
+  Map<String, String> recordingBundle() => {
+    ..._bundle('new'),
+    'aterm_client': r'''#!/bin/sh
+for a in "$@"; do
+  case "$a" in
+    --atermius-update-root=*) root="${a#--atermius-update-root=}";;
+    --atermius-update-tag=*) tag="${a#--atermius-update-tag=}";;
+  esac
+done
+printf '%s\n' "$@" > "$root/switch.args"
+printf %s "$tag" > "$root/switch.ack"
+''',
+  };
+
+  File switchArgs() => File(p.join(layout.root.path, 'switch.args'));
 
   group('download', () {
     test('accepts exactly the announced bytes and digest', () async {
@@ -290,6 +393,12 @@ void main() {
 
   group('replacing the installed copy', () {
     late Directory staged;
+    final pinning = _pinningUnsupported();
+    final newFiles = {
+      ..._bundle('new', extra: {'lib/libadded_plugin.so': 'added'}),
+      'notes.txt': 'mine',
+      'uninstall.exe': 'installer file',
+    };
 
     setUp(() {
       _write(layout.installDir, {
@@ -302,19 +411,14 @@ void main() {
       _write(staged, _bundle('new', extra: {'lib/libadded_plugin.so': 'added'}));
     });
 
+    Future<AppUpdateSwitchOutcome> switchNow() =>
+        switchInstalledCopy(layout: layout, staged: staged, tag: _next);
+
     test('swaps the program files and leaves everything else alone', () async {
-      final outcome = await switchInstalledCopy(
-        layout: layout,
-        staged: staged,
-        tag: _next,
-      );
+      final outcome = await switchNow();
       expect(outcome, AppUpdateSwitchOutcome.done);
-      expect(_read(layout.installDir), {
-        ..._bundle('new', extra: {'lib/libadded_plugin.so': 'added'}),
-        'notes.txt': 'mine',
-        'uninstall.exe': 'installer file',
-      });
-      expect(layout.backupDir.existsSync(), isFalse);
+      expect(_read(layout.installDir), newFiles);
+      expect(_backups(layout.installDir), isEmpty);
       expect(
         File(layout.installedExecutable).statSync().mode & 0x49,
         isNot(0),
@@ -325,16 +429,82 @@ void main() {
 
     test('a failing copy puts the old version back untouched', () async {
       final before = _read(layout.installDir);
-      // A file that cannot be copied.
+      // New in this release, and copied before the failure: taken out again.
+      File(p.join(staged.path, 'a_new_file')).writeAsStringSync('new');
+      // A file that cannot be copied; lib/ comes after it and was only moved.
       Link(p.join(staged.path, 'data', 'broken')).createSync('/nonexistent/x');
-      final outcome = await switchInstalledCopy(
-        layout: layout,
-        staged: staged,
-        tag: _next,
-      );
-      expect(outcome, AppUpdateSwitchOutcome.failed);
+      expect(await switchNow(), AppUpdateSwitchOutcome.failed);
       expect(_read(layout.installDir), before);
+      expect(_backups(layout.installDir), isEmpty);
     });
+
+    test('an entry that cannot be moved aside leaves the old version whole',
+        () async {
+      // More top-level files, as a Windows build has.
+      for (final name in ['flutter_windows.dll', 'plugin_a.dll', 'zlib1.dll']) {
+        _write(layout.installDir, {name: 'old $name'});
+        _write(staged, {name: 'new $name'});
+      }
+      final before = _read(layout.installDir);
+      // Held by another program: what sorts before it was moved aside
+      // already, what sorts after it (lib/, plugin_a.dll, zlib1.dll) is
+      // never touched.
+      _pin(p.join(layout.installDir.path, 'data'));
+      expect(await switchNow(), AppUpdateSwitchOutcome.failed);
+      expect(_read(layout.installDir), before);
+      expect(layout.isBundle(layout.installDir), isTrue);
+      expect(_backups(layout.installDir), isEmpty);
+      // Once it is free, the next attempt goes through.
+      _unpin(p.join(layout.installDir.path, 'data'));
+      expect(await switchNow(), AppUpdateSwitchOutcome.done);
+      expect(_read(layout.installDir), {
+        ...newFiles,
+        for (final name in ['flutter_windows.dll', 'plugin_a.dll', 'zlib1.dll'])
+          name: 'new $name',
+      });
+    }, skip: pinning);
+
+    test('a leftover backup that cannot be removed is not in the way',
+        () async {
+      final leftover = Directory(
+        p.join(layout.installDir.path, AppUpdateDesktopLayout.backupPrefix),
+      )..createSync();
+      File(p.join(leftover.path, 'aterm_client')).writeAsStringSync('older');
+      _pin(leftover.path);
+      expect(await switchNow(), AppUpdateSwitchOutcome.done);
+      expect(_read(layout.installDir), {
+        ...newFiles,
+        '.atermius-old/aterm_client': 'older',
+      });
+      expect(_backups(layout.installDir), ['.atermius-old']);
+      // Removed once it can be.
+      _unpin(leftover.path);
+      final update = backend();
+      await update.cleanup(_next);
+      expect(_backups(layout.installDir), isEmpty);
+    }, skip: pinning);
+
+    test('a leftover backup that cannot be removed, then a failing copy',
+        () async {
+      final leftover = Directory(
+        p.join(layout.installDir.path, '.atermius-old-abc123'),
+      )..createSync();
+      File(p.join(leftover.path, 'data')).writeAsStringSync('older');
+      _pin(leftover.path);
+      final before = _read(layout.installDir);
+      Link(p.join(staged.path, 'lib', 'broken')).createSync('/nonexistent/x');
+      expect(await switchNow(), AppUpdateSwitchOutcome.failed);
+      expect(_read(layout.installDir), before);
+      expect(_backups(layout.installDir), ['.atermius-old-abc123']);
+    }, skip: pinning);
+
+    test('no room for a backup: nothing is touched', () async {
+      final before = _read(layout.installDir);
+      _pin(layout.installDir.path);
+      expect(await switchNow(), AppUpdateSwitchOutcome.failed);
+      expect(_read(layout.installDir), before);
+      expect(_backups(layout.installDir), isEmpty);
+    }, skip: pinning);
 
     test('nothing changes while the old process is still running', () async {
       final before = _read(layout.installDir);
@@ -358,6 +528,42 @@ void main() {
       expect(_read(layout.installDir)['notes.txt'], 'mine');
       expect(_read(layout.installDir)['lib/libapp.so'], _bundle('old')['lib/libapp.so']);
     });
+  });
+
+  test('the account that asked for an elevated update is recognised', () {
+    const row =
+        '"aterm_client.exe","4321","Console","1","182,344 K","Running",'
+        '"DESKTOP-7Q\\Administrator","0:00:09","Atermius"\r\n';
+    expect(
+      tasklistNamesAccount(row, pid: 4321, account: 'desktop-7q\\administrator\r\n'),
+      isTrue,
+    );
+    // Someone else's window (a standard user who was given the password),
+    // another process, nothing found, or no user name shown.
+    expect(
+      tasklistNamesAccount(row, pid: 4321, account: 'desktop-7q\\alice'),
+      isFalse,
+    );
+    expect(
+      tasklistNamesAccount(row, pid: 4322, account: 'desktop-7q\\administrator'),
+      isFalse,
+    );
+    expect(
+      tasklistNamesAccount(
+        'INFO: No tasks are running which match the specified criteria.',
+        pid: 4321,
+        account: 'desktop-7q\\administrator',
+      ),
+      isFalse,
+    );
+    expect(
+      tasklistNamesAccount(
+        '"aterm_client.exe","4321","Console","1","1 K","Unknown","N/A","0:00:00","N/A"',
+        pid: 4321,
+        account: 'n/a',
+      ),
+      isFalse,
+    );
   });
 
   group('backend', () {
@@ -424,7 +630,12 @@ void main() {
       await update.stage(release(_next, 'next.tar.gz', bytes), onProgress: (_) {});
       Directory(p.join(layout.root.path, 'local-20261120.1-aaaaaaaaaaaa', 'app'))
           .createSync(recursive: true);
-      layout.backupDir.createSync();
+      // Backups of earlier switches, in the old and the current naming.
+      for (final name in ['.atermius-old', '.atermius-old-x1y2z3']) {
+        File(p.join(layout.installDir.path, name, 'aterm_client'))
+          ..parent.createSync()
+          ..writeAsStringSync('older');
+      }
       // Still older than the staged release: only leftovers go.
       await update.cleanup(_current);
       expect(layout.releaseDir(_next).existsSync(), isTrue);
@@ -432,7 +643,7 @@ void main() {
         layout.releaseDir('local-20261120.1-aaaaaaaaaaaa').existsSync(),
         isFalse,
       );
-      expect(layout.backupDir.existsSync(), isFalse);
+      expect(_backups(layout.installDir), isEmpty);
       // Now running the staged release: it is not needed any more.
       await update.cleanup(_next);
       expect(layout.releaseDir(_next).existsSync(), isFalse);
@@ -533,6 +744,147 @@ printf %s "$tag" > "$root/switch.ack"
       expect(quits, 2);
       expect(await update.blockedTags(), {_next});
       expect(await update.staged(_current), isNull);
+    });
+
+    test('closing the app switches quietly and leaves the rest to the end',
+        () async {
+      final bytes = _tarGz(recordingBundle());
+      served['/next.tar.gz'] = bytes;
+      var quits = 0;
+      final update = backend(quit: () async => quits++);
+      await update.stage(release(_next, 'next.tar.gz', bytes), onProgress: (_) {});
+      expect(await update.applyOnExit(), isTrue);
+      // The app is already closing: it is neither quit again nor restarted.
+      expect(quits, 0);
+      final args = switchArgs().readAsLinesSync();
+      expect(args, contains(appUpdateApplyFlag));
+      expect(args, contains('--atermius-update-quiet'));
+      expect(args, contains('--atermius-update-tag=$_next'));
+    });
+
+    test('closing one of several windows leaves the switch to the last',
+        () async {
+      final bytes = _tarGz(recordingBundle());
+      served['/next.tar.gz'] = bytes;
+      final update = backend();
+      await update.stage(release(_next, 'next.tar.gz', bytes), onProgress: (_) {});
+      final other = await otherWindow();
+      expect(await update.othersRunning(), isTrue);
+      expect(await update.applyOnExit(), isFalse);
+      expect(switchArgs().existsSync(), isFalse);
+      other.kill();
+      await other.exitCode;
+      expect(await update.othersRunning(), isFalse);
+      expect(await update.applyOnExit(), isTrue);
+    });
+
+    test('closing does nothing without a ready release or a writable copy',
+        () async {
+      final update = backend();
+      expect(await update.applyOnExit(), isFalse);
+      final bytes = _tarGz(recordingBundle());
+      served['/next.tar.gz'] = bytes;
+      await update.stage(release(_next, 'next.tar.gz', bytes), onProgress: (_) {});
+      final unsupported = _pinningUnsupported();
+      if (unsupported != null) {
+        markTestSkipped(unsupported);
+        return;
+      }
+      // Where only an administrator may write, the banner asks instead.
+      _pin(layout.installDir.path);
+      expect(await update.applyOnExit(), isFalse);
+      expect(switchArgs().existsSync(), isFalse);
+    });
+
+    test('a restart asks the other windows to close and then switches',
+        () async {
+      final bytes = _tarGz(recordingBundle());
+      served['/next.tar.gz'] = bytes;
+      var quits = 0;
+      final update = backend(quit: () async => quits++);
+      final staged = await update.stage(
+        release(_next, 'next.tar.gz', bytes),
+        onProgress: (_) {},
+      );
+      final other = await otherWindow(obey: true);
+      final own = <void>[];
+      final sub = update.closeRequests.listen(own.add);
+      addTearDown(sub.cancel);
+      // Without the user's agreement nothing is closed.
+      expect(
+        await update.apply(staged!),
+        AppUpdateApplyProblem.otherWindowsOpen,
+      );
+      expect(layout.closeRequestFile.existsSync(), isFalse);
+      expect(await update.apply(staged, closeOthers: true), isNull);
+      expect(await other.exitCode, 0);
+      expect(quits, 1);
+      expect(switchArgs().readAsLinesSync(), contains(appUpdateApplyFlag));
+      // Not quiet: the app opens again after this switch.
+      expect(
+        switchArgs().readAsLinesSync(),
+        isNot(contains('--atermius-update-quiet')),
+      );
+      // Its own request is not one for this window, and it is gone.
+      expect(own, isEmpty);
+      expect(layout.closeRequestFile.existsSync(), isFalse);
+    });
+
+    test('a window that does not close in time is reported', () async {
+      final bytes = _tarGz(recordingBundle());
+      served['/next.tar.gz'] = bytes;
+      var quits = 0;
+      final update = backend(
+        quit: () async => quits++,
+        closeOthersTimeout: const Duration(milliseconds: 800),
+      );
+      final staged = await update.stage(
+        release(_next, 'next.tar.gz', bytes),
+        onProgress: (_) {},
+      );
+      await otherWindow();
+      expect(
+        await update.apply(staged!, closeOthers: true),
+        AppUpdateApplyProblem.otherWindowsOpen,
+      );
+      expect(quits, 0);
+      expect(switchArgs().existsSync(), isFalse);
+      expect(layout.closeRequestFile.existsSync(), isFalse);
+      // Still ready for the next try.
+      expect((await update.staged(_current))!.release.tag, _next);
+    });
+
+    test('close requests reach windows that ran before them, once', () async {
+      final window = backend();
+      final requests = <void>[];
+      final sub = window.closeRequests.listen(requests.add);
+      addTearDown(sub.cancel);
+      void request(DateTime at) {
+        layout.root.createSync(recursive: true);
+        layout.closeRequestFile.writeAsStringSync(
+          jsonEncode({'id': 'another-window', 'at': at.millisecondsSinceEpoch}),
+        );
+      }
+
+      // A leftover from before this window started is not for it.
+      request(DateTime.now().subtract(const Duration(minutes: 1)));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(requests, isEmpty);
+      request(DateTime.now());
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(requests, hasLength(1));
+      // A window that is closing for another one never switches itself.
+      expect(await window.applyOnExit(), isFalse);
+      request(DateTime.now());
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(requests, hasLength(1));
+      // A window started after the request (the new version) stays.
+      final later = backend();
+      final laterRequests = <void>[];
+      final laterSub = later.closeRequests.listen(laterRequests.add);
+      addTearDown(laterSub.cancel);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(laterRequests, isEmpty);
     });
 
     test('a staged copy that vanished is reported as missing', () async {

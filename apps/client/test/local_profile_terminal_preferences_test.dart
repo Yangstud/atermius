@@ -29,6 +29,7 @@ import 'package:aterm_client/platform/files_window_launch.dart';
 import 'package:aterm_client/ui/terminal_color_theme.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
+import 'package:aterm_client/ui/tab_duplicate_setting.dart';
 import 'package:aterm_client/ui/terminal_tools_sidebar.dart';
 import 'package:aterm_client/ui/terminal_keybar.dart';
 import 'package:aterm_client/ui/workspace_status_bar.dart';
@@ -42,9 +43,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 import 'package:uuid/uuid.dart';
 import 'package:xterm/xterm.dart';
+import 'support/workspace_menu_driver.dart';
 
 const _password = 'correct horse battery staple';
 const _fingerprint = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+/// Duplicate tab selects the copy for the rest of this test (the setting
+/// "Switch to a duplicated tab"; off by default).
+void _switchToDuplicates() {
+  TabDuplicateController.debugInstance = TabDuplicateController(
+    switchToCopy: true,
+  );
+  addTearDown(() => TabDuplicateController.debugInstance = null);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -194,8 +205,7 @@ void main() {
   }
 
   Future<void> terminalAction(WidgetTester tester, String id) async {
-    await tester.tap(find.byKey(const ValueKey('workspace_host_menu')));
-    await tester.pumpAndSettle();
+    await revealWorkspaceMenuItem(tester, id);
     await tester.ensureVisible(find.byKey(ValueKey(id)));
     await tester.tap(find.byKey(ValueKey(id)));
     await tester.pump();
@@ -400,6 +410,8 @@ void main() {
       final firstTerminal = tester
           .widget<TerminalView>(find.byType(TerminalView))
           .terminal;
+      // This flow needs the copy in front.
+      _switchToDuplicates();
       bar.onDuplicate!(firstId);
       for (
         var attempt = 0;
@@ -655,6 +667,8 @@ void main() {
       await openFixtureTerminal(tester);
       var bar = tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar));
       final firstId = bar.selectedId;
+      // This flow needs the copy in front.
+      _switchToDuplicates();
       bar.onDuplicate!(firstId);
       for (
         var attempt = 0;
@@ -914,14 +928,13 @@ void main() {
     expect(find.byKey(const ValueKey('local_host_add')), findsNothing);
     expect(find.byKey(const ValueKey('local_host_add_group')), findsNothing);
     expect(find.byTooltip('主机列表菜单'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('workspace_host_menu')));
-    await tester.pumpAndSettle();
     for (final action in [
       'local_host_add',
       'local_host_add_group',
       'local_host_layout',
       'local_known_hosts_manage',
     ]) {
+      await revealWorkspaceMenuItem(tester, action);
       expect(find.byKey(ValueKey(action)), findsOneWidget);
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1609,6 +1622,63 @@ void main() {
   );
 
   testWidgets(
+    'Duplicate tab opens a background SSH copy unless switching is on',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(() => TabDuplicateController.debugInstance = null);
+      await openFixtureTerminal(tester);
+      WorkspaceTabBar bar() =>
+          tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar));
+      final owner = bar().selectedId;
+      Future<String> duplicate() async {
+        final before = bar().tabs.map((tab) => tab.id).toSet();
+        final sessions = sshHarness.sessions.length;
+        await tester.tap(
+          find.byKey(ValueKey('workspace-tab-$owner')),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Duplicate tab'));
+        for (
+          var i = 0;
+          i < 100 && sshHarness.sessions.length == sessions;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(sshHarness.sessions, hasLength(sessions + 1));
+        return bar().tabs
+            .map((tab) => tab.id)
+            .where((id) => !before.contains(id))
+            .single;
+      }
+
+      final background = await duplicate();
+      expect(bar().selectedId, owner);
+      expect(find.byType(TerminalView), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('local_ssh_host_key_approve')),
+        findsNothing,
+      );
+
+      TabDuplicateController.debugInstance = TabDuplicateController(
+        switchToCopy: true,
+      );
+      final switched = await duplicate();
+      expect(switched, isNot(background));
+      expect(bar().selectedId, switched);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await drainClose(tester);
+    },
+  );
+
+  testWidgets(
     'file tabs drag into mixed panes, duplicate independently, and retire with owner',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
@@ -1683,10 +1753,23 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Split left/right'), findsOneWidget);
+      final tabsBefore = bar().tabs.map((tab) => tab.id).toSet();
       await tester.tap(find.text('Duplicate tab'));
       await tester.pumpAndSettle();
-      final copyId = bar().selectedId;
-      expect(copyId, isNot(sftpId));
+      // The copy is only added to the tab bar; the source stays in front.
+      expect(bar().selectedId, sftpId);
+      final copyId = bar().tabs
+          .map((tab) => tab.id)
+          .where((id) => !tabsBefore.contains(id))
+          .single;
+      expect(
+        tester
+            .widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace))
+            .controller,
+        same(sftp),
+      );
+      bar().onSelect(copyId);
+      await tester.pumpAndSettle();
       final copy = tester
           .widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace))
           .controller;
@@ -1738,6 +1821,8 @@ void main() {
         );
         bar().onSelect(first);
         await tester.pumpAndSettle();
+        // This flow needs the copy in front.
+        _switchToDuplicates();
         bar().onDuplicate!(first);
         for (
           var i = 0;
@@ -1933,6 +2018,8 @@ void main() {
     final sessionCount = sshHarness.sessions.length;
     final authenticationCount = sshHarness.userAuthenticationCount;
     final bar = tester.widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar));
+    // This flow needs the copy in front.
+    _switchToDuplicates();
     bar.onDuplicate!(bar.selectedId);
     for (
       var attempt = 0;

@@ -8,8 +8,10 @@ import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
+import 'support/workspace_menu_driver.dart';
 
 const _vaultId = '11111111-1111-4111-8111-111111111111';
 const _conflictId = '22222222-2222-4222-8222-222222222222';
@@ -138,7 +140,7 @@ void main() {
         expect(find.text('Change'), findsOneWidget);
         expect(find.text('Current server version'), findsOneWidget);
         expect(find.text('Deleted'), findsOneWidget);
-        expect(find.text('No pending cross-device branches'), findsOneWidget);
+        expect(find.text('Open conflicts'), findsOneWidget);
         expect(find.text('Keep this device version'), findsOneWidget);
         expect(find.text('Use synced version'), findsOneWidget);
 
@@ -262,7 +264,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.text('Cross-device conflict inbox'), findsOneWidget);
+        expect(find.text('Open conflicts'), findsOneWidget);
         await tester.ensureVisible(find.text('Source device'));
         await tester.pump();
         expect(find.text('Source device'), findsOneWidget);
@@ -363,7 +365,7 @@ void main() {
         );
         await tester.ensureVisible(retain);
         await tester.pump();
-        expect(find.text('Cross-device conflict inbox'), findsOneWidget);
+        expect(find.text('Open conflicts'), findsOneWidget);
         expect(find.text('Adopt this branch'), findsOneWidget);
         expect(find.text('Keep current version'), findsOneWidget);
         expect(tester.widget<OutlinedButton>(retain).onPressed, isNotNull);
@@ -590,7 +592,7 @@ void main() {
     }
   });
 
-  testWidgets('resolved inbox events stay available as read-only history', (
+  testWidgets('resolved inbox events leave the sync page', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 1000);
@@ -623,29 +625,131 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.ensureVisible(find.text('Processed branches · 1'));
-      await tester.pump();
-      expect(find.text('Processed branches · 1'), findsOneWidget);
+      // A handled branch needs nothing more from the user: the page shows
+      // only the sync status, without an empty or a history section.
+      expect(find.text('Last successful sync'), findsOneWidget);
+      expect(find.text('Open conflicts'), findsNothing);
+      expect(find.textContaining('Processed branches'), findsNothing);
       expect(
         find.byKey(const ValueKey('conflict-feed-$_conflictId')),
         findsNothing,
       );
-
-      await tester.tap(find.text('Processed branches · 1'));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      app.dispose();
+      await database.close();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    }
+  });
+  // Settings keeps each page's scroll offset under a PageStorageKey; the
+  // widgets inside must not share that slot (the cards' text offsets).
+  testWidgets('the sync page keeps working after scrolling, leaving and '
+      'coming back', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    final sodium = await SodiumSumoInit.init();
+    final database = ClientDatabase.forTesting(NativeDatabase.memory());
+    final app =
+        AppController(
+            sodium: sodium,
+            database: database,
+            secureStore: ClientSecureStore(),
+          )
+          ..stage = ClientStage.workspace
+          ..page = WorkspacePage.sync
+          ..activeVault = const VaultDescriptor(
+            id: _vaultId,
+            role: 'owner',
+            activeKeyEpoch: '2',
+            membershipVersion: '3',
+          )
+          ..feedConflictItems = [_item()];
+    try {
+      await tester.pumpWidget(
+        MaterialApp(theme: buildAppTheme(), home: AppShell(controller: app)),
+      );
+      await tester.pump();
+      final card = find.byKey(const ValueKey('conflict-feed-$_conflictId'));
+      await tester.ensureVisible(card);
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      app.showWorkspacePage(WorkspacePage.hosts);
+      await tester.pumpAndSettle();
+      app.showWorkspacePage(WorkspacePage.sync);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(card, findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      app.dispose();
+      await database.close();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    }
+  });
+  // Sync and conflicts is a Settings section: the sidebar's Settings item
+  // shows how many conflicts wait and opens that section.
+  testWidgets('unresolved conflicts show on the Settings item', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    final sodium = await SodiumSumoInit.init();
+    final database = ClientDatabase.forTesting(NativeDatabase.memory());
+    final app =
+        AppController(
+            sodium: sodium,
+            database: database,
+            secureStore: ClientSecureStore(),
+          )
+          ..stage = ClientStage.workspace
+          ..page = WorkspacePage.hosts
+          ..activeVault = const VaultDescriptor(
+            id: _vaultId,
+            role: 'owner',
+            activeKeyEpoch: '2',
+            membershipVersion: '3',
+          )
+          ..feedConflictItems = [_item()];
+    try {
+      await tester.pumpWidget(
+        MaterialApp(theme: buildAppTheme(), home: AppShell(controller: app)),
+      );
+      await tester.pump();
+      final badge = find.byKey(const ValueKey('home_nav_conflicts'));
+      expect(badge, findsOneWidget);
       expect(
-        find.byKey(const ValueKey('conflict-feed-$_conflictId')),
+        find.descendant(of: badge, matching: find.text('1')),
         findsOneWidget,
       );
-      expect(find.text('Resolved'), findsNWidgets(2));
-      expect(find.text('Adopt this branch'), findsOneWidget);
-      final adopt = tester.widget<OutlinedButton>(
-        find.ancestor(
-          of: find.text('Adopt this branch'),
-          matching: find.byType(OutlinedButton),
-        ),
-      );
-      expect(adopt.onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('home_nav_settings')));
+      await tester.pumpAndSettle();
+      expect(app.page, WorkspacePage.sync);
+      expect(find.text('Open conflicts'), findsWidgets);
+
+      // The workspace menu leads there too while conflicts wait.
+      app.showWorkspacePage(WorkspacePage.hosts);
+      await tester.pumpAndSettle();
+      await tapWorkspaceMenuItem(tester, 'cloud-sync-conflicts');
+      expect(app.page, WorkspacePage.sync);
+
+      app.feedConflictItems = [
+        _item(resolved: true, resolutionState: 'resolved'),
+      ];
+      app.showWorkspacePage(WorkspacePage.hosts);
+      await tester.pumpAndSettle();
+      expect(badge, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('workspace_host_menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cloud-sync-now')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cloud-sync-conflicts')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home_nav_settings')));
+      await tester.pumpAndSettle();
+      expect(app.page, WorkspacePage.settings);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       app.dispose();

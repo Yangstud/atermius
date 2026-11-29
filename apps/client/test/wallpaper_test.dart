@@ -13,6 +13,7 @@ import 'package:aterm_client/storage/wallpaper_store_native.dart'
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/ui/terminal_color_theme.dart';
+import 'package:aterm_client/ui/terminal_palette.dart';
 import 'package:aterm_client/ui/wallpaper.dart';
 import 'package:aterm_client/ui/wallpaper_settings.dart';
 import 'package:file_picker/file_picker.dart';
@@ -195,7 +196,7 @@ void main() {
 
   for (final mode in WallpaperLayoutMode.values) {
     testWidgets(
-      'terminal wallpaper keeps its scrim in light mode (${mode.code})',
+      'light terminal palette keeps a dark wallpaper scrim (${mode.code})',
       (tester) async {
         tester.view.physicalSize = const Size(400, 300);
         tester.view.devicePixelRatio = 1;
@@ -239,6 +240,11 @@ void main() {
                                     builder: (context) => TerminalView(
                                       terminal,
                                       readOnly: true,
+                                      theme: terminalColorThemeOf(
+                                        context,
+                                        VaultTerminalThemeChoice.light,
+                                        usesWallpaper: true,
+                                      ),
                                       backgroundOpacity:
                                           wallpaperTerminalBackgroundOpacity(
                                             context,
@@ -300,10 +306,63 @@ void main() {
           } else {
             expect(light.first, isNot(dark.first));
           }
+          if (overlay == null || overlay == 1) {
+            expect(light[2].computeLuminance(), lessThan(.08));
+          }
         }
+        final theme = tester
+            .widget<TerminalView>(find.byType(TerminalView))
+            .theme;
+        final lightTheme = buildTerminalColorTheme(
+          VaultTerminalThemeChoice.light,
+        );
+        expect(theme.red, lightTheme.red);
+        expect(
+          _contrastOf(theme.foreground, theme.background),
+          greaterThan(4.5),
+        );
+        await tester.runAsync(controller.reset);
+        await capture(Brightness.light);
+        expect(
+          tester.widget<TerminalView>(find.byType(TerminalView)).theme,
+          same(lightTheme),
+        );
       },
     );
   }
+
+  testWidgets('the light appearance wallpaper preview paints a dark scrim', (
+    tester,
+  ) async {
+    final controller = (await tester.runAsync(() async {
+      final created = WallpaperController();
+      await created.load(MemoryWallpaperStore());
+      created.setBlur(0);
+      created.setOverlay(.65, persist: false);
+      expect(await created.setImageBytes(await _solidPng(Colors.white)), isNull);
+      return created;
+    }))!;
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(
+        controller: controller,
+        brightness: Brightness.light,
+        child: Scaffold(
+          body: SingleChildScrollView(
+            child: WallpaperSettings(controller: controller),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final preview = find.byKey(const ValueKey('wallpaper_preview'));
+    final darkPalette = wallpaperDarkPaletteOf(tester.element(preview));
+    expect(
+      find.descendant(of: preview, matching: find.byType(CustomPaint)),
+      paints..rect(color: darkPalette.background.withValues(alpha: .65)),
+    );
+  });
 
   group('chrome readability over the wallpaper', () {
     test('scrim stays at the floor for suitable images and rises for clashing ones', () {

@@ -437,12 +437,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get accountRecoveryIsBusy => 'アカウントの復旧を処理中です。';
 
   @override
-  String get accountRelayPolicyResetToInherit => 'アカウントのリレーポリシーを継承にリセットしました。';
-
-  @override
-  String get accountRelayPolicySaved => 'アカウントのリレーポリシーを保存しました。';
-
-  @override
   String accountStatusUpdatedToStatusRevokedsessions(
     String status,
     int revokedSessions,
@@ -520,20 +514,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get enterTheAccountName => 'アカウント名を入力してください。';
 
   @override
-  String get groupRelayPolicyResetToInherit => 'グループの Relay ポリシーを継承にリセットしました。';
-
-  @override
-  String get groupRelayPolicySaved => 'グループの Relay ポリシーを保存しました。';
-
-  @override
   String get groupDefault => 'グループの既定値';
 
   @override
   String get groupDefaultIsUnavailableChooseA =>
       'グループの既定値は利用できません。ホストの上書きを選択するか、グループの既定値を修復してください。';
-
-  @override
-  String get groupMembershipSaved => 'グループのメンバーシップを保存しました。';
 
   @override
   String get hostChangedRepeatedlyWhileSavingReopen =>
@@ -648,17 +633,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get loadAConsistentAccountAndInstance =>
-      'リセットする前に、一貫したアカウントとインスタンスのポリシーを読み込んでください。';
-
-  @override
-  String get loadAConsistentAccountAndInstance2 =>
-      '保存する前に、一貫したアカウントとインスタンスのポリシーを読み込んでください。';
-
-  @override
-  String get loadTheLatestSshRelayPolicy => '保存する前に最新の SSH リレーのポリシーを読み込んでください。';
-
-  @override
   String get theMfaSignInResponseDoesnt =>
       'MFA サインインの応答が現在のアカウントまたはデバイスと一致しません。';
 
@@ -745,26 +719,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'プレビュー後に参照している認証情報が変更されました。コマンドを確認してから再試行してください。';
 
   @override
-  String get reloadTheLatestAccountAndInstance =>
-      'リセットする前に、最新のアカウントとインスタンスのポリシーを再読み込みしてください。';
-
-  @override
-  String get reloadTheLatestAccountAndInstance2 =>
-      '保存する前に、最新のアカウントとインスタンスのポリシーを再読み込みしてください。';
-
-  @override
-  String get reloadTheLatestGroupAndInstance =>
-      'リセットする前に、最新のグループとインスタンスのポリシーを再読み込みしてください。';
-
-  @override
-  String get reloadTheLatestGroupAndInstance2 =>
-      '保存する前に、最新のグループとインスタンスのポリシーを再読み込みしてください。';
-
-  @override
-  String get reloadTheLatestPolicyAfterThe =>
-      'リビジョンの競合後は、最新のポリシーを再読み込みしてから再試行してください。';
-
-  @override
   String get restoreIsEncryptedAndQueuedOn =>
       '復元は暗号化されてこのデバイスのキューに追加されました。同期の状態は再試行されます。';
 
@@ -822,9 +776,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String sshHostKeyVerificationEvidenceIs(String hostName) {
     return '$hostName の SSH ホスト鍵の検証証拠がありません。一括処理を実行する前に再接続してください。';
   }
-
-  @override
-  String get sshRelayPolicySaved => 'SSH リレーのポリシーを保存しました。';
 
   @override
   String get sshHostKeyTrustWasConfirmed => 'SSH ホスト鍵の信頼が現在の保管庫での同期により確認されました。';
@@ -891,9 +842,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get selectAVaultBeforeResolvingThis2 => 'このホストを解決する前に保管庫を選択してください。';
-
-  @override
-  String get selectAnActiveMemberOfThis => 'このサーバー管理のグループのアクティブなメンバーを選択してください。';
 
   @override
   String get selectedSessionRevoked => '選択したセッションを失効させました。';
@@ -966,10 +914,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get theSshExecRequestFailedAfter => 'SSH exec のリクエストは送信後に失敗しました。';
 
   @override
-  String get theAccountNowInheritsTheInstance =>
-      'このアカウントはインスタンスのリレーポリシーを継承するようになりました。';
-
-  @override
   String get theEffectiveSshCredentialIsUnavailable =>
       '有効な SSH 認証情報を利用できません。有効なホストの上書きを選択するか、グループの既定値を修復してください。';
 
@@ -983,30 +927,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get theExistingRecoveryDescriptorDoesNot =>
       '既存の復旧記述子がラップされた ID と一致しません。';
-
-  @override
-  String get theGroupNowInheritsTheInstance =>
-      'このグループはインスタンスの Relay ポリシーを継承するようになりました。';
-
-  @override
-  String get theInstanceRelayPolicyChangedWhile =>
-      'このグループの読み込み中にインスタンスの Relay ポリシーが変更されました。一貫したスナップショットを取得するには再読み込みしてください。';
-
-  @override
-  String get theInstanceRelayPolicyChangedReload =>
-      'インスタンスの Relay ポリシーが変更されました。実効アクセスを確認する前にこのグループを再読み込みしてください。';
-
-  @override
-  String get theInstancePolicyChangedWhileResetting =>
-      'リセット中にインスタンスのポリシーが変更されました。最新のポリシーを再読み込みしてください。下書きは保持されています。';
-
-  @override
-  String get theInstancePolicyChangedWhileSaving =>
-      '保存中にインスタンスのポリシーが変更されました。最新のポリシーを再読み込みしてください。下書きは保持されています。';
-
-  @override
-  String get theInstanceRelayPolicyChangedWhile2 =>
-      'このアカウントのポリシーの読み込み中にインスタンスのリレーポリシーが変更されました。一貫したスナップショットを取得するには再読み込みしてください。';
 
   @override
   String get theMergedHostRecordIsInvalid => 'マージしたホストのレコードが無効です。';
@@ -1031,10 +951,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get theRecoveryResponseDidNotMatch => '復旧の応答がこのアカウントと一致しませんでした。';
 
   @override
-  String get theRelayPolicyChangedElsewhereReload =>
-      'リレーのポリシーが別の場所で変更されました。再試行する前に最新の設定を再読み込みしてください。';
-
-  @override
   String theReviewedSshSessionForHostname(String hostName) {
     return '送信前に $hostName の確認済みの SSH セッションが変更されました。';
   }
@@ -1042,10 +958,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get theServerCouldNotVerifyAccess =>
       'サーバーは設定済みの S3 バックアップバケットへのアクセスを確認できませんでした。';
-
-  @override
-  String get theServerDeploymentDoesNotCurrently =>
-      'サーバーのデプロイでは現在このリレー設定は許可されていません。編集内容はここに残っています。デプロイの制限を確認してから再試行してください。';
 
   @override
   String get theServerOrAuthenticationStateChanged =>
@@ -1074,14 +986,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tooManySshHostKeyChecks => 'この経路で要求された SSH ホスト鍵のチェックが多すぎます。';
-
-  @override
-  String get unableToLoadTheSshRelay =>
-      'SSH リレーのポリシーを読み込めません。接続を確認してから再試行してください。';
-
-  @override
-  String get unableToSaveTheSshRelay =>
-      'SSH リレーのポリシーを保存できません。接続を確認してから再試行してください。';
 
   @override
   String get vaultChangedWhileSshHostKey => 'SSH ホスト鍵の承認を確認している間に保管庫が変更されました。';
@@ -1856,10 +1760,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '既存の修復用削除マーカーで保持されたレコードが一致しないため、手動での確認が必要です。';
 
   @override
-  String get aServerAccessGroupWithThe =>
-      '同じ名前のサーバーアクセスグループがすでに存在します（大文字小文字と Unicode 互換文字は区別しません）。';
-
-  @override
   String get thePreviouslySubmittedMasterPasswordChange =>
       '以前に送信したマスターパスワードの変更を確認しました。他のサインインセッションは失効しました。';
 
@@ -2136,10 +2036,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '選択したアーカイブのソースが無効です。ソース一覧を更新してから、もう一度お試しください。';
 
   @override
-  String get theSelectedServerAccessGroupNo =>
-      '選択したサーバーアクセスグループはもう存在しません。一覧を更新してください。';
-
-  @override
   String get theApprovalFileDoesntMatchThe =>
       '承認ファイルがこのブラウザで生成したデバイスのリクエストと一致しません。';
 
@@ -2327,10 +2223,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get theServerHasntConfiguredIsolatedRestore =>
       'サーバーに隔離された復元用ストレージが設定されていません。インスタンスの運用者に連絡してください。';
-
-  @override
-  String get theServerAccessGroupWasUpdated =>
-      'サーバーアクセスグループは別の管理者によって更新されました。最新のデータを再読み込みしてください。現在の下書きは保持されています。';
 
   @override
   String get theServersInitialVaultMembershipRecord =>
@@ -4620,7 +4512,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get unableToConnectCheckTheDesktop =>
-      '接続できません。デスクトップゲートウェイ、Relay ポリシー、認証情報、証明書の信頼を確認してください。';
+      '接続できません。デスクトップゲートウェイ、認証情報、証明書の信頼を確認してください。';
 
   @override
   String get theHostSettingsChangedReconnect => 'ホストの設定が変更されました。再接続してください。';
@@ -5600,12 +5492,12 @@ class AppLocalizationsJa extends AppLocalizations {
       'SSH リレーの WebSocket を確立できませんでした。インスタンスの HTTPS/WSS アドレス、リレーのオリジン設定、ネットワークを確認してから、もう一度お試しください。';
 
   @override
-  String get theServerRelayPolicyRejectedThis =>
-      'サーバーのリレーポリシーにより、この接続先アドレスまたはポートは拒否されました。管理者に SSH 接続先の許可リストを確認してもらってください。';
+  String get theServerRefusesToConnectToThis =>
+      'サーバーはこのアドレスへの接続を拒否しました。ループバック、リンクローカル、クラウドメタデータのアドレスにはサーバー経由で接続できません。';
 
   @override
   String get theServerHasntEnabledTheSsh =>
-      'サーバーで SSH リレーが有効になっていません。管理者にリレーと接続先ネットワークの設定を依頼してください。';
+      'サーバーで SSH リレーが有効になっていません。管理者に有効化を依頼してください。';
 
   @override
   String get localStorageNeedsRecoveryReadingEditing2 =>
@@ -5901,17 +5793,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get n0Auto => '0 = 自動';
 
   @override
-  String get n180UnicodeCharactersUniqueWithout =>
-      '1〜80 文字の Unicode。大文字と小文字を区別せず一意である必要があります。';
-
-  @override
   String aHostCanHaveAtMost(int maxHostPortForwardProfiles) {
     return '1 台のホストに設定できるポート転送プロファイルは最大 $maxHostPortForwardProfiles 個です。';
   }
-
-  @override
-  String get aConcurrentChangeWasDetectedYour =>
-      '同時に行われた変更を検出しました。名前、メンバーシップ、ポリシーの下書きは保持されています。';
 
   @override
   String get aNewEncryptedRevisionWillBe =>
@@ -5952,10 +5836,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get aSplitWorkspaceNeedsAtLeast => '分割ワークスペースには 2 つ以上のペインが必要です';
 
   @override
-  String get aUsersEffectiveRelayAccessAlso =>
-      'ユーザーの実効 Relay アクセスは、アカウントのポリシー、他のすべてのサーバーグループ、デプロイの制限との共通部分になります。';
-
-  @override
   String get active => 'アクティブ';
 
   @override
@@ -5984,12 +5864,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get accountId => 'アカウント ID';
-
-  @override
-  String get accountRelayPolicy => 'アカウントの Relay ポリシー';
-
-  @override
-  String get accountRelayPolicySaveFailed => 'アカウントの Relay ポリシーを保存できませんでした';
 
   @override
   String get accountDeletion => 'アカウントの削除';
@@ -6059,14 +5933,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get accountRecoveryWasDisabled => 'アカウントの復旧を無効にしました。';
 
   @override
-  String accountRevisionRevisionUpdatedFormattime(
-    int revision,
-    String formatTime,
-  ) {
-    return 'アカウントのリビジョン $revision · 更新 $formatTime';
-  }
-
-  @override
   String get accountSessions => 'アカウントのセッション';
 
   @override
@@ -6084,9 +5950,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String activePaneValuevalue(int valueValue) {
     return 'アクティブなペイン $valueValue';
   }
-
-  @override
-  String get activeAccountOnCurrentPage => '現在のページのアクティブなアカウント';
 
   @override
   String get activeDevices => 'アクティブなデバイス';
@@ -6135,9 +5998,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get adjustTheSearchOrGroupFilter => '検索やグループの絞り込みを調整すると、他のホストも表示されます。';
 
   @override
-  String get advanceOnlyAfterEachPageIs => '各ページの永続化後にのみ進む';
-
-  @override
   String get afterConfirmationThisFingerprintIsSaved =>
       '確定すると、このフィンガープリントは暗号化レコードとして現在の保管庫に保存され、デバイスに同期されます。後で鍵が変わると、クライアントは接続を拒否します。';
 
@@ -6157,24 +6017,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get allowFuturePurge => '今後の削除を許可';
 
   @override
-  String get allowedCidrNetworks => '許可する CIDR ネットワーク';
-
-  @override
-  String get allowedCidrsOnePerLine => '許可する CIDR（1 行に 1 つ）';
-
-  @override
-  String get allowedPorts => '許可するポート';
-
-  @override
   String anEncryptedVaultArchiveCoveringPendingcount(int pendingCount) {
     return '保留中の操作 $pendingCount 件を含む暗号化保管庫アーカイブを最近エクスポートしました。送信トレイはローカルに保存されたままで、再読み込み後に同期されます。';
   }
-
-  @override
-  String get anonymousDiagnostics => '匿名の診断情報';
-
-  @override
-  String get anonymousSyncDiagnosticsExported => '匿名の同期診断情報をエクスポートしました。';
 
   @override
   String appliedAppliedInventoryChangeSHost(int applied) {
@@ -6476,12 +6321,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get color2 => '色';
 
   @override
-  String get commaOrLineSeparatedPortNumbers => 'カンマまたは改行で区切ったポート番号。';
-
-  @override
-  String get commaOrNewlineSeparatedForExample => 'カンマまたは改行で区切ります（例：22, 2222）';
-
-  @override
   String get commandHistory => 'コマンド履歴';
 
   @override
@@ -6505,10 +6344,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get compareThisPublicFingerprintWithAnother =>
       'この公開フィンガープリントを、別の経路で他のデバイスまたは信頼できる管理者と照合し、インスタンスの ID を確認してください。';
-
-  @override
-  String get comparedWithTheLastVerifiedServer =>
-      '最後に検証したサーバーのメタデータとの比較です。オフライン中はこの値が古い場合があります。';
 
   @override
   String get compatibilityReportNotReported => '互換性レポート · 未報告';
@@ -6550,19 +6385,12 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get conflictBranches => '競合ブランチ';
-
-  @override
   String get conflictResolutionSynced => '競合の解決を同期しました。';
 
   @override
   String conflictingSshKeysAreSavedFor(String join) {
     return '$join について競合する SSH 鍵が保存されているため、接続はブロックされています。信頼するつもりのない鍵はすべて失効させてください。どちらのフィンガープリントも未検証の場合は両方を失効させ、別の経路で確認した後でのみ鍵を承認してください。';
   }
-
-  @override
-  String get conflictingBranchesArePreservedUntilYou =>
-      '保持するバージョンを選ぶまで、競合しているブランチは保持されます。';
 
   @override
   String get connect => '接続';
@@ -6652,10 +6480,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get couldNotEnableVaultHistorySync =>
       '保管庫の履歴の同期を有効にできませんでした。アクティブな保管庫に書き込めるか確認してから再試行してください。';
-
-  @override
-  String get couldNotExportAnonymousSyncDiagnostics =>
-      '匿名の同期診断情報をエクスポートできませんでした。';
 
   @override
   String get couldNotGrantInputControlCheck =>
@@ -6773,14 +6597,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get createdAt => '作成日時';
 
   @override
-  String createdFormattimeUpdatedFormattime2(
-    String formatTime,
-    String formatTime2,
-  ) {
-    return '作成 $formatTime · 更新 $formatTime2';
-  }
-
-  @override
   String createdFormat(String format) {
     return '作成 · $format';
   }
@@ -6860,9 +6676,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '現在サインイン中のアカウント · 管理操作は非表示';
 
   @override
-  String get cursorPolicy => 'カーソルのポリシー';
-
-  @override
   String get deletionScheduled => '削除予定';
 
   @override
@@ -6904,12 +6717,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get deleteGroup4 => 'グループを削除しますか？';
 
   @override
-  String get deleteServerManagedGroup => 'サーバー管理のグループを削除';
-
-  @override
-  String get deleteServerManagedGroup2 => 'サーバー管理のグループを削除しますか？';
-
-  @override
   String get deleteThisItem => 'この項目を削除しますか？';
 
   @override
@@ -6942,15 +6749,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get deliveryWindowUtc => '配信の時間帯（UTC）';
-
-  @override
-  String get deploymentCidrLimits => 'デプロイの CIDR 制限';
-
-  @override
-  String get deploymentPortLimits => 'デプロイのポート制限';
-
-  @override
-  String get deploymentRelayAvailability => 'デプロイのリレーの利用可否';
 
   @override
   String get destinationOnSshTarget => 'SSH 接続先上の宛先';
@@ -6991,9 +6789,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get devicesActive => 'アクティブなデバイス';
 
   @override
-  String get diagnosticsExportCancelled => '診断情報のエクスポートをキャンセルしました。';
-
-  @override
   String get direction => '方向';
 
   @override
@@ -7025,9 +6820,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String disableUsernameServerSessionsWillBe(String username) {
     return '$username を無効にしますか？サーバーのセッションは失効し、再度サインインできなくなります。キャッシュされたデバイスのデータは消去されず、既存の直接の SSH 接続は SSH サーバーが閉じるまで続く場合があります。';
   }
-
-  @override
-  String get disabledByPolicy => 'ポリシーで無効化されています';
 
   @override
   String get discardIsolatedCopy => '隔離コピーを破棄';
@@ -7120,52 +6912,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get editText2 => 'テキストを編集';
 
   @override
-  String editableCeilingValuevalueCidrsSummarizePorts(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return '編集可能な上限：$valueValue · CIDR：$summarize · ポート：$summarize2';
-  }
-
-  @override
   String get editorCanEditVaultRecords => '編集者 · 保管庫のレコードを編集できます';
-
-  @override
-  String get effectiveSshRelayService => '実効 SSH リレーサービス';
-
-  @override
-  String effectiveGroupStateValuevalueCidrsSummarize(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'グループの実効状態：$valueValue · CIDR：$summarize · ポート：$summarize2';
-  }
-
-  @override
-  String effectiveStateValuevalueCidrsSummarizePorts(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return '実効状態：$valueValue · CIDR：$summarize · ポート：$summarize2';
-  }
 
   @override
   String get enableBashCommandHistory => 'Bash のコマンド履歴を有効化';
 
   @override
   String get enableBashIntegration => 'Bash 連携を有効化';
-
-  @override
-  String get enableRelayForThisAccount => 'このアカウントで Relay を有効化';
-
-  @override
-  String get enableRelayForThisGroup => 'このグループで Relay を有効化';
-
-  @override
-  String get enableSshRelay => 'SSH リレーを有効化';
 
   @override
   String get enableVaultSync => '保管庫の同期を有効化';
@@ -7210,10 +6963,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String encryptedObjectBlocksCount(int count) {
     return '暗号化オブジェクトブロック：$count';
   }
-
-  @override
-  String get encryptedRecordsImmutableRetriesAndRecovery =>
-      'この保管庫の暗号化レコード、変更不可の再試行、復旧チェックポイント。';
 
   @override
   String get encryptedWithTheActiveVaultKey =>
@@ -7308,9 +7057,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get exportArchive => 'アーカイブをエクスポート';
 
   @override
-  String get exportDiagnostics => '診断情報をエクスポート';
-
-  @override
   String get exportTheFixedServerHistoryCurrent =>
       '確定済みのサーバー履歴、現在の削除マーカー、ローカルの送信トレイ／競合ブランチ、暗号化オブジェクトブロックをエクスポートします。ファイルは別のアーカイブパスワードにより Argon2id と XChaCha20-Poly1305 で保護されます。';
 
@@ -7349,9 +7095,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get folderName => 'フォルダー名';
 
   @override
-  String get forExample104000 => '例：10.40.0.0/16';
-
-  @override
   String get forwardType => '転送の種類';
 
   @override
@@ -7365,15 +7108,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get generation => '世代';
-
-  @override
-  String get generationCheckpoint => '世代のチェックポイント';
-
-  @override
-  String get generationMatches => '世代が一致';
-
-  @override
-  String get generationMismatch => '世代が不一致';
 
   @override
   String get go => '移動';
@@ -7391,24 +7125,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get grantInputControl => '入力の操作権を付与';
 
   @override
-  String get groupRelayPolicy => 'グループの Relay ポリシー';
-
-  @override
   String groupActionsName2(String name) {
     return 'グループの操作：$name';
   }
 
   @override
   String get groupName3 => 'グループ名';
-
-  @override
-  String groupRevisionRevisionMembershipRevisionMembershiprevision(
-    int revision,
-    int membershipRevision,
-    int revision2,
-  ) {
-    return 'グループのリビジョン $revision · メンバーシップのリビジョン $membershipRevision · ポリシーのリビジョン $revision2';
-  }
 
   @override
   String groupGroupname(Object groupName) {
@@ -7419,9 +7141,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String headShortauditid(String shortAuditId) {
     return '先頭 $shortAuditId';
   }
-
-  @override
-  String get hideRelayPolicy => 'Relay ポリシーを隠す';
 
   @override
   String get hidePasswordSecret => 'パスワードのシークレットを隠す';
@@ -7509,10 +7228,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get includesTheInstanceAccountAndEvery =>
-      'インスタンス、アカウント、割り当て済みのすべてのサーバーグループを含みます。';
-
-  @override
   String get inputControlOff => '入力操作：オフ';
 
   @override
@@ -7554,14 +7269,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get instanceJobs => 'インスタンスのジョブ';
-
-  @override
-  String instanceRevisionRevisionUpdatedFormattime(
-    int revision,
-    String formatTime,
-  ) {
-    return 'インスタンスのリビジョン $revision · 更新 $formatTime';
-  }
 
   @override
   String get instanceSigningKeyFingerprintSha256 =>
@@ -7691,9 +7398,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lastChanged => '最終変更';
 
   @override
-  String get lastPull => '前回の取得';
-
-  @override
   String get lastRun => '前回の実行';
 
   @override
@@ -7701,9 +7405,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lastSuccessfulSync => '最後に成功した同期';
-
-  @override
-  String get lastUpdated => '最終更新';
 
   @override
   String lastVerifiedServerShortkey(String shortKey) {
@@ -7720,16 +7421,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get leaveSharedTerminal => '共有ターミナルから退出';
 
   @override
-  String get loadRelayPolicies => 'Relay ポリシーを読み込む';
-
-  @override
   String get loadVaults => '保管庫を読み込む';
 
   @override
   String get loadAccountInvitations => 'アカウントの招待を読み込む';
-
-  @override
-  String get loadAccountsToAddMembers => 'アカウントを読み込んでメンバーを追加';
 
   @override
   String get loadAdminAccounts => '管理者用のアカウントを読み込む';
@@ -7753,26 +7448,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get loadPushHealth => 'プッシュの状態を読み込む';
 
   @override
-  String get loadRelayPolicy => 'リレーのポリシーを読み込む';
-
-  @override
   String get loadReplicationStatus => 'レプリケーションの状態を読み込む';
 
   @override
   String get loadRestoreSources => '復元元を読み込む';
 
   @override
-  String get loadServerManagedGroups => 'サーバー管理のグループを読み込む';
-
-  @override
   String get loadStatus => '状態を読み込む';
-
-  @override
-  String get loadingSshRelayPolicy => 'SSH リレーのポリシーを読み込んでいます…';
-
-  @override
-  String get loadingAccountAndInstancePolicyRevisions =>
-      'アカウントとインスタンスのポリシーのリビジョンを読み込んでいます…';
 
   @override
   String get loadingAccountInvitations => 'アカウントの招待を読み込んでいます…';
@@ -7787,13 +7469,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get loadingEncryptedArchiveSources => '暗号化アーカイブのソースを読み込んでいます…';
 
   @override
-  String get loadingGroupMembershipAndRelayPolicy =>
-      'グループのメンバーシップと Relay ポリシーを読み込んでいます…';
-
-  @override
-  String get loadingServerManagedGroups => 'サーバー管理のグループを読み込んでいます…';
-
-  @override
   String get local => 'ローカル';
 
   @override
@@ -7801,10 +7476,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get localDevice => 'ローカルデバイス';
-
-  @override
-  String get localEditsAreEncryptedAndCommitted =>
-      'ローカルの編集は、ネットワークリクエストの前に暗号化されて永続的な送信トレイに確定されます。再試行では同じ操作 ID と暗号文が再利用されます。サーバーが認証情報や保管庫の鍵を受け取ることはありません。';
 
   @override
   String get localEncryptedArchiveUnavailable => 'ローカルの暗号化アーカイブを利用できません';
@@ -7857,19 +7528,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get masterPasswordIsUsedOnlyFor => 'マスターパスワードはクライアント側の鍵導出にのみ使用されます。';
 
   @override
-  String get maxSshRelayConnectionsPerUser => 'ユーザーあたりの最大 SSH リレー接続数';
-
-  @override
   String get maxRelayConnectionsPerUser => 'ユーザーあたりの最大リレー接続数';
-
-  @override
-  String memberEffectiveRelayAccessValuevalueCidrs(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return 'メンバーの実効 Relay アクセス：$valueValue · CIDR：$summarize · ポート：$summarize2';
-  }
 
   @override
   String get members => 'メンバー';
@@ -7941,9 +7600,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get newMasterPassword => '新しいマスターパスワード';
 
   @override
-  String get newServerGroupName => '新しいサーバーグループの名前';
-
-  @override
   String get newSnippet => '新しいスニペット';
 
   @override
@@ -7954,9 +7610,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get next => '次へ';
-
-  @override
-  String get nextAccounts => '次のアカウント';
 
   @override
   String get nextInvitations => '次の招待';
@@ -8000,9 +7653,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get noActiveCredential => '有効な認証情報はありません';
-
-  @override
-  String get noCheckpoint => 'チェックポイントなし';
 
   @override
   String get noCommandEventsReceivedYetPaste =>
@@ -8061,9 +7711,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'このアドレスにはまだ新しいバンドルがありません。セルフホストの Web アセットを更新してから、もう一度確認してください。';
 
   @override
-  String get noOpenConflicts => '未解決の競合はありません';
-
-  @override
   String get noOtherActiveVaultDevicesCan =>
       'このターミナルの共有を受け取れる他のアクティブな保管庫デバイスはありません。';
 
@@ -8081,9 +7728,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get noScheduledBackupRunsRecorded => 'スケジュールバックアップの実行記録はありません';
-
-  @override
-  String get noServerManagedGroupsYet => 'サーバー管理のグループはまだありません。';
 
   @override
   String get noSessionsFound => 'セッションが見つかりません。';
@@ -8152,12 +7796,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'オフラインのデバイスのコピーや保持されたバックアップがリモートで消去されることはありません。';
 
   @override
-  String get offlineFirstCiphertextOnly => 'オフラインファースト、暗号文のみ';
-
-  @override
-  String get oneCanonicalNetworkCidrPerLine => '1 行に 1 つの正規化されたネットワーク CIDR。';
-
-  @override
   String get oneTimePrometheusScrapeCredential => 'ワンタイムの Prometheus スクレイプ認証情報';
 
   @override
@@ -8223,9 +7861,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get otherSyncIssue => 'その他の同期の問題';
-
-  @override
-  String get outboxItems => '送信トレイの項目';
 
   @override
   String get outputIsEncryptedForThisDevice =>
@@ -8321,11 +7956,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'このサーバーが復元期限を提供していないため、完全削除はできません。';
 
   @override
-  String permanentlyDeleteNameItsMembershipAnd(String name) {
-    return '「$name」とそのメンバーシップ、Relay ポリシーを完全に削除しますか？メンバーの未使用の Relay チケットは失効し、このグループで許可されたアクティブなセッションはポリシーの再チェック後に閉じられます。';
-  }
-
-  @override
   String get permanentlyPurge => '完全に削除';
 
   @override
@@ -8333,15 +7963,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get policyRevision => 'ポリシーのリビジョン';
-
-  @override
-  String policyRevisionRevisionInstanceRevisionInstancepolicyrevision(
-    int revision,
-    int instancePolicyRevision,
-    String formatTime,
-  ) {
-    return 'ポリシーのリビジョン $revision · インスタンスのリビジョン $instancePolicyRevision · 更新 $formatTime';
-  }
 
   @override
   String get port => 'ポート';
@@ -8378,9 +7999,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get previewDisconnectedLayout => '未接続のレイアウトをプレビュー';
 
   @override
-  String get previewMemberEffectiveRelayAccess => 'メンバーの実効 Relay アクセスをプレビュー';
-
-  @override
   String get previewOnly => 'プレビューのみ';
 
   @override
@@ -8389,9 +8007,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get previous => '前へ';
-
-  @override
-  String get previousAccounts => '前のアカウント';
 
   @override
   String get previousInvitations => '前の招待';
@@ -8489,7 +8104,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get readOnlyInstanceIdentityUsageAnd =>
-      '読み取り専用のインスタンス ID、使用状況、リレーポリシー。';
+      '読み取り専用のインスタンス ID、使用状況、リレーの状態。';
 
   @override
   String get readOnlyProviderConfigurationAggregateQueue =>
@@ -8537,9 +8152,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get recordsAreDecryptedOnlyOnThis =>
       'レコードはこのデバイス上でのみ復号されます。同じ削除マーカーがまだ最新であれば、復元すると新しい署名付きリビジョンが作成されます。';
-
-  @override
-  String get recoveryDetails => '復旧の詳細';
 
   @override
   String get recoveryInProgress => '復旧中';
@@ -8633,9 +8245,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get refreshReadiness => '準備状況を更新';
 
   @override
-  String get refreshRelayPolicy => 'リレーのポリシーを更新';
-
-  @override
   String get refreshReplicationStatus => 'レプリケーションの状態を更新';
 
   @override
@@ -8646,9 +8255,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get refreshSchedule => 'スケジュールを更新';
-
-  @override
-  String get refreshServerManagedGroups => 'サーバー管理のグループを更新';
 
   @override
   String get refreshStatus => '状態を更新';
@@ -8663,39 +8269,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get reject2 => '拒否';
 
   @override
-  String get relayCidrs => 'リレーの CIDR';
-
-  @override
-  String get relayAvailable => 'リレーを利用可能';
-
-  @override
-  String get relayPolicy => 'Relay ポリシー';
-
-  @override
-  String get relayPorts => 'リレーのポート';
-
-  @override
   String get relayUnavailable => 'リレーは利用できません';
 
   @override
-  String get reloadAccountAndInstanceRelayPolicies =>
-      'アカウントとインスタンスの Relay ポリシーを再読み込み';
-
-  @override
   String get reloadFirstPage => '最初のページを再読み込み';
-
-  @override
-  String get reloadGroupAndInstancePoliciesKeep =>
-      'グループとインスタンスのポリシーを再読み込みし、下書きを保持';
-
-  @override
-  String get reloadLatestGroupKeepDrafts => '最新のグループを再読み込みし、下書きを保持';
-
-  @override
-  String get reloadLatestPolicy => '最新のポリシーを再読み込み';
-
-  @override
-  String get reloadLatestPolicyKeepDraft => '最新のポリシーを再読み込みし、下書きを保持';
 
   @override
   String get remote => 'リモート';
@@ -8775,11 +8352,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get removeTmuxSessionReference => 'tmux セッションの参照を削除しますか？';
 
   @override
-  String removeUsernameFromGroupDraft(String username) {
-    return 'グループの下書きから $username を削除';
-  }
-
-  @override
   String get rename => '名前を変更';
 
   @override
@@ -8809,9 +8381,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get reservedUploads => '予約済みのアップロード';
-
-  @override
-  String get resetToInherit => '継承にリセット';
 
   @override
   String get resolutionSavedOnThisDeviceWaiting =>
@@ -8877,11 +8446,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get restoreThisRecord => 'このレコードを復元しますか？';
 
   @override
-  String restoreUsernameInGroupDraft(String username) {
-    return 'グループの下書きで $username を元に戻す';
-  }
-
-  @override
   String get result => '結果';
 
   @override
@@ -8913,12 +8477,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get retryDiscardSafely => '破棄を安全に再試行';
-
-  @override
-  String get retryGroupDetails => 'グループの詳細を再読み込み';
-
-  @override
-  String get retryGroupList => 'グループ一覧を再読み込み';
 
   @override
   String get retryPasswordChange => 'パスワードの変更を再試行';
@@ -9184,9 +8742,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshRelay => 'SSH リレー';
 
   @override
-  String get sshRelayPolicy => 'SSH リレーのポリシー';
-
-  @override
   String get sshSessionIsDisconnected => 'SSH セッションは切断されています。';
 
   @override
@@ -9222,25 +8777,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get saveEncryptedProfile => '暗号化プロファイルを保存';
 
   @override
-  String get saveGroupOverride => 'グループの上書きを保存';
-
-  @override
   String get saveLocalLayoutAsNamedCopy => 'ローカルのレイアウトに名前を付けて保存';
-
-  @override
-  String get saveMembership => 'メンバーシップを保存';
 
   @override
   String get saveMergedCredential => '統合した認証情報を保存';
 
   @override
-  String get saveOverride => '上書きを保存';
-
-  @override
   String get saveQuota => 'クォータを保存';
-
-  @override
-  String get saveRelayPolicy => 'リレーのポリシーを保存';
 
   @override
   String get saveReviewedTuple => '確認済みのまとまりを保存';
@@ -9281,10 +8824,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String savedCheckpointShortkey(String shortKey) {
     return '保存済みのチェックポイント：$shortKey';
   }
-
-  @override
-  String get savedSettingsCanOnlyNarrowThe =>
-      '保存した設定で可能なのは、サーバー運用者が設定した変更不可の制限を狭めることだけです。';
 
   @override
   String get savedWorkspaces => '保存済みのワークスペース';
@@ -9350,18 +8889,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get selectedArchive => '選択したアーカイブ';
 
   @override
-  String get selectedServerManagedGroup => '選択したサーバー管理のグループ';
-
-  @override
-  String selectedStateValuevalueCidrsSummarizePorts(
-    String valueValue,
-    String summarize,
-    String summarize2,
-  ) {
-    return '選択した状態：$valueValue · CIDR：$summarize · ポート：$summarize2';
-  }
-
-  @override
   String get sendANewInvitationFromSettings => '「設定」>「メンバーを招待」から新しい招待を送ってください。';
 
   @override
@@ -9374,24 +8901,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get serverBackupConfigurationReady => 'サーバーのバックアップ設定の準備ができています';
 
   @override
-  String get serverGenerationUnknown => 'サーバーの世代は不明';
-
-  @override
   String get serverSpaceId => 'サーバースペース ID';
 
   @override
   String serverSpaceServerspaceid(String serverSpaceId) {
     return 'サーバースペース：$serverSpaceId';
   }
-
-  @override
-  String get serverManagedAccessGroups => 'サーバー管理のアクセスグループ';
-
-  @override
-  String get serverManagedGroupActionFailed => 'サーバー管理のグループの操作に失敗しました';
-
-  @override
-  String get serverManagedGroupSaveFailed => 'サーバー管理のグループを保存できませんでした';
 
   @override
   String serverLocalConflictBranchesConflictcount(int conflictCount) {
@@ -9657,9 +9172,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get syncError => '同期エラー';
 
   @override
-  String get syncHealth => '同期の状態';
-
-  @override
   String get syncNow => '今すぐ同期';
 
   @override
@@ -9667,9 +9179,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get syncServiceError => '同期サービスのエラー';
-
-  @override
-  String get syncStatus => '同期の状態';
 
   @override
   String get syncing => '同期中';
@@ -9811,14 +9320,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get theDefaultPreferenceWasConfirmedAfter => '既定の設定は保管庫の同期後に確認されました。';
 
   @override
-  String get theDeploymentGateIsAvailableWith =>
-      'ATERMIUS_RELAY_ENABLED=true の場合、デプロイの設定を利用できます。実効的な許可は常に設定された CIDR とポートで制限されます。';
-
-  @override
-  String get theExportContainsARandomReport =>
-      'エクスポートには、ランダムなレポート ID、固定のエラーコード、クライアントのバージョン、同期の件数、UTC の日単位に丸めた日付が含まれます。保管庫のレコード、アカウントの詳細、サーバーのアドレス、デバイスの識別子は決して含まれません。';
-
-  @override
   String get theFullScriptIsReviewedBefore =>
       'スクリプト全体はアクティブな PTY に送信する前に確認されます。';
 
@@ -9856,14 +9357,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '前回のコードは保存済みとして確認されていません。復旧を更新して代わりのコードを表示してください。';
 
   @override
-  String get theSavedPolicyExceedsTheCurrent =>
-      '保存されたポリシーが現在のデプロイの上限を超えています。実効的な許可は引き続き現在の制限で制約されます。保存する前に下の CIDR とポートを狭めてください。リレーサービスの実行には ATERMIUS_RELAY_ENABLED=true も必要です。';
-
-  @override
-  String get theSavedPolicyRemainsSelectedAs =>
-      '保存されたポリシーは有効のまま選択されていますが、デプロイの設定がオフの間は実効的なリレーサービスを利用できません。ATERMIUS_RELAY_ENABLED=true が必要です。他の変更を保存する前に、この選択をオフにしてください。Web UI からこの設定は変更できません。';
-
-  @override
   String get theSecretIsReadFromThe =>
       'シークレットはこのスニペットの実行時に暗号化された認証情報から読み取られ、スニペットのレコードやプレビューにコピーされることはありません。';
 
@@ -9886,9 +9379,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get theServerCanCopyEncryptedInstance =>
       'サーバーは、暗号化されたインスタンスアーカイブを運用者が設定した S3 互換の保存先にコピーできます。保存先と認証情報はサーバー上に保持されます。アクセスチェックは HeadBucket のみを実行し、アップロード、マルチパート操作、復元、プロバイダー全体の互換性は検証しません。';
-
-  @override
-  String get theServerDeploymentGateMustAlso => 'サーバーのデプロイ設定も有効にする必要があります。';
 
   @override
   String get theServerDidNotRequestA => 'サーバーは応答を要求しませんでした。';
@@ -9943,10 +9433,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get theUpdateCheckCouldNotConfirm => '更新の確認で現在の Web ビルドを確認できませんでした。';
-
-  @override
-  String get theseInstanceGroupsControlSshRelay =>
-      'これらのインスタンスグループは SSH Relay へのアクセスを制御します。暗号化されたワークスペースのグループとは別のもので、保管庫のデータは含みません。';
 
   @override
   String get thisGroupDefaultIsUnavailableChoose =>
@@ -10031,9 +9517,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'このグループは別のデバイスで変更されました。同期して開き直してから再試行してください。';
 
   @override
-  String get thisGroupHasNoMembers => 'このグループにはメンバーがいません。';
-
-  @override
   String get thisImmediatelyRevokesEverySessionAnd =>
       'すべてのセッションとデバイスが直ちに失効します。サーバーの完全削除期限になると、個人用保管庫とアカウントのデータが削除され、共有保管庫へのアクセスも削除されます。他のメンバーの共有保管庫のデータは削除されません。';
 
@@ -10109,10 +9592,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get title => 'タイトル';
 
   @override
-  String get toEnableSshRelayTheServer =>
-      'SSH リレーを有効にするには、サーバーの運用者が ATERMIUS_RELAY_ENABLED=true を設定し、デプロイの制限を構成する必要があります。Web UI からこの設定は変更できません。';
-
-  @override
   String get topLevelGroup2 => '最上位グループ';
 
   @override
@@ -10155,12 +9634,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get unableToLoadAccountRelayPolicy => 'アカウントの Relay ポリシーを読み込めません';
-
-  @override
-  String get unableToLoadMemberEffectiveRelay => 'メンバーの実効 Relay アクセスを読み込めません';
-
-  @override
   String unableToLoadOffSiteBackup(String error) {
     return 'オフサイトバックアップの状態を読み込めません：$error';
   }
@@ -10174,12 +9647,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String unableToLoadScheduledBackupsError(String error) {
     return 'スケジュールバックアップを読み込めません：$error';
   }
-
-  @override
-  String get unableToLoadServerManagedGroup => 'サーバー管理のグループの詳細を読み込めません';
-
-  @override
-  String get unableToLoadServerManagedGroups => 'サーバー管理のグループを読み込めません';
 
   @override
   String unableToPrepareIsolatedRestoreCopy(String error) {
@@ -10571,11 +10038,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String countPendingReview(int count) {
-    return '確認待ち $count 件';
-  }
-
-  @override
   String displaynameAndItsEncryptedPayloadsWill(String displayName) {
     return '$displayName とその暗号化ペイロードは、サーバーのアクティブな状態から削除されます。アプリから元に戻すことはできません。';
   }
@@ -10602,15 +10064,6 @@ class AppLocalizationsJa extends AppLocalizations {
     String format,
   ) {
     return '$labelFor · ID $substring · 削除 $format';
-  }
-
-  @override
-  String membercountMembersValuevalueRevisionRevision(
-    int memberCount,
-    String valueValue,
-    int revision,
-  ) {
-    return 'メンバー $memberCount 人 · $valueValue · リビジョン $revision';
   }
 
   @override
@@ -10659,11 +10112,6 @@ class AppLocalizationsJa extends AppLocalizations {
     int unavailableRecordCount,
   ) {
     return '$unavailableRecordCount 件の暗号化レコードを、現在の保管庫の鍵／デバイスディレクトリで検証できないか、対応するレコードとしてデコードできませんでした。暗号文はローカルに保存されたまま、信頼済みデータからは非表示になっています。';
-  }
-
-  @override
-  String unresolvedconflictcountNeedsReview(int unresolvedConflictCount) {
-    return '確認が必要 $unresolvedConflictCount 件';
   }
 
   @override
@@ -10873,11 +10321,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get multiFactorAuthenticationEnabled => '多要素認証を有効にしました';
 
   @override
-  String processedBranchesCount(int count) {
-    return '処理済みのブランチ · $count';
-  }
-
-  @override
   String get multiFactorSignInStarted => '多要素サインインを開始しました';
 
   @override
@@ -10978,10 +10421,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get passwordsAndKeysForNewHosts2 => '新しいホストのパスワードと鍵はホストの詳細で設定します。';
-
-  @override
-  String get newBranchesSyncAutomaticallyWithConflict =>
-      '新しいブランチは競合の通知とともに自動で同期されます。上部の「同期」でサーバーの受信トレイを確認することもできます。';
 
   @override
   String get newLabel => '新規';
@@ -11198,9 +10637,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '1 つのグループレイアウトで接続できるホストは最大 32 台です。グループを分けてから、もう一度お試しください。';
 
   @override
-  String get noPendingCrossDeviceBranches => '保留中のデバイス間ブランチはありません';
-
-  @override
   String get browseFiles => 'ファイルを参照';
 
   @override
@@ -11362,10 +10798,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'バックアップと復元用コピーを管理し、インスタンスのメンテナンスジョブを確認します。';
 
   @override
-  String get manageInstanceAccountsInvitationsRelayGroups =>
-      'インスタンスのアカウント、招待、リレーグループ、接続ポリシーを管理します。';
-
-  @override
   String get manageNotificationsAndClientUpdates => '通知とクライアントの更新を管理します。';
 
   @override
@@ -11383,9 +10815,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get editGroup => 'グループを編集';
-
-  @override
-  String get letExternalAiAccessTheCurrent2 => '外部 AI を現在のワークスペースに接続します。';
 
   @override
   String get theRecordChangedAgainDuringCommit =>
@@ -11466,19 +10895,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get accountDeletionScheduled => 'アカウントの削除を予約しました';
 
   @override
-  String get crossDeviceConflictInbox => 'デバイス間の競合の受信トレイ';
-
-  @override
   String get theCrossDeviceBranchIsntVerified =>
       'デバイス間のブランチはまだ検証されていないため、操作とサーバーのバージョンの詳細は非表示です。';
 
   @override
   String get thisDeviceDecryptsTheVerifiedBranch =>
       'このデバイスは検証済みのブランチを復号し、このデバイスの ID で再署名してから、現在キャッシュされているバージョンに対して CAS コミットを実行します。元のブランチの暗号文は保持され、コミットまたはサーバーでの解決が確認されるまで、受信トレイにはこの競合が表示されます。';
-
-  @override
-  String get concurrentBranchesSubmittedToTheServer =>
-      '他のデバイスがサーバーに送信した同時編集のブランチがここに表示されます。署名、保管庫の所属、鍵の世代が検証された後にのみ選択できます。受信トレイを表示しても現在のレコードは書き換えられません。';
 
   @override
   String get remoteDesktop2 => 'リモートデスクトップ';
@@ -13158,9 +12580,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get authenticationType => '認証の種類';
 
   @override
-  String get letExternalAiAccessTheCurrent => '外部 AI を現在のローカルワークスペースに接続します。';
-
-  @override
   String get setLocalArchivePassphrase => 'ローカルアーカイブのパスフレーズを設定';
 
   @override
@@ -13303,16 +12722,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get defaultCredential => '既定の認証情報';
 
   @override
-  String get allLocalRecordsArePreflightedBefore =>
-      '新しい保管庫を作成する前に、すべてのローカルレコードを事前チェックします。未対応の設定、削除マーカー、欠落した参照、添付オブジェクトの参照があると、サーバーへの書き込み前に移行を停止します。';
-
-  @override
-  String get cancelEmptyPreparation => '空の準備をキャンセル';
-
-  @override
-  String get continueMigration => '移行を続行';
-
-  @override
   String get importedLocalProfiles => 'インポートしたローカルプロファイル';
 
   @override
@@ -13320,11 +12729,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get localProfilePassword => 'ローカルプロファイルのパスワード';
-
-  @override
-  String localProfileUnlockedCountResumableMigration(int count) {
-    return 'ローカルプロファイルのロックを解除しました · 再開可能な移行 $count 件';
-  }
 
   @override
   String localProfileSubstring(String substring) {
@@ -13341,88 +12745,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get changeLocalProfilePassword => 'ローカルプロファイルのパスワードを変更';
 
   @override
-  String get importLocalVaultToServer => 'LocalVault をサーバーにインポート';
-
-  @override
   String get localImportServerChanged =>
       'サーバーの識別情報またはサインインセッションが変わりました。再接続してサインインしてからインポートしてください。';
-
-  @override
-  String get migrateLocalProfiles => 'ローカルプロファイルを移行';
-
-  @override
-  String get migrationCompleted => '移行が完了しました';
-
-  @override
-  String get migrationNeedsRecovery => '移行には復旧が必要です';
-
-  @override
-  String get migrationStoppedLocalSourceKept => '移行を停止 · ローカルの移行元を保持';
-
-  @override
-  String get moveLocalEncryptedRecordsToA => 'ローカルの暗号化レコードを新しい同期保管庫に移動';
-
-  @override
-  String get newSyncVaultName => '新しい同期保管庫の名前';
-
-  @override
-  String get noLocalOnlyProfileExistsIn =>
-      'このブラウザにはまだローカル専用プロファイルがありません。ローカルプロファイルのワークスペースで作成し、必要なレコードを追加してから、ここに戻ってください。';
-
-  @override
-  String get preflightAndMigrate => '事前チェックして移行';
-
-  @override
-  String get startANewMigration => '新しい移行を開始';
-
-  @override
-  String get stopAndKeepBoth => '停止して両方を保持';
-
-  @override
-  String get stopAndKeepLocalData => '停止してローカルデータを保持';
-
-  @override
-  String get stopMigrationAndKeepLocalData => '移行を停止してローカルデータを保持しますか？';
-
-  @override
-  String get theClientDecryptsAndValidatesEvery =>
-      'クライアントは移行元の各レコードを復号・検証し、承認済みのサーバーデバイス向けに再暗号化します。サーバーが受け取るのは署名済みの暗号文だけです。既存のローカルレコードは変更されず、移行先がすべてのレコードを確認するまでローカルプロファイルへの書き込みは凍結されます。';
 
   @override
   String get theLocalSourceWillBecomeWritable =>
       'ローカルの移行元は再び書き込み可能になり、レコードは変更されません。移行先の保管庫、確定済みのレコード、キュー内の操作は削除も取り消しもされないため、移行先に一部のコピーが残る場合があります。';
 
   @override
-  String get unlockALocalOnlyProfile => 'ローカル専用プロファイルのロックを解除';
-
-  @override
-  String get unlockAndValidate => 'ロック解除して検証';
-
-  @override
-  String stagedcountTotalcountEncryptedRecordsStaged(
-    int stagedCount,
-    int totalCount,
-  ) {
-    return '$stagedCount / $totalCount 件の暗号化レコードをステージ済み';
-  }
-
-  @override
-  String stageditemcountItemcountEncryptedRecordsStagedTarget(
-    int stagedItemCount,
-    int itemCount,
-    String substring,
-  ) {
-    return '$stagedItemCount / $itemCount 件の暗号化レコードをステージ済み · 移行先 $substring…';
-  }
-
-  @override
   String get theSyncServiceIdentityIsntVerified =>
       '同期サービスの ID はまだ検証されていません。もう一度サインインしてから再試行してください。';
-
-  @override
-  String countCount2EncryptedRecordsSafelyStaged(int count, int count2) {
-    return '$count / $count2 件の暗号化レコードを安全にステージしました。';
-  }
 
   @override
   String get destinationDataIsAlreadyStagedThis =>
@@ -13433,57 +12765,11 @@ class AppLocalizationsJa extends AppLocalizations {
       '移行を停止できませんでした。元データとステージ済みの暗号文は保持されています。もう一度試すか、移行を続行してください。';
 
   @override
-  String get thisMigrationCantBeResumedSafely =>
-      'この移行は安全に再開できません。元データとステージ済みの暗号文は変更されていません。現在のデバイスとサーバーの状態を確認してください。';
-
-  @override
   String get couldntUnlockOrVerifyThisLocal =>
       'このローカルプロファイルのロック解除または検証ができませんでした。パスワードとローカルストレージを確認してから、もう一度お試しください。';
 
   @override
-  String get couldntReadTheLocalProfileList =>
-      'ローカルプロファイルの一覧を読み込めませんでした。このページを閉じてから、もう一度お試しください。';
-
-  @override
   String get theStagedDestinationCiphertextHasAn => 'ステージ済みの移行先暗号文の形式が無効です。';
-
-  @override
-  String get noVaultCreationRequestWasSent =>
-      '保管庫の作成リクエストは送信されていません。準備ジャーナルは安全にキャンセルされました。';
-
-  @override
-  String get localDataWasFullyPreflightedAnd =>
-      'ローカルデータの事前チェックと凍結が完了しました。新しい同期保管庫を準備しています…';
-
-  @override
-  String get localSourceSnapshotVerifiedResumingThe =>
-      'ローカル移行元のスナップショットを検証しました。同じ同期先を再開しています…';
-
-  @override
-  String get theLocalProfileIsLocked => 'ローカルプロファイルはロックされています。';
-
-  @override
-  String get encryptingAndStagingRecordsWithThe =>
-      '移行先の保管庫の鍵でレコードを暗号化してステージしています…';
-
-  @override
-  String get syncingEncryptedRecordsToTheNew => '暗号化レコードを新しい保管庫に同期しています…';
-
-  @override
-  String get confirmingTheSameDestinationVaultAnd =>
-      '同じ移行先の保管庫であることを確認し、以前ステージしたレコードを照合しています…';
-
-  @override
-  String get reVerifyingTheLocalSourceSnapshot =>
-      'ローカル移行元のスナップショットとステージ済みの暗号化データを再検証しています…';
-
-  @override
-  String get preflightingAllLocalRecordsWritesTo =>
-      'すべてのローカルレコードを事前チェックしています。移行元プロファイルへの書き込みは一時的に禁止されています…';
-
-  @override
-  String get verifyingTheLocalProfileAndChecking =>
-      'ローカルプロファイルを検証し、復旧ジャーナルを確認しています…';
 
   @override
   String get thisMigrationCantBeCancelledSafely =>
@@ -13494,23 +12780,11 @@ class AppLocalizationsJa extends AppLocalizations {
       '移行先の保管庫の同期設定が競合しているため、移行はまだ完全には検証されていません。';
 
   @override
-  String get recordsAreSavedEncryptedInThe =>
-      'レコードは同期キューに暗号化して保存されましたが、サーバーからの確認はまだすべて届いていません。元のプロファイルは凍結されたままです。「移行を続行」をクリックすると安全に再試行できます。';
-
-  @override
   String get migrationPreparationHasntSavedTheVault =>
       '移行の準備で保管庫の作成データがまだ保存されていません。';
 
   @override
   String get migrationCiphertextStagingIsIncomplete => '移行用暗号文のステージが完了していません。';
-
-  @override
-  String get migrationStoppedTheLocalSourceData =>
-      '移行を停止しました。ローカルの元データはそのまま残り、再び書き込み可能です。移行先の保管庫で確定済みまたは同期待ちのデータは保持されます。';
-
-  @override
-  String get migrationCompleteTheServerConfirmedEvery =>
-      '移行が完了しました。すべてのレコードがサーバーで確認されました。ローカルプロファイルには元のデータが残っています。';
 
   @override
   String get theMigrationJournalDoesntMatchThe =>
@@ -13519,10 +12793,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get theMigrationJournalContainsDuplicateOr =>
       '移行ジャーナルに重複または余分なレコードが含まれています。';
-
-  @override
-  String get migrationIncompleteTheSourceDataIs =>
-      '移行は完了していません。元データは変更されていません。復旧ジャーナルが作成されている場合は、下で同じ移行先を続行してください。';
 
   @override
   String get theMigrationDestinationBelongsToA => '移行先は別のサーバーインスタンスに属しています。';
@@ -13569,21 +12839,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'アカウントはサインインしたままです。ロック中、このデバイスは署名済みの暗号文を受信・保存できますが、レコードの復号や、変更の作成・アップロードはできません。';
 
   @override
-  String get sshConsoleSupportReadingTextAnd =>
-      'SSH / コンソールはテキストの読み取りと入力に対応し、SSH は単独のコマンド実行と SFTP テキストファイルの読み書きにも対応します。RDP / VNC は接続とタブ管理に対応していますが、画面認識やマウス操作にはまだ対応していません。';
-
-  @override
-  String get onlyTheLast50ToolNames =>
-      'メモリ内に保持するのは直近 50 件のツール名と結果のみで、コマンド、ファイルの内容、トークンは記録しません。';
-
-  @override
-  String get listensOn127001 =>
-      '127.0.0.1 でのみ待ち受けます。有効にするたびに新しいトークンが生成され、ロック、サインアウト、保管庫の切り替え後は認可が無効になります。ウィンドウごとに異なるポートを使用できます。MCP を停止しても、開いているセッションは閉じません。';
-
-  @override
-  String get stopAndRevokeToken => '停止してトークンを失効';
-
-  @override
   String get allowExternalAiToPerformActions => '外部 AI による操作を許可';
 
   @override
@@ -13597,17 +12852,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get readOnly => '読み取り専用';
 
   @override
-  String get readOnlyModeCanStillRead =>
-      '読み取り専用でも端末の出力やファイルを参照できます。設定にはトークンが含まれます。信頼できる MCP クライアントとのみ共有してください。';
-
-  @override
   String get availableTools => '利用可能なツール';
 
   @override
   String get enableMcp => 'MCP を有効化';
-
-  @override
-  String get copyConnectionConfigIncludesToken => '接続設定をコピー（トークンを含む）';
 
   @override
   String get externalAiAccess => '外部 AI 連携';
@@ -13620,9 +12868,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get off => 'オフ';
-
-  @override
-  String get copiedIncludesAccessToken => 'コピーしました（アクセストークンを含む）';
 
   @override
   String get couldntStartMcpMakeSureThe =>
@@ -13655,10 +12900,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String runningValuevalue(String valueValue) {
     return '実行中 · $valueValue';
   }
-
-  @override
-  String get letExternalAiUseTheHosts =>
-      'MCP を通じて、外部 AI が現在のワークスペースのホスト、セッション、ターミナル、リモートファイルを使用できるようにします。Atermius 内でモデル API を設定する必要はありません。';
 
   @override
   String get rdpRemoteDesktop => 'RDP リモートデスクトップ';
@@ -15939,7 +15180,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get accountSettingsSignInBody =>
-      'ローカルプロファイルはロックされ、開いているセッションは閉じられます。ローカルのホストはこのデバイスに残り、アップロードされません。サインイン後、「データと移行」で移行を確認できます。';
+      'ローカルプロファイルはロックされ、開いているセッションは閉じられます。ローカルのホストはこのデバイスに残り、アップロードされません。サインイン後、「設定 › 同期と競合 › ローカル専用プロファイル」でサーバーにインポートできます。';
 
   @override
   String get themeSettingTitle => 'テーマ';
@@ -16057,21 +15298,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String settingsThemeOverlayActive(String name) {
     return 'このデバイスのターミナルは現在、代わりにデバイス配色 $name を表示しています。保存済みのテーマを選択するか、別のテーマを保存すると元に戻ります。';
   }
-
-  @override
-  String get settingsTerminalDescription =>
-      'ターミナルの文字サイズ、配色、スクロール履歴、キーワードの強調表示を設定します。';
-
-  @override
-  String get settingsConnectionsTitle => '接続';
-
-  @override
-  String get settingsConnectionsDescription =>
-      'セッションの自動再接続と SSH のキープアライブを設定します。';
-
-  @override
-  String get settingsDataMigrationDescription =>
-      '他のアプリからホストを移行したり、暗号化アーカイブをインポート・エクスポートしたりできます。';
 
   @override
   String get settingsThemeDescription => 'アプリのテーマ、アクセントカラー、壁紙を設定します。';
@@ -16352,15 +15578,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get homeAddSerialConsoleDetail =>
       'ポートを選択するか名前を入力して、ローカルのシリアルポートを 8N1 で開きます。';
-
-  @override
-  String get serialDetectedPorts => '検出されたポート';
-
-  @override
-  String get serialListFailed => 'シリアルポートを一覧表示できません。下の欄にポート名を入力できます。';
-
-  @override
-  String get serialNoPorts => 'シリアルポートが見つかりません。';
 
   @override
   String get homeSharingThisDevice => 'このデバイスでオンライン';
@@ -17304,27 +16521,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mcpAccessModeReadWrite => '読み書き';
 
   @override
-  String get mcpAccessModeDeniedDescription => 'このマシンとそのセッションを非表示にします。';
-
-  @override
-  String get mcpAccessModeReadOnlyDescription => '開いている端末の出力とファイルを読み取れます。';
-
-  @override
-  String get mcpAccessModeReadWriteDescription =>
-      '接続、入力、コマンド実行、ファイルへの書き込みができます。';
-
-  @override
   String get mcpMachineAccessTitle => 'マシンへのアクセス';
 
   @override
-  String get mcpMachineAccessDescription =>
-      '外部 AI が各マシンで行えることを選択します。この設定は現在のワークスペースごとにこのデバイスに保存され、同期されません。MCP を停止すると、ここでの選択にかかわらずすべてのアクセスが取り消されます。';
-
-  @override
   String get mcpDefaultAccessTitle => 'すべてのマシンの既定';
-
-  @override
-  String get mcpDefaultAccessDescription => '個別設定のないマシンに適用されます。新規マシンも含みます。';
 
   @override
   String get mcpPerMachineTitle => 'マシンごとの設定';
@@ -17336,9 +16536,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get mcpLocalDeviceName => 'このデバイス（ローカルコンソール）';
-
-  @override
-  String get mcpLocalDeviceDetail => '保存済みホストに関連付けられていないローカルターミナルセッション';
 
   @override
   String mcpHostUseDefault(String mode) {
@@ -17399,28 +16596,71 @@ class AppLocalizationsJa extends AppLocalizations {
       'USB デバッグで接続したパソコンでこのコマンドを実行し、そのパソコンで接続設定を使ってください。';
 
   @override
-  String get mcpAndroidBackgroundHint => '通知を許可すると、バックグラウンドでも MCP を実行できます。';
-
-  @override
   String get mcpForegroundNotificationTitle => '外部 AI 連携がオンです';
 
   @override
   String mcpForegroundNotificationText(int port) {
-    return 'MCP は 127.0.0.1:$port で待ち受けています。停止するとアクセストークンが取り消されます。';
+    return 'MCP は 127.0.0.1:$port で待ち受けています。停止すると外部 AI はアクセスできなくなります。';
   }
 
   @override
   String get mcpForegroundNotificationStop => 'MCP を停止';
 
   @override
-  String get mcpAndroidProtected => 'MCP 通知によりバックグラウンドでも接続できます。';
+  String get mcpAndroidForegroundOnly => 'アプリの表示中のみ待ち受け、戻ると自動的に再開します。';
 
   @override
-  String get mcpAndroidForegroundOnly =>
-      'アプリの表示中のみ MCP を利用できます。アプリを離れるとアクセスは失効します。';
+  String get mcpAndroidProtectedNoNotification => 'バックグラウンドで動作中ですが、通知を表示できません。';
 
   @override
-  String get mcpAndroidStarting => 'Android のバックグラウンド保護を開始しています…';
+  String get mcpStop => 'MCP を停止';
+
+  @override
+  String get mcpAccessToken => 'アクセストークン（Bearer）';
+
+  @override
+  String get mcpAccessTokenNotSaved => 'トークンを保存できませんでした。アプリを再起動すると変わります。';
+
+  @override
+  String get mcpTokenCopied => 'トークンをコピーしました';
+
+  @override
+  String get mcpCopyConfig => '接続設定をコピー';
+
+  @override
+  String get mcpResetToken => 'トークンをリセット';
+
+  @override
+  String get mcpResetTokenTitle => 'アクセストークンをリセットしますか？';
+
+  @override
+  String get mcpResetTokenBody =>
+      '新しいトークンが現在のトークンに置き換わり、現在のトークンはすぐに使えなくなります。それを設定したすべての AI クライアントに新しいトークンが必要です。';
+
+  @override
+  String get mcpResetTokenFailed => 'トークンをリセットできませんでした。現在のトークンは引き続き有効です。';
+
+  @override
+  String get mcpAutoStartFailed =>
+      'MCP は有効ですが、自動で開始できませんでした。別のウィンドウがポートを使用している可能性があります。';
+
+  @override
+  String mcpTrayTooltip(int port) {
+    return 'Atermius — MCP がポート $port で実行中';
+  }
+
+  @override
+  String get mcpTrayOpen => 'Atermius を開く';
+
+  @override
+  String get mcpTrayQuit => 'Atermius を終了';
+
+  @override
+  String get mcpTrayNoticeTitle => 'Atermius はバックグラウンドで実行中です';
+
+  @override
+  String get mcpTrayNoticeBody =>
+      '外部 AI は引き続き MCP を使用できます。ここの Atermius アイコンをクリックするとウィンドウを再表示し、右クリックで終了できます。';
 
   @override
   String get desktopKeyboardShow => 'キーボードと特殊キーを開く';
@@ -18155,19 +17395,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get wallpaperOverlayHint => '自動で文字のコントラストを調整します。値を下げると壁紙がよく見えます。';
 
   @override
-  String get mcpCopyExplanation => 'MCP の説明をコピー';
-
-  @override
-  String get mcpExplanationCopied => 'コピーしました。AI チャットに貼り付けて、MCP の説明を聞けます。';
-
-  @override
-  String get mcpExplanationCopyFailed => 'MCP の説明をコピーできませんでした。もう一度お試しください。';
-
-  @override
-  String get mcpExplanationPrompt =>
-      'Atermius の MCP（Model Context Protocol）連携を、分かりやすい日本語で説明してください。MCP 対応の AI は、ユーザーが許可した範囲で Atermius のターミナルセッションやファイルにアクセスできます。拒否、読み取り専用、読み書きの違い、読み取り専用の利用例を一つ、接続トークンを秘密にする理由を簡潔に説明してください。説明だけを行い、接続や操作は試みないでください。';
-
-  @override
   String get mcpListenScope => '待ち受け範囲';
 
   @override
@@ -18189,13 +17416,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get mcpListenExposedWarning =>
       '他のデバイスからこのポートにアクセスできます。暗号化されない HTTP ではトークンやデータが漏れるおそれがあります。信頼できるネットワークで使用してください。';
-
-  @override
-  String get mcpListenTokenNote =>
-      '有効にするたびに新しいトークンが生成されます。ロック、サインアウト、Vaultの切り替え後は認可が無効になります。ウィンドウごとに別のポートを使用できます。MCPを停止しても、開いているセッションは閉じません。';
-
-  @override
-  String get mcpEndpointsTitle => 'クライアントは次のいずれかのアドレスに接続できます:';
 
   @override
   String get passwordRevealShow => 'パスワードを表示';
@@ -18568,14 +17788,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get adminPanelUsersDescription =>
-      'このインスタンスのアカウントを確認し、無効化または再有効化、セッションの取り消し、アカウントごとのリレーポリシー設定、招待の発行を行います。';
+      'このインスタンスのアカウントを確認し、無効化または再有効化、セッションの取り消し、招待の発行を行います。';
 
   @override
-  String get adminPanelAccessTitle => 'アクセスとリレーポリシー';
+  String get adminPanelAccessTitle => 'アクセス';
 
   @override
   String get adminPanelAccessDescription =>
-      'インスタンス全体のリレーポリシー、リレーグループ、資格情報の可視性を管理します。';
+      '資格情報の可視性（新規アカウントの既定モードとエスクロー鍵）を管理します。';
 
   @override
   String get adminPanelVaultsTitle => '保管庫とクォータ';
@@ -18751,9 +17971,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String waCleanup(int count) {
     return '削除待ちの旧ボリューム · $count';
   }
-
-  @override
-  String get waAccess => 'Relay アクセスポリシー';
 
   @override
   String get waNodeDetails => 'ノード詳細';
@@ -19065,27 +18282,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '新しい Web バージョンをバックグラウンドでダウンロードしています。そのまま作業を続けられます。ダウンロードが完了して再読み込みするまで、このページは現在のバージョンのままです。';
 
   @override
-  String get syncIncrementalComplete => '差分同期が完了しました';
+  String get syncUpToDate => '最新の状態';
 
   @override
-  String get syncHealthChangesApplied =>
-      'サーバーが返した変更をこの端末に反映しました。アップロード待ちの変更はありません。';
-
-  @override
-  String get syncHealthNotVerified => '同期未確認';
-
-  @override
-  String get syncHealthNotVerifiedHint => '「今すぐ同期」でこの Vault の変更を確認します。';
-
-  @override
-  String get syncHealthRecordsUnavailable => '一部のレコードを表示できません';
-
-  @override
-  String get syncRebuildLocalCache => 'ローカルキャッシュを再構築';
-
-  @override
-  String get syncRebuildLocalCacheHint =>
-      '現在の Vault をサーバーから取得して検証します。アップロード待ちのローカル変更は保持されます。';
+  String get syncHealthAllSynced => 'このデバイスはサーバーと同期済みです。';
 
   @override
   String get syncHealthSyncingNow => 'サーバーと暗号化された変更をやり取りしています…';
@@ -19098,28 +18298,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String syncHealthChangesWaiting(int count) {
     return '$count 件のローカルの変更がアップロードを待っています。';
   }
-
-  @override
-  String get syncOutboxCaption => 'アップロード待ちの暗号化された変更';
-
-  @override
-  String syncChangesReceived(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '前回の同期で受け取った変更',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get syncConflictsCaption => '保持する版を下で選んでください';
-
-  @override
-  String get syncSavedCheckpoint => '保存済みのチェックポイント';
-
-  @override
-  String get syncLastVerifiedServer => '最後に検証したサーバー';
 
   @override
   String get syncIssueSignInRequired => '再サインインが必要';
@@ -19226,6 +18404,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get recordHistoryNoFieldChanges => 'フィールドの変更なし';
 
   @override
+  String get recordHistoryFieldDetectedOs => '検出された OS';
+
+  @override
+  String get recordHistoryFieldAnsibleImport => 'Ansible インベントリの取り込み情報';
+
+  @override
   String get recordHistoryEarliestKept => '保持されている最も古いバージョン';
 
   @override
@@ -19301,9 +18485,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get syncPolicyLoad => '履歴の保持数を読み込む';
-
-  @override
-  String get syncNodeId => 'ノード ID';
 
   @override
   String get anAdministratorChangedTheRecordHistoryLimit =>
@@ -19673,11 +18854,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get usbSerialDetached => 'USB シリアルアダプターが取り外されました。';
 
   @override
-  String sshLegacyAlgorithmsNegotiated(String algorithms) {
-    return 'この接続では、安全性の低い旧式の SSH アルゴリズムを使用しています：$algorithms。';
-  }
-
-  @override
   String get legacySshCompatibility => '旧バージョンの SSH 互換性';
 
   @override
@@ -19797,7 +18973,23 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get appUpdateOtherWindows => '先にほかの Atermius ウィンドウを閉じてから再起動してください。';
+  String get appUpdateOtherWindows =>
+      '閉じられなかった Atermius ウィンドウがあります。手動で閉じてから、もう一度お試しください。';
+
+  @override
+  String get appUpdateCloseConfirmTitle => '現在のワークスペースを閉じて更新しますか？';
+
+  @override
+  String appUpdateCloseConfirmBody(String version) {
+    return 'Atermius を閉じて $version をインストールし、自動的に開き直します。';
+  }
+
+  @override
+  String get appUpdateCloseOthersBody =>
+      'ほかの Atermius ウィンドウも閉じます（通知領域でバックグラウンド実行中のものを含む）。';
+
+  @override
+  String get appUpdateCloseAndUpdate => '閉じて更新';
 
   @override
   String get appUpdateFailed => '更新をインストールできませんでした。Atermius は現在のバージョンのまま動作します。';
@@ -19843,4 +19035,286 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get appUpdateDoneNoticeBody => 'タップしてもう一度開きます。';
+
+  @override
+  String get workspaceMenuNew => '新規作成';
+
+  @override
+  String workspaceMenuNewHost(String protocol) {
+    return '$protocol ホスト';
+  }
+
+  @override
+  String get workspaceMenuGroup => 'グループ';
+
+  @override
+  String get workspaceMenuLocalTerminal => 'ローカルターミナル';
+
+  @override
+  String get workspaceMenuGoTo => '移動';
+
+  @override
+  String get workspaceMenuImportExport => 'インポートとエクスポート';
+
+  @override
+  String get workspaceMenuCurrentSession => '現在のセッション';
+
+  @override
+  String get localImportButton => 'サーバーにインポート';
+
+  @override
+  String get localImportNoProfiles => 'このデバイスにはローカル専用プロファイルがありません。';
+
+  @override
+  String get localImportProfilesUnreadable => 'このデバイスのローカルプロファイルを読み取れませんでした。';
+
+  @override
+  String get localImportPreparing => 'インポートを準備しています…';
+
+  @override
+  String localImportEncrypting(int done, int total) {
+    return '暗号化しています $done / $total…';
+  }
+
+  @override
+  String localImportUploading(int done, int total) {
+    return 'インポートしています $done / $total…';
+  }
+
+  @override
+  String get localImportVerifying => 'インポートしたレコードを確認しています…';
+
+  @override
+  String get localImportRunningNote =>
+      'インポートはバックグラウンドで続行されます。完了するまで、このローカルプロファイルは編集できません。';
+
+  @override
+  String get localImportWaitingForServer =>
+      '残りのレコードがサーバーで確認されるのを待っています。自動的に再試行します。';
+
+  @override
+  String localImportCompleted(int count, String vault) {
+    return '$count 件のレコードを $vault にインポートしました';
+  }
+
+  @override
+  String localImportFailed(String reason) {
+    return 'インポートが停止しました: $reason';
+  }
+
+  @override
+  String get localImportPausedSignedOut =>
+      'ワークスペースがサインアウトまたはロックされたため、インポートを一時停止しました。再度サインインすると自動的に続行します。';
+
+  @override
+  String get localImportPausedOtherServer =>
+      '別のサーバーに接続したため、インポートを一時停止しました。元のサーバーに再度サインインすると自動的に続行します。';
+
+  @override
+  String get localImportPausedVaultSwitched =>
+      '別の Vault を開いたため、インポートを一時停止しました。「インポートを再開」を選ぶと完了します。';
+
+  @override
+  String get localImportOtherUnfinished =>
+      'このローカルプロファイルには、別のサーバーへの未完了のインポートがあります。ここにインポートする前に破棄してください。';
+
+  @override
+  String get localImportNoLongerInterrupted =>
+      'このインポートはすでに中断状態ではありません。その間に完了したか破棄されました。';
+
+  @override
+  String get localImportServerTimeout => 'サーバーが時間内に応答しませんでした。';
+
+  @override
+  String get localImportAbandoned =>
+      'インポートを破棄しました。ローカルプロファイルは再び編集できます。サーバーの Vault にすでにあるレコードはそのまま残ります。';
+
+  @override
+  String get localImportPreparationCancelled =>
+      '何も送信される前にインポートをキャンセルしました。ローカルプロファイルは再び編集できます。';
+
+  @override
+  String localImportInterrupted(int staged, int total) {
+    return 'インポートが $total 件中 $staged 件を準備した時点で中断されました。再開または破棄するまで、このローカルプロファイルは編集できません。';
+  }
+
+  @override
+  String get localImportInterruptedOtherServer =>
+      '別のサーバーへのインポートが中断されました。破棄するまで、このローカルプロファイルは編集できません。';
+
+  @override
+  String get localImportInterruptedEmpty =>
+      '何も送信される前にインポートが中断されました。再開またはキャンセルするまで、このローカルプロファイルは編集できません。';
+
+  @override
+  String get localImportResume => 'インポートを再開';
+
+  @override
+  String get localImportAbandon => 'インポートを破棄';
+
+  @override
+  String get localImportAbandonTitle => 'このインポートを破棄しますか?';
+
+  @override
+  String get localImportAbandonConfirm => '破棄';
+
+  @override
+  String get localImportCancelPreparation => 'インポートをキャンセル';
+
+  @override
+  String get localImportPasswordTitle => 'ローカルプロファイルのロックを解除';
+
+  @override
+  String get localImportPasswordBody =>
+      'このデバイスにはこのローカルプロファイルの鍵が保存されていません。続行するにはパスワードを入力してください。';
+
+  @override
+  String get localImportUnlock => 'ロック解除';
+
+  @override
+  String get mcpActivityTitle => 'AI のアクティビティ';
+
+  @override
+  String mcpActivityLabel(String tool) {
+    return 'AI：$tool';
+  }
+
+  @override
+  String mcpActivityRunning(String tool) {
+    return 'AI が $tool を実行中';
+  }
+
+  @override
+  String mcpActivityRunningOn(String tool, String target) {
+    return 'AI が $tool を実行中 · $target';
+  }
+
+  @override
+  String get mcpActivityEmpty => 'AI のアクティビティはまだありません。';
+
+  @override
+  String mcpActivityListening(String endpoint) {
+    return '$endpoint で待ち受け中';
+  }
+
+  @override
+  String get mcpActivityNotListening => 'MCP はオフです。';
+
+  @override
+  String get mcpActivityStop => 'MCP を停止';
+
+  @override
+  String get mcpActivityOpenSettings => 'MCP 設定';
+
+  @override
+  String get mcpActivityShowSession => 'セッションを表示';
+
+  @override
+  String get mcpActivityInProgress => '実行中…';
+
+  @override
+  String mcpActivityFailed(String code) {
+    return '失敗 · $code';
+  }
+
+  @override
+  String mcpActivityDurationMs(int milliseconds) {
+    return '$milliseconds ミリ秒';
+  }
+
+  @override
+  String mcpActivityDurationSeconds(String seconds) {
+    return '$seconds 秒';
+  }
+
+  @override
+  String mcpActivityVia(String caller) {
+    return '$caller 経由';
+  }
+
+  @override
+  String mcpNoticeFromAi(String message) {
+    return 'AI：$message';
+  }
+
+  @override
+  String get mcpNoticeView => '表示';
+
+  @override
+  String get tabSettingsTitle => 'タブ';
+
+  @override
+  String get tabDuplicateSwitchToCopy => '複製したタブに切り替える';
+
+  @override
+  String get tabDuplicateSwitchToCopyOff =>
+      'オフのときは、タブを複製してもタブバーにコピーが追加されるだけで、切り替わりません。';
+
+  @override
+  String get settingsTerminalDescription =>
+      'ターミナルの文字サイズ、配色、スクロール履歴、キーワードの強調表示を設定します。';
+
+  @override
+  String get settingsConnectionsTitle => '接続';
+
+  @override
+  String get settingsConnectionsDescription =>
+      'セッションの自動再接続と SSH のキープアライブを設定します。';
+
+  @override
+  String get settingsDataMigrationDescription =>
+      '他のアプリからホストを移行したり、暗号化アーカイブをインポート・エクスポートしたりできます。';
+
+  @override
+  String get serialDetectedPorts => '検出されたポート';
+
+  @override
+  String get serialListFailed => 'シリアルポートを一覧表示できません。下の欄にポート名を入力できます。';
+
+  @override
+  String get serialNoPorts => 'シリアルポートが見つかりません。';
+
+  @override
+  String get mcpCopyExplanation => 'MCP の説明をコピー';
+
+  @override
+  String get mcpExplanationCopied => 'コピーしました。AI チャットに貼り付けて、MCP の説明を聞けます。';
+
+  @override
+  String get mcpExplanationCopyFailed => 'MCP の説明をコピーできませんでした。もう一度お試しください。';
+
+  @override
+  String get mcpExplanationPrompt =>
+      'Atermius の MCP（Model Context Protocol）連携を、分かりやすい日本語で説明してください。MCP 対応の AI は、ユーザーが許可した範囲で Atermius のターミナルセッションやファイルにアクセスできます。拒否、読み取り専用、読み書きの違い、読み取り専用の利用例を一つ、接続トークンを秘密にする理由を簡潔に説明してください。説明だけを行い、接続や操作は試みないでください。';
+
+  @override
+  String get syncIncrementalComplete => '差分同期が完了しました';
+
+  @override
+  String get syncHealthChangesApplied =>
+      'サーバーが返した変更をこの端末に反映しました。アップロード待ちの変更はありません。';
+
+  @override
+  String get syncConflictsCaption => '保持する版を下で選んでください';
+
+  @override
+  String get syncHealthNotVerified => '同期未確認';
+
+  @override
+  String get syncHealthNotVerifiedHint => '「今すぐ同期」でこの Vault の変更を確認します。';
+
+  @override
+  String get syncHealthRecordsUnavailable => '一部のレコードを表示できません';
+
+  @override
+  String get syncRebuildLocalCache => 'ローカルキャッシュを再構築';
+
+  @override
+  String get syncRebuildLocalCacheHint =>
+      '現在の Vault をサーバーから取得して検証します。アップロード待ちのローカル変更は保持されます。';
+
+  @override
+  String sshLegacyAlgorithmsNegotiated(String algorithms) {
+    return 'この接続では、安全性の低い旧式の SSH アルゴリズムを使用しています：$algorithms。';
+  }
 }

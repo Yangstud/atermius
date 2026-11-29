@@ -377,11 +377,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.capsLock);
       await tester.sendKeyEvent(LogicalKeyboardKey.capsLock);
       expect(modifiers.last.ctrl, isTrue);
-      // Bracketed paste is text, not a key: sent verbatim, modifier kept.
+      // Bracketed paste is text, not a key: sent whole (line ends as the
+      // Enter key's CR), modifier kept.
       terminal.write('\x1b[?2004h');
       await tester.tap(_find('Paste'));
       await tester.pump();
-      expect(output, ['\x1b[200~中文🙂\nnext\x1b[201~']);
+      expect(output, ['\x1b[200~中文🙂\rnext\x1b[201~']);
       expect(modifiers.last.ctrl, isTrue);
       // Hardware key: one key event, one control code, then released.
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
@@ -520,7 +521,7 @@ void main() {
       terminal.write('\x1b[?2004h');
       await tester.tap(_find('Paste'));
       await tester.pump();
-      expect(output.last, '\x1b[200~中文🙂\nnext\x1b[201~');
+      expect(output.last, '\x1b[200~中文🙂\rnext\x1b[201~');
       expect(focus.hasFocus, isTrue);
       await tester.tap(_find('More'));
       await tester.pump();

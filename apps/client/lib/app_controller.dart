@@ -3,9 +3,11 @@ import 'domain/window_combination.dart';
 import 'domain/open_workspace_snapshot.dart';
 import 'console/local_console.dart';
 import 'console/local_shell_l10n.dart';
+import 'desktop/desktop_resolution.dart' show vncSettingsManifestKey;
 import 'desktop/desktop_session.dart';
 import 'desktop/direct/connection.dart' show DirectDesktopConnection;
 import 'desktop/rdp_certificate_persistence.dart';
+import 'desktop/rdp_settings.dart' show rdpSettingsManifestKey;
 import 'desktop/window/desktop_tab_windows.dart';
 import 'auth/session_startup.dart';
 
@@ -896,9 +898,8 @@ class KnownHostApprovalRequest {
   final List<String> legacyAlgorithms;
   final bool offlineTransportUnavailable;
 
-  /// The tab whose new connection (or retry) asks, so the review can be
-  /// shown over it. Null for a background reconnect, which never brings its
-  /// tab forward.
+  /// The tab whose connection asks: the review is shown inside that tab's
+  /// pane, which is never selected for it (its tab shows a yellow dot).
   final String? tabId;
 
   String get endpoint => endpointKey(host: host, port: port);
@@ -1695,14 +1696,6 @@ class AppController extends ChangeNotifier {
   String? instanceAdminMetricsCredentialNotice;
   String? _instanceAdminMetricsCredentialOneTimeValue;
   int _instanceAdminMetricsCredentialRequestGeneration = 0;
-  InstanceAdminRelayPolicy? instanceAdminRelayPolicy;
-  bool instanceAdminRelayPolicyLoading = false;
-  bool instanceAdminRelayPolicySaving = false;
-  String? instanceAdminRelayPolicyError;
-  String? instanceAdminRelayPolicySaveError;
-  String? instanceAdminRelayPolicyNotice;
-  bool instanceAdminRelayPolicyConflict = false;
-  int _instanceAdminRelayPolicyRequestGeneration = 0;
   InstanceAdminBackupStatus? instanceAdminBackupStatus;
   bool instanceAdminBackupStatusLoading = false;
   String? instanceAdminBackupStatusError;
@@ -1804,47 +1797,6 @@ class AppController extends ChangeNotifier {
   String? adminAccountSessionsError;
   String? adminAccountSessionActionBusyId;
   int _adminAccountSessionsRequestGeneration = 0;
-  String? adminAccountRelayPolicyUserId;
-  InstanceAdminRelayUserPolicy? adminAccountRelayUserPolicy;
-  InstanceAdminRelayPolicy? adminAccountRelayInstancePolicy;
-  bool adminAccountRelayPolicyLoading = false;
-  bool adminAccountRelayPolicySaving = false;
-  bool adminAccountRelayPolicyResetting = false;
-  bool adminAccountRelayPolicyConflict = false;
-  String? adminAccountRelayPolicyError;
-  String? adminAccountRelayPolicySaveError;
-  String? adminAccountRelayPolicyNotice;
-  bool adminAccountRelayPolicyEnabledDraft = false;
-  String adminAccountRelayPolicyCidrsDraft = '';
-  String adminAccountRelayPolicyPortsDraft = '';
-  int _adminAccountRelayPolicyRequestGeneration = 0;
-  List<AdminRelayGroupSummary> adminRelayGroups = const [];
-  bool adminRelayGroupsLoading = false;
-  String? adminRelayGroupsError;
-  bool adminRelayGroupSaving = false;
-  String? adminRelayGroupActionError;
-  String? adminRelayGroupNotice;
-  String? adminRelayGroupId;
-  AdminRelayGroupDetail? adminRelayGroupDetail;
-  InstanceAdminRelayPolicy? adminRelayGroupInstancePolicy;
-  bool adminRelayGroupDetailLoading = false;
-  bool adminRelayGroupDetailSaving = false;
-  bool adminRelayGroupConflict = false;
-  String? adminRelayGroupDetailError;
-  String? adminRelayGroupDetailSaveError;
-  String? adminRelayGroupDetailNotice;
-  String adminRelayGroupNameDraft = '';
-  List<String> adminRelayGroupMemberIdsDraft = const [];
-  String? adminRelayGroupPreviewUserId;
-  InstanceAdminRelayUserPolicy? adminRelayGroupMemberEffectivePolicy;
-  bool adminRelayGroupMemberEffectivePolicyLoading = false;
-  String? adminRelayGroupMemberEffectivePolicyError;
-  bool adminRelayGroupPolicyEnabledDraft = false;
-  String adminRelayGroupPolicyCidrsDraft = '';
-  String adminRelayGroupPolicyPortsDraft = '';
-  int _adminRelayGroupsRequestGeneration = 0;
-  int _adminRelayGroupDetailRequestGeneration = 0;
-  int _adminRelayGroupPreviewRequestGeneration = 0;
   final Map<String, TerminalTabSession> _terminalTabs = {};
   final Map<String, _TerminalShareHostRuntime> _terminalShareHosts = {};
   final Map<String, TerminalShareHostStatus> _terminalShareStatuses = {};
@@ -8646,6 +8598,34 @@ class AppController extends ChangeNotifier {
           : latest.portForwardProfiles;
     }
 
+    // RDP and VNC settings live in the manifest. Each entry is one field:
+    // the user's change wins over the latest head, a sibling change is kept,
+    // and different changes to the same entry are a collision. Compared as
+    // canonical JSON, so key order or a missing-versus-null entry is not a
+    // change.
+    Map<String, Object?>? chooseEditorManifest() {
+      final next = {...?latest.manifest};
+      for (final (key, label) in _hostEditorManifestEntries) {
+        final originalValue = canonicalJson(original.manifest?[key]);
+        final editedValue = canonicalJson(edited.manifest?[key]);
+        final latestValue = canonicalJson(latest.manifest?[key]);
+        final userChanged = editedValue != originalValue;
+        if (userChanged &&
+            latestValue != originalValue &&
+            editedValue != latestValue) {
+          throw FormatException(currentL10n.theHostsLabelFieldWasAlso(label));
+        }
+        if (!userChanged) continue;
+        final value = edited.manifest?[key];
+        if (value == null) {
+          next.remove(key);
+        } else {
+          next[key] = value;
+        }
+      }
+      return next.isEmpty ? null : next;
+    }
+
     return HostRecord(
       id: latest.id,
       name: choose(currentL10n.name, original.name, edited.name, latest.name),
@@ -8724,7 +8704,7 @@ class AppController extends ChangeNotifier {
       revisionId: latest.revisionId,
       baseRevisionId: latest.baseRevisionId,
       online: latest.online,
-      manifest: latest.manifest,
+      manifest: chooseEditorManifest(),
     ).copyWithLegacySsh(
       choose(
         currentL10n.legacySshCompatibility,
@@ -8734,6 +8714,15 @@ class AppController extends ChangeNotifier {
       ),
     );
   }
+
+  /// Manifest entries the Host editor writes, with the label of the editor
+  /// section they come from. Every other entry (attachments, the detected
+  /// operating system, import metadata) has other writers and is taken from
+  /// the latest head.
+  static List<(String, String)> get _hostEditorManifestEntries => [
+    (rdpSettingsManifestKey, currentL10n.rdpOptions),
+    (vncSettingsManifestKey, currentL10n.vncDisplay),
+  ];
 
   ({
     List<HostRecord> hosts,
@@ -12533,145 +12522,6 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadInstanceAdminRelayPolicy() async {
-    if (!isInstanceAdmin) {
-      _resetInstanceAdminRelayPolicy();
-      instanceAdminRelayPolicyError =
-          currentL10n.theCurrentAccountDoesntHaveInstance;
-      notifyListeners();
-      return;
-    }
-    if (instanceAdminRelayPolicySaving) return;
-    final client = api;
-    if (client == null) {
-      instanceAdminRelayPolicyError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return;
-    }
-    final requestGeneration = ++_instanceAdminRelayPolicyRequestGeneration;
-    instanceAdminRelayPolicyLoading = true;
-    instanceAdminRelayPolicyError = null;
-    instanceAdminRelayPolicyNotice = null;
-    notifyListeners();
-    try {
-      final policy = await client.instanceAdminRelayPolicy();
-      if (requestGeneration != _instanceAdminRelayPolicyRequestGeneration ||
-          !isInstanceAdmin) {
-        return;
-      }
-      instanceAdminRelayPolicy = policy;
-      instanceAdminRelayPolicyConflict = false;
-      instanceAdminRelayPolicySaveError = null;
-    } catch (_) {
-      if (requestGeneration != _instanceAdminRelayPolicyRequestGeneration) {
-        return;
-      }
-      instanceAdminRelayPolicyError = currentL10n.unableToLoadTheSshRelay;
-    } finally {
-      if (requestGeneration == _instanceAdminRelayPolicyRequestGeneration) {
-        instanceAdminRelayPolicyLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<bool> saveInstanceAdminRelayPolicy({
-    required bool enabled,
-    required String allowCidrsText,
-    required String allowPortsText,
-  }) async {
-    if (!isInstanceAdmin) {
-      _resetInstanceAdminRelayPolicy();
-      instanceAdminRelayPolicySaveError =
-          currentL10n.theCurrentAccountDoesntHaveInstance;
-      notifyListeners();
-      return false;
-    }
-    final current = instanceAdminRelayPolicy;
-    if (current == null) {
-      instanceAdminRelayPolicySaveError =
-          currentL10n.loadTheLatestSshRelayPolicy;
-      notifyListeners();
-      return false;
-    }
-    if (instanceAdminRelayPolicyConflict) {
-      instanceAdminRelayPolicySaveError =
-          currentL10n.reloadTheLatestPolicyAfterThe;
-      notifyListeners();
-      return false;
-    }
-    if (instanceAdminRelayPolicyLoading || instanceAdminRelayPolicySaving) {
-      return false;
-    }
-    late final AdminRelayPolicyDraft draft;
-    try {
-      draft = AdminRelayPolicyDraft.parseAndValidate(
-        enabled: enabled,
-        allowCidrsText: allowCidrsText,
-        allowPortsText: allowPortsText,
-        deploymentLimits: current.deploymentLimits,
-      );
-    } on FormatException catch (error) {
-      instanceAdminRelayPolicySaveError = error.message;
-      instanceAdminRelayPolicyNotice = null;
-      notifyListeners();
-      return false;
-    }
-    final client = api;
-    if (client == null) {
-      instanceAdminRelayPolicySaveError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return false;
-    }
-    final requestGeneration = ++_instanceAdminRelayPolicyRequestGeneration;
-    instanceAdminRelayPolicySaving = true;
-    instanceAdminRelayPolicySaveError = null;
-    instanceAdminRelayPolicyNotice = null;
-    instanceAdminRelayPolicyError = null;
-    notifyListeners();
-    try {
-      final updated = await client.updateInstanceAdminRelayPolicy(
-        expectedRevision: current.revision,
-        draft: draft,
-        deploymentLimits: current.deploymentLimits,
-      );
-      if (requestGeneration != _instanceAdminRelayPolicyRequestGeneration ||
-          !isInstanceAdmin) {
-        return false;
-      }
-      instanceAdminRelayPolicy = updated;
-      instanceAdminRelayPolicyConflict = false;
-      instanceAdminRelayPolicyNotice = currentL10n.sshRelayPolicySaved;
-      return true;
-    } catch (error) {
-      if (requestGeneration != _instanceAdminRelayPolicyRequestGeneration) {
-        return false;
-      }
-      if (error is ApiException && error.code == 'RELAY_POLICY_CONFLICT') {
-        instanceAdminRelayPolicyConflict = true;
-        instanceAdminRelayPolicySaveError =
-            currentL10n.theRelayPolicyChangedElsewhereReload;
-      } else if (error is ApiException &&
-          const {
-            'RELAY_POLICY_LIMIT_EXCEEDED',
-            'RELAY_POLICY_DEPLOYMENT_DISABLED',
-            'RELAY_POLICY_OUTSIDE_LIMITS',
-            'RELAY_POLICY_UNAVAILABLE',
-          }.contains(error.code)) {
-        instanceAdminRelayPolicySaveError =
-            currentL10n.theServerDeploymentDoesNotCurrently;
-      } else {
-        instanceAdminRelayPolicySaveError = currentL10n.unableToSaveTheSshRelay;
-      }
-      return false;
-    } finally {
-      if (requestGeneration == _instanceAdminRelayPolicyRequestGeneration) {
-        instanceAdminRelayPolicySaving = false;
-        notifyListeners();
-      }
-    }
-  }
-
   Future<void> loadInstanceAdminBackupStatus() async {
     if (!isInstanceAdmin) {
       _resetInstanceAdminBackupStatus();
@@ -13989,18 +13839,6 @@ class AppController extends ChangeNotifier {
           (expandedAccount == null || expandedAccount.status == 'deleting')) {
         _resetAdminAccountSessions();
       }
-      final relayPolicyUserId = adminAccountRelayPolicyUserId;
-      final relayPolicyAccount = relayPolicyUserId == null
-          ? null
-          : page.accounts
-                .where((item) => item.userId == relayPolicyUserId)
-                .firstOrNull;
-      if (relayPolicyUserId != null &&
-          (relayPolicyAccount == null ||
-              relayPolicyAccount.status == 'deleting' ||
-              isCurrentAdminAccount(relayPolicyUserId))) {
-        _resetAdminAccountRelayPolicy();
-      }
     } catch (error) {
       if (requestGeneration != _adminAccountsRequestGeneration) return;
       adminAccountsError = friendlyError(error);
@@ -14364,1117 +14202,6 @@ class AppController extends ChangeNotifier {
     await loadAdminAccountSessions(userId: userId, offset: 0);
   }
 
-  Future<void> toggleAdminAccountRelayPolicy({required String userId}) async {
-    if (adminAccountRelayPolicyUserId == userId) {
-      _resetAdminAccountRelayPolicy();
-      notifyListeners();
-      return;
-    }
-    final target = _findAdminAccount(userId);
-    if (!_canManageAdminAccount(target)) return;
-    _resetAdminAccountRelayPolicy();
-    adminAccountRelayPolicyUserId = userId;
-    notifyListeners();
-    await loadAdminAccountRelayPolicy(userId: userId);
-  }
-
-  /// Loads the selected account and instance policy together. A user response
-  /// is accepted only when it was evaluated against the same instance policy
-  /// revision fetched in this request. One bounded retry handles an update
-  /// racing the pair of reads without displaying a mixed snapshot.
-  Future<void> loadAdminAccountRelayPolicy({
-    required String userId,
-    bool preserveDraft = false,
-  }) async {
-    if (adminAccountRelayPolicyUserId != userId) return;
-    final target = _findAdminAccount(userId);
-    if (!_canManageAdminAccount(target)) {
-      _resetAdminAccountRelayPolicy();
-      notifyListeners();
-      return;
-    }
-    if (adminAccountRelayPolicyLoading ||
-        adminAccountRelayPolicySaving ||
-        adminAccountRelayPolicyResetting) {
-      return;
-    }
-    final client = api;
-    if (client == null) {
-      adminAccountRelayPolicyError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return;
-    }
-
-    final requestGeneration = ++_adminAccountRelayPolicyRequestGeneration;
-    adminAccountRelayPolicyLoading = true;
-    adminAccountRelayPolicyError = null;
-    adminAccountRelayPolicySaveError = null;
-    adminAccountRelayPolicyNotice = null;
-    adminAccountRelayPolicyConflict = preserveDraft;
-    if (!preserveDraft) {
-      adminAccountRelayUserPolicy = null;
-      adminAccountRelayInstancePolicy = null;
-    }
-    notifyListeners();
-    try {
-      for (var attempt = 0; attempt < 2; attempt++) {
-        final responses = await Future.wait<Object>([
-          client.instanceAdminRelayPolicy(),
-          client.instanceAdminRelayUserPolicy(userId),
-        ]);
-        if (!_isCurrentAdminAccountRelayPolicyRequest(
-          requestGeneration,
-          userId,
-          client,
-        )) {
-          return;
-        }
-        final instancePolicy = responses[0] as InstanceAdminRelayPolicy;
-        final userPolicy = responses[1] as InstanceAdminRelayUserPolicy;
-        if (userPolicy.instancePolicyRevision != instancePolicy.revision) {
-          continue;
-        }
-        adminAccountRelayInstancePolicy = instancePolicy;
-        adminAccountRelayUserPolicy = userPolicy;
-        adminAccountRelayPolicyConflict = false;
-        if (!preserveDraft) _seedAdminAccountRelayPolicyDraft(userPolicy);
-        return;
-      }
-      if (_isCurrentAdminAccountRelayPolicyRequest(
-        requestGeneration,
-        userId,
-        client,
-      )) {
-        adminAccountRelayInstancePolicy = null;
-        adminAccountRelayUserPolicy = null;
-        adminAccountRelayPolicyConflict = true;
-        adminAccountRelayPolicyError =
-            currentL10n.theInstanceRelayPolicyChangedWhile2;
-      }
-    } catch (error) {
-      if (requestGeneration != _adminAccountRelayPolicyRequestGeneration) {
-        return;
-      }
-      if (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error)) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return;
-      }
-      if (_isCurrentAdminAccountRelayPolicyRequest(
-        requestGeneration,
-        userId,
-        client,
-      )) {
-        adminAccountRelayPolicyError = friendlyError(error);
-      }
-    } finally {
-      if (requestGeneration == _adminAccountRelayPolicyRequestGeneration) {
-        adminAccountRelayPolicyLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  void editAdminAccountRelayPolicyDraft({
-    required String userId,
-    bool? enabled,
-    String? allowCidrsText,
-    String? allowPortsText,
-  }) {
-    if (adminAccountRelayPolicyUserId != userId ||
-        adminAccountRelayPolicySaving ||
-        adminAccountRelayPolicyResetting) {
-      return;
-    }
-    if (enabled != null) adminAccountRelayPolicyEnabledDraft = enabled;
-    if (allowCidrsText != null) {
-      adminAccountRelayPolicyCidrsDraft = allowCidrsText;
-    }
-    if (allowPortsText != null) {
-      adminAccountRelayPolicyPortsDraft = allowPortsText;
-    }
-    adminAccountRelayPolicySaveError = null;
-    adminAccountRelayPolicyNotice = null;
-    notifyListeners();
-  }
-
-  Future<bool> saveAdminAccountRelayPolicyDraft({
-    required String userId,
-  }) async {
-    final target = _findAdminAccount(userId);
-    if (!_canManageAdminAccount(target) ||
-        adminAccountRelayPolicyUserId != userId) {
-      return false;
-    }
-    final current = adminAccountRelayUserPolicy;
-    final instancePolicy = adminAccountRelayInstancePolicy;
-    if (current == null || instancePolicy == null) {
-      adminAccountRelayPolicySaveError =
-          currentL10n.loadAConsistentAccountAndInstance2;
-      notifyListeners();
-      return false;
-    }
-    if (current.instancePolicyRevision != instancePolicy.revision ||
-        adminAccountRelayPolicyConflict) {
-      adminAccountRelayPolicySaveError =
-          currentL10n.reloadTheLatestAccountAndInstance2;
-      notifyListeners();
-      return false;
-    }
-    if (adminAccountRelayPolicyLoading ||
-        adminAccountRelayPolicySaving ||
-        adminAccountRelayPolicyResetting) {
-      return false;
-    }
-
-    final selected = current.policy;
-    final unchangedSelection =
-        adminAccountRelayPolicyEnabledDraft == selected.enabled &&
-        adminAccountRelayPolicyCidrsDraft == selected.allowCidrs.join('\n') &&
-        adminAccountRelayPolicyPortsDraft == selected.allowPorts.join(', ');
-    late final bool enabled;
-    late final List<String> allowCidrs;
-    late final List<int> allowPorts;
-    if (unchangedSelection) {
-      // The selected instance/account policy may exceed a newly narrowed
-      // deployment ceiling. An exact no-op must still reach the server so it
-      // can preserve inheritance instead of materializing an override from
-      // the currently effective intersection.
-      enabled = selected.enabled;
-      allowCidrs = selected.allowCidrs;
-      allowPorts = selected.allowPorts;
-    } else {
-      late final AdminRelayPolicyDraft draft;
-      try {
-        draft = AdminRelayPolicyDraft.parseAndValidate(
-          enabled: adminAccountRelayPolicyEnabledDraft,
-          allowCidrsText: adminAccountRelayPolicyCidrsDraft,
-          allowPortsText: adminAccountRelayPolicyPortsDraft,
-          deploymentLimits: instancePolicy.effectiveUserRelayPolicyLimits,
-        );
-      } on FormatException catch (error) {
-        adminAccountRelayPolicySaveError = error.message;
-        adminAccountRelayPolicyNotice = null;
-        notifyListeners();
-        return false;
-      }
-      enabled = draft.enabled;
-      allowCidrs = draft.allowCidrs;
-      allowPorts = draft.allowPorts;
-    }
-    final client = api;
-    if (client == null) {
-      adminAccountRelayPolicySaveError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return false;
-    }
-    final requestGeneration = ++_adminAccountRelayPolicyRequestGeneration;
-    adminAccountRelayPolicySaving = true;
-    adminAccountRelayPolicySaveError = null;
-    adminAccountRelayPolicyNotice = null;
-    notifyListeners();
-    try {
-      final updated = await client.updateInstanceAdminRelayUserPolicy(
-        userId: userId,
-        expectedRevision: current.revision,
-        expectedInstancePolicyRevision: instancePolicy.revision,
-        enabled: enabled,
-        allowCidrs: [...allowCidrs]..sort(),
-        allowPorts: [...allowPorts]..sort(),
-      );
-      if (!_isCurrentAdminAccountRelayPolicyRequest(
-        requestGeneration,
-        userId,
-        client,
-      )) {
-        return false;
-      }
-      if (updated.instancePolicyRevision != instancePolicy.revision) {
-        adminAccountRelayUserPolicy = null;
-        adminAccountRelayInstancePolicy = null;
-        adminAccountRelayPolicyConflict = true;
-        adminAccountRelayPolicySaveError =
-            currentL10n.theInstancePolicyChangedWhileSaving;
-        return false;
-      }
-      adminAccountRelayUserPolicy = updated;
-      _seedAdminAccountRelayPolicyDraft(updated);
-      adminAccountRelayPolicyConflict = false;
-      adminAccountRelayPolicyNotice = updated.inherited
-          ? currentL10n.theAccountNowInheritsTheInstance
-          : currentL10n.accountRelayPolicySaved;
-      return true;
-    } catch (error) {
-      if (requestGeneration == _adminAccountRelayPolicyRequestGeneration &&
-          (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error))) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return false;
-      }
-      if (!_isCurrentAdminAccountRelayPolicyRequest(
-        requestGeneration,
-        userId,
-        client,
-      )) {
-        return false;
-      }
-      adminAccountRelayPolicySaveError = friendlyError(error);
-      if (error is ApiException &&
-          (error.statusCode == 409 || error.statusCode == 422)) {
-        adminAccountRelayPolicyConflict = true;
-      }
-      return false;
-    } finally {
-      if (requestGeneration == _adminAccountRelayPolicyRequestGeneration) {
-        adminAccountRelayPolicySaving = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<bool> resetAdminAccountRelayPolicyToInherit({
-    required String userId,
-  }) async {
-    final target = _findAdminAccount(userId);
-    if (!_canManageAdminAccount(target) ||
-        adminAccountRelayPolicyUserId != userId) {
-      return false;
-    }
-    final current = adminAccountRelayUserPolicy;
-    final instancePolicy = adminAccountRelayInstancePolicy;
-    if (current == null || instancePolicy == null) {
-      adminAccountRelayPolicySaveError =
-          currentL10n.loadAConsistentAccountAndInstance;
-      notifyListeners();
-      return false;
-    }
-    if (current.instancePolicyRevision != instancePolicy.revision ||
-        adminAccountRelayPolicyConflict) {
-      adminAccountRelayPolicySaveError =
-          currentL10n.reloadTheLatestAccountAndInstance;
-      notifyListeners();
-      return false;
-    }
-    if (adminAccountRelayPolicyLoading ||
-        adminAccountRelayPolicySaving ||
-        adminAccountRelayPolicyResetting) {
-      return false;
-    }
-    final client = api;
-    if (client == null) {
-      adminAccountRelayPolicySaveError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return false;
-    }
-    final requestGeneration = ++_adminAccountRelayPolicyRequestGeneration;
-    adminAccountRelayPolicyResetting = true;
-    adminAccountRelayPolicySaveError = null;
-    adminAccountRelayPolicyNotice = null;
-    notifyListeners();
-    try {
-      final reset = await client.resetInstanceAdminRelayUserPolicy(
-        userId: userId,
-        expectedRevision: current.revision,
-      );
-      if (!_isCurrentAdminAccountRelayPolicyRequest(
-        requestGeneration,
-        userId,
-        client,
-      )) {
-        return false;
-      }
-      if (reset.instancePolicyRevision != instancePolicy.revision) {
-        adminAccountRelayUserPolicy = null;
-        adminAccountRelayInstancePolicy = null;
-        adminAccountRelayPolicyConflict = true;
-        adminAccountRelayPolicySaveError =
-            currentL10n.theInstancePolicyChangedWhileResetting;
-        return false;
-      }
-      adminAccountRelayUserPolicy = reset;
-      _seedAdminAccountRelayPolicyDraft(reset);
-      adminAccountRelayPolicyConflict = false;
-      adminAccountRelayPolicyNotice =
-          currentL10n.accountRelayPolicyResetToInherit;
-      return true;
-    } catch (error) {
-      if (requestGeneration == _adminAccountRelayPolicyRequestGeneration &&
-          (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error))) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return false;
-      }
-      if (!_isCurrentAdminAccountRelayPolicyRequest(
-        requestGeneration,
-        userId,
-        client,
-      )) {
-        return false;
-      }
-      adminAccountRelayPolicySaveError = friendlyError(error);
-      if (error is ApiException &&
-          (error.statusCode == 409 || error.statusCode == 422)) {
-        adminAccountRelayPolicyConflict = true;
-      }
-      return false;
-    } finally {
-      if (requestGeneration == _adminAccountRelayPolicyRequestGeneration) {
-        adminAccountRelayPolicyResetting = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<void> loadAdminRelayGroups() async {
-    if (!isInstanceAdmin) {
-      adminRelayGroupsError = currentL10n.theCurrentAccountDoesntHaveInstance;
-      notifyListeners();
-      return;
-    }
-    final client = api;
-    if (client == null) {
-      adminRelayGroupsError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return;
-    }
-    final generation = ++_adminRelayGroupsRequestGeneration;
-    adminRelayGroupsLoading = true;
-    adminRelayGroupsError = null;
-    notifyListeners();
-    try {
-      final groups = await client.adminRelayGroups();
-      if (generation != _adminRelayGroupsRequestGeneration ||
-          !_isCurrentAdminRelayGroupClient(client)) {
-        return;
-      }
-      adminRelayGroups = groups;
-      final selectedId = adminRelayGroupId;
-      if (selectedId != null &&
-          !groups.any((group) => group.groupId == selectedId)) {
-        _resetAdminRelayGroupDetail();
-      }
-    } catch (error) {
-      if (generation != _adminRelayGroupsRequestGeneration) return;
-      if (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error)) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return;
-      }
-      adminRelayGroupsError = friendlyError(error);
-    } finally {
-      if (generation == _adminRelayGroupsRequestGeneration) {
-        adminRelayGroupsLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<void> selectAdminRelayGroup({required String? groupId}) async {
-    if (groupId == adminRelayGroupId) {
-      _resetAdminRelayGroupDetail();
-      notifyListeners();
-      return;
-    }
-    if (groupId != null &&
-        !adminRelayGroups.any((group) => group.groupId == groupId)) {
-      adminRelayGroupActionError = currentL10n.theSelectedServerAccessGroupNo;
-      notifyListeners();
-      return;
-    }
-    _resetAdminRelayGroupDetail();
-    adminRelayGroupId = groupId;
-    notifyListeners();
-    if (groupId != null) await loadAdminRelayGroupDetail(groupId: groupId);
-  }
-
-  Future<void> loadAdminRelayGroupDetail({
-    required String groupId,
-    bool preserveDraft = false,
-  }) async {
-    if (adminRelayGroupId != groupId || !isInstanceAdmin) return;
-    final client = api;
-    if (client == null) {
-      adminRelayGroupDetailError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return;
-    }
-    if (adminRelayGroupDetailLoading || adminRelayGroupDetailSaving) return;
-    final generation = ++_adminRelayGroupDetailRequestGeneration;
-    adminRelayGroupDetailLoading = true;
-    adminRelayGroupDetailError = null;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    adminRelayGroupConflict = preserveDraft;
-    _resetAdminRelayGroupPreview();
-    if (!preserveDraft) {
-      adminRelayGroupDetail = null;
-      adminRelayGroupInstancePolicy = null;
-    }
-    notifyListeners();
-    try {
-      for (var attempt = 0; attempt < 2; attempt++) {
-        final responses = await Future.wait<Object>([
-          client.adminRelayGroup(groupId),
-          client.instanceAdminRelayPolicy(),
-        ]);
-        if (!_isCurrentAdminRelayGroupDetailRequest(
-          generation,
-          groupId,
-          client,
-        )) {
-          return;
-        }
-        final detail = responses[0] as AdminRelayGroupDetail;
-        final instancePolicy = responses[1] as InstanceAdminRelayPolicy;
-        if (detail.policy.instancePolicyRevision != instancePolicy.revision) {
-          continue;
-        }
-        adminRelayGroupDetail = detail;
-        adminRelayGroupInstancePolicy = instancePolicy;
-        adminRelayGroupConflict = false;
-        if (!preserveDraft) _seedAdminRelayGroupDrafts(detail);
-        return;
-      }
-      if (_isCurrentAdminRelayGroupDetailRequest(generation, groupId, client)) {
-        adminRelayGroupDetail = null;
-        adminRelayGroupInstancePolicy = null;
-        adminRelayGroupConflict = true;
-        adminRelayGroupDetailError =
-            currentL10n.theInstanceRelayPolicyChangedWhile;
-      }
-    } catch (error) {
-      if (generation != _adminRelayGroupDetailRequestGeneration) return;
-      if (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error)) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return;
-      }
-      if (_isCurrentAdminRelayGroupDetailRequest(generation, groupId, client)) {
-        adminRelayGroupDetailError = friendlyError(error);
-      }
-    } finally {
-      if (generation == _adminRelayGroupDetailRequestGeneration) {
-        adminRelayGroupDetailLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<void> loadAdminRelayGroupMemberEffectivePolicy({
-    required String? userId,
-  }) async {
-    final detail = adminRelayGroupDetail;
-    if (userId == null) {
-      _resetAdminRelayGroupPreview();
-      notifyListeners();
-      return;
-    }
-    if (detail == null ||
-        !detail.members.any((member) => member.userId == userId) ||
-        !isInstanceAdmin) {
-      adminRelayGroupMemberEffectivePolicyError =
-          currentL10n.selectAnActiveMemberOfThis;
-      notifyListeners();
-      return;
-    }
-    final client = api;
-    if (client == null) {
-      adminRelayGroupMemberEffectivePolicyError =
-          currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return;
-    }
-    final generation = ++_adminRelayGroupPreviewRequestGeneration;
-    adminRelayGroupPreviewUserId = userId;
-    adminRelayGroupMemberEffectivePolicy = null;
-    adminRelayGroupMemberEffectivePolicyLoading = true;
-    adminRelayGroupMemberEffectivePolicyError = null;
-    notifyListeners();
-    try {
-      final policy = await client.instanceAdminRelayUserPolicy(userId);
-      if (!_isCurrentAdminRelayGroupPreviewRequest(
-        generation,
-        userId,
-        detail.groupId,
-        client,
-      )) {
-        return;
-      }
-      final instancePolicy = adminRelayGroupInstancePolicy;
-      if (instancePolicy == null ||
-          policy.instancePolicyRevision != instancePolicy.revision) {
-        adminRelayGroupConflict = true;
-        adminRelayGroupMemberEffectivePolicyError =
-            currentL10n.theInstanceRelayPolicyChangedReload;
-        return;
-      }
-      adminRelayGroupMemberEffectivePolicy = policy;
-    } catch (error) {
-      if (!_isCurrentAdminRelayGroupPreviewRequest(
-        generation,
-        userId,
-        detail.groupId,
-        client,
-      )) {
-        return;
-      }
-      if (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error)) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return;
-      }
-      adminRelayGroupMemberEffectivePolicyError = friendlyError(error);
-    } finally {
-      if (generation == _adminRelayGroupPreviewRequestGeneration) {
-        adminRelayGroupMemberEffectivePolicyLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  bool _isCurrentAdminRelayGroupPreviewRequest(
-    int generation,
-    String userId,
-    String groupId,
-    ApiClient client,
-  ) =>
-      !_controllerDisposed &&
-      generation == _adminRelayGroupPreviewRequestGeneration &&
-      adminRelayGroupId == groupId &&
-      adminRelayGroupPreviewUserId == userId &&
-      adminRelayGroupDetail?.members.any((member) => member.userId == userId) ==
-          true &&
-      _isCurrentAdminRelayGroupClient(client);
-
-  void _resetAdminRelayGroupPreview() {
-    _adminRelayGroupPreviewRequestGeneration++;
-    adminRelayGroupPreviewUserId = null;
-    adminRelayGroupMemberEffectivePolicy = null;
-    adminRelayGroupMemberEffectivePolicyLoading = false;
-    adminRelayGroupMemberEffectivePolicyError = null;
-  }
-
-  Future<bool> createAdminRelayGroup({required String name}) async {
-    if (!isInstanceAdmin || adminRelayGroupSaving) return false;
-    final client = api;
-    if (client == null) {
-      adminRelayGroupActionError = currentL10n.connectToTheServerFirst;
-      notifyListeners();
-      return false;
-    }
-    adminRelayGroupSaving = true;
-    adminRelayGroupActionError = null;
-    adminRelayGroupNotice = null;
-    notifyListeners();
-    try {
-      final created = await client.createAdminRelayGroup(name: name.trim());
-      if (!_isCurrentAdminRelayGroupClient(client)) return false;
-      _resetAdminRelayGroupDetail();
-      adminRelayGroupId = created.groupId;
-      adminRelayGroupNotice = 'Server-managed access group created.';
-      await loadAdminRelayGroups();
-      await loadAdminRelayGroupDetail(groupId: created.groupId);
-      return adminRelayGroupDetail?.groupId == created.groupId;
-    } catch (error) {
-      if (!isInstanceAdmin || _isAdminRelayPolicySessionLoss(error)) {
-        _resetInstanceAdminOverview();
-        notifyListeners();
-        return false;
-      }
-      adminRelayGroupActionError = friendlyError(error);
-      return false;
-    } finally {
-      adminRelayGroupSaving = false;
-      notifyListeners();
-    }
-  }
-
-  void editAdminRelayGroupNameDraft(String value) {
-    if (adminRelayGroupSaving || adminRelayGroupDetailSaving) return;
-    adminRelayGroupNameDraft = value;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-  }
-
-  Future<bool> saveAdminRelayGroupName() async {
-    final detail = adminRelayGroupDetail;
-    final client = api;
-    if (!isInstanceAdmin ||
-        detail == null ||
-        client == null ||
-        adminRelayGroupSaving ||
-        adminRelayGroupDetailLoading ||
-        adminRelayGroupDetailSaving ||
-        adminRelayGroupConflict) {
-      return false;
-    }
-    if (adminRelayGroupNameDraft.trim() == detail.name) return true;
-    final generation = ++_adminRelayGroupDetailRequestGeneration;
-    adminRelayGroupDetailSaving = true;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-    try {
-      final updated = await client.updateAdminRelayGroup(
-        groupId: detail.groupId,
-        expectedRevision: detail.revision,
-        name: adminRelayGroupNameDraft,
-      );
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      _resetAdminRelayGroupPreview();
-      adminRelayGroupDetail = updated;
-      adminRelayGroupNameDraft = updated.name;
-      adminRelayGroupDetailNotice = 'Server-managed access group renamed.';
-      await loadAdminRelayGroups();
-      return true;
-    } catch (error) {
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      adminRelayGroupDetailSaveError = friendlyError(error);
-      if (error is ApiException && error.statusCode == 409) {
-        adminRelayGroupConflict = true;
-      }
-      return false;
-    } finally {
-      if (generation == _adminRelayGroupDetailRequestGeneration) {
-        adminRelayGroupDetailSaving = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<bool> deleteAdminRelayGroup() async {
-    final detail = adminRelayGroupDetail;
-    final client = api;
-    if (!isInstanceAdmin ||
-        detail == null ||
-        client == null ||
-        adminRelayGroupSaving ||
-        adminRelayGroupDetailLoading ||
-        adminRelayGroupDetailSaving ||
-        adminRelayGroupConflict) {
-      return false;
-    }
-    final generation = ++_adminRelayGroupDetailRequestGeneration;
-    adminRelayGroupSaving = true;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-    try {
-      await client.deleteAdminRelayGroup(
-        groupId: detail.groupId,
-        expectedRevision: detail.revision,
-        expectedMembershipRevision: detail.membershipRevision,
-        expectedPolicyRevision: detail.policy.revision,
-      );
-      if (!_isCurrentAdminRelayGroupClient(client) ||
-          generation != _adminRelayGroupDetailRequestGeneration) {
-        return false;
-      }
-      _resetAdminRelayGroupDetail();
-      adminRelayGroupNotice = 'Server-managed access group deleted.';
-      await loadAdminRelayGroups();
-      return true;
-    } catch (error) {
-      if (generation != _adminRelayGroupDetailRequestGeneration) return false;
-      adminRelayGroupDetailSaveError = friendlyError(error);
-      if (error is ApiException && error.statusCode == 409) {
-        adminRelayGroupConflict = true;
-      }
-      return false;
-    } finally {
-      adminRelayGroupSaving = false;
-      notifyListeners();
-    }
-  }
-
-  void editAdminRelayGroupMemberIdsDraft(List<String> userIds) {
-    if (adminRelayGroupDetailSaving || adminRelayGroupSaving) return;
-    adminRelayGroupMemberIdsDraft = List.unmodifiable(
-      userIds.toSet().toList()..sort(),
-    );
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-  }
-
-  Future<bool> saveAdminRelayGroupMembers() async {
-    final detail = adminRelayGroupDetail;
-    final client = api;
-    if (!isInstanceAdmin ||
-        detail == null ||
-        client == null ||
-        adminRelayGroupSaving ||
-        adminRelayGroupDetailLoading ||
-        adminRelayGroupDetailSaving ||
-        adminRelayGroupConflict) {
-      return false;
-    }
-    final currentIds = detail.members.map((member) => member.userId).toSet();
-    if (currentIds.length == adminRelayGroupMemberIdsDraft.length &&
-        currentIds.containsAll(adminRelayGroupMemberIdsDraft)) {
-      return true;
-    }
-    final generation = ++_adminRelayGroupDetailRequestGeneration;
-    adminRelayGroupDetailSaving = true;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-    try {
-      final updated = await client.updateAdminRelayGroupMembers(
-        groupId: detail.groupId,
-        expectedRevision: detail.membershipRevision,
-        userIds: adminRelayGroupMemberIdsDraft,
-      );
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      _resetAdminRelayGroupPreview();
-      adminRelayGroupDetail = updated;
-      _seedAdminRelayGroupDrafts(updated);
-      adminRelayGroupConflict = false;
-      adminRelayGroupDetailNotice = currentL10n.groupMembershipSaved;
-      await loadAdminRelayGroups();
-      return true;
-    } catch (error) {
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      adminRelayGroupDetailSaveError = friendlyError(error);
-      if (error is ApiException && error.statusCode == 409) {
-        adminRelayGroupConflict = true;
-      }
-      return false;
-    } finally {
-      if (generation == _adminRelayGroupDetailRequestGeneration) {
-        adminRelayGroupDetailSaving = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  void editAdminRelayGroupPolicyDraft({
-    bool? enabled,
-    String? allowCidrsText,
-    String? allowPortsText,
-  }) {
-    if (adminRelayGroupSaving || adminRelayGroupDetailSaving) return;
-    if (enabled != null) adminRelayGroupPolicyEnabledDraft = enabled;
-    if (allowCidrsText != null)
-      adminRelayGroupPolicyCidrsDraft = allowCidrsText;
-    if (allowPortsText != null)
-      adminRelayGroupPolicyPortsDraft = allowPortsText;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-  }
-
-  Future<bool> saveAdminRelayGroupPolicy() async {
-    final detail = adminRelayGroupDetail;
-    final instancePolicy = adminRelayGroupInstancePolicy;
-    final client = api;
-    if (!isInstanceAdmin ||
-        detail == null ||
-        instancePolicy == null ||
-        client == null ||
-        adminRelayGroupSaving ||
-        adminRelayGroupDetailLoading ||
-        adminRelayGroupDetailSaving ||
-        adminRelayGroupConflict) {
-      return false;
-    }
-    if (detail.policy.instancePolicyRevision != instancePolicy.revision) {
-      adminRelayGroupConflict = true;
-      adminRelayGroupDetailSaveError =
-          currentL10n.reloadTheLatestGroupAndInstance2;
-      notifyListeners();
-      return false;
-    }
-    final selected = detail.policy.policy;
-    final unchanged =
-        adminRelayGroupPolicyEnabledDraft == selected.enabled &&
-        adminRelayGroupPolicyCidrsDraft == selected.allowCidrs.join('\n') &&
-        adminRelayGroupPolicyPortsDraft == selected.allowPorts.join(', ');
-    late final AdminRelayPolicyDraft draft;
-    if (unchanged) {
-      draft = AdminRelayPolicyDraft(
-        enabled: selected.enabled,
-        allowCidrs: selected.allowCidrs,
-        allowPorts: selected.allowPorts,
-      );
-    } else {
-      try {
-        draft = AdminRelayPolicyDraft.parseAndValidate(
-          enabled: adminRelayGroupPolicyEnabledDraft,
-          allowCidrsText: adminRelayGroupPolicyCidrsDraft,
-          allowPortsText: adminRelayGroupPolicyPortsDraft,
-          deploymentLimits: instancePolicy.effectiveUserRelayPolicyLimits,
-        );
-      } on FormatException catch (error) {
-        adminRelayGroupDetailSaveError = error.message;
-        adminRelayGroupDetailNotice = null;
-        notifyListeners();
-        return false;
-      }
-    }
-    final generation = ++_adminRelayGroupDetailRequestGeneration;
-    adminRelayGroupDetailSaving = true;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-    try {
-      final updated = await client.updateAdminRelayGroupPolicy(
-        groupId: detail.groupId,
-        expectedRevision: detail.policy.revision,
-        expectedInstancePolicyRevision: instancePolicy.revision,
-        enabled: draft.enabled,
-        allowCidrs: draft.allowCidrs,
-        allowPorts: draft.allowPorts,
-      );
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      if (updated.policy.instancePolicyRevision != instancePolicy.revision) {
-        adminRelayGroupConflict = true;
-        adminRelayGroupDetailSaveError =
-            currentL10n.theInstancePolicyChangedWhileSaving;
-        return false;
-      }
-      _resetAdminRelayGroupPreview();
-      adminRelayGroupDetail = updated;
-      _seedAdminRelayGroupDrafts(updated);
-      adminRelayGroupConflict = false;
-      adminRelayGroupDetailNotice = updated.policy.inherited
-          ? currentL10n.theGroupNowInheritsTheInstance
-          : currentL10n.groupRelayPolicySaved;
-      await loadAdminRelayGroups();
-      return true;
-    } catch (error) {
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      adminRelayGroupDetailSaveError = friendlyError(error);
-      if (error is ApiException && error.statusCode == 409) {
-        adminRelayGroupConflict = true;
-      }
-      return false;
-    } finally {
-      if (generation == _adminRelayGroupDetailRequestGeneration) {
-        adminRelayGroupDetailSaving = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<bool> resetAdminRelayGroupPolicyToInherit() async {
-    final detail = adminRelayGroupDetail;
-    final instancePolicy = adminRelayGroupInstancePolicy;
-    final client = api;
-    if (!isInstanceAdmin ||
-        detail == null ||
-        instancePolicy == null ||
-        client == null ||
-        detail.policy.inherited ||
-        adminRelayGroupSaving ||
-        adminRelayGroupDetailLoading ||
-        adminRelayGroupDetailSaving ||
-        adminRelayGroupConflict) {
-      return false;
-    }
-    if (detail.policy.instancePolicyRevision != instancePolicy.revision) {
-      adminRelayGroupConflict = true;
-      adminRelayGroupDetailSaveError =
-          currentL10n.reloadTheLatestGroupAndInstance;
-      notifyListeners();
-      return false;
-    }
-    final generation = ++_adminRelayGroupDetailRequestGeneration;
-    adminRelayGroupDetailSaving = true;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    notifyListeners();
-    try {
-      final updated = await client.resetAdminRelayGroupPolicy(
-        groupId: detail.groupId,
-        expectedRevision: detail.policy.revision,
-      );
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      if (updated.policy.instancePolicyRevision != instancePolicy.revision) {
-        adminRelayGroupConflict = true;
-        adminRelayGroupDetailSaveError =
-            currentL10n.theInstancePolicyChangedWhileResetting;
-        return false;
-      }
-      _resetAdminRelayGroupPreview();
-      adminRelayGroupDetail = updated;
-      _seedAdminRelayGroupDrafts(updated);
-      adminRelayGroupConflict = false;
-      adminRelayGroupDetailNotice = currentL10n.groupRelayPolicyResetToInherit;
-      await loadAdminRelayGroups();
-      return true;
-    } catch (error) {
-      if (!_isCurrentAdminRelayGroupDetailRequest(
-        generation,
-        detail.groupId,
-        client,
-      )) {
-        return false;
-      }
-      adminRelayGroupDetailSaveError = friendlyError(error);
-      if (error is ApiException && error.statusCode == 409) {
-        adminRelayGroupConflict = true;
-      }
-      return false;
-    } finally {
-      if (generation == _adminRelayGroupDetailRequestGeneration) {
-        adminRelayGroupDetailSaving = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  void _seedAdminRelayGroupDrafts(AdminRelayGroupDetail detail) {
-    adminRelayGroupNameDraft = detail.name;
-    adminRelayGroupMemberIdsDraft = List.unmodifiable(
-      detail.members.map((member) => member.userId).toList()..sort(),
-    );
-    adminRelayGroupPolicyEnabledDraft = detail.policy.policy.enabled;
-    adminRelayGroupPolicyCidrsDraft = detail.policy.policy.allowCidrs.join(
-      '\n',
-    );
-    adminRelayGroupPolicyPortsDraft = detail.policy.policy.allowPorts.join(
-      ', ',
-    );
-  }
-
-  bool _isCurrentAdminRelayGroupClient(ApiClient client) =>
-      !_controllerDisposed && isInstanceAdmin && identical(api, client);
-
-  bool _isCurrentAdminRelayGroupDetailRequest(
-    int generation,
-    String groupId,
-    ApiClient client,
-  ) =>
-      generation == _adminRelayGroupDetailRequestGeneration &&
-      adminRelayGroupId == groupId &&
-      _isCurrentAdminRelayGroupClient(client);
-
-  void _resetAdminRelayGroupDetail() {
-    _adminRelayGroupDetailRequestGeneration++;
-    _resetAdminRelayGroupPreview();
-    adminRelayGroupId = null;
-    adminRelayGroupDetail = null;
-    adminRelayGroupInstancePolicy = null;
-    adminRelayGroupDetailLoading = false;
-    adminRelayGroupDetailSaving = false;
-    adminRelayGroupConflict = false;
-    adminRelayGroupDetailError = null;
-    adminRelayGroupDetailSaveError = null;
-    adminRelayGroupDetailNotice = null;
-    adminRelayGroupNameDraft = '';
-    adminRelayGroupMemberIdsDraft = const [];
-    adminRelayGroupPolicyEnabledDraft = false;
-    adminRelayGroupPolicyCidrsDraft = '';
-    adminRelayGroupPolicyPortsDraft = '';
-  }
-
-  void _resetAdminRelayGroups() {
-    _adminRelayGroupsRequestGeneration++;
-    adminRelayGroups = const [];
-    adminRelayGroupsLoading = false;
-    adminRelayGroupsError = null;
-    adminRelayGroupSaving = false;
-    adminRelayGroupActionError = null;
-    adminRelayGroupNotice = null;
-    _resetAdminRelayGroupDetail();
-  }
-
-  void _seedAdminAccountRelayPolicyDraft(InstanceAdminRelayUserPolicy policy) {
-    final selected = policy.policy;
-    adminAccountRelayPolicyEnabledDraft = selected.enabled;
-    adminAccountRelayPolicyCidrsDraft = selected.allowCidrs.join('\n');
-    adminAccountRelayPolicyPortsDraft = selected.allowPorts.join(', ');
-  }
-
-  bool _isCurrentAdminAccountRelayPolicyRequest(
-    int requestGeneration,
-    String userId,
-    ApiClient client,
-  ) =>
-      !_controllerDisposed &&
-      requestGeneration == _adminAccountRelayPolicyRequestGeneration &&
-      adminAccountRelayPolicyUserId == userId &&
-      isInstanceAdmin &&
-      identical(api, client) &&
-      _isEligibleAdminRelayPolicyTarget(userId);
-
-  bool _isEligibleAdminRelayPolicyTarget(String userId) {
-    final target = _findAdminAccount(userId);
-    return isInstanceAdmin &&
-        target != null &&
-        target.status != 'deleting' &&
-        !isCurrentAdminAccount(userId);
-  }
-
-  bool _isAdminRelayPolicySessionLoss(Object error) =>
-      error is ApiException &&
-      const {
-        'AUTH_REQUIRED',
-        'DEVICE_REVOKED',
-        'INSTANCE_ADMIN_REQUIRED',
-      }.contains(error.code);
-
-  void _resetAdminAccountRelayPolicy() {
-    _adminAccountRelayPolicyRequestGeneration++;
-    adminAccountRelayPolicyUserId = null;
-    adminAccountRelayUserPolicy = null;
-    adminAccountRelayInstancePolicy = null;
-    adminAccountRelayPolicyLoading = false;
-    adminAccountRelayPolicySaving = false;
-    adminAccountRelayPolicyResetting = false;
-    adminAccountRelayPolicyConflict = false;
-    adminAccountRelayPolicyError = null;
-    adminAccountRelayPolicySaveError = null;
-    adminAccountRelayPolicyNotice = null;
-    adminAccountRelayPolicyEnabledDraft = false;
-    adminAccountRelayPolicyCidrsDraft = '';
-    adminAccountRelayPolicyPortsDraft = '';
-  }
-
   Future<void> loadAdminAccountSessions({
     required String userId,
     int? offset,
@@ -15650,9 +14377,6 @@ class AppController extends ChangeNotifier {
     if (adminAccountSessionsUserId == userId) {
       _resetAdminAccountSessions();
     }
-    if (adminAccountRelayPolicyUserId == userId) {
-      _resetAdminAccountRelayPolicy();
-    }
     notifyListeners();
   }
 
@@ -15679,7 +14403,6 @@ class AppController extends ChangeNotifier {
     instanceAdminOverviewError = null;
     _resetInstanceAdminPushHealth();
     _resetInstanceAdminMetricsCredential();
-    _resetInstanceAdminRelayPolicy();
     _resetInstanceAdminBackupStatus();
     _resetInstanceAdminBackupReplication();
     _resetInstanceAdminBackupSchedule();
@@ -15703,8 +14426,6 @@ class AppController extends ChangeNotifier {
     adminAccountActionNotice = null;
     _resetAdminAccountInvitations();
     _resetAdminAccountSessions();
-    _resetAdminAccountRelayPolicy();
-    _resetAdminRelayGroups();
   }
 
   void _resetInstanceAdminPushHealth() {
@@ -15722,17 +14443,6 @@ class AppController extends ChangeNotifier {
     instanceAdminMetricsCredentialError = null;
     instanceAdminMetricsCredentialNotice = null;
     _instanceAdminMetricsCredentialOneTimeValue = null;
-  }
-
-  void _resetInstanceAdminRelayPolicy() {
-    _instanceAdminRelayPolicyRequestGeneration++;
-    instanceAdminRelayPolicy = null;
-    instanceAdminRelayPolicyLoading = false;
-    instanceAdminRelayPolicySaving = false;
-    instanceAdminRelayPolicyError = null;
-    instanceAdminRelayPolicySaveError = null;
-    instanceAdminRelayPolicyNotice = null;
-    instanceAdminRelayPolicyConflict = false;
   }
 
   void _resetInstanceAdminBackupStatus() {
@@ -17003,7 +15713,12 @@ class AppController extends ChangeNotifier {
     };
     try {
       _traceSafeTeamLifecycle('reload.load.start');
-      await _loadVaults(auth);
+      // The selected Vault stays selected while the list loads. Without the
+      // preference the load selected the first listed Vault until this
+      // method put the previous one back, and everything that follows the
+      // selection (open tabs' splits, file tabs, a reconnect finishing
+      // meanwhile) saw a Vault change in between.
+      await _loadVaults(auth, preferredVaultId: previousActive?.id);
       _traceSafeTeamLifecycle('reload.load.done');
       if (!loadScopeIsCurrent()) return;
     } on _VaultLoadSuperseded {
@@ -21811,7 +20526,9 @@ class AppController extends ChangeNotifier {
     return base64Url.encode(digest.bytes);
   }
 
-  TerminalTabSession _addDeviceTab(HostRecord host) {
+  /// [activate] false adds the tab without selecting it or changing the
+  /// page (a background Duplicate tab).
+  TerminalTabSession _addDeviceTab(HostRecord host, {bool activate = true}) {
     if (workspaceLocked || stage != ClientStage.workspace) {
       throw StateError(currentL10n.unlockTheWorkspaceFirst);
     }
@@ -21821,9 +20538,11 @@ class AppController extends ChangeNotifier {
     final tab = _createTerminalTab(id: _uuid.v4(), host: host);
     _terminalTabs[tab.id] = tab;
     _terminalTabOrder.add(tab.id);
-    _activeTerminalTabId = tab.id;
-    selectedHost = host;
-    page = WorkspacePage.terminal;
+    if (activate) {
+      _activeTerminalTabId = tab.id;
+      selectedHost = host;
+      page = WorkspacePage.terminal;
+    }
     _installTerminalRecovery(tab);
     return tab;
   }
@@ -21889,19 +20608,23 @@ class AppController extends ChangeNotifier {
   }
 
   /// Registers and selects a new SSH tab before any asynchronous work so the
-  /// user sees the attempt immediately and can stop or close it.
+  /// user sees the attempt immediately and can stop or close it. With
+  /// [activate] false the tab is only added to the tab bar.
   TerminalTabSession _openPendingSshTab(
     HostRecord host,
-    void Function(String tabId)? onTabOpened,
-  ) {
-    selectedHost = host;
-    page = WorkspacePage.terminal;
+    void Function(String tabId)? onTabOpened, {
+    bool activate = true,
+  }) {
+    if (activate) {
+      selectedHost = host;
+      page = WorkspacePage.terminal;
+    }
     final tab = _createTerminalTab(id: _uuid.v4(), host: host);
     tab.connectionGeneration++;
     tab.state = 'connecting';
     _terminalTabs[tab.id] = tab;
     _terminalTabOrder.add(tab.id);
-    _activeTerminalTabId = tab.id;
+    if (activate) _activeTerminalTabId = tab.id;
     _installTerminalRecovery(tab);
     tab.connectProgress.begin();
     onTabOpened?.call(tab.id);
@@ -22124,6 +20847,7 @@ class AppController extends ChangeNotifier {
     void Function(String)? onTabOpened,
     TerminalTabSession? reuseTab,
     bool userStarted = true,
+    bool activate = true,
   }) async {
     final client = _requireApi();
     final deviceId = identity?.deviceId;
@@ -22140,7 +20864,7 @@ class AppController extends ChangeNotifier {
             reuseTab.recovery?.available != true)) {
       return;
     }
-    final tab = reuseTab ?? _addDeviceTab(host);
+    final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
     final previousDesktop = reuseTab?.desktop;
     final reviewedVault = activeVault?.id;
     final reviewedAccount = session?.accountId;
@@ -22321,13 +21045,14 @@ class AppController extends ChangeNotifier {
   /// Login is interactive in the terminal: no credential is resolved, no
   /// saved password or key is sent and login prompts are never parsed.
   /// Native platforms connect directly over TCP; browsers use the
-  /// authenticated server Relay (same ticket, allowlist and audit policy as
-  /// SSH) and fail with an explicit unsupported error without one.
+  /// authenticated server Relay (same ticket, target checks and audit policy
+  /// as SSH) and fail with an explicit unsupported error without one.
   Future<void> _openTelnetTab(
     HostRecord host, {
     String? expectedVaultId,
     void Function(String tabId)? onTabOpened,
     TerminalTabSession? reuseTab,
+    bool activate = true,
   }) async {
     final issue = host.validate();
     if (issue != null) throw StateError(issue);
@@ -22348,7 +21073,7 @@ class AppController extends ChangeNotifier {
     if (useRelay && (client == null || deviceId == null || session == null)) {
       throw const TelnetException(TelnetFailure.unsupportedPlatform);
     }
-    final tab = reuseTab ?? _addDeviceTab(host);
+    final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
     final connectionGeneration = ++tab.connectionGeneration;
     tab.resetOutputCoalescer(flushPending: false);
     tab.host = host;
@@ -22546,8 +21271,9 @@ class AppController extends ChangeNotifier {
 
   /// Opens an independent copy of a Console tab: a serial console reopens the
   /// same port/baud (never a shell), and a local shell reuses its shell
-  /// kind and the shell's current (or launch) working directory.
-  Future<String?> duplicateConsoleTab(String id) async {
+  /// kind and the shell's current (or launch) working directory. With
+  /// [activate] false the copy is only added to the tab bar.
+  Future<String?> duplicateConsoleTab(String id, {bool activate = true}) async {
     final source = _terminalTabs[id];
     if (source == null || source.closed || source.console == null) return null;
     final serialPort = source.consoleSerialPort;
@@ -22555,6 +21281,7 @@ class AppController extends ChangeNotifier {
       return _openConsoleTab(
         serialPort: serialPort,
         baudRate: source.consoleBaudRate ?? 115200,
+        activate: activate,
       );
     }
     var launch = source.consoleShell ?? LocalShellLaunch.systemDefault;
@@ -22568,7 +21295,7 @@ class AppController extends ChangeNotifier {
       }
     }
     if (!_isTerminalTabOpen(source)) return null;
-    return _openConsoleTab(shell: launch);
+    return _openConsoleTab(shell: launch, activate: activate);
   }
 
   Future<String?> _openConsoleTab({
@@ -22576,6 +21303,7 @@ class AppController extends ChangeNotifier {
     String? serialPort,
     int baudRate = 115200,
     TerminalTabSession? reuseTab,
+    bool activate = true,
   }) async {
     if (localConsoleOpenerForTesting == null) {
       // Android has the serial Console (USB adapters) but never a shell.
@@ -22597,6 +21325,7 @@ class AppController extends ChangeNotifier {
             : localShellTabTitle(currentL10n, launch!),
         address: 'localhost',
       ),
+      activate: activate,
     );
     tab.consoleSerialPort = serialPort;
     tab.consoleBaudRate = serialPort == null ? null : baudRate;
@@ -22731,11 +21460,20 @@ class AppController extends ChangeNotifier {
   /// and known-host flow. [onTabOpened] receives the new tab id as soon as
   /// the tab exists (before authentication), so a caller can bind follow-up
   /// work (for example a forwarding start) to exactly this tab.
+  ///
+  /// [activate] false adds the new tab to the tab bar without selecting it or
+  /// changing the page (a background Duplicate tab).
   Future<void> openTerminalTab(
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
-  }) => _openTerminalTab(host, onTabOpened: onTabOpened, userStarted: userStarted);
+    bool activate = true,
+  }) => _openTerminalTab(
+    host,
+    onTabOpened: onTabOpened,
+    userStarted: userStarted,
+    activate: activate,
+  );
 
   Future<void> _openTerminalTab(
     HostRecord host, {
@@ -22743,6 +21481,7 @@ class AppController extends ChangeNotifier {
     void Function(String tabId)? onTabOpened,
     TerminalTabSession? reuseTab,
     bool userStarted = true,
+    bool activate = true,
   }) async {
     if (reuseTab == null && userStarted &&
         (expectedVaultId == null || expectedVaultId == activeVault?.id)) {
@@ -22755,6 +21494,7 @@ class AppController extends ChangeNotifier {
         expectedVaultId: expectedVaultId,
         onTabOpened: onTabOpened,
         reuseTab: reuseTab,
+        activate: activate,
       );
     }
     if (host.protocol != HostProtocol.ssh) {
@@ -22763,6 +21503,7 @@ class AppController extends ChangeNotifier {
         onTabOpened: onTabOpened,
         reuseTab: reuseTab,
         userStarted: userStarted,
+        activate: activate,
       );
     }
     final initialKnownHostAccountId = session?.accountId;
@@ -22820,7 +21561,11 @@ class AppController extends ChangeNotifier {
     int? earlyAttempt;
     if (reuseTab == null) {
       if (canOpenEarly()) {
-        earlyTab = _openPendingSshTab(host, onTabOpened);
+        earlyTab = _openPendingSshTab(
+          host,
+          onTabOpened,
+          activate: activate,
+        );
         earlyAttempt = earlyTab.connectProgress.attempt;
       }
     } else if (reuseTab.connectProgress.isVisible) {
@@ -22936,7 +21681,8 @@ class AppController extends ChangeNotifier {
     // Preconditions that only became true while preparing open the tab now.
     final pendingTab = reuseTab != null
         ? null
-        : earlyTab ?? _openPendingSshTab(host, onTabOpened);
+        : earlyTab ??
+              _openPendingSshTab(host, onTabOpened, activate: activate);
     final int? progressAttempt = earlyTab != null || reuseTab != null
         ? earlyAttempt
         : pendingTab!.connectProgress.attempt;
@@ -22994,7 +21740,7 @@ class AppController extends ChangeNotifier {
     try {
       final connection = await _connectWithVerifiedHostKeys<SshConnection>(
         tab: tab,
-        reviewTabId: progressAttempt == null ? null : id,
+        reviewTabId: id,
         hostCount: jumpRoute.length + 1,
         attemptCurrent: attemptCurrent,
         advance: advance,
@@ -23179,7 +21925,7 @@ class AppController extends ChangeNotifier {
 
   Future<T> _connectWithVerifiedHostKeys<T extends Object>({
     required TerminalTabSession tab,
-    required String? reviewTabId,
+    required String reviewTabId,
     required int hostCount,
     required bool Function() attemptCurrent,
     required void Function(ConnectStage) advance,
@@ -23454,7 +22200,7 @@ class AppController extends ChangeNotifier {
               previouslyRevoked:
                   decision.status == KnownHostTrustStatus.revoked,
               offlineTransportUnavailable: decision.offlineTransportUnavailable,
-              // A new tab or a retry is reviewed over its own tab.
+              // Reviewed inside its own tab, also for a background reconnect.
               tabId: reviewTabId,
             );
             final confirmDetailed = askTrustHostApproval;
@@ -25897,12 +24643,6 @@ class AppController extends ChangeNotifier {
           return currentL10n.theServerSyncCursorExpiredA;
         case 'RATE_LIMITED':
           return currentL10n.tooManyRequestsTryAgainLater;
-        case 'RELAY_GROUP_NAME_TAKEN':
-          return currentL10n.aServerAccessGroupWithThe;
-        case 'RELAY_GROUP_CONFLICT':
-        case 'RELAY_GROUP_MEMBERSHIP_CONFLICT':
-        case 'RELAY_GROUP_POLICY_CONFLICT':
-          return currentL10n.theServerAccessGroupWasUpdated;
         case 'PG_ADMIN_ACTION_UNSUPPORTED':
           return currentL10n.theCurrentPostgresqlModeSupportsInstance;
       }
@@ -26218,7 +24958,6 @@ class AppController extends ChangeNotifier {
     _stopDeviceActivity();
     _stopVaultPresenceHeartbeats(clearState: true);
     _resetAdminRestoreStage();
-    _resetAdminAccountRelayPolicy();
     _resetInstanceAdminMetricsCredential();
     final observerShutdown = _sessionCredentialsObserver.dispose();
     _sessionUpdateNotifier.dispose();

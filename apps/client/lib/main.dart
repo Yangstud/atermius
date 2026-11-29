@@ -22,8 +22,10 @@ import 'package:xterm/xterm.dart' show TerminalClipboard;
 import 'app_controller.dart';
 import 'app_update/app_update_controller.dart';
 import 'app_update/app_update_platform.dart';
+import 'mcp/mcp_bind.dart' show mcpDefaultPort;
 import 'mcp/mcp_listener_lifecycle.dart';
 import 'mcp/mcp_service.dart';
+import 'platform/mcp_background_host.dart';
 import 'platform/mcp_foreground.dart';
 import 'desktop/window/desktop_window.dart';
 import 'desktop/window/desktop_window_page.dart';
@@ -54,13 +56,14 @@ import 'storage/insecure_web_storage_stub.dart'
     if (dart.library.js_interop) 'storage/insecure_web_storage_web.dart'
     as insecure_web_storage;
 import 'ui/app_shell.dart';
+import 'ui/app_density.dart';
 import 'ui/app_theme.dart';
 import 'ui/apple_hig.dart';
 import 'ui/ios_native/ios_native.dart';
 import 'ui/auth_flow.dart';
 import 'ui/browser_storage_status_card.dart';
 import 'ui/local_profile_flow.dart';
-import 'ui/local_to_sync_migration_screen.dart';
+import 'ui/local_vault_import_card.dart';
 import 'ui/locked_workspace_screen.dart';
 import 'l10n/l10n.dart';
 import 'storage/app_language_store.dart';
@@ -69,11 +72,13 @@ import 'ui/app_theme_mode.dart';
 import 'storage/wallpaper_store.dart';
 import 'ui/wallpaper.dart';
 import 'sync/wallpaper_sync.dart';
+import 'sync/local_vault_import.dart';
 import 'storage/keyword_highlight_store.dart';
 import 'storage/terminal_palette_store.dart';
 import 'terminal/keyword_highlighter.dart';
 import 'ui/terminal_palette.dart';
 import 'storage/paste_safety_store.dart';
+import 'storage/tab_duplicate_store.dart';
 import 'storage/session_reconnect_store.dart';
 import 'storage/ssh_keepalive_store.dart';
 import 'ssh/ssh_keepalive_policy.dart';
@@ -83,6 +88,7 @@ import 'terminal/session_reconnect_policy.dart';
 import 'terminal/terminal_scrollback.dart';
 import 'terminal/scrollback_spill_store.dart';
 import 'ui/app_language_settings.dart';
+import 'ui/tab_duplicate_setting.dart';
 import 'cloud/cloud_access_api.dart';
 import 'cloud/cloud_access_crypto.dart';
 import 'cloud/pending_cloud_link.dart';
@@ -197,6 +203,25 @@ Future<void> main(List<String> arguments) async {
     terminalChild: terminalLaunch != null,
     desktopChild: desktopLaunch != null,
   );
+  // The main window owns MCP on this device: MCP the user left enabled starts
+  // again by itself once a workspace is unlocked, and on Windows it keeps
+  // running in the background after the window is closed. File and detached
+  // windows are separate processes and never compete for the port.
+  if (terminalLaunch == null && desktopLaunch == null && filesLaunch == null) {
+    McpService.instance.autoStart = true;
+    McpBackgroundHost.install(
+      McpService.instance,
+      texts: () => McpBackgroundTexts(
+        tooltip: currentL10n.mcpTrayTooltip(
+          McpService.instance.endpoint?.port ?? mcpDefaultPort,
+        ),
+        open: currentL10n.mcpTrayOpen,
+        quit: currentL10n.mcpTrayQuit,
+        noticeTitle: currentL10n.mcpTrayNoticeTitle,
+        notice: currentL10n.mcpTrayNoticeBody,
+      ),
+    );
+  }
   // Geometry-only file tracking is ready before any authentication/UI startup.
   await startFileWindowTracking(arguments, filesLaunch);
   await DesktopKeyboardController.instance.load(createDesktopKeyboardStore());
@@ -237,6 +262,8 @@ Future<void> main(List<String> arguments) async {
   await SshKeepaliveController.instance.load(createSshKeepaliveStore());
   // 设备级生产粘贴安全护栏开关；重启后保持运维人员偏好。
   await PasteSafetyController.instance.load(createPasteSafetyStore());
+  // Device-local: whether Duplicate tab also switches to the copy.
+  await TabDuplicateController.instance.load(createTabDuplicateStore());
   await HostSortController.instance.load(createHostSortStore());
   // Scrollback that no longer fits in memory spills to encrypted temporary
   // files. Remove what earlier processes left behind (undecryptable, their
@@ -511,7 +538,9 @@ class _StartupRecovery extends StatelessWidget {
                       CupertinoButton(
                         key: const ValueKey('startup_retry'),
                         color: c.tint,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(
+                          AppDensity.of(context).radiusMd,
+                        ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 24,
                           vertical: 12,
@@ -631,8 +660,12 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
   bool _modeReadFailed = false;
   bool _splashReadyScheduled = false;
   VoidCallback? _unregisterWindowCloser;
+  LocalVaultImport? _localImport;
+  AppController? _localImportController;
 
   Future<void> _closeForNativeExit() async {
+    // Locks and closes the LocalVault of a running import first.
+    await _retireLocalImport();
     final controller = _controller;
     if (controller != null) await controller.closeWorkspace();
     await _localCatalog?.close();
@@ -667,6 +700,10 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
   void dispose() {
     _unregisterWindowCloser?.call();
     WidgetsBinding.instance.removeObserver(this);
+    final localImport = _localImport;
+    _localImport = null;
+    _localImportController = null;
+    localImport?.dispose();
     final controller = _controller;
     if (controller != null) {
       WallpaperSyncCoordinator.unbind(controller);
@@ -848,6 +885,10 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     try {
       if (remember) await widget.modeStore?.write(WorkspaceMode.local);
       if (!mounted) return;
+      // The local workspace opens the same LocalVaults: a running import
+      // stops (it stays resumable) and closes them first.
+      await _retireLocalImport();
+      if (!mounted) return;
       final retiring = _usingServer && widget.serverInitializer != null
           ? _controller
           : null;
@@ -874,40 +915,38 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openLocalMigration(BuildContext context) async {
-    final controller = _controller;
-    if (controller == null || !controller.authenticated) return;
-    final authScope = controller.authScopeToken;
-    final localReady = await _ensureLocalProfileStorage();
-    if (!context.mounted ||
-        !identical(controller, _controller) ||
-        controller.authScopeToken != authScope ||
-        !controller.authenticated ||
-        controller.workspaceLocked) {
-      return;
+  /// The background LocalVault import of [controller]'s account workspace
+  /// (Settings › Sync and conflicts). Only the main window imports: a files
+  /// window is another process of the same app.
+  LocalVaultImport? _localImportFor(AppController controller) {
+    final crypto = widget.crypto;
+    if (crypto == null || widget.filesLaunch != null) return null;
+    final existing = _localImport;
+    if (existing != null && identical(_localImportController, controller)) {
+      return existing;
     }
-    if (!localReady) {
-      if (_localError case final error?) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error)),
-        );
-      }
-      return;
-    }
+    existing?.dispose();
+    _localImportController = controller;
+    return _localImport = LocalVaultImport(
+      destination: AppControllerImportDestination(controller),
+      crypto: crypto,
+      openStorage: _openLocalImportStorage,
+    );
+  }
+
+  Future<void> _retireLocalImport() async {
+    final localImport = _localImport;
+    _localImport = null;
+    _localImportController = null;
+    if (localImport != null) await localImport.close();
+  }
+
+  Future<LocalImportStorage?> _openLocalImportStorage() async {
+    if (!mounted || !await _ensureLocalProfileStorage()) return null;
     final catalog = _localCatalog;
     final service = _localService;
-    final crypto = widget.crypto;
-    if (catalog == null || service == null || crypto == null) return;
-    await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => LocalToSyncMigrationScreen(
-          controller: controller,
-          catalog: catalog,
-          service: service,
-          crypto: crypto,
-        ),
-      ),
-    );
+    if (catalog == null || service == null) return null;
+    return (catalog: catalog, service: service);
   }
 
   @override
@@ -1102,12 +1141,14 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
               if (mounted) reportSplashReady();
             });
           }
-          return AppShell(
-            controller: controller,
-            filesLaunch: widget.filesLaunch,
-            onOpenLocalMigration: widget.crypto == null
-                ? null
-                : (context) => _openLocalMigration(context),
+          final localImport = _localImportFor(controller);
+          return LocalVaultImportNotices(
+            import: localImport,
+            child: AppShell(
+              controller: controller,
+              filesLaunch: widget.filesLaunch,
+              localImport: localImport,
+            ),
           );
         }
         return _withModeSettings(AuthFlow(controller: controller));
@@ -1162,7 +1203,9 @@ class _ProfileModeChooser extends StatelessWidget {
                         decoration: ShapeDecoration(
                           color: context.palette.lime,
                           shape: appleSquircleBorder(
-                            BorderRadius.circular(14),
+                            BorderRadius.circular(
+                              AppDensity.of(context).radiusLg,
+                            ),
                             platform: Theme.of(context).platform,
                           ),
                         ),
