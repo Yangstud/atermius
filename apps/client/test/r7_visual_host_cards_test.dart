@@ -53,6 +53,45 @@ void main() {
     expect(large.columnsFor(1200), lessThan(desktop.columnsFor(1200)));
   });
 
+  testWidgets('a host card without a second row centers its header', (
+    tester,
+  ) async {
+    const header = SizedBox(key: ValueKey('header'), height: 32);
+    Future<Rect> headerIn({Widget? meta}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(platform: TargetPlatform.windows),
+          home: Center(
+            child: SizedBox(
+              key: const ValueKey('card'),
+              width: 240,
+              height: 64,
+              child: HostCardContent(header: header, meta: meta),
+            ),
+          ),
+        ),
+      );
+      return tester.getRect(find.byKey(const ValueKey('header')));
+    }
+
+    Rect card() => tester.getRect(find.byKey(const ValueKey('card')));
+    // Without a second row: centered, the same space above and below.
+    final alone = await headerIn();
+    expect(alone.top - card().top, 16);
+    expect(card().bottom - alone.bottom, 16);
+    expect(alone.left, card().left);
+    // With one: the header stays at the top and the row follows it.
+    final withMeta = await headerIn(
+      meta: const SizedBox.expand(key: ValueKey('meta')),
+    );
+    expect(withMeta.top, card().top);
+    final meta = tester.getRect(find.byKey(const ValueKey('meta')));
+    expect(meta.top, withMeta.bottom + HostCardMetrics.metaGap);
+    expect(meta.height, greaterThanOrEqualTo(HostCardMetrics.metaIconSize));
+    expect(meta.bottom, lessThanOrEqualTo(card().bottom));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('cloud Home sidebar opens integrated forwarding and transfer', (tester) async {
     final db = ClientDatabase.forTesting(NativeDatabase.memory());
     final app = _CardsController(
@@ -257,6 +296,50 @@ void main() {
                   ),
                 ),
                 findsOneWidget,
+              );
+            }
+            // "Staging" has no group, tags or route. Its icon and text sit
+            // in the middle of the card, not in the top-left corner over an
+            // empty second row.
+            final plainCard = tester.getRect(
+              find.byKey(
+                const ValueKey(
+                  'host_connect_dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                ),
+              ),
+            );
+            final plainHeader = tester.getRect(
+              find.byKey(
+                const ValueKey(
+                  'host_card_header_dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                ),
+              ),
+            );
+            expect(
+              plainHeader.center.dy,
+              moreOrLessEquals(plainCard.center.dy, epsilon: 0.01),
+              reason: '$width',
+            );
+            if (width >= 360) {
+              // Same height as the card with a second row, whose header
+              // stays at the top.
+              expect(plainCard.height, cardRect.height, reason: '$width');
+              expect(
+                plainHeader.top - plainCard.top,
+                greaterThan(HostCardMetrics.padding.top + 4),
+                reason: '$width',
+              );
+              final header = tester.getRect(
+                find.byKey(
+                  const ValueKey(
+                    'host_card_header_cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                  ),
+                ),
+              );
+              expect(
+                header.top - cardRect.top,
+                HostCardMetrics.padding.top,
+                reason: '$width',
               );
             }
           }

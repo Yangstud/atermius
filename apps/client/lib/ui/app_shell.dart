@@ -6399,6 +6399,16 @@ class _HostCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final issue = groupReferenceIssue ?? jumpHostRouteIssue;
     final metrics = HostCardMetrics.of(context);
+    final staleInventoryEntry =
+        host.ansibleInventoryImport?.state == AnsibleInventoryEntryState.stale;
+    // Whether the second row has anything to show (see [HostCardContent]).
+    final hasMeta =
+        !compact &&
+        (groupName != null ||
+            host.tags.isNotEmpty ||
+            issue != null ||
+            jumpHostName != null ||
+            staleInventoryEntry);
     return Semantics(
       container: true,
       identifier: 'ssh-host-${host.id}',
@@ -6495,10 +6505,9 @@ class _HostCard extends StatelessWidget {
               padding: compact
                   ? HostCardMetrics.padding.copyWith(left: 8, right: 4)
                   : HostCardMetrics.padding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: HostCardContent(
+                  header: Row(
+                    key: ValueKey('host_card_header_${host.id}'),
                     children: [
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -6664,11 +6673,9 @@ class _HostCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (!compact) ...[
-                    const SizedBox(height: HostCardMetrics.metaGap),
-                    SizedBox(
-                      height: metrics.metaHeight,
-                      child: Row(
+                  meta: !hasMeta
+                      ? null
+                      : Row(
                         children: [
                           if (groupName != null)
                             Flexible(
@@ -6741,8 +6748,7 @@ class _HostCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                          if (host.ansibleInventoryImport?.state ==
-                              AnsibleInventoryEntryState.stale)
+                          if (staleInventoryEntry)
                             Tooltip(
                               message: context.l10n.inventoryEntryStale,
                               child: Icon(
@@ -6753,9 +6759,6 @@ class _HostCard extends StatelessWidget {
                             ),
                         ],
                       ),
-                    ),
-                  ],
-                ],
               ),
             ),
           ),

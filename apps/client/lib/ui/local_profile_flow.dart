@@ -6637,10 +6637,9 @@ _showMessage(
       ),
       child: Padding(
         padding: cardPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+        child: HostCardContent(
+            header: Row(
+              key: ValueKey('local_host_header_${host.id}'),
               children: [
                 DecoratedBox(
                   decoration: ShapeDecoration(
@@ -6706,11 +6705,10 @@ _showMessage(
                 ),
               ],
             ),
-            if (showMeta) ...[
-              const SizedBox(height: HostCardMetrics.metaGap),
-              SizedBox(
-                height: metrics.metaHeight,
-                child: Text(
+            // The tags row exists only for a Host that has tags.
+            meta: !showMeta || host.tags.isEmpty
+                ? null
+                : Text(
                   host.tags.join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -6720,9 +6718,6 @@ _showMessage(
                     fontSize: metrics.metaTextSize,
                   ),
                 ),
-              ),
-            ],
-          ],
         ),
       ),
     );

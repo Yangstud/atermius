@@ -22,6 +22,7 @@ import 'package:aterm_client/storage/local_profile_service.dart';
 import 'package:aterm_client/storage/local_vault_database.dart';
 import 'package:aterm_client/sync/known_host_decision_lock.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/host_card_layout.dart';
 import 'package:aterm_client/ui/local_profile_flow.dart';
 import 'package:aterm_client/ui/remote_file_workspace.dart';
 import 'package:aterm_client/ui/group_session_layout.dart';
@@ -886,9 +887,22 @@ void main() {
     await openFixtureTerminal(tester);
     await tester.tap(find.byKey(const ValueKey('workspace-tab-hosts')));
     await tester.pumpAndSettle();
+    Rect tile() => tester.getRect(find.byKey(ValueKey('local_host_$hostId')));
+    Rect header() =>
+        tester.getRect(find.byKey(ValueKey('local_host_header_$hostId')));
+    // Grid: the Host has a tag, so its header stays at the top of the card
+    // with the tags row below it.
+    expect(find.text('production'), findsOneWidget);
+    expect(header().top - tile().top, HostCardMetrics.padding.top);
     await tester.binding.setSurfaceSize(const Size(360, 740));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
+    // List: no tags row, and the icon and text are centered in the card.
+    expect(find.text('production'), findsNothing);
+    expect(
+      header().center.dy,
+      moreOrLessEquals(tile().center.dy, epsilon: 0.01),
+    );
     await tester.tap(
       find.byKey(const ValueKey('workspace_host_search_button')),
     );

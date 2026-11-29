@@ -221,6 +221,43 @@ class HostCardMetrics {
       );
 }
 
+/// Content of a host card: the [header] row (icon, name, address and
+/// actions) and, when the Host has something for it, the [meta] row (group,
+/// tags, route marks).
+///
+/// The grid gives every card the two-row height. A card without a [meta]
+/// row centers its header in that height: an empty second row would leave
+/// the icon and the text in the card's top-left corner.
+class HostCardContent extends StatelessWidget {
+  const HostCardContent({required this.header, this.meta, super.key});
+
+  final Widget header;
+
+  /// The second row; null when the Host has nothing to show there.
+  final Widget? meta;
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = this.meta;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: meta == null
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.start,
+      children: [
+        header,
+        if (meta != null) ...[
+          const SizedBox(height: HostCardMetrics.metaGap),
+          SizedBox(
+            height: HostCardMetrics.of(context).metaHeight,
+            child: meta,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// Soft squircle badge container for a host card's protocol or OS glyph.
 class HostCardIconBadge extends StatelessWidget {
   const HostCardIconBadge({
