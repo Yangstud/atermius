@@ -10,7 +10,6 @@ import 'app_motion.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'session_workspace.dart';
-import 'surfaces.dart';
 import 'remote_file_workspace.dart' show FileTabDropTarget;
 import '../ssh/file_workspace_controller.dart' show FileWorkspaceController;
 import 'window_caption.dart';
@@ -825,18 +824,14 @@ class WorkspaceTabBar extends StatelessWidget {
             ),
             child: row,
           );
-    // The bar is glass in the canvas color: it reads as part of the window
-    // (a unified title bar), with the tabs as blocks on it. No bottom rule.
-    // Dropped down over a fullscreen pane it is opaque instead: nothing
-    // blurs live terminal or desktop content.
+    // The bar has no surface of its own: the window canvas, and a
+    // whole-window wallpaper with it, runs on behind the tabs, which sit on
+    // it as blocks (a unified title bar). No fill, no blur, no bottom rule.
+    // Dropped down over a fullscreen pane it is opaque instead: live terminal
+    // or desktop content never shows through it.
     Widget surface(Widget child) => overPane
         ? Material(color: palette.background, child: child)
-        : GlassSurface(
-            tint: palette.background,
-            opacity: .82,
-            sigma: 24,
-            child: child,
-          );
+        : Material(type: MaterialType.transparency, child: child);
     return surface(
       SizedBox(
         key: const ValueKey('workspace_navigation_bar'),

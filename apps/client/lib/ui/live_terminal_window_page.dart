@@ -88,8 +88,10 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
           child: LayoutBuilder(
             builder: (context, constraints) => Column(
               children: [
+                // Like the workspace tab bar: no surface of its own, so the
+                // window canvas and its wallpaper run on behind the title.
                 Material(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  type: MaterialType.transparency,
                   child: ListenableBuilder(
                     listenable: WindowChromeScope.of(context),
                     builder: (context, row) => SizedBox(

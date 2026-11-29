@@ -295,10 +295,12 @@ Future<void> main(List<String> arguments) async {
               accent: AppThemeController.instance.accent,
             ),
             themeMode: themeMode,
-            builder: (context, child) => WindowsWindowChrome(
-              navigationEmbedded: () => true,
-              child: DesktopKeyboardViewport(
-                child: WallpaperWindowHost(child: child!),
+            // The wallpaper host is outermost: the window caption and tab
+            // bar have no fill of their own, so the image runs behind them.
+            builder: (context, child) => WallpaperWindowHost(
+              child: WindowsWindowChrome(
+                navigationEmbedded: () => true,
+                child: DesktopKeyboardViewport(child: child!),
               ),
             ),
             home: DesktopWindowPage(launch: launch),
@@ -332,9 +334,11 @@ Future<void> main(List<String> arguments) async {
               accent: AppThemeController.instance.accent,
             ),
             themeMode: themeMode,
-            builder: (context, child) => WindowsWindowChrome(
-              navigationEmbedded: () => true,
-              child: WallpaperWindowHost(child: child!),
+            builder: (context, child) => WallpaperWindowHost(
+              child: WindowsWindowChrome(
+                navigationEmbedded: () => true,
+                child: child!,
+              ),
             ),
             home: LiveTerminalWindowPage(launch: launch),
           ),
@@ -974,23 +978,26 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     ),
     themeMode: themeMode,
     color: browserThemeColor(context, themeMode),
-    builder: (context, child) => WindowsWindowChrome(
-      navigationState: _controller,
-      navigationEmbedded: () =>
-          !_restoringMode &&
-          !_modeReadFailed &&
-          (_usingLocal ||
-              (_usingServer &&
-                  _controller?.stage == ClientStage.workspace &&
-                  _controller?.restoringStoredSession == false &&
-                  _controller?.workspaceLocked == false)),
-      child: WorkspaceModeScope(
-        mode: _usingLocal ? WorkspaceMode.local : WorkspaceMode.server,
-        onSwitch: _switchWorkspace,
-        busy: _switchingMode,
-        child: WorkspaceWindowShortcuts(
-          child: DesktopKeyboardViewport(
-            child: WallpaperWindowHost(child: child!),
+    // The wallpaper host is outermost: the window caption (sign-in, lock)
+    // and the tab bar have no fill of their own, so the image runs behind
+    // them up to the top edge of the window.
+    builder: (context, child) => WallpaperWindowHost(
+      child: WindowsWindowChrome(
+        navigationState: _controller,
+        navigationEmbedded: () =>
+            !_restoringMode &&
+            !_modeReadFailed &&
+            (_usingLocal ||
+                (_usingServer &&
+                    _controller?.stage == ClientStage.workspace &&
+                    _controller?.restoringStoredSession == false &&
+                    _controller?.workspaceLocked == false)),
+        child: WorkspaceModeScope(
+          mode: _usingLocal ? WorkspaceMode.local : WorkspaceMode.server,
+          onSwitch: _switchWorkspace,
+          busy: _switchingMode,
+          child: WorkspaceWindowShortcuts(
+            child: DesktopKeyboardViewport(child: child!),
           ),
         ),
       ),
