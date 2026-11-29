@@ -29,6 +29,9 @@ import '../mcp/app_mcp_workspace.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_workspace.dart';
 import 'mcp_settings_panel.dart';
+import 'mcp_ui_protected.dart';
+import 'mcp_ui_scope.dart';
+import 'mcp_ui_semantics.dart';
 import 'settings_scaffold.dart';
 import 'page_kit.dart';
 import '../console/local_console.dart';
@@ -400,7 +403,13 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
       scopeEpoch: () => _scopeGeneration,
     );
     TrackedFilesWindows.instance.addListener(_onTrackedFilesChanged);
-    _mcpWorkspace = appMcpWorkspace(app);
+    _mcpWorkspace = appMcpWorkspace(
+      app,
+      ui: McpSemanticsUi.instance,
+      dialogOpen: dialogFrames.hasDialogs,
+      // A file manager pane belongs to the machine whose files it shows.
+      uiFrame: (id) => _fileTabs.find(id)?.host.id,
+    );
     McpService.instance.attach(_mcpWorkspace);
     _ownsWebUpdateMonitor = widget.webAppUpdateMonitor == null;
     _webUpdateMonitor =
@@ -4319,7 +4328,11 @@ class _HostsPageState extends State<_HostsPage> {
                     .map(
                       (host) => Padding(
                         padding: EdgeInsets.zero,
-                        child: _HostCard(
+                        // The card stands for this Host for the MCP ui_*
+                        // tools (AI access follows the Host's policy).
+                        child: McpUiScope.host(
+                          host.id,
+                          child: _HostCard(
                           host: host,
                           compact: constraints.maxWidth < 360,
                           canWrite: canWrite,
@@ -4383,6 +4396,7 @@ class _HostsPageState extends State<_HostsPage> {
                                   hosts: [host],
                                 )
                               : null,
+                        ),
                         ),
                       ),
                     )
@@ -11939,7 +11953,11 @@ class _TerminalPageState extends State<_TerminalPage> {
                 : _TerminalWelcome(errorMessage: activeTab?.errorMessage),
           ),
           if (connected && activeTab != null)
-            TerminalKeybar(
+            // The key bar types into this tab's session: for the MCP ui_*
+            // tools it belongs to that session's machine, like the pane.
+            McpUiScope.frame(
+              activeTab.id,
+              child: TerminalKeybar(
               terminal: activeTab.terminal,
               focusNode: _focusNodeFor(activeTab.id),
               readOnly: activeTab.state != 'connected',
@@ -11948,6 +11966,7 @@ class _TerminalPageState extends State<_TerminalPage> {
                   constraints.maxHeight -
                   (stagedBar ? _StagedWorkspaceBar.height : 0) -
                   (shareStatus != null ? 34 : 0),
+            ),
             ),
         ],
       ),
@@ -13393,7 +13412,11 @@ return DesktopView(
     return TerminalToolsLayout(
       child: child,
       sidebar: _tools.open
-          ? TerminalToolsSidebar(
+          // The sidebar works on this tab's session: for the MCP ui_*
+          // tools it belongs to that session's machine, like the pane.
+          ? McpUiScope.frame(
+              tab.id,
+              child: TerminalToolsSidebar(
               key: const ValueKey('workspace-terminal-tools'),
               section: _tools.section,
               showQuery: _tools.showQuery,
@@ -13465,6 +13488,7 @@ throw StateError(context.l10n.snippetChanged);
               historyNotice: () => app.shellIntegrationActiveFor(tab.id)
                   ? context.l10n.bashRecordingIsOnUpTo
                   : context.l10n.completedCommandsAreRecordedAfterEnabling2,
+            ),
             )
           : null,
     );
@@ -18856,7 +18880,9 @@ class _SettingsPage extends StatelessWidget {
           id: 'mcp',
           title: 'AI / MCP',
           icon: Icons.hub_outlined,
-          builder: (_) => const McpSettingsPanel(),
+          // Never reachable through MCP itself (ui_* tools): an AI client
+          // must not be able to change its own authorization.
+          builder: (_) => const McpUiProtected(child: McpSettingsPanel()),
         ),
         SettingsSection(
           id: settingsThemeSectionId,

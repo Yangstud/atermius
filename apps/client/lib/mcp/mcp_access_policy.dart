@@ -45,6 +45,15 @@ enum McpAccessMode {
 /// always treated as [McpAccessMode.denied].
 const mcpLocalDeviceHostId = '@local-device';
 
+/// Policy identity of the application's own interface outside session panes
+/// (Home, host list, settings, menus, global dialogs), as the `ui_*` tools
+/// reach it. It always resolves to the scope's default access and can have
+/// no override: looking at that interface needs a default of at least
+/// read-only, operating it a default of read-write. A saved host or session
+/// claiming this ID is unattributable and denied, like
+/// [mcpLocalDeviceHostId] on a remote session.
+const mcpAppUiAccessId = '@app-ui';
+
 /// Access used when this scope has never stored a policy. It preserves the
 /// previous MCP behaviour (read-only until operations are allowed). Unreadable
 /// or unavailable stores never fall back to this; they deny everything.
@@ -88,6 +97,8 @@ class McpAccessPolicy {
   /// identity; such sessions are always denied.
   McpAccessMode effective(String? hostId) => hostId == null
       ? McpAccessMode.denied
+      : hostId == mcpAppUiAccessId
+      ? defaultAccess
       : overrides[hostId] ?? defaultAccess;
 
   McpAccessPolicy withDefault(McpAccessMode mode) =>
@@ -95,7 +106,7 @@ class McpAccessPolicy {
 
   /// A null [mode] removes the override so the host inherits the default.
   McpAccessPolicy withHost(String hostId, McpAccessMode? mode) {
-    if (!mcpAccessPolicyValidHostId(hostId)) {
+    if (!mcpAccessPolicyValidHostId(hostId) || hostId == mcpAppUiAccessId) {
       throw ArgumentError.value(hostId, 'hostId', 'Invalid host ID.');
     }
     final next = Map.of(overrides);

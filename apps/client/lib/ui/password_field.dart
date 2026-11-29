@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
+import '../mcp/mcp_ui.dart';
+import 'mcp_ui_scope.dart';
 
 /// Stable key of the show/hide button of the [PasswordField] whose text field
 /// is keyed `ValueKey(fieldKey)`.
@@ -145,7 +147,10 @@ class _PasswordFieldState extends State<PasswordField> {
             ? passwordRevealKey(fieldKey.value)
             : null);
     final l10n = context.l10n;
-    return TextField(
+    // A secret for the MCP ui_* tools: an AI client can type into the field
+    // but never reads its text or reaches the show button.
+    return McpUiScope.secret(
+      child: TextField(
       key: fieldKey,
       controller: widget.controller,
       focusNode: widget.focusNode,
@@ -180,7 +185,12 @@ class _PasswordFieldState extends State<PasswordField> {
                 tooltip: revealed
                     ? widget.hideTooltip ?? l10n.passwordRevealHide
                     : widget.showTooltip ?? l10n.passwordRevealShow,
-                onPressed: () => setState(() => _revealed = !_revealed),
+                // Only a person shows a password: never a click an AI
+                // client made through MCP.
+                onPressed: () {
+                  if (McpUiGuard.active && !_revealed) return;
+                  setState(() => _revealed = !_revealed);
+                },
                 icon: Icon(
                   revealed
                       ? Icons.visibility_off_outlined
@@ -188,6 +198,7 @@ class _PasswordFieldState extends State<PasswordField> {
                 ),
               )
             : null,
+      ),
       ),
     );
   }

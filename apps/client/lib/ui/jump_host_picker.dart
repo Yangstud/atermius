@@ -7,6 +7,7 @@ import 'app_density.dart';
 import 'app_motion.dart';
 import 'host_search_palette.dart' show hostSearchGroupLabels;
 import 'ios_native/ios_native.dart';
+import 'mcp_ui_scope.dart';
 
 /// A null result dismisses the picker. A choice with a null ID selects the
 /// direct connection (in the editor) or the saved route (on a retry).
@@ -211,7 +212,10 @@ class _JumpHostPickerState extends State<_JumpHostPicker> {
             final endpoint = host.username.isEmpty
                 ? host.endpoint
                 : '${host.username}@${host.endpoint}';
-            return Semantics(
+            // The row stands for this Host for the MCP ui_* tools.
+            return McpUiScope.host(
+              host.id,
+              child: Semantics(
               identifier: 'ssh-jump-host-option-${host.id}',
               selected: selected,
               child: widget.ios
@@ -235,6 +239,7 @@ class _JumpHostPickerState extends State<_JumpHostPicker> {
                       trailing: selected ? const Icon(Icons.check) : null,
                       onTap: () => _pick(host.id),
                     ),
+              ),
             );
           },
         ),

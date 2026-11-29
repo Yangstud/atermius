@@ -289,6 +289,66 @@ void main() {
     expect(h.connection.commands, isEmpty);
   });
 
+  test('a host that asks a question is reported at once, with how to answer',
+      () async {
+    McpToolRunner.connectWait = const Duration(seconds: 20);
+    final h = _Harness();
+    final answers = <bool>[];
+    McpSessionPrompt? open;
+    h.onConnect = (host) {
+      open = McpSessionPrompt(
+        id: 'q1',
+        kind: 'ssh_host_key',
+        details: const {'fingerprint': 'SHA256:abc'},
+        answer: (approve) async {
+          answers.add(approve);
+          open = null;
+          h.sessions[host.id] = h._session(host.id);
+          return true;
+        },
+      );
+      h.sessions[host.id] = McpSession(
+        id: 's-${host.id}',
+        name: host.id,
+        kind: 'ssh',
+        hostId: host.id,
+        state: 'connecting',
+        isAlive: () => true,
+        focus: () {},
+        close: () async {},
+        input: (_) {},
+        prompt: () => open,
+      );
+    };
+    final clock = Stopwatch()..start();
+    final asked = await h.call('ssh_run', {'host': 'db2', 'command': 'true'});
+    // Not after the whole connection wait: the question will not go away.
+    expect(clock.elapsed, lessThan(const Duration(seconds: 5)));
+    expect(asked['error'], 'connecting');
+    expect(
+      asked['message'],
+      allOf(
+        contains('s-db2'),
+        contains('ssh_host_key'),
+        contains('prompt_id q1'),
+        contains('session_answer_prompt'),
+      ),
+    );
+    expect(h.connection.commands, isEmpty);
+
+    // Answered through MCP, the same call then runs.
+    final answered = await h.call('session_answer_prompt', {
+      'session_id': 's-db2',
+      'prompt_id': 'q1',
+      'approve': true,
+    });
+    expect(answered['answered'], 'approved');
+    expect(answers, [true]);
+    final result = await h.call('ssh_run', {'host': 'db2', 'command': 'true'});
+    expect(result['exit_code'], 0);
+    expect(h.connects, ['db2']);
+  });
+
   test('a long command returns, is read on and ends', () async {
     final h = _Harness();
     h.terminal.write(r'# ');

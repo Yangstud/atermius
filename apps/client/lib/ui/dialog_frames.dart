@@ -6,7 +6,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../mcp/mcp_ui.dart';
 import '../web/dom_focus.dart';
+import 'mcp_ui_scope.dart';
 
 /// Window-level dialogs: a dialog opens over the frame it belongs to (one
 /// session pane, or the Home area), never over the whole application window.
@@ -78,6 +80,11 @@ abstract final class DialogFrames {
   /// The frame [context] is in, or null outside every frame.
   static String? frameIdOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_DialogFrameMarker>()?.frameId;
+
+  /// Whether the frame [id] of any workspace window in this process has an
+  /// open dialog (shown or, in a hidden tab, waiting).
+  static bool hasOpenDialog(String id) =>
+      DialogFrameController._live.any((controller) => controller.hasDialogs(id));
 
   /// Where a dialog opened from [context] goes.
   ///
@@ -253,7 +260,12 @@ class _DialogFrameObserver extends NavigatorObserver {
 /// The frames of one workspace window and their dialog hosts.
 class DialogFrameController extends ChangeNotifier {
   DialogFrameController({required String? Function() currentFrame})
-    : _currentFrame = currentFrame;
+    : _currentFrame = currentFrame {
+    _live.add(this);
+  }
+
+  /// Controllers that are not disposed (see [DialogFrames.hasOpenDialog]).
+  static final _live = <DialogFrameController>{};
 
   final String? Function() _currentFrame;
   final Map<String, _DialogFrameEntry> _frames = {};
@@ -485,6 +497,7 @@ class DialogFrameController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _live.remove(this);
     for (final frame in _frames.values) {
       for (final waiter in frame.waiters) {
         if (!waiter.isCompleted) waiter.complete(null);
@@ -549,10 +562,17 @@ class _DialogFrameState extends State<DialogFrame> {
     final frame = controller == null || id == null || controller._disposed
         ? null
         : controller._frame(id);
-    final content = _DialogFrameReporter(
-      controller: frame == null ? null : controller,
-      frameId: frame?.id,
-      child: widget.child,
+    // What is inside belongs to this pane (or Home page) for the MCP ui_*
+    // tools, which follow the access the user gave AI to its machine. Always
+    // the same widgets, so an id coming and going never remounts the content.
+    final content = McpUiScope(
+      tags: id == null ? const [] : [McpUiTag.frame(id)],
+      annotate: id != null,
+      child: _DialogFrameReporter(
+        controller: frame == null ? null : controller,
+        frameId: frame?.id,
+        child: widget.child,
+      ),
     );
     return _DialogFrameMarker(
       controller: controller,
@@ -784,12 +804,19 @@ class _DialogFrameLayerState extends State<DialogFrameLayer> {
                     child: _DialogFrameMarker(
                       controller: controller,
                       frameId: frame.id,
-                      child: Navigator(
-                        key: frame.navigatorKey,
-                        observers: [frame.observer],
-                        onGenerateInitialRoutes: (_, _) => [
-                          _DialogFrameBaseRoute(),
-                        ],
+                      // The frame's dialogs belong to it for the MCP ui_*
+                      // tools too. Like the container above, an empty host
+                      // adds nothing to the semantics tree.
+                      child: McpUiScope.frame(
+                        frame.id,
+                        annotate: frame.routes.isNotEmpty,
+                        child: Navigator(
+                          key: frame.navigatorKey,
+                          observers: [frame.observer],
+                          onGenerateInitialRoutes: (_, _) => [
+                            _DialogFrameBaseRoute(),
+                          ],
+                        ),
                       ),
                     ),
                   ),

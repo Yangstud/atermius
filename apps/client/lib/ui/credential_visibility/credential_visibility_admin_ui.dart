@@ -16,9 +16,11 @@ import '../../credential_visibility/sensitive_clipboard.dart';
 import '../../crypto/vault_crypto.dart' show DeviceIdentity;
 import '../../domain/models.dart';
 import '../../l10n/l10n.dart';
+import '../../mcp/mcp_ui.dart';
 import '../app_density.dart';
 import '../app_motion.dart';
 import '../app_theme.dart';
+import '../mcp_ui_protected.dart';
 import '../password_field.dart';
 import '../settings_scaffold.dart';
 import '../surfaces.dart';
@@ -1358,6 +1360,13 @@ class _EscrowFieldState extends State<_EscrowField> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final shown = !widget.secret || _revealed;
+    final row = _row(context, l10n, shown);
+    // A revealed credential is for the administrator's eyes: the MCP ui_*
+    // tools never see the value or reach its show and copy buttons.
+    return widget.secret ? McpUiProtected(child: row) : row;
+  }
+
+  Widget _row(BuildContext context, AppLocalizations l10n, bool shown) {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Row(
@@ -1387,7 +1396,11 @@ class _EscrowFieldState extends State<_EscrowField> {
               tooltip: _revealed ? l10n.cvViewerHide : l10n.cvViewerReveal,
               visualDensity: VisualDensity.compact,
               iconSize: 18,
-              onPressed: () => setState(() => _revealed = !_revealed),
+              onPressed: () {
+                // Only a person reveals a credential.
+                if (McpUiGuard.active && !_revealed) return;
+                setState(() => _revealed = !_revealed);
+              },
               icon: Icon(
                 _revealed
                     ? Icons.visibility_off_outlined

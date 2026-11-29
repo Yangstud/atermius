@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'mcp_activity.dart';
 import 'mcp_tools.dart';
+import 'mcp_ui.dart';
 
 /// Longest argument summary kept for one call.
 const mcpSummaryLength = 160;
@@ -53,6 +54,9 @@ String summarizeArguments(
   Map<String, dynamic> arguments, {
   int max = mcpSummaryLength,
 }) {
+  if (_interfaceSummary(tool, arguments) case final summary?) {
+    return printableSummary(summary, max: max);
+  }
   final parts = <String>[];
   final shown = <String>{..._identifiers, ..._noise};
   bool isContent(String key) => _contents.contains(key) && !_typed(tool);
@@ -86,6 +90,9 @@ String summarizeArguments(
 /// showing beyond "done". Never includes output text.
 String? summarizeResult(String tool, Map<String, Object?>? output) {
   if (output == null) return null;
+  if (_interfaceResult(tool, output) case final result?) {
+    return printableSummary(result, max: 120);
+  }
   if (output['timed_out'] == true) return 'timed out';
   if (output['cancelled'] == true) return 'cancelled';
   if (output['exit_signal'] case final String signal when signal.isNotEmpty) {
@@ -178,3 +185,111 @@ String? _value(String key, Object? value) => switch (value) {
   final Map map => jsonEncode(map),
   _ => value.toString(),
 };
+
+/// What an element is called in a summary: its name as the last snapshots
+/// showed it to the client, else its ref.
+String _element(Object? ref) {
+  final known = McpUiRefs.of(ref);
+  if (known == null) return ref is String ? ref : 'the focused element';
+  return known.label.isEmpty ? 'a ${known.role}' : '"${known.label}"';
+}
+
+/// One readable line for the tools that operate the interface and answer
+/// prompts (`click "Connect"`), or null for every other tool. Text typed
+/// into a field that hides it, or into one the client was never shown, is
+/// not included: only its length.
+String? _interfaceSummary(String tool, Map<String, dynamic> arguments) {
+  switch (tool) {
+    case 'ui_click':
+      final verb = switch (arguments['gesture']) {
+        'long_press' => 'long-press',
+        'right_click' => 'right-click',
+        'double_click' => 'double-click',
+        _ => 'click',
+      };
+      return '$verb ${_element(arguments['ref'])}';
+    case 'ui_set_text':
+      final known = McpUiRefs.of(arguments['ref']);
+      final text = arguments['text'];
+      final length = text is String ? text.runes.length : 0;
+      final enter = arguments['submit'] == true ? ' + Enter' : '';
+      if (known == null || known.secret || text is! String) {
+        return 'type $length hidden ${length == 1 ? 'character' : 'characters'} '
+            'into ${_element(arguments['ref'])}$enter';
+      }
+      return 'type "$text" into ${_element(arguments['ref'])}$enter';
+    case 'ui_scroll':
+      final direction = arguments['direction'];
+      return direction == 'into_view'
+          ? 'scroll ${_element(arguments['ref'])} into view'
+          : 'scroll $direction in ${_element(arguments['ref'])}';
+    case 'ui_press_key':
+      final keys = arguments['keys'];
+      final where = arguments['ref'] == null
+          ? ''
+          : ' in ${_element(arguments['ref'])}';
+      return 'press ${keys is List ? keys.join(', ') : ''}$where';
+    case 'session_answer_prompt':
+      return arguments['approve'] == true ? 'approve' : 'reject';
+  }
+  return null;
+}
+
+/// The state a session result reports, in words.
+String? _sessionOutcome(Object? session) {
+  if (session is! Map) return null;
+  return switch (session['state']) {
+    'waiting' => 'waiting for an answer',
+    'connecting' || 'reconnecting' => 'connecting',
+    final String state => state,
+    _ => null,
+  };
+}
+
+String? _interfaceResult(String tool, Map<String, Object?> output) {
+  switch (tool) {
+    case 'session_answer_prompt':
+      final prompt = output['prompt'];
+      if (prompt is! Map) return null;
+      final what = switch (prompt['kind']) {
+        'ssh_host_key' => 'host key',
+        'rdp_certificate' => 'RDP certificate',
+        _ => 'prompt',
+      };
+      final status = switch (prompt['key_status']) {
+        'new' => ' (new)',
+        'revoked' => ' (REVOKED BEFORE)',
+        'changed' => ' (CHANGED)',
+        _ => '',
+      };
+      final fingerprint = prompt['fingerprint'];
+      return '${output['answered']} $what'
+          '${fingerprint is String ? ' $fingerprint' : ''}$status';
+    case 'session_wait':
+      if (output['timed_out'] == true) return 'still connecting';
+      return _sessionOutcome(output['session']);
+    case 'host_connect' || 'console_open':
+      if (output['sessions'] case [final Map session]) {
+        final state = _sessionOutcome(session);
+        // A plain "opened" for a tab that is simply there.
+        return state == null || state == 'connected' ? null : state;
+      }
+      if (output['pending'] == true) return 'connecting';
+    case 'ui_snapshot':
+      if (output['elements'] case final List elements) {
+        final total = output['total'];
+        return total is int && total != elements.length
+            ? '${elements.length} of ${_count(total, 'element')}'
+            : _count(elements.length, 'element');
+      }
+    case 'ui_click':
+      return output['method'] == 'pointer' ? 'clicked (pointer)' : 'clicked';
+    case 'ui_set_text':
+      return output['submitted'] == true ? 'typed and submitted' : 'typed';
+    case 'ui_scroll':
+      return 'scrolled';
+    case 'ui_press_key':
+      return '${output['handled']} of ${output['pressed']} handled';
+  }
+  return null;
+}

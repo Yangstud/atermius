@@ -6,6 +6,7 @@ import '../credential_visibility/sensitive_clipboard.dart';
 import '../domain/host_login_export.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
+import '../mcp/mcp_ui.dart';
 
 /// Puts the sign-in details of [host] on the clipboard as JSON (see
 /// [exportHostLogin] for the shape and the lookups) and returns the line to
@@ -20,6 +21,11 @@ Future<({String message, bool failed})> copyHostLoginJson({
   required FutureOr<HostRecord?> Function(String id) hostById,
   String? temporaryJumpHostId,
 }) async {
+  // Sign-in details are copied for a person: never on a click an AI client
+  // made through MCP, which could paste them somewhere it can read.
+  if (McpUiGuard.active) {
+    return (message: l10n.loginInfoCopyFailed, failed: true);
+  }
   try {
     final export = await exportHostLogin(
       host: host,

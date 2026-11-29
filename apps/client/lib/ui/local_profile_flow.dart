@@ -16,9 +16,13 @@ import '../terminal/keyword_highlighter.dart';
 import '../terminal/local_shell_history.dart';
 import '../terminal/terminal_tools.dart';
 import 'terminal_tools_sidebar.dart';
+import '../mcp/mcp_prompts.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_workspace.dart';
 import 'mcp_settings_panel.dart';
+import 'mcp_ui_protected.dart';
+import 'mcp_ui_scope.dart';
+import 'mcp_ui_semantics.dart';
 import 'account_settings.dart';
 import 'settings_scaffold.dart';
 import '../app_update/app_update_controller.dart';
@@ -297,12 +301,43 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
             state:
                 session.desktop?.state ??
                 session.telnetState ??
-                (session.connected.value ? 'connected' : 'disconnected'),
+                (session.connected.value
+                    ? 'connected'
+                    // An SSH tab that is still on its way, or gave up.
+                    : session.progress.isLoading
+                    ? 'connecting'
+                    : session.progress.phase == ConnectPhase.failed
+                    ? 'failed'
+                    : 'disconnected'),
             isAlive: () => !session._closed && _sessions.contains(session),
             terminal: session.desktop == null ? session.terminal : null,
             connection: session.connection,
             notice: session.desktop?.showNotice,
             isFocused: () => _selectedTabId == session.id,
+            prompt: () =>
+                mcpConnectPrompt(session.progress, (question, answer) {
+                  final request = question.request;
+                  return request is LocalKnownHostApprovalRequest
+                      ? mcpSshHostKeyPrompt(
+                          question: question,
+                          host: request.host,
+                          port: request.port,
+                          algorithm: request.algorithm,
+                          fingerprint: request.fingerprint,
+                          previouslyRevoked: request.previouslyRevoked,
+                          legacyAlgorithms: request.legacyAlgorithms,
+                          answer: answer,
+                        )
+                      : null;
+                }) ??
+                mcpRdpCertificatePrompt(session.desktop),
+            dialogOpen: () => dialogFrames.hasDialogs(session.id),
+            // What the pane shows for a failed attempt; never credentials.
+            error: () => session.progress.phase == ConnectPhase.failed
+                ? session.progress.error
+                : session.desktop?.state == 'disconnected'
+                ? session.desktop?.error
+                : null,
             input: (text) => session.terminal.onOutput?.call(text),
             focus: () => _selectTerminalTab(session.id),
             close: () => _closeTerminalSession(session.id),
@@ -318,6 +353,9 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       await _connectLocalHost(host, userStarted: false);
     },
     openConsole: _openConsole,
+    ui: McpSemanticsUi.instance,
+    // A file manager pane belongs to the machine whose files it shows.
+    uiFrame: (id) => _files.find(id)?.host.id ?? mcpDefaultUiFrame(id),
   );
 
   final _createPassword = TextEditingController();
@@ -5634,7 +5672,18 @@ _showMessage(
     final Widget terminalSurface = KeyedSubtree(
       key: _terminalSurfaceKey,
       child: TerminalToolsLayout(
-                    sidebar: toolsSession?.viewKey.currentState?.toolsSidebar,
+                    // The sidebar works on one session: for the MCP ui_*
+                    // tools it belongs to that session's machine.
+                    sidebar: switch (toolsSession
+                        ?.viewKey
+                        .currentState
+                        ?.toolsSidebar) {
+                      final sidebar? => McpUiScope.frame(
+                        toolsSession!.id,
+                        child: sidebar,
+                      ),
+                      null => null,
+                    },
                     child: SessionWorkspaceView(
                       controller: _layout,
                       dragScope: _dragScope,
@@ -6025,7 +6074,11 @@ _showMessage(
         session.desktop != null) {
       return const SizedBox.shrink();
     }
-    return TerminalKeybar(
+    // The key bar types into this session: for the MCP ui_* tools it
+    // belongs to that session's machine, like the pane.
+    return McpUiScope.frame(
+      session.id,
+      child: TerminalKeybar(
       key: const ValueKey('local_shared_terminal_keybar'),
       terminal: session.terminal,
       // Reserve the same layout on the first frame of a tab switch, before
@@ -6033,6 +6086,7 @@ _showMessage(
       focusNode: view?.terminalFocus,
       readOnly: !session.connected.value,
       availablePaneHeight: workspaceHeight,
+      ),
     );
   }
 
@@ -6545,7 +6599,16 @@ _showMessage(
                             ),
                       itemCount: hosts.length,
                       itemBuilder: (_, index) =>
-                          _hostTile(hosts[index], metrics, showMeta: grid),
+                          // The card stands for this Host for the MCP
+                          // ui_* tools (AI access follows its policy).
+                          McpUiScope.host(
+                            hosts[index].id,
+                            child: _hostTile(
+                              hosts[index],
+                              metrics,
+                              showMeta: grid,
+                            ),
+                          ),
                     );
                   },
                 ),
@@ -7084,7 +7147,9 @@ _showMessage(
         id: 'mcp',
         title: 'AI / MCP',
         icon: Icons.hub_outlined,
-        builder: (_) => const McpSettingsPanel(),
+        // Never reachable through MCP itself (ui_* tools): an AI client
+        // must not be able to change its own authorization.
+        builder: (_) => const McpUiProtected(child: McpSettingsPanel()),
       ),
       if (AppUpdateController.instance case final appUpdate?)
         SettingsSection(

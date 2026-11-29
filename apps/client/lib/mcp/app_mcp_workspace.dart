@@ -1,7 +1,21 @@
 import '../app_controller.dart';
+import '../terminal/connect_progress.dart';
+import 'mcp_prompts.dart';
+import 'mcp_ui.dart';
 import 'mcp_workspace.dart';
 
-McpWorkspace appMcpWorkspace(AppController app) => McpWorkspace(
+/// [ui] operates the window that shows [app] for the `ui_*` tools,
+/// [dialogOpen] tells whether a dialog is open over a tab's pane, and
+/// [uiFrame] resolves panes that are not sessions (file managers): see
+/// [McpWorkspace.uiFrame].
+McpWorkspace appMcpWorkspace(
+  AppController app, {
+  McpUiDriver? ui,
+  bool Function(String tabId)? dialogOpen,
+  String? Function(String frameId)? uiFrame,
+}) => McpWorkspace(
+  ui: ui,
+  uiFrame: (id) => uiFrame?.call(id) ?? mcpDefaultUiFrame(id),
   scope: () => _cloudScope(app),
   // Host/session counters are computed by the tool runner from the
   // policy-filtered lists so denied machines are never counted.
@@ -28,6 +42,14 @@ McpWorkspace appMcpWorkspace(AppController app) => McpWorkspace(
           isFocused: () =>
               app.activeTerminalTabId == tab.id &&
               app.page == WorkspacePage.terminal,
+          prompt: () => _tabPrompt(tab),
+          dialogOpen: dialogOpen == null ? null : () => dialogOpen(tab.id),
+          // What the pane shows for a failed attempt; never credentials.
+          error: () => tab.connectProgress.phase == ConnectPhase.failed
+              ? tab.connectProgress.error ?? tab.errorMessage
+              : tab.state == 'failed' || tab.state == 'disconnected'
+              ? tab.errorMessage
+              : null,
           input: (text) => app.sendTerminalInputFor(tab.id, text),
           focus: () {
             app.activateTerminalTab(tab.id);
@@ -66,3 +88,24 @@ bool _isConsoleTab(TerminalTabSession tab) =>
     tab.console != null ||
     tab.consoleShell != null ||
     tab.consoleSerialPort != null;
+
+/// The question [tab] waits on: an SSH host key review asked inside its pane
+/// or the RDP certificate review of its desktop session.
+McpSessionPrompt? _tabPrompt(TerminalTabSession tab) =>
+    mcpConnectPrompt(tab.connectProgress, (question, answer) {
+      final request = question.request;
+      return request is KnownHostApprovalRequest
+          ? mcpSshHostKeyPrompt(
+              question: question,
+              host: request.host,
+              port: request.port,
+              algorithm: request.algorithm,
+              fingerprint: request.fingerprint,
+              previouslyRevoked: request.previouslyRevoked,
+              legacyAlgorithms: request.legacyAlgorithms,
+              offline: request.offlineTransportUnavailable,
+              answer: answer,
+            )
+          : null;
+    }) ??
+    mcpRdpCertificatePrompt(tab.desktop);

@@ -150,6 +150,17 @@ void main() {
       isNot(mcpCallLock(tool('host_connect'), {'host_id': 'i'})),
     );
     expect(mcpCallLock(tool('console_open'), {}), isNotNull);
+    // Looking at the window and acting on it take turns, whatever they
+    // name; waiting for a session and answering its question do not clash
+    // with opening it.
+    expect(mcpCallLock(tool('ui_snapshot'), {}), 'ui');
+    expect(mcpCallLock(tool('ui_click'), {'ref': 's1e2'}), 'ui');
+    expect(mcpCallLock(tool('ui_set_text'), {'session_id': 'a'}), 'ui');
+    expect(mcpCallLock(tool('session_wait'), {'session_id': 'a'}), isNull);
+    expect(
+      mcpCallLock(tool('session_answer_prompt'), {'session_id': 'a'}),
+      isNot(mcpCallLock(tool('host_connect'), {'host_id': 'a'})),
+    );
   });
 
   test('request IDs of different clients do not collide', () async {

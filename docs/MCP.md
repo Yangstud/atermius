@@ -15,8 +15,10 @@ Android 使用带“停止 MCP”按钮的前台通知；切换到其他应用�
 | `hosts_list` | 分页列出主机，可按 `query`（名称/地址/用户名/标签）、`protocol`、`group_id`（含子分组）、`tag`、`favorites_only` 筛选；返回标签、收藏、跳板机、最近连接时间、识别出的系统 | 否 |
 | `host_get` | 单台主机详情：端口转发配置和它当前打开的会话 | 否 |
 | `groups_list` | 分组（只列含可见主机的分组，`host_count` 只计可见主机） | 否 |
-| `sessions_list` | 分页列出会话，可按 `host_id` 筛选；返回是否为当前标签、终端行列数、是否处于全屏程序 | 否 |
-| `host_connect` / `console_open` | 连接已保存的主机 / 打开 Console | 是 |
+| `sessions_list` | 分页列出会话，可按 `host_id` 筛选；返回是否为当前标签、终端行列数、是否处于全屏程序；`state` 为 `waiting` 时带 `prompt`（连接在等待回答），`dialog_open` 表示该窗格上开着对话框，`error` 是上次连接失败的原因 | 否 |
+| `host_connect` / `console_open` | 连接已保存的主机 / 打开 Console；最多等 `wait_seconds`（默认 10，最大 60）秒就返回新会话当时的状态，标签在应用里继续连接 | 是 |
+| `session_wait` | 等到会话不再处于连接中（已连接、失败、在等待回答或弹出了对话框），最多 `wait_seconds` 秒；用它代替轮询 `sessions_list` | 否 |
+| `session_answer_prompt` | 回答会话正在等待的提示（SSH 主机密钥、RDP 证书）：`prompt_id` + `approve`；标为 `dangerous` 的提示须另带 `confirm_dangerous` | 是 |
 | `session_focus` / `session_close` | 切换 / 关闭标签 | 是 |
 | `terminal_read` | 读取保留的终端文本；`since_cursor` 增量读取，只返回上次之后的新内容 | 否 |
 | `terminal_screen` | 只读当前可见屏幕、光标位置、行列数（适合 vim、top 等全屏程序） | 否 |
@@ -36,10 +38,15 @@ Android 使用带“停止 MCP”按钮的前台通知；切换到其他应用�
 | `sftp_write_text` | 独占创建或核对摘要后替换文本文件 | 是 |
 | `sftp_mkdir` / `sftp_rename` / `sftp_remove` | 建目录 / 改名（不覆盖已有文件）/ 删除文件或空目录（须写明 `type`） | 是 |
 | `ui_notify` | 在 Atermius 界面上给用户显示一条消息（每 2 秒最多一条） | 否 |
+| `ui_snapshot` | 读取本窗口当前界面上的元素（按钮、输入框、菜单项、列表行、标签、对话框、文字），每个带 `ref`、角色、名称、状态、位置和可用操作；可按会话、文字、角色筛选 | 否（见下文「界面操作」） |
+| `ui_click` | 点击元素：单击、长按、右键、双击 | 是（见下文） |
+| `ui_set_text` | 向输入框填入文字，可选回车提交 | 是（见下文） |
+| `ui_scroll` | 滚动列表，或把元素滚到可见处 | 是（见下文） |
+| `ui_press_key` | 在界面上按键或组合键（`escape`、`enter`、`ctrl+shift+t` 等） | 是（见下文） |
 
 权限按本机的本地 Profile 或服务器实例、账户和 Vault 隔离保存，不参与同步，Android 备份和设备迁移也排除这些授权。禁止访问的机器不会出现在主机、会话列表及计数中，直接使用其 ID 也无法访问；只读仅允许读取已打开的终端和 SFTP 内容，不允许连接、切换或关闭会话。
 
-主机与会话列表不返回密码、私钥或解锁密钥。终端输出和文件内容仍可能包含敏感信息，且应被 AI 作为不可信数据处理。SSH 主机密钥、RDP 证书及认证提示继续走应用交互，不自动信任。RDP / VNC 提供连接和标签管理，暂不暴露图像或鼠标控制。
+主机与会话列表不返回密码、私钥或解锁密钥。终端输出、文件内容和界面文字仍可能包含敏感信息，且应被 AI 作为不可信数据处理。SSH 主机密钥、RDP 证书等提示不会自动信任，但 AI 可以看到并回答，见下文「会话提示」。RDP / VNC 提供连接和标签管理，暂不暴露图像或鼠标控制。
 
 ## 后台常驻
 
@@ -117,13 +124,46 @@ AI 的操作在终端里和用户自己操作时一样，不再插入 `[MCP]` �
 - 参数不合法时，错误信息会写明是哪个参数、哪里不对（不会回显参数值）。
 - 同时处理最多 16 个请求；`terminal_wait`、`terminal_run` 最长 120 秒，`ssh_run` 单次最多等 100 秒，工具总截止时间 130 秒。`ssh_exec`、文本文件上限 64 KiB，终端读取最多 2000 行，搜索覆盖最新 20 000 行，列表一页最多 200 项。搜索和等待默认按字面、不区分大小写匹配；`regex: true` 时用正则，超过 3 秒的正则会被中止（在独立的 isolate 里执行，不会卡住应用）。
 
+## 会话提示（主机密钥、证书）
+
+连接不会因为等人点击而卡住调用：`host_connect` 最多等 `wait_seconds` 秒就返回，新会话的 `state` 可能是 `connecting`（同时 `pending: true`，接着用 `session_wait` 等）、`waiting`（在等待回答）、`connected` 或 `failed`（`error` 给出原因）。
+
+`state` 为 `waiting` 的会话带一个 `prompt` 对象：
+
+| `kind` | 内容 |
+| --- | --- |
+| `ssh_host_key` | `host`、`port`、`key_type`、`fingerprint`、`key_status`：`new`（该主机还没有受信任的密钥）或 `revoked`（用户以前撤销过这把密钥，`dangerous: true`）；可能带 `legacy_algorithms`、`offline` |
+| `rdp_certificate` | `host`、`port`、`fingerprint`、`key_status`：`new`，或 `changed`（服务器证书与保存的不同，带 `known_fingerprint`，`dangerous: true`） |
+| `other` | 本版本无法描述的提问，用 `ui_snapshot {session_id}` 读取界面上的内容 |
+
+每个提示有唯一的 `id`。`session_answer_prompt {session_id, prompt_id, approve}` 只回答 `prompt_id` 指的那一个提问：提问已被回答、丢弃或换成新的提问时返回 `prompt_changed`，什么都不会被回答。批准等同于用户点击「信任」：指纹被保存。带 `dangerous: true` 的提示（证书已变、密钥曾被撤销）可能意味着连接被劫持，工具说明要求 AI 停下来问用户；未带 `confirm_dangerous: true` 的批准会以 `confirmation_required` 拒绝。SSH 主机密钥与已信任的不一致时应用根本不提问，连接直接失败。
+
+读取提示需要该机器的只读权限，回答需要读写权限。提示在哪个标签里出现就在哪个标签里回答，不会切换标签或抢走焦点；用户在界面上先回答时 AI 的回答失效。回答之后调用还会等最多 `wait_seconds` 秒并返回会话的新状态（经跳板机时可能紧接着出现下一个提示）。密码、一次性验证码等其他提问是窗格上的对话框（`dialog_open: true`），用下面的界面操作工具读取和回答。
+
+## 界面操作（ui_* 工具）
+
+`ui_snapshot` 通过 Flutter 的无障碍语义树读取本窗口的界面，`ui_click`、`ui_set_text`、`ui_scroll`、`ui_press_key` 对其中的元素操作，所以专用工具没有覆盖的功能（任何对话框、菜单、主机编辑、设置）AI 也能完成。语义只在这些工具被调用时开启，90 秒没有调用后自动关闭。
+
+- **点击方式**：元素在屏幕上且没有被遮挡时，`ui_click` 在它上面合成一次真实的指针按下/抬起，效果与用户点击完全一样（在分屏窗格里点击也会选中该窗格）；元素被滚出屏幕或被遮挡时改用它的无障碍动作。返回的 `method` 是 `pointer` 或 `accessibility`。指针落点会先做命中测试：落在受保护区域或无权操作的机器的窗格上时不点击。
+- **引用**：元素的 `ref` 属于它所在的那次快照。操作前会核对该元素的角色、名称、所属区域以及上下文是否仍与快照时一致，不一致就返回 `stale_ref`，不执行任何操作；只保留最近 4 次快照的引用。
+- **会话窗格内**（含该窗格的标签和属于它的对话框）：读取需要该机器的只读权限，操作需要读写权限。文件管理窗格属于它所显示的机器。主页上的主机卡片、跳板机选择器里的行属于对应主机。
+- 会话窗格下方共用的按键栏、右侧的终端工具栏（搜索、历史、快捷命令）作用于当前会话，同样按该会话的机器判断权限。显示在某个窗格上的对话框一律属于该窗格的机器，即使它是从窗口菜单打开的；需要操作不属于任何机器的对话框时先切到主页标签。
+- **会话窗格之外**（主页、主机列表、设置、菜单、全局对话框）：读取要求默认权限至少为只读，操作要求默认权限为读写；否则返回 `ui_denied`，并说明需要用户在 设置 → AI / MCP 里把默认权限改为读写。
+- **禁止访问的机器**不会出现在任何快照里：它的卡片、标签、窗格、对话框，以及其他提到它名称或地址的元素；对它们的操作与对不存在的引用一样失败。只读机器的元素可见但不能操作。
+- **AI / MCP 设置页受保护**（`McpUiProtected`）：页内的一切以及从页内打开的菜单和确认框都不出现在快照里，点击、填字、按键（焦点在页内时）和落在其上的指针操作全部被拒绝，AI 无法通过界面修改自己的授权。
+- **密码**：隐藏内容的输入框在快照里始终是掩码，用户点了「显示」之后也一样；`ui_set_text` 填入这类输入框的文字不会出现在 AI 活动面板和返回结果里。由 AI 触发的点击不能显示密码，也不能复制登录信息到剪贴板。
+- **范围**：只能操作本进程的这一个窗口。拆到独立窗口的标签是另一个进程，系统的文件选择框等原生对话框、远程桌面画面都不在其中。窗口需要在屏幕上：隐藏或最小化时可能返回 `ui_unavailable`。终端文字不在快照里，用 `terminal_read`。
+- 按键发给当前有键盘焦点的元素；焦点在某个会话窗格里时按该机器的权限判断，焦点在终端里时相当于 `terminal_send_keys`。按键不能向输入框输入文字（用 `ui_set_text`）。
+
+每次回答提示和界面操作都会出现在顶栏的 AI 活动面板里，例如 `approved host key SHA256:… (new)`、`click "Connect"`。
+
 ## 内置文档（给 AI 读）
 
 服务按 MCP 标准方式自带文档，AI 不需要事先知道本页内容：
 
 - **初始化说明**：`initialize` / `server/discover` 返回的 `instructions` 概括规则，并指向下面的文档。
 - **资源（resources）**：`resources/list` 列出 `atermius://docs/index`（入口）、`guide`（概念、显示方式、限制）、`tools`（工具参考，由正在运行的工具定义自动生成，参数、范围、默认值和所需权限与实际一致）、`workflows`（常见流程）、`access`（逐机权限）、`errors`（错误码及应对）；`resources/templates/list` 提供 `atermius://docs/tools/{name}`，读单个工具。`resources/read` 返回 Markdown。
-- **提示词（prompts）**：`prompts/list` / `prompts/get` 提供 `run_command`（在用户终端里可见地执行命令）、`diagnose_host`（只读体检）、`edit_remote_file`（带 SHA-256 校验的安全改文件）、`investigate_service`（排查服务）。
+- **提示词（prompts）**：`prompts/list` / `prompts/get` 提供 `run_command`（在用户终端里可见地执行命令）、`connect_host`（连接主机并处理主机密钥、证书和登录提示）、`diagnose_host`（只读体检）、`edit_remote_file`（带 SHA-256 校验的安全改文件）、`investigate_service`（排查服务）。
 - **工具**：只支持工具调用的客户端用 `docs_read {topic}` 或 `docs_read {tool}` 读同样的内容。
 - 每个工具带 `title` 和 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`），客户端可据此决定是否需要用户确认。
 

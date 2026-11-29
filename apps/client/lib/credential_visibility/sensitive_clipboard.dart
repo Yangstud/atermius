@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../mcp/mcp_ui.dart';
 import '../storage/clipboard_secret_marker.dart';
 
 /// Copies a secret to the system clipboard and removes it again after
@@ -120,6 +121,26 @@ class SensitiveClipboard {
         .then((_) => ready())
         .then((_) => _marker.write())
         .catchError((Object _) {});
+    // Secrets are copied for a person. One copied by a click an AI client
+    // made through MCP (ui_* tools) is taken off the clipboard again at
+    // once, before it could be pasted somewhere the client can read.
+    if (McpUiGuard.active) _takeBack(text);
+  }
+
+  static void _takeBack(String text) {
+    for (final delay in const [
+      Duration(milliseconds: 120),
+      Duration(milliseconds: 700),
+    ]) {
+      Timer(delay, () async {
+        try {
+          if (_platformAllowsReadBack && await _systemRead() != text) return;
+          await _systemWrite('');
+        } on Object {
+          // Nothing to take back from a clipboard that cannot be reached.
+        }
+      });
+    }
   }
 
   /// Reads the marker once per run. Automatic clipboard sync waits for it
@@ -174,6 +195,9 @@ class SensitiveClipboard {
 
   Future<void> copy(String text) async {
     if (_disposed) return;
+    // A secret is copied for a person: never on a click an AI client made
+    // through MCP, which could paste it somewhere it can read.
+    if (McpUiGuard.active) return;
     _timer?.cancel();
     markSecret(text);
     await _write(text);

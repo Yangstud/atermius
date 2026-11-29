@@ -4,6 +4,49 @@ import '../console/local_console.dart';
 import '../domain/models.dart';
 import '../ssh/ssh_service.dart';
 import 'mcp_access_policy.dart';
+import 'mcp_ui.dart';
+
+/// A question a session waits on (an SSH host key or RDP certificate review)
+/// as MCP shows it: what kind it is, the facts its dialog shows, and the way
+/// to answer it. Never contains credentials.
+class McpSessionPrompt {
+  const McpSessionPrompt({
+    required this.id,
+    required this.kind,
+    required this.details,
+    required this.answer,
+    this.warning,
+  });
+
+  /// Names exactly this question: an answer for another ID is refused, so a
+  /// late answer can never reach a newer question.
+  final String id;
+
+  /// Stable name of the request type: `ssh_host_key`, `rdp_certificate`, or
+  /// `other` for one this build cannot describe.
+  final String kind;
+
+  /// The facts the question's dialog shows (host, port, fingerprint, …).
+  final Map<String, Object?> details;
+
+  /// Set when approving is dangerous (the identity changed, or was revoked
+  /// before): says why. Approving then needs an explicit confirmation.
+  final String? warning;
+
+  /// Answers the question. Completes with false when it could not be
+  /// applied (it was answered or dropped meanwhile, or saving failed).
+  final Future<bool> Function(bool approve) answer;
+
+  bool get dangerous => warning != null;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'kind': kind,
+    ...details,
+    'dangerous': dangerous,
+    'warning': ?warning,
+  };
+}
 
 /// Live views, never copies of credentials or decrypted Vault records.
 class McpSession {
@@ -21,6 +64,9 @@ class McpSession {
     this.connection,
     this.notice,
     this.isFocused,
+    this.prompt,
+    this.dialogOpen,
+    this.error,
   });
   final String id, name, kind, state;
   final String? hostId;
@@ -38,23 +84,53 @@ class McpSession {
   /// Whether this is the tab the user is looking at in Atermius.
   final bool Function()? isFocused;
 
+  /// The question this session's connection waits on, if any.
+  final McpSessionPrompt? Function()? prompt;
+
+  /// Whether a dialog is open over this session's pane (a login challenge,
+  /// a confirmation): something only the `ui_*` tools can read and answer.
+  final bool Function()? dialogOpen;
+
+  /// Why the last connection attempt failed, as the pane shows it. Never
+  /// credentials.
+  final String? Function()? error;
+
+  /// The state MCP reports: [waitingState] while a question is open.
+  String get reportedState => prompt?.call() == null ? state : waitingState;
+
+  /// Reported instead of [state] while the session waits for an answer.
+  static const waitingState = 'waiting';
+
+  /// Whether the session is still on its way somewhere: connecting without
+  /// anything for a client to answer or look at.
+  bool get settling =>
+      (state == 'connecting' || state == 'reconnecting') &&
+      prompt?.call() == null &&
+      !(dialogOpen?.call() ?? false);
+
   /// The policy identity this live session is authorized under. Console
   /// (local shell/serial) sessions use [mcpLocalDeviceHostId]; a remote
   /// session without a saved host, or one claiming the reserved local
   /// identity, cannot be attributed and is denied (null).
   String? get accessHostId => kind == 'console'
       ? mcpLocalDeviceHostId
-      : hostId == mcpLocalDeviceHostId
+      : hostId == mcpLocalDeviceHostId || hostId == mcpAppUiAccessId
       ? null
       : hostId;
 
   Map<String, Object?> toJson() {
     final terminal = this.terminal;
+    final prompt = this.prompt?.call();
+    final error = this.error?.call();
     return {
       'id': id,
       'name': name,
       'kind': kind,
-      'state': state,
+      'state': prompt == null ? state : waitingState,
+      if (prompt != null) 'prompt': prompt.toJson(),
+      if (dialogOpen?.call() ?? false) 'dialog_open': true,
+      if (error != null && error.isNotEmpty)
+        'error': error.length > 500 ? '${error.substring(0, 500)}…' : error,
       if (kind != 'console' && hostId != null) 'host_id': hostId,
       'focused': isFocused?.call() ?? false,
       'terminal_available': terminal != null,
@@ -86,6 +162,8 @@ class McpWorkspace {
     required this.openConsole,
     this.groups = _noGroups,
     this.localDeviceSupported = _localConsoleSupported,
+    this.ui,
+    this.uiFrame = mcpDefaultUiFrame,
   });
 
   /// Null while locked, retired, or not ready. Changes across Vault/profile switches.
@@ -103,7 +181,21 @@ class McpWorkspace {
   /// Whether this workspace can open local shell/serial sessions, so the
   /// local-device policy choice is meaningful to show.
   final bool Function() localDeviceSupported;
+
+  /// Looks at and operates this window's interface for the `ui_*` tools.
+  /// Null where there is none (tests, a platform without one).
+  final McpUiDriver? ui;
+
+  /// What a frame of the interface that is not a session (see
+  /// [McpUiTagKind.frame]) belongs to: the ID of a saved host (a file
+  /// manager pane), [mcpAppUiAccessId] for an area that belongs to no
+  /// machine (Home, settings), or null when unknown, which is denied.
+  final String? Function(String frameId) uiFrame;
 }
+
+/// Frames every workspace has: the Home area's pages and the admin site.
+String? mcpDefaultUiFrame(String frameId) =>
+    frameId == 'admin' || frameId.startsWith('home:') ? mcpAppUiAccessId : null;
 
 List<McpGroup> _noGroups() => const [];
 

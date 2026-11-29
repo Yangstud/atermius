@@ -296,6 +296,9 @@ class DesktopViewState extends State<DesktopView>
 
   Timer? _resizeTimer;
   DialogRoute<void>? _certificateDialog;
+
+  /// The request [_certificateDialog] reviews.
+  RdpCertificateRequest? _certificateReviewed;
   DialogRoute<RdpStorageChoice>? _permissionDialog;
   DesktopSession get session => widget.session;
   @override
@@ -432,6 +435,13 @@ class DesktopViewState extends State<DesktopView>
   }
 
   void _certificateChanged() {
+    // The review was answered somewhere else (an AI client through MCP):
+    // its dialog goes away instead of staying open over a finished question.
+    if (mounted &&
+        _certificateDialog != null &&
+        !identical(session.certificateRequest, _certificateReviewed)) {
+      _removeCertificateDialog();
+    }
     if (!mounted ||
         session.certificateRequest == null ||
         _certificateDialog != null)
@@ -529,6 +539,7 @@ class DesktopViewState extends State<DesktopView>
         ),
       );
       _certificateDialog = route;
+      _certificateReviewed = request;
       unawaited(
         navigator.push(route).whenComplete(() {
           if (identical(_certificateDialog, route)) _certificateDialog = null;

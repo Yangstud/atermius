@@ -23,7 +23,11 @@ import 'mcp_docs.dart';
 import 'mcp_notices.dart';
 import 'mcp_runs.dart';
 import 'mcp_terminal_text.dart';
+import 'mcp_ui.dart';
 import 'mcp_workspace.dart';
+
+part 'mcp_tools_prompts.dart';
+part 'mcp_tools_ui.dart';
 
 const mcpTextBytes = 64 * 1024;
 
@@ -179,7 +183,7 @@ const mcpTools = [
   mcpDocsTool,
   McpToolDefinition(
     'workspace_status',
-    'Inspect the currently authorized, unlocked Atermius workspace.',
+    'Inspect the currently authorized, unlocked Atermius workspace: mode, how many hosts and sessions you can see, local_device_access (access to local shells) and app_ui_access (what the ui_* tools may do in the window outside session panes: denied, read_only to look, read_write to operate; it is the default access the user chose).',
     {},
     title: 'Workspace status',
   ),
@@ -211,22 +215,22 @@ const mcpTools = [
   ),
   McpToolDefinition(
     'sessions_list',
-    'List open SSH, Telnet, Console, RDP and VNC tabs on machines available to external AI, with each session\'s access (read_only or read_write), host_id and host_name, whether it is the tab the user is looking at (focused), and for terminals the size (columns, rows) and whether a full-screen program such as vim or top is using the alternate screen (alternate_screen). Optional host_id lists only that host\'s sessions. Paged with offset/limit.',
+    'List open SSH, Telnet, Console, RDP and VNC tabs on machines available to external AI, with each session\'s access (read_only or read_write), host_id and host_name, whether it is the tab the user is looking at (focused), and for terminals the size (columns, rows) and whether a full-screen program such as vim or top is using the alternate screen (alternate_screen). state is connecting, waiting, connected, reconnecting, disconnected, failed, ended or closed: waiting means the connection asks a question, described in prompt (answer it with session_answer_prompt); dialog_open means a dialog is open over the session\'s pane (read and operate it with ui_snapshot for that session); error is why the last attempt failed. Optional host_id lists only that host\'s sessions. Paged with offset/limit.',
     {..._page, 'host_id': _id},
     title: 'List sessions',
   ),
   McpToolDefinition(
     'host_connect',
-    'Open a saved host in an application tab. Requires read_write access to that host. Existing trust/authentication prompts still require the user in Atermius. Do not retry automatically.',
-    {'host_id': _id},
+    'Open a saved host in an application tab. Requires read_write access to that host. Returns after at most wait_seconds (default 10) with the new session in sessions, whatever it is doing; the tab keeps connecting in Atermius. Look at the session\'s state: connected; waiting (the connection asks a question, for example an unknown SSH host key: read prompt and answer with session_answer_prompt); failed (error says why); or still connecting with pending true (call session_wait). dialog_open means a dialog (a login challenge) is open over the pane: use ui_snapshot with that session_id. Do not retry automatically: a second call opens a second tab.',
+    {'host_id': _id, 'wait_seconds': _openWait},
     required: ['host_id'],
     mutating: true,
     title: 'Connect to a host',
   ),
   McpToolDefinition(
     'console_open',
-    'Open a local desktop shell tab. Requires read_write access to the local device.',
-    {},
+    'Open a local desktop shell tab. Requires read_write access to the local device. Returns after at most wait_seconds (default 10) with the new session in sessions; pending is true while it is still starting (call session_wait).',
+    {'wait_seconds': _openWait},
     mutating: true,
     title: 'Open a local console',
   ),
@@ -530,6 +534,8 @@ const mcpTools = [
     destructive: false,
     title: 'Show a message to the user',
   ),
+  ...mcpPromptTools,
+  ...mcpUiTools,
 ];
 
 /// Resolves the current access for a policy identity (saved host ID or
@@ -616,7 +622,9 @@ class McpToolRunner {
   static void resetNoticeRateLimit() => _lastNotice = null;
 
   McpAccessMode _hostAccess(HostRecord host) =>
-      host.id == mcpLocalDeviceHostId ? McpAccessMode.denied : access(host.id);
+      host.id == mcpLocalDeviceHostId || host.id == mcpAppUiAccessId
+      ? McpAccessMode.denied
+      : access(host.id);
 
   List<HostRecord> _visibleHosts() =>
       workspace.hosts().where((h) => _hostAccess(h).canRead).toList();
@@ -831,6 +839,9 @@ class McpToolRunner {
           'sessions': _visibleSessions().length,
           if (workspace.localDeviceSupported())
             'local_device_access': access(mcpLocalDeviceHostId).storageName,
+          // What the ui_* tools may do outside session panes: the default.
+          if (workspace.ui != null)
+            'app_ui_access': access(mcpAppUiAccessId).storageName,
         };
       case 'hosts_list':
         return _page(_hostRows(args), args);
@@ -839,7 +850,9 @@ class McpToolRunner {
             .hosts()
             .where((h) => h.id == args['host_id'])
             .firstOrNull;
-        if (host == null || host.id == mcpLocalDeviceHostId) {
+        if (host == null ||
+            host.id == mcpLocalDeviceHostId ||
+            host.id == mcpAppUiAccessId) {
           throw _hostUnavailable;
         }
         _authorize(
@@ -890,7 +903,9 @@ class McpToolRunner {
             .hosts()
             .where((h) => h.id == args['host_id'])
             .firstOrNull;
-        if (host == null || host.id == mcpLocalDeviceHostId) {
+        if (host == null ||
+            host.id == mcpLocalDeviceHostId ||
+            host.id == mcpAppUiAccessId) {
           throw _hostUnavailable;
         }
         _authorize(
@@ -899,19 +914,14 @@ class McpToolRunner {
           McpAccessMode.readWrite,
           denied: _hostUnavailable,
         );
-        final before = workspace.sessions().map((s) => s.id).toSet();
-        await workspace.connect(host);
-        context.check();
-        final added = workspace
-            .sessions()
-            .where(
-              (s) =>
-                  !before.contains(s.id) &&
-                  s.hostId == host.id &&
-                  s.accessHostId == host.id,
-            )
-            .toList();
-        if (added.isEmpty) {
+        final opening = await _openBounded(
+          context,
+          args,
+          () => workspace.connect(host),
+          (s) => s.hostId == host.id && s.accessHostId == host.id,
+        );
+        final added = opening.sessions;
+        if (added.isEmpty && !opening.pending) {
           throw const McpToolException(
             'connection_not_opened',
             'Connection was not opened. Check the application for trust, authentication or connection errors.',
@@ -924,7 +934,10 @@ class McpToolRunner {
             detail: '· opened by an external AI client',
           );
         }
-        return {'sessions': added.map(_sessionJson).toList()};
+        return {
+          'sessions': added.map(_sessionJson).toList(),
+          'pending': opening.pending,
+        };
       case 'console_open':
         _authorize(
           context,
@@ -935,18 +948,14 @@ class McpToolRunner {
             'External AI is not permitted to use the local device.',
           ),
         );
-        final before = workspace.sessions().map((s) => s.id).toSet();
-        await workspace.openConsole();
-        context.check();
-        final added = workspace
-            .sessions()
-            .where(
-              (s) =>
-                  !before.contains(s.id) &&
-                  s.accessHostId == mcpLocalDeviceHostId,
-            )
-            .toList();
-        if (added.isEmpty) {
+        final opening = await _openBounded(
+          context,
+          args,
+          workspace.openConsole,
+          (s) => s.accessHostId == mcpLocalDeviceHostId,
+        );
+        final added = opening.sessions;
+        if (added.isEmpty && !opening.pending) {
           throw const McpToolException(
             'console_unavailable',
             'Console was not opened.',
@@ -959,7 +968,16 @@ class McpToolRunner {
             detail: '· opened by an external AI client',
           );
         }
-        return {'sessions': added.map(_sessionJson).toList()};
+        return {
+          'sessions': added.map(_sessionJson).toList(),
+          'pending': opening.pending,
+        };
+      case 'ui_snapshot':
+      case 'ui_click':
+      case 'ui_set_text':
+      case 'ui_scroll':
+      case 'ui_press_key':
+        return _uiCall(name, args, context);
     }
     switch (name) {
       case 'ssh_run':
@@ -970,6 +988,9 @@ class McpToolRunner {
         return _runKill(args, context);
     }
     final session = _session(args['session_id'] as String, name, context);
+    if (name == 'session_wait' || name == 'session_answer_prompt') {
+      return _promptCall(name, args, context, session);
+    }
     void checkSession() {
       context.check();
       if (!session.isAlive()) {
@@ -1544,12 +1565,11 @@ class McpToolRunner {
       session = connected();
       if (session != null) return session;
       if (DateTime.now().isAfter(deadline)) break;
-      // Opening returned: unless a tab is still on its way to connected
-      // there is nothing left to wait for.
-      if (settled &&
-          !const {'connecting', 'reconnecting'}.contains(opened()?.state)) {
-        break;
-      }
+      final tab = opened();
+      // A question or a dialog is open: nothing moves until it is answered.
+      if (tab != null && !tab.settling) break;
+      // Opening returned without a tab on its way: nothing to wait for.
+      if (settled && tab == null) break;
     }
     final tab = opened();
     if (tab == null) {
@@ -1558,16 +1578,35 @@ class McpToolRunner {
         'The command was not run: the connection was not opened. Check the application for trust, authentication or connection errors.',
       );
     }
-    if (!const {'connecting', 'reconnecting'}.contains(tab.state)) {
+    final prompt = tab.prompt?.call();
+    if (prompt != null) {
       throw McpToolException(
-        'connection_not_opened',
-        'The command was not run: session ${tab.id} to this host is ${tab.state}. Check the application for trust, authentication or connection errors.',
+        'connecting',
+        'The command was not run: session ${tab.id} waits for an answer '
+            '(${prompt.kind}, prompt_id ${prompt.id}${prompt.dangerous ? ', dangerous' : ''}). '
+            'Read the prompt with session_wait or sessions_list, answer it with session_answer_prompt, then call ssh_run again.',
       );
     }
+    if (tab.dialogOpen?.call() ?? false) {
+      throw McpToolException(
+        'connecting',
+        'The command was not run: a dialog is open over session ${tab.id} (for example a login question). '
+            'Look at it with ui_snapshot session_id=${tab.id}, answer it, then call ssh_run again.',
+      );
+    }
+    if (tab.settling) {
+      throw McpToolException(
+        'connecting',
+        'The command was not run: session ${tab.id} to this host is still ${tab.state}. '
+            'Wait for it with session_wait, then call ssh_run again.',
+      );
+    }
+    final reason = tab.error?.call();
     throw McpToolException(
-      'connecting',
-      'The command was not run: session ${tab.id} to this host is still ${tab.state}. '
-          'It may be waiting for an answer in Atermius (see sessions_list). Call ssh_run again once it is connected.',
+      'connection_not_opened',
+      'The command was not run: session ${tab.id} to this host is ${tab.state}'
+          '${reason == null || reason.isEmpty ? '' : ' (${McpActivity.printable(reason, max: 300)})'}. '
+          'Check the session in the application before trying again.',
     );
   }
 

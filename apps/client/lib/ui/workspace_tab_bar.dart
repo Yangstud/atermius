@@ -19,8 +19,10 @@ import 'fullscreen_menu.dart';
 import 'fullscreen_tabs_peek.dart';
 import 'host_system_icon.dart';
 import 'mcp_activity_panel.dart';
+import 'mcp_ui_scope.dart';
 import '../domain/models.dart' show HostRecord;
 import '../l10n/l10n.dart';
+import '../mcp/mcp_ui.dart';
 import '../platform/fullscreen.dart';
 import '../platform/window_chrome.dart';
 
@@ -61,6 +63,21 @@ class WorkspaceTab {
   final HostRecord? host;
   final List<WorkspaceTab> members;
 }
+
+/// Marks [child] as the tab of its session(s) for the MCP `ui_*` tools: an
+/// AI client sees and operates a tab only with the access it has to that
+/// machine (every machine of a split group). The Home tab belongs to none.
+Widget _mcpUiTab(WorkspaceTab tab, Widget child) => tab.isHome
+    ? child
+    : McpUiScope(
+        tags: [
+          if (tab.members.isEmpty)
+            McpUiTag.frame(tab.id)
+          else
+            for (final member in tab.members) McpUiTag.frame(member.id),
+        ],
+        child: child,
+      );
 
 /// The dot of a connected tab.
 const workspaceTabConnectedColor = Color(0xFF34C759);
@@ -624,6 +641,8 @@ class WorkspaceTabBar extends StatelessWidget {
       ),
     );
     Widget content = Builder(builder: tabBody);
+    // A tab stands for its session(s) for the MCP ui_* tools, like the pane.
+    content = _mcpUiTab(tab, content);
     if (tab.fileController case final controller?) {
       content = FileTabDropTarget(controller: controller, child: content);
     }
@@ -1187,7 +1206,11 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                               final active = selected?.id == tab.id;
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
-                                child: Semantics(
+                                // The row stands for its session(s) for the
+                                // MCP ui_* tools, like the tab in the strip.
+                                child: _mcpUiTab(
+                                  tab,
+                                  Semantics(
                                   selected: active,
                                   child: GestureDetector(
                                     onLongPressStart: tab.isHome
@@ -1219,6 +1242,7 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                                       onClose: () => bar._closeTab(tab),
                                     ),
                                   ),
+                                ),
                                 ),
                               );
                             },
