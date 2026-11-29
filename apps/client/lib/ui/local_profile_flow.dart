@@ -2186,6 +2186,32 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     await _retryLocalSession(session);
   }
 
+  /// The background of the terminal that fills the page right under the tab
+  /// bar, for [WorkspaceTabBar.terminalBackground]; null when that page is
+  /// anything else. Every pane of the shown group has to show its terminal: a
+  /// file manager, a remote desktop and a tab still covered by its connection
+  /// progress leave the bar as it is.
+  Color? _tabBarTerminalBackground(BuildContext context) {
+    if (_selectedTabId == 'hosts') return null;
+    final shown = _layout.sessionIds;
+    for (final id in shown.isEmpty ? [_selectedTabId] : shown) {
+      final session = _visibleSessions.where((s) => s.id == id).firstOrNull;
+      if (session == null ||
+          session.desktop != null ||
+          session.progress.isVisible ||
+          !(session.isTelnet ||
+              session.console != null ||
+              session.connection != null)) {
+        return null;
+      }
+    }
+    return terminalColorThemeOf(
+      context,
+      _savedTerminalThemeChoice,
+      usesWallpaper: true,
+    ).background;
+  }
+
   Widget _withLocalConnectProgress(
     _LocalTerminalSession session,
     Widget child,
@@ -5869,6 +5895,7 @@ _showMessage(
             children: [
               if (!iosPhone)
                 WorkspaceTabBar(
+                  terminalBackground: _tabBarTerminalBackground(context),
                   onDisconnect: (id) =>
                       unawaited(_disconnectTerminalSession(id)),
                   groups: _layout.groupedSessionIds,

@@ -2114,6 +2114,41 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     return true;
   }
 
+  /// The background of the terminal that fills the page right under the tab
+  /// bar, for [WorkspaceTabBar.terminalBackground]; null when that page is
+  /// anything else. Every pane of the shown group has to show its terminal: a
+  /// file manager, a remote desktop, a tab still covered by its connection
+  /// progress and a saved layout (which has a row of its own above the
+  /// panes) leave the bar as it is.
+  Color? _tabBarTerminalBackground(BuildContext context) {
+    if (_selectedFileId != null ||
+        app.page != WorkspacePage.terminal ||
+        app.activeSavedWorkspace != null) {
+      return null;
+    }
+    final shown = _sessionWorkspace.sessionIds;
+    final ids = shown.isEmpty ? [?app.activeTerminalTabId] : shown;
+    if (ids.isEmpty) return null;
+    for (final id in ids) {
+      final tab = app.terminalTabFor(id);
+      if (tab == null ||
+          tab.closed ||
+          tab.detached ||
+          tab.desktop != null ||
+          tab.connectProgress.isVisible ||
+          // Live, or dropped with its scrollback still on screen.
+          (tab.liveTerminalTransport == null &&
+              tab.recovery?.everConnected != true)) {
+        return null;
+      }
+    }
+    return terminalColorThemeOf(
+      context,
+      app.terminalTheme,
+      usesWallpaper: true,
+    ).background;
+  }
+
   /// Whether the admin console is on screen instead of the workspace.
   bool get _adminSiteShown =>
       app.page == WorkspacePage.admin &&
@@ -2169,6 +2204,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
             children: [
               if (!(adminSite && serverHostedClient))
               WorkspaceTabBar(
+                terminalBackground: adminSite
+                    ? null
+                    : _tabBarTerminalBackground(context),
                 onDisconnect: (id) => unawaited(app.disconnectTerminalTab(id)),
                 groups: _sessionWorkspace.groupedSessionIds,
                 groupSelections: _sessionWorkspace.retainedGroupSelections,

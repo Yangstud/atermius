@@ -1375,6 +1375,65 @@ class WallpaperTerminalBackdrop extends StatelessWidget {
   }
 }
 
+/// A bar that sits right above a terminal page: the workspace tab bar while
+/// a terminal tab is selected, the header of a terminal window.
+///
+/// Such a bar has no fill of its own, so over a whole-window wallpaper it
+/// shows the image under the window's overlay (the theme's canvas color),
+/// while the terminal below it is under the terminal's own, darker one. While
+/// [terminalBackground] is set the bar takes the page's overlay instead: the
+/// same part of the image under the same scrim, then the terminal's background
+/// at the terminal's opacity. Bar and page read as one surface and the labels
+/// on the bar keep their contrast whatever the image is.
+///
+/// Only the whole-window wallpaper runs behind a bar; without one (or with a
+/// wallpaper per pane) nothing is painted. See [wallpaperTerminalBarTinted].
+/// The slot structure is fixed, so [child] keeps its State.
+class WallpaperTerminalBar extends StatelessWidget {
+  const WallpaperTerminalBar({
+    required this.terminalBackground,
+    required this.child,
+    super.key,
+  });
+
+  /// Background color of the terminal shown under the bar (its theme's), or
+  /// null while the page under the bar is not a terminal.
+  final Color? terminalBackground;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = terminalBackground;
+    final tinted = background != null && wallpaperTerminalBarTinted(context);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: tinted
+              ? WallpaperTerminalBackdrop(
+                  key: const ValueKey('wallpaper_terminal_bar'),
+                  child: ColoredBox(
+                    color: background.withValues(
+                      alpha:
+                          background.a *
+                          wallpaperTerminalBackgroundOpacity(context),
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+/// Whether a bar above a terminal page takes that page's color overlay
+/// ([WallpaperTerminalBar]): its surface is then dark in both themes, so what
+/// is drawn on it uses the dark palette.
+bool wallpaperTerminalBarTinted(BuildContext context) =>
+    wallpaperWindowActive(context);
+
 /// Always a [Theme]; only its data changes, and it is cached per base theme.
 class _WallpaperThemeOverride extends StatefulWidget {
   const _WallpaperThemeOverride({

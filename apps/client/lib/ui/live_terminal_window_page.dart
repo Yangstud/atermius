@@ -8,6 +8,7 @@ import '../domain/vault_preference.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/live_terminal_window.dart';
 import 'app_motion.dart';
+import 'app_theme.dart';
 import 'paste_safety_dialog.dart';
 import 'terminal_link_dialog.dart';
 import 'terminal_palette.dart';
@@ -90,7 +91,20 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
               children: [
                 // Like the workspace tab bar: no surface of its own, so the
                 // window canvas and its wallpaper run on behind the title.
-                Material(
+                // The page below is always a terminal, so over a whole-window
+                // wallpaper the header takes the terminal's color overlay
+                // and draws in the dark palette.
+                WallpaperTerminalBar(
+                  terminalBackground: terminalColorThemeOf(
+                    context,
+                    VaultPreferenceRecord.defaultTerminalTheme,
+                    usesWallpaper: true,
+                  ).background,
+                  child: Theme(
+                  data: wallpaperTerminalBarTinted(context)
+                      ? darkAppThemeOf(context)
+                      : Theme.of(context),
+                  child: Material(
                   type: MaterialType.transparency,
                   child: ListenableBuilder(
                     listenable: WindowChromeScope.of(context),
@@ -135,7 +149,17 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        PopupMenuButton<String>(
+                        // The menu keeps the app theme; only its trigger
+                        // follows the header.
+                        Theme(
+                          data: Theme.of(context),
+                          child: PopupMenuButton<String>(
+                          iconColor:
+                              (wallpaperTerminalBarTinted(context)
+                                      ? darkAppThemeOf(context)
+                                      : Theme.of(context))
+                                  .colorScheme
+                                  .onSurfaceVariant,
                           popUpAnimationStyle: AppMotion.menuStyle(context),
                           tooltip: context.l10n.tools,
                           onSelected: (value) {
@@ -190,6 +214,7 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                             ),
                           ],
                         ),
+                        ),
                         if (client.historyTruncated)
                           Tooltip(
                             message: context
@@ -206,6 +231,8 @@ class _LiveTerminalWindowPageState extends State<LiveTerminalWindowPage> {
                       ],
                     ),
                   ),
+                ),
+                ),
                 ),
                 Expanded(
                   child: WallpaperPaneBackdrop(

@@ -15,7 +15,12 @@ Future<void> toggleAppFullscreen(BuildContext context) async {
 }
 
 class FullscreenToolsMenu extends StatelessWidget {
-  const FullscreenToolsMenu({super.key});
+  const FullscreenToolsMenu({this.iconColor, super.key});
+
+  /// Color of the trigger's dots when the bar it sits on is not drawn in the
+  /// app theme. The menu itself keeps the app theme.
+  final Color? iconColor;
+
   @override
   Widget build(BuildContext context) {
     final controller = FullscreenController.instance;
@@ -25,6 +30,9 @@ class FullscreenToolsMenu extends StatelessWidget {
       builder: (context, _) => WorkspaceOverflowMenu(
         key: const ValueKey('workspace_view_tools_menu'),
         tooltip: context.l10n.tools,
+        icon: iconColor == null
+            ? null
+            : Icon(Icons.more_horiz, color: iconColor),
         onOpened: () => unawaited(controller.refresh()),
         actions: [
           WorkspaceAction(

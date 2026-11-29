@@ -36,6 +36,7 @@ class McpActivityButton extends StatefulWidget {
     super.key,
     this.service,
     this.metrics,
+    this.chrome,
     this.showLabel = false,
     this.liveSessionIds = const {},
     this.onFocusSession,
@@ -45,6 +46,11 @@ class McpActivityButton extends StatefulWidget {
   /// [McpService.instance] when null.
   final McpService? service;
   final WindowBarMetrics? metrics;
+
+  /// The theme the button itself is drawn in, when that is not the app
+  /// theme (the tab bar over a terminal's wallpaper overlay is dark in both
+  /// themes). The panel and notices it opens keep the app theme.
+  final ThemeData? chrome;
 
   /// Whether the bar has room for the running tool's title.
   final bool showLabel;
@@ -293,7 +299,10 @@ class _McpActivityButtonState extends State<McpActivityButton> {
     _scheduleExpiry(now);
     if (!_visible(now)) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final palette = context.palette;
+    final chrome = widget.chrome;
+    final palette = chrome?.extension<AppPalette>() ?? context.palette;
+    Widget inChrome(Widget child) =>
+        chrome == null ? child : Theme(data: chrome, child: child);
     final metrics = widget.metrics;
     final dense = metrics?.dense ?? false;
     final service = _service;
@@ -312,7 +321,7 @@ class _McpActivityButtonState extends State<McpActivityButton> {
 
     if (current != null && widget.showLabel) {
       final radius = BorderRadius.circular(AppDensity.of(context).radiusMd);
-      return Padding(
+      return inChrome(Padding(
         padding: EdgeInsets.symmetric(
           horizontal: 4,
           vertical: metrics?.tabInset ?? 8,
@@ -366,7 +375,7 @@ class _McpActivityButtonState extends State<McpActivityButton> {
             ),
           ),
         ),
-      );
+      ));
     }
 
     Widget glyph = Icon(Icons.smart_toy_outlined, size: iconSize, color: color);
@@ -389,11 +398,13 @@ class _McpActivityButtonState extends State<McpActivityButton> {
         ),
       );
     }
-    return IconButton(
-      key: const ValueKey('mcp_activity_button'),
-      tooltip: tooltip,
-      onPressed: _open,
-      icon: glyph,
+    return inChrome(
+      IconButton(
+        key: const ValueKey('mcp_activity_button'),
+        tooltip: tooltip,
+        onPressed: _open,
+        icon: glyph,
+      ),
     );
   }
 }

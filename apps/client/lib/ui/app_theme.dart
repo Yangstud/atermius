@@ -474,6 +474,22 @@ List<String> appFontFallback(Locale? locale) => switch (locale?.languageCode) {
   ],
 };
 
+final _darkVariants = Expando<ThemeData>();
+
+/// The dark build of the app theme around [context] (that theme itself when
+/// it is dark already), in the same color scheme. For what is drawn on a
+/// surface that is dark in both themes, such as the tab bar over a terminal's
+/// wallpaper overlay. Built once per app theme.
+ThemeData darkAppThemeOf(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness == Brightness.dark) return theme;
+  return _darkVariants[theme] ??= buildAppTheme(
+    locale: Localizations.maybeLocaleOf(context),
+    platform: theme.platform,
+    accent: AppPalette.of(context).scheme,
+  );
+}
+
 /// Builds the app theme. The default (no [brightness]) is the historic dark
 /// theme; [Brightness.light] builds the white/light UI chrome theme. Both
 /// share the R7 density, motion and font fallbacks. [accent] picks the color

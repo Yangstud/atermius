@@ -41,6 +41,9 @@ Future<void> _fonts() async {
   ]);
   await load('MaterialIcons', ['$sdk/MaterialIcons-Regular.otf']);
   await load('NotoSansSC', [Platform.environment['ATERMIUS_UI_FONTS_CJK']!]);
+  // The app theme's own fallback name for zh: the bar over a terminal is
+  // drawn in the app's dark theme, which this file's [_theme] does not see.
+  await load('Noto Sans SC', [Platform.environment['ATERMIUS_UI_FONTS_CJK']!]);
 }
 
 ThemeData _theme(Brightness brightness) {
@@ -102,12 +105,48 @@ Future<Uint8List> _photo(int w, int h) async {
 
 final _boundary = GlobalKey();
 
+/// The default terminal theme's background (Atermius Dark).
+const _terminalBackground = Color(0xFF0F1425);
+
+/// What a terminal tab shows under the bar: the wallpaper under the
+/// terminal's overlay, the terminal's background at its opacity, text.
+class _TerminalPage extends StatelessWidget {
+  const _TerminalPage();
+
+  @override
+  Widget build(BuildContext context) => WallpaperTerminalBackdrop(
+    child: ColoredBox(
+      color: _terminalBackground.withValues(
+        alpha: wallpaperTerminalBackgroundOpacity(context),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.all(12),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: Text(
+            'root@prod-web-01:~# uptime\n'
+            ' 21:52:07 up 41 days,  3:12,  2 users,  load average: 0.08, 0.11, 0.09\n'
+            'root@prod-web-01:~# ',
+            style: TextStyle(
+              color: Color(0xFF21B568),
+              fontSize: 14,
+              height: 1.35,
+              fontFamily: 'Roboto',
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 Widget _shell({
   required WallpaperController controller,
   required Brightness brightness,
   required WindowChromeController chrome,
   required String selected,
   bool locked = false,
+  bool terminal = false,
 }) => RepaintBoundary(
   key: _boundary,
   child: MaterialApp(
@@ -158,6 +197,7 @@ Widget _shell({
         child: Column(
           children: [
             WorkspaceTabBar(
+              terminalBackground: terminal ? _terminalBackground : null,
               tabs: const [
                 WorkspaceTab(id: 'hosts', title: '主页', isHome: true),
                 WorkspaceTab(
@@ -177,6 +217,9 @@ Widget _shell({
                 WorkspaceAction('x', '新建', Icons.add_rounded, () {}),
               ],
             ),
+            if (terminal)
+              const Expanded(child: _TerminalPage())
+            else
             Expanded(
               child: Builder(
                 builder: (context) {
@@ -278,17 +321,21 @@ void main() {
 
   for (final brightness in Brightness.values) {
     for (final wallpaper in [true, false]) {
-      for (final (caption, locked) in [
-        (true, false),
-        (false, false),
-        (true, true),
+      // The last one is phone width: the compact tab switcher on Android.
+      for (final (caption, locked, terminal, phone) in [
+        (true, false, false, false),
+        (false, false, false, false),
+        (true, true, false, false),
+        (true, false, true, false),
+        (false, false, true, false),
+        (false, false, true, true),
       ]) {
         testWidgets(
           'tab bar ${brightness.name} wallpaper=$wallpaper caption=$caption '
-          'locked=$locked',
+          'locked=$locked terminal=$terminal phone=$phone',
           (tester) async {
             tester.view.devicePixelRatio = 1;
-            tester.view.physicalSize = const Size(1180, 420);
+            tester.view.physicalSize = Size(phone ? 420 : 1180, 420);
             addTearDown(tester.view.reset);
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
                 .setMockMethodCallHandler(_channel, (call) async {
@@ -315,7 +362,9 @@ void main() {
               created.setBlur(0);
               if (wallpaper) {
                 expect(
-                  await created.setImageBytes(await _photo(1180, 420)),
+                  await created.setImageBytes(
+                    await _photo(phone ? 420 : 1180, 420),
+                  ),
                   isNull,
                 );
               }
@@ -331,6 +380,7 @@ void main() {
                 chrome: chrome,
                 selected: 'a',
                 locked: locked,
+                terminal: terminal,
               ),
             );
             await tester.pumpAndSettle();
@@ -343,7 +393,7 @@ void main() {
                 format: ui.ImageByteFormat.png,
               );
               File(
-                '$_out/tabbar_${brightness.name}_${wallpaper ? 'wall' : 'plain'}_${locked ? 'locked' : caption ? 'win' : 'touch'}.png',
+                '$_out/tabbar_${brightness.name}_${wallpaper ? 'wall' : 'plain'}_${locked ? 'locked' : caption ? 'win' : phone ? 'phone' : 'touch'}${terminal ? '_term' : ''}.png',
               ).writeAsBytesSync(png!.buffer.asUint8List());
             });
             await tester.runAsync(

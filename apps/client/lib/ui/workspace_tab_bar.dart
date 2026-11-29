@@ -18,6 +18,7 @@ import 'workspace_menu.dart';
 import 'fullscreen_menu.dart';
 import 'fullscreen_tabs_peek.dart';
 import 'host_system_icon.dart';
+import 'wallpaper.dart' show WallpaperTerminalBar, wallpaperTerminalBarTinted;
 import 'mcp_activity_panel.dart';
 import 'mcp_ui_scope.dart';
 import '../domain/models.dart' show HostRecord;
@@ -167,6 +168,7 @@ class WorkspaceTabBar extends StatelessWidget {
     this.onUnsplit,
     this.onDisconnect,
     this.onOpenMcpSettings,
+    this.terminalBackground,
   });
   final List<WorkspaceTab> tabs;
   final List<List<String>> groups;
@@ -199,6 +201,16 @@ class WorkspaceTabBar extends StatelessWidget {
 
   /// Opens Settings › AI / MCP (from the AI activity panel).
   final VoidCallback? onOpenMcpSettings;
+
+  /// Background color of the terminal the selected tab shows right under
+  /// the bar, or null while that page is not a terminal (Home, a file
+  /// manager, a remote desktop, a tab that is still connecting).
+  ///
+  /// Over a whole-window wallpaper the bar then takes the terminal's color
+  /// overlay instead of the window's ([WallpaperTerminalBar]) and draws its
+  /// tabs and buttons in the dark palette, so they read on it in the light
+  /// theme too. Menus and panels opened from the bar keep the app theme.
+  final Color? terminalBackground;
 
   List<WorkspaceTab> get _displayTabs {
     final byId = {for (final tab in tabs) tab.id: tab};
@@ -567,6 +579,7 @@ class WorkspaceTabBar extends StatelessWidget {
   }) {
     final colors = Theme.of(context).colorScheme;
     final palette = context.palette;
+    final chrome = _BarChrome.of(context);
     final selected =
         tab.id == selectedId ||
         tab.members.any((member) => member.id == selectedId);
@@ -626,16 +639,21 @@ class WorkspaceTabBar extends StatelessWidget {
             2,
             bar.tabInset,
           ),
-          child: _TabSurfaceChip(
-            tab: tab,
-            bar: bar,
-            palette: palette,
-            colors: colors,
-            selected: selected,
-            mobile: mobile,
-            width: tab.isHome ? homeWidth : sessionWidth,
-            onTap: () => onSelect(_selectionFor(tab)),
-            onClose: () => _closeTab(tab),
+          // Only the chip: the tab's menu opens from [context], above this,
+          // and keeps the app theme.
+          child: Theme(
+            data: chrome.theme,
+            child: _TabSurfaceChip(
+              tab: tab,
+              bar: bar,
+              palette: chrome.palette,
+              colors: chrome.theme.colorScheme,
+              selected: selected,
+              mobile: mobile,
+              width: tab.isHome ? homeWidth : sessionWidth,
+              onTap: () => onSelect(_selectionFor(tab)),
+              onClose: () => _closeTab(tab),
+            ),
           ),
         ),
       ),
@@ -846,13 +864,25 @@ class WorkspaceTabBar extends StatelessWidget {
     // The bar has no surface of its own: the window canvas, and a
     // whole-window wallpaper with it, runs on behind the tabs, which sit on
     // it as blocks (a unified title bar). No fill, no blur, no bottom rule.
-    // Dropped down over a fullscreen pane it is opaque instead: live terminal
-    // or desktop content never shows through it.
+    // Above a terminal the wallpaper behind it is under the terminal's color
+    // overlay instead of the window's, like the page below; what the bar
+    // draws then uses the dark palette. Dropped down over a fullscreen pane
+    // the bar is opaque instead: live terminal or desktop content never
+    // shows through it.
+    final tinted =
+        !overPane &&
+        terminalBackground != null &&
+        wallpaperTerminalBarTinted(context);
     Widget surface(Widget child) => overPane
         ? Material(color: palette.background, child: child)
-        : Material(type: MaterialType.transparency, child: child);
+        : WallpaperTerminalBar(
+            terminalBackground: terminalBackground,
+            child: Material(type: MaterialType.transparency, child: child),
+          );
     return surface(
-      SizedBox(
+      _BarChrome(
+        theme: tinted ? darkAppThemeOf(context) : Theme.of(context),
+        child: SizedBox(
         key: const ValueKey('workspace_navigation_bar'),
         height: bar.height,
         child: LayoutBuilder(
@@ -863,7 +893,7 @@ class WorkspaceTabBar extends StatelessWidget {
                 children: [
                   if (chrome.state.leadingInset > 0)
                     SizedBox(width: chrome.state.leadingInset),
-                  ?leading,
+                  if (leading case final leading?) _InBarChrome(child: leading),
                   // The menu is its own control in front of the Home tab, on
                   // every platform and in the compact Android switcher too.
                   if (homeMenuActions.isNotEmpty)
@@ -1015,14 +1045,17 @@ class WorkspaceTabBar extends StatelessWidget {
                   if (homeMenuActions.isEmpty &&
                       supportsNewWindow &&
                       onNewWindow != null)
-                    IconButton(
-                      tooltip: context.l10n.newWindowCtrlShiftN,
-                      onPressed: onNewWindow,
-                      icon: const Icon(Icons.add_to_queue_outlined),
+                    _InBarChrome(
+                      child: IconButton(
+                        tooltip: context.l10n.newWindowCtrlShiftN,
+                        onPressed: onNewWindow,
+                        icon: const Icon(Icons.add_to_queue_outlined),
+                      ),
                     ),
-                  ...actions,
+                  for (final action in actions) _InBarChrome(child: action),
                   // What AI clients do through MCP, while MCP is in use.
                   McpActivityButton(
+                    chrome: _BarChrome.of(context).theme,
                     metrics: bar,
                     showLabel: barConstraints.maxWidth >= 960,
                     liveSessionIds: {
@@ -1032,28 +1065,43 @@ class WorkspaceTabBar extends StatelessWidget {
                     onFocusSession: onSelect,
                     onOpenSettings: onOpenMcpSettings,
                   ),
-                  const FullscreenToolsMenu(),
+                  FullscreenToolsMenu(
+                    iconColor: _BarChrome.of(
+                      context,
+                    ).theme.colorScheme.onSurfaceVariant,
+                  ),
                   if (onSearch != null)
-                    IconButton(
-                      key: const ValueKey('workspace_host_search_button'),
-                      tooltip: context.l10n.searchHostsOrQuickConnect,
-                      onPressed: onSearch,
-                      icon: Icon(
-                        Icons.search_rounded,
-                        size: bar.dense ? 17 : 21,
+                    _InBarChrome(
+                      child: IconButton(
+                        key: const ValueKey('workspace_host_search_button'),
+                        tooltip: context.l10n.searchHostsOrQuickConnect,
+                        onPressed: onSearch,
+                        icon: Icon(
+                          Icons.search_rounded,
+                          size: bar.dense ? 17 : 21,
+                        ),
                       ),
                     ),
                   if (onToggleTools != null)
-                    IconButton(
-                      key: const ValueKey('workspace_terminal_sidebar_button'),
-                      tooltip: context.l10n.terminalSidebar,
-                      onPressed: onToggleTools,
-                      icon: Icon(
-                        Icons.vertical_split_outlined,
-                        size: bar.dense ? 17 : 21,
+                    _InBarChrome(
+                      child: IconButton(
+                        key: const ValueKey(
+                          'workspace_terminal_sidebar_button',
+                        ),
+                        tooltip: context.l10n.terminalSidebar,
+                        onPressed: onToggleTools,
+                        icon: Icon(
+                          Icons.vertical_split_outlined,
+                          size: bar.dense ? 17 : 21,
+                        ),
                       ),
                     ),
-                  WindowCaptionControls(controller: chrome, height: bar.height),
+                  _InBarChrome(
+                    child: WindowCaptionControls(
+                      controller: chrome,
+                      height: bar.height,
+                    ),
+                  ),
                   if (!customCaption) SizedBox(width: bar.dense ? 8 : 4),
                 ],
               ),
@@ -1061,8 +1109,45 @@ class WorkspaceTabBar extends StatelessWidget {
           },
         ),
       ),
+      ),
     );
   }
+}
+
+/// The theme the bar's own tabs and buttons are drawn in: the app theme, or
+/// its dark build while the bar is under a terminal's wallpaper overlay
+/// ([WorkspaceTabBar.terminalBackground]).
+///
+/// It is not a [Theme] around the whole bar on purpose: menus, panels and
+/// drag previews opened from the bar take the themes around the context
+/// they open from, and those stay in the app theme. Each control wraps what
+/// it draws instead ([_InBarChrome]).
+class _BarChrome extends InheritedWidget {
+  const _BarChrome({required this.theme, required super.child});
+
+  final ThemeData theme;
+
+  AppPalette get palette =>
+      theme.extension<AppPalette>() ?? AppPalette.fallback(theme.brightness);
+
+  static _BarChrome of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_BarChrome>()!;
+
+  @override
+  bool updateShouldNotify(_BarChrome oldWidget) =>
+      !identical(theme, oldWidget.theme);
+}
+
+/// Draws [child] in the bar's chrome theme. For controls that open nothing
+/// themselves.
+class _InBarChrome extends StatelessWidget {
+  const _InBarChrome({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Theme(data: _BarChrome.of(context).theme, child: child);
 }
 
 /// A tab switcher on mobile viewports that cannot fit four tabs.
@@ -1122,11 +1207,13 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
       return Row(
         children: [
           Expanded(child: strip),
-          IconButton(
-            key: const ValueKey('workspace-return-to-tab-list'),
-            tooltip: context.l10n.listView,
-            icon: const Icon(Icons.view_list_outlined),
-            onPressed: () => setState(() => _showStrip = false),
+          _InBarChrome(
+            child: IconButton(
+              key: const ValueKey('workspace-return-to-tab-list'),
+              tooltip: context.l10n.listView,
+              icon: const Icon(Icons.view_list_outlined),
+              onPressed: () => setState(() => _showStrip = false),
+            ),
           ),
         ],
       );
@@ -1141,8 +1228,11 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
               tab.members.any((member) => member.id == bar.selectedId),
         )
         .firstOrNull;
+    // The list below the bar is a page of its own in the app theme; the
+    // row in the bar follows the bar's chrome theme.
     final colors = Theme.of(context).colorScheme;
     final palette = context.palette;
+    final chromePalette = _BarChrome.of(context).palette;
     final countLabel = context.l10n.countTabs(tabs.length);
     return PopScope(
       canPop: !_open,
@@ -1267,6 +1357,7 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                 ),
                 child: SizedBox(
                   width: widget.metrics.actionWidth,
+                  child: _InBarChrome(
                   child: IconButton(
                     key: const ValueKey('workspace_compact_home'),
                     tooltip: home.title,
@@ -1285,6 +1376,7 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                       bar.onSelect(home.id);
                     },
                   ),
+                  ),
                 ),
               ),
             Expanded(
@@ -1293,8 +1385,11 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                   horizontal: 4,
                   vertical: widget.metrics.tabInset,
                 ),
+                child: _InBarChrome(
                 child: Material(
-                  color: palette.isDark ? palette.surfaceSoft : palette.surface,
+                  color: chromePalette.isDark
+                      ? chromePalette.surfaceSoft
+                      : chromePalette.surface,
                   shape: appleSquircleBorder(
                     BorderRadius.circular(AppDensity.of(context).radiusMd),
                     platform: Theme.of(context).platform,
@@ -1326,7 +1421,7 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                                   _TabIcon(
                                     tab: selected,
                                     size: widget.metrics.iconSize,
-                                    color: palette.accentText,
+                                    color: chromePalette.accentText,
                                   ),
                                   const SizedBox(width: 8),
                                 ],
@@ -1370,6 +1465,7 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                       },
                     ),
                   ),
+                ),
                 ),
               ),
             ),
@@ -1586,7 +1682,8 @@ class _WorkspaceMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
+    // Only the trigger follows the bar; the menu keeps the app theme.
+    final palette = _BarChrome.of(context).palette;
     final radius = BorderRadius.circular(AppDensity.of(context).radiusMd);
     return Padding(
       padding: EdgeInsets.fromLTRB(8, metrics.tabInset, 2, metrics.tabInset),
