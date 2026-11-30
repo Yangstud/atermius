@@ -307,6 +307,76 @@ void main() {
     }
   });
 
+  testWidgets('ssh_run reports the host key question of the tab it opened, '
+      'and trusts the key on the next call without opening the host again', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    McpToolRunner.connectWait = const Duration(milliseconds: 300);
+    addTearDown(() => McpToolRunner.connectWait = const Duration(seconds: 25));
+    final fixture = await _Fixture.create();
+    const fingerprint = 'SHA256:PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP';
+    Future<McpToolException> run([String? hostKey]) async {
+      try {
+        await fixture.call(tester, 'ssh_run', {
+          'host': 'Progress host',
+          'command': 'true',
+          'host_key': ?hostKey,
+        });
+      } on McpToolException catch (error) {
+        return error;
+      }
+      fail('the SSH request of this fixture never connects');
+    }
+
+    try {
+      await tester.pumpWidget(_shell(fixture.app));
+      await tester.pump();
+
+      // The host is opened in a tab; nothing asks yet.
+      final opening = await run();
+      expect(opening.code, 'connecting');
+      final tab = fixture.app.terminalTabs.single;
+      expect(opening.data?['session_id'], tab.id);
+
+      // The server presents its key: the review opens in the tab's pane.
+      final review = fixture.app.askTrustHostApproval!(
+        KnownHostApprovalRequest(
+          host: 'progress.example.test',
+          port: 22,
+          algorithm: 'ssh-ed25519',
+          fingerprint: fingerprint,
+          previouslyRevoked: false,
+          tabId: tab.id,
+        ),
+      );
+      await tester.pump();
+      expect(tab.connectProgress.question, isNotNull);
+
+      final asked = await run();
+      expect(asked.code, 'answer_required');
+      expect(asked.data?['session_id'], tab.id);
+      expect((asked.data?['prompt'] as Map)['fingerprint'], fingerprint);
+      expect(asked.message, contains('host_key: "$fingerprint"'));
+      // The same tab: asking again did not open the host once more.
+      expect(fixture.app.terminalTabs, hasLength(1));
+      expect(tab.connectProgress.question, isNotNull);
+
+      // With the fingerprint the call answers the review itself.
+      final trusted = await run(fingerprint);
+      expect(await review, isTrue);
+      expect(tab.connectProgress.question, isNull);
+      // This fixture's connection never completes, so the command cannot
+      // run: the call says the session is still on its way.
+      expect(trusted.code, 'connecting');
+      expect(trusted.data?['session_id'], tab.id);
+      expect(fixture.app.terminalTabs, hasLength(1));
+      expect(fixture.attempts, hasLength(1));
+    } finally {
+      await fixture.cleanup(tester);
+    }
+  });
+
   testWidgets('Home shows only the cards of machines the policy allows', (
     tester,
   ) async {
