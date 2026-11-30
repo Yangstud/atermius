@@ -145,14 +145,18 @@ class _Harness {
     return text.toString();
   }
 
-  /// The colours (0xRRGGBB) of those columns, left to right.
+  /// The colours (0xRRGGBB) of those columns, left to right. Every one of
+  /// them must be marked to adapt to the terminal's theme, whichever way it
+  /// got there (typed and echoed, or drawn after ssh_run).
   List<int> tints(int index) {
     final line = row(index);
     return [
       for (var column = 0; column < line.length; column++)
         if (McpActivity.isTint(line.getForeground(column)) &&
             line.getCodePoint(column) != 0)
-          line.getForeground(column) & CellColor.valueMask,
+          line.getForeground(column) & CellColor.adaptive != 0
+              ? line.getForeground(column) & CellColor.valueMask
+              : throw StateError('column $column of row $index is not adaptive'),
     ];
   }
 }
@@ -192,6 +196,11 @@ void main() {
     for (final colour in McpActivity.rainbow) {
       expect(colour, inInclusiveRange(0, 0xffffff));
       expect(McpActivity.isTint(CellColor.rgb | colour), isTrue);
+      // As cells store it: marked to adapt to the terminal's theme.
+      expect(
+        McpActivity.isTint(CellColor.rgb | CellColor.adaptive | colour),
+        isTrue,
+      );
       // The same number under another kind of colour is not it.
       expect(McpActivity.isTint(CellColor.palette | colour), isFalse);
       expect(McpActivity.isTint(colour), isFalse);
@@ -200,6 +209,10 @@ void main() {
     expect(McpActivity.tintAt(23), McpActivity.rainbow.last);
     expect(McpActivity.tintAt(24), McpActivity.rainbow.first);
     expect(McpActivity.tintAt(50), McpActivity.rainbow[2]);
+    expect(
+      McpActivity.tintCell(50),
+      CellColor.rgb | CellColor.adaptive | McpActivity.rainbow[2],
+    );
     // The colour it replaced, and colours a program may use itself.
     expect(McpActivity.isTint(CellColor.rgb | 0xD97757), isFalse);
     expect(McpActivity.isTint(CellColor.rgb | 0xFFFFFF), isFalse);
@@ -235,14 +248,14 @@ void main() {
     const first = 2 + 4;
     expect(line.getWidth(first), 2);
     for (final (column, character) in [(first, 4), (first + 2, 5)]) {
-      final colour = CellColor.rgb | McpActivity.tintAt(character);
+      final colour = McpActivity.tintCell(character);
       expect(line.getForeground(column), colour);
       expect(line.getCodePoint(column + 1), 0);
       expect(line.getForeground(column + 1), colour);
     }
     expect(
       line.getForeground(first + 4),
-      CellColor.rgb | McpActivity.tintAt(6),
+      McpActivity.tintCell(6),
     );
   });
 

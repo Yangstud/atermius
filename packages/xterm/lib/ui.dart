@@ -8,6 +8,7 @@ export 'src/ui/pointer_input.dart';
 export 'src/ui/selection_mode.dart';
 export 'src/ui/shortcut/shortcuts.dart';
 export 'src/ui/terminal_text_style.dart';
+export 'src/ui/readable_color.dart';
 export 'src/ui/terminal_theme.dart';
 export 'src/ui/themes.dart';
 export 'src/ui/touch_selection.dart'

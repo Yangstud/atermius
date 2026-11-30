@@ -57,6 +57,7 @@ class TerminalPainter {
     if (value == _theme) return;
     _theme = value;
     _colorPalette = PaletteBuilder(value).build();
+    _readable.clear();
     _paragraphCache.clear();
   }
 
@@ -252,7 +253,10 @@ class TerminalPainter {
       final cellFlags = cellData.flags;
 
       var color = cellFlags & CellFlags.inverse == 0
-          ? resolveForegroundColor(cellData.foreground)
+          ? resolveForegroundColor(
+              cellData.foreground,
+              background: cellData.background,
+            )
           : resolveBackgroundColor(cellData.background);
 
       if (cellData.flags & CellFlags.faint != 0) {
@@ -311,9 +315,11 @@ class TerminalPainter {
   }
 
   /// Get the effective foreground color for a cell from information encoded in
-  /// [cellColor].
+  /// [cellColor]. [background] is the cell's own background in the same
+  /// encoding (the theme's when omitted): a colour marked
+  /// [CellColor.adaptive] is drawn so that it reads on it.
   @pragma('vm:prefer-inline')
-  Color resolveForegroundColor(int cellColor) {
+  Color resolveForegroundColor(int cellColor, {int background = 0}) {
     final colorType = cellColor & CellColor.typeMask;
     final colorValue = cellColor & CellColor.valueMask;
 
@@ -325,9 +331,22 @@ class TerminalPainter {
         return _colorPalette[colorValue];
       case CellColor.rgb:
       default:
+        if (cellColor & CellColor.adaptive != 0) {
+          return _readableColor(colorValue, background);
+        }
         return Color(colorValue | 0xFF000000);
     }
   }
+
+  /// Adaptive colours as drawn with the current theme, by the background
+  /// they stand on and their own value.
+  final _readable = <int, Map<int, Color>>{};
+
+  Color _readableColor(int rgb, int background) =>
+      (_readable[background] ??= {})[rgb] ??= readableOn(
+        Color(rgb | 0xFF000000),
+        resolveBackgroundColor(background),
+      );
 
   /// Get the effective background color for a cell from information encoded in
   /// [cellColor].

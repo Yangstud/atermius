@@ -26,6 +26,9 @@ abstract final class McpActivity {
   /// neighbours: OKLCH with L = 0.74 and hue 25° + 15° per step. Chroma is
   /// 0.16, lowered where sRGB has no such colour until it has one (never by
   /// clipping a channel). On #1E1E1E their contrast is 6.7:1 to 7.8:1.
+  ///
+  /// These are the colours for a dark terminal. Cells get them through
+  /// [tintCell], which lets the view darken them on a light theme.
   static const List<int> rainbow = [
     0xFF7E77, 0xFD8358, 0xF68C36, 0xEA9602, 0xD6A200, 0xC2AC00,
     0xA8B61F, 0x89BE47, 0x61C568, 0x23C987, 0x00C7A6, 0x00C4BD,
@@ -38,10 +41,19 @@ abstract final class McpActivity {
   /// is on the screen, so a line the shell draws again keeps its colours.
   static int tintAt(int index) => rainbow[index % rainbow.length];
 
+  /// The foreground a buffer cell gets for the character at [index] of
+  /// what an AI client entered: its [tintAt] colour, marked
+  /// [CellColor.adaptive]. The table is made for dark terminals; with the
+  /// mark the view draws each colour dark enough for a light theme (same
+  /// hue, contrast of at least 4.5:1) and follows a change of theme.
+  static int tintCell(int index) =>
+      CellColor.rgb | CellColor.adaptive | tintAt(index);
+
   /// Whether [cellForeground], a foreground as a buffer cell stores it, is
   /// one of the [rainbow] colours.
   static bool isTint(int cellForeground) =>
-      cellForeground & ~CellColor.valueMask == CellColor.rgb &&
+      cellForeground & ~(CellColor.valueMask | CellColor.adaptive) ==
+          CellColor.rgb &&
       rainbow.contains(cellForeground & CellColor.valueMask);
 
   /// Longest argument shown on one line of a remote-desktop notice.
@@ -187,20 +199,29 @@ abstract final class McpActivity {
       max: maxCommandLength,
       keepLines: true,
     );
-    final text = StringBuffer();
-    // A script of several lines runs on through the rainbow: line breaks
-    // take no colour and do not count.
+    // The command is entered with the pen itself, character by character:
+    // an escape sequence can say a colour but not that it adapts to the
+    // theme ([tintCell]). A script of several lines runs on through the
+    // rainbow: line breaks take no colour and do not count.
     var index = 0;
     for (final rune in shown.runes) {
       if (rune == 0x0a) {
-        text.write('\r\n');
+        terminal
+          ..carriageReturn()
+          ..lineFeed();
         continue;
       }
-      text
-        ..write(_foreground(tintAt(index++)))
-        ..writeCharCode(rune);
+      if (rune == 0x09) {
+        // Moves the cursor like a tab the shell echoed. It has no cell to
+        // colour but takes its step of the rainbow like any character.
+        terminal.tab();
+        index++;
+        continue;
+      }
+      pen.foreground = tintCell(index++);
+      terminal.writeChar(rune);
     }
-    text.write('\x1b[0m\r\n');
+    final text = StringBuffer('\x1b[0m\r\n');
     final lines = _echo(output);
     for (final line in lines.shown) {
       text
@@ -255,11 +276,6 @@ abstract final class McpActivity {
     return '$text\x1b[0m';
   }
 
-  /// The sequence that makes [colour] (0xRRGGBB) the foreground and leaves
-  /// the rest of the pen as it is.
-  static String _foreground(int colour) =>
-      '\x1b[38;2;${(colour >> 16) & 0xff};${(colour >> 8) & 0xff};'
-      '${colour & 0xff}m';
 
   static String _sgr(int foreground, int background, int attributes) {
     final codes = <Object>[0];
@@ -395,7 +411,7 @@ class _EchoTint {
   /// Gives the cell at [column] the colour of character [index] of what was
   /// typed; true when it had another.
   bool _paint(BufferLine line, int column, int index) {
-    final colour = CellColor.rgb | McpActivity.tintAt(index);
+    final colour = McpActivity.tintCell(index);
     if (line.getForeground(column) == colour) return false;
     line.setForeground(column, colour);
     return true;

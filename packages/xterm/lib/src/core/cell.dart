@@ -56,6 +56,14 @@ abstract class CellColor {
   static const named = 1 << typeShift;
   static const palette = 2 << typeShift;
   static const rgb = 3 << typeShift;
+
+  /// Set next to [rgb] on a foreground whose hue is what matters and whose
+  /// lightness is not: the view draws it with the lightness that reads on
+  /// the background it is shown on (`readableOn`), so text coloured for a
+  /// dark terminal stays readable on a light theme, also after the theme
+  /// changes. The value is the colour for a dark background; code that does
+  /// not know the mark sees an ordinary [rgb] colour.
+  static const adaptive = 1 << 27;
 }
 
 abstract class CellContent {
