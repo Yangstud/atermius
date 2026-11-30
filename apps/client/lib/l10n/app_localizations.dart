@@ -18147,11 +18147,11 @@ abstract class AppLocalizations {
   /// **'Choice saved encrypted on this device and waiting to sync; you can retry once the network is back.'**
   String get choiceSavedEncryptedOnThisDevice2;
 
-  /// No description provided for @notificationsAndUpdates.
+  /// No description provided for @notificationsSettingsTitle.
   ///
   /// In en, this message translates to:
-  /// **'Notifications and updates'**
-  String get notificationsAndUpdates;
+  /// **'Notifications'**
+  String get notificationsSettingsTitle;
 
   /// No description provided for @invitationActionFailedError.
   ///
@@ -31675,7 +31675,7 @@ abstract class AppLocalizations {
   /// Automatic app updates from published releases (Windows, Linux, Android).
   ///
   /// In en, this message translates to:
-  /// **'Atermius {version} was installed in the background. Restart to start using it.'**
+  /// **'Atermius {version} is ready to install. Restart to apply the update.'**
   String appUpdateReadyBody(String version);
 
   /// Automatic app updates from published releases (Windows, Linux, Android).
@@ -31743,6 +31743,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Downloading Atermius {version}… {percent}%'**
   String appUpdateDownloading(String version, int percent);
+
+  /// No description provided for @appUpdatePreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying and preparing the update…'**
+  String get appUpdatePreparing;
 
   /// Automatic app updates from published releases (Windows, Linux, Android).
   ///
@@ -31825,13 +31831,13 @@ abstract class AppLocalizations {
   /// Automatic app updates from published releases (Windows, Linux, Android).
   ///
   /// In en, this message translates to:
-  /// **'Install updates automatically'**
+  /// **'Download updates automatically'**
   String get appUpdateAutomatic;
 
   /// Automatic app updates from published releases (Windows, Linux, Android).
   ///
   /// In en, this message translates to:
-  /// **'New versions are downloaded and installed in the background and take effect after a restart.'**
+  /// **'New versions download in the background. A message appears when an update is ready to install.'**
   String get appUpdateAutomaticHelp;
 
   /// Automatic app updates from published releases (Windows, Linux, Android).

@@ -7,7 +7,7 @@ import 'app_update_channel.dart';
 import 'release_marker.dart';
 import 'release_tag.dart';
 
-/// Remembers whether updates are installed without asking.
+/// Remembers whether updates are downloaded automatically.
 abstract interface class AppUpdateSettingStore {
   Future<bool?> readAutomatic();
   Future<void> writeAutomatic(bool value);
@@ -34,8 +34,8 @@ enum AppUpdateWaitReason {
   metered,
 }
 
-/// Looks for newer releases, has them installed in the background and tells
-/// the UI when a restart will start the new version.
+/// Looks for newer releases, prepares them in the background and tells the
+/// UI when an update is ready to apply.
 ///
 /// It never restarts by itself: [restart] is only called from the UI. When
 /// the app closes, [installOnExit] switches without starting it again.
@@ -46,7 +46,7 @@ class AppUpdateController extends ChangeNotifier {
     required AppUpdateChannel channel,
     required AppUpdateBackend backend,
     AppUpdateSettingStore? settings,
-    this.startDelay = const Duration(seconds: 20),
+    this.startDelay = const Duration(seconds: 3),
     this.checkInterval = const Duration(hours: 4),
     this.stagedPollInterval = const Duration(minutes: 2),
     this.applyWatchdog = const Duration(seconds: 90),
@@ -82,7 +82,6 @@ class AppUpdateController extends ChangeNotifier {
   bool _checkedOnce = false;
   bool _downloading = false;
   bool _downloadFailed = false;
-  bool _downloadRequested = false;
   bool _applying = false;
   double _progress = 0;
   AppUpdateStaged? _staged;
@@ -91,7 +90,7 @@ class AppUpdateController extends ChangeNotifier {
   AppUpdateResult? _result;
   AppUpdateApplyProblem? _problem;
 
-  /// Updates are downloaded and installed without asking.
+  /// Updates are downloaded without asking.
   bool get automatic => _automatic;
   bool get checking => _checking;
 
@@ -103,16 +102,13 @@ class AppUpdateController extends ChangeNotifier {
   bool get downloading => _downloading;
   bool get downloadFailed => _downloadFailed;
 
-  /// The running download was started by the user, not by the schedule.
-  bool get downloadRequested => _downloadRequested;
-
   /// 0..1 while [downloading].
   double get progress => _progress;
 
   /// The switch to [ready] is under way; the process is about to end.
   bool get applying => _applying;
 
-  /// Installed in the background and waiting for a restart.
+  /// Verified and waiting for a restart to apply it.
   AppUpdateRelease? get ready => _staged?.release;
 
   /// A release newer than [ready] and the running build that is not (yet)
@@ -190,7 +186,11 @@ class AppUpdateController extends ChangeNotifier {
     notifyListeners();
     AppUpdateRelease? latest;
     try {
-      latest = await _channel.latest(currentTag: currentTag, target: target);
+      latest = await _channel.latest(
+        currentTag: currentTag,
+        target: target,
+        excludedTags: await _backend.blockedTags(),
+      );
       _checkFailed = false;
       _checkedOnce = true;
     } catch (_) {
@@ -204,10 +204,6 @@ class AppUpdateController extends ChangeNotifier {
       return;
     }
     try {
-      if (latest != null &&
-          (await _backend.blockedTags()).contains(latest.tag)) {
-        latest = null;
-      }
       await _adoptStaged();
       final staged = _staged;
       if (latest != null &&
@@ -216,6 +212,7 @@ class AppUpdateController extends ChangeNotifier {
         latest = null;
       }
       _found = latest;
+      if (latest == null) _downloadFailed = false;
       _waitReason = null;
       if (latest != null) {
         _canInstall = await _backend.canInstall();
@@ -235,7 +232,7 @@ class AppUpdateController extends ChangeNotifier {
     _checking = false;
     notifyListeners();
     if (_found != null && _waitReason == null) {
-      await _download(_found!, requested: download);
+      await _download(_found!);
     }
   }
 
@@ -245,21 +242,18 @@ class AppUpdateController extends ChangeNotifier {
     final release = _found;
     if (release == null ||
         _waitReason == AppUpdateWaitReason.manualInstall ||
+        _checking ||
         _downloading ||
         _applying) {
       return;
     }
     _waitReason = null;
-    await _download(release, requested: true);
+    await _download(release);
   }
 
-  Future<void> _download(
-    AppUpdateRelease release, {
-    bool requested = false,
-  }) async {
+  Future<void> _download(AppUpdateRelease release) async {
     if (_disposed || _downloading) return;
     _downloading = true;
-    _downloadRequested = requested;
     _downloadFailed = false;
     _progress = 0;
     notifyListeners();
@@ -286,7 +280,6 @@ class AppUpdateController extends ChangeNotifier {
       _downloadFailed = true;
     }
     _downloading = false;
-    _downloadRequested = false;
     if (!_disposed) notifyListeners();
   }
 
@@ -323,7 +316,9 @@ class AppUpdateController extends ChangeNotifier {
   /// windows of this user are closed first (the user agreed to that).
   Future<AppUpdateApplyProblem?> restart({bool closeOthers = false}) async {
     final staged = _staged;
-    if (_disposed || staged == null || _applying) return null;
+    if (_disposed || staged == null || _applying || _downloading || _checking) {
+      return null;
+    }
     _applying = true;
     _problem = null;
     notifyListeners();

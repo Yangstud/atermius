@@ -28,7 +28,8 @@ class _Channel implements AppUpdateChannel {
   Future<AppUpdateRelease?> latest({
     required String currentTag,
     required AppUpdateTarget target,
-  }) async => release;
+    Set<String> excludedTags = const {},
+  }) async => excludedTags.contains(release?.tag) ? null : release;
 }
 
 class _Backend implements AppUpdateBackend {
@@ -38,6 +39,7 @@ class _Backend implements AppUpdateBackend {
   AppUpdateApplyProblem? applyProblem;
   int applied = 0;
   bool others = false;
+  Completer<void>? downloadGate, prepareGate;
   final closedOthers = <bool>[];
 
   @override
@@ -56,7 +58,14 @@ class _Backend implements AppUpdateBackend {
   Future<AppUpdateStaged?> stage(
     AppUpdateRelease release, {
     required void Function(double fraction) onProgress,
-  }) async => stagedNow = AppUpdateStaged(release: release, path: '/x');
+  }) async {
+    onProgress(.42);
+    await downloadGate?.future;
+    onProgress(1);
+    await prepareGate?.future;
+    return stagedNow = AppUpdateStaged(release: release, path: '/x');
+  }
+
   @override
   Future<AppUpdateApplyProblem?> apply(
     AppUpdateStaged staged, {
@@ -90,6 +99,7 @@ void main() {
     Locale locale = const Locale('en'),
     bool automatic = true,
     bool settings = false,
+    bool showBoth = false,
   }) async {
     final controller = AppUpdateController(
       currentTag: _current,
@@ -111,15 +121,20 @@ void main() {
         theme: buildAppTheme(locale: locale),
         home: Scaffold(
           body: SingleChildScrollView(
-            child: settings
-                ? AppUpdateSettingsCard(
-                    controller: controller,
-                    openSessions: () => sessions,
-                  )
-                : AppUpdateBanner(
+            child: Column(
+              children: [
+                if (!settings || showBoth)
+                  AppUpdateBanner(
                     controller: controller,
                     openSessions: () => sessions,
                   ),
+                if (settings || showBoth)
+                  AppUpdateSettingsCard(
+                    controller: controller,
+                    openSessions: () => sessions,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -246,30 +261,71 @@ void main() {
     expect(find.byKey(const ValueKey('app_update_restart')), findsOneWidget);
   }, variant: TargetPlatformVariant.desktop());
 
-  testWidgets('a copy that cannot update itself points to the download',
-      (tester) async {
-    backend.installable = false;
-    channel.release = _release(_next);
-    final controller = await pump(tester);
-    await tester.runAsync(controller.checkNow);
-    await tester.pump();
-    expect(find.text('Atermius 20261124.3 is available'), findsOneWidget);
-    expect(find.text('Open download page'), findsOneWidget);
-    expect(find.byKey(const ValueKey('app_update_download')), findsNothing);
-    expect(find.byKey(const ValueKey('app_update_restart')), findsNothing);
-  });
+  testWidgets(
+    'a copy that cannot update itself offers a download in settings',
+    (tester) async {
+      backend.installable = false;
+      channel.release = _release(_next);
+      final controller = await pump(tester, showBoth: true);
+      await tester.runAsync(controller.checkNow);
+      await tester.pump();
+      expect(
+        find.textContaining('Atermius 20261124.3 is available'),
+        findsOneWidget,
+      );
+      expect(find.text('Open download page'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('app_update_settings_download')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('app_update_banner')), findsNothing);
+    },
+  );
 
-  testWidgets('with automatic updates off the banner offers the download',
-      (tester) async {
+  testWidgets('with automatic updates off settings offers the download', (
+    tester,
+  ) async {
     channel.release = _release(_next);
-    final controller = await pump(tester, automatic: false);
+    final controller = await pump(tester, automatic: false, showBoth: true);
     await tester.runAsync(controller.checkNow);
     await tester.pump();
-    expect(find.text('Automatic updates are off.'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('app_update_download')));
+    expect(find.textContaining('Automatic updates are off.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('app_update_banner')), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('app_update_settings_download')),
+    );
     await tester.pump();
     await tester.pump();
     expect(find.text('New version ready'), findsOneWidget);
+  });
+
+  testWidgets('download progress stays in settings until the update is ready', (
+    tester,
+  ) async {
+    channel.release = _release(_next);
+    backend.downloadGate = Completer<void>();
+    backend.prepareGate = Completer<void>();
+    final controller = await pump(tester, showBoth: true);
+    unawaited(controller.checkNow());
+    await tester.pump();
+
+    final banner = find.byKey(const ValueKey('app_update_banner'));
+    final progress = find.byKey(const ValueKey('app_update_download_progress'));
+    expect(tester.widget<LinearProgressIndicator>(progress).value, .42);
+    expect(find.textContaining('42%'), findsOneWidget);
+    expect(banner, findsNothing);
+
+    backend.downloadGate!.complete();
+    await tester.pump();
+    expect(tester.widget<LinearProgressIndicator>(progress).value, isNull);
+    expect(find.text('Verifying and preparing the update…'), findsOneWidget);
+    expect(banner, findsNothing);
+
+    backend.prepareGate!.complete();
+    await tester.pump();
+    expect(progress, findsNothing);
+    expect(banner, findsOneWidget);
+    expect(find.byKey(const ValueKey('app_update_restart')), findsOneWidget);
   });
 
   testWidgets('the first start after an update says so, once', (tester) async {

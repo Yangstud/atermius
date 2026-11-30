@@ -32,16 +32,26 @@ AppUpdateTarget? _target() => switch (Abi.current()) {
 
 /// Ends the app the way quitting it does, and makes sure the process is
 /// really gone soon after: the installer waits for that.
-Future<void> _quit({Duration limit = const Duration(seconds: 6)}) async {
+Future<void> _quit() async {
+  // Give session and child-process cleanup time to finish, within the
+  // installer's exit deadline and the other windows' close deadline.
+  const limit = Duration(seconds: 25);
   final chrome = WindowChromeController.instance;
-  if (chrome.supported && chrome.state.enabled) {
-    // Windows: the normal quit path ends sessions and child windows first.
-    // Quit, not close: with MCP running a close only hides the window.
+  final nativeClose = chrome.supported && chrome.state.enabled;
+  if (nativeClose) {
     unawaited(chrome.hideTray().catchError((Object _) {}));
-    unawaited(ApplicationWindows.instance.requestParentClose(quit: true));
+  }
+  final closing = ApplicationWindows.instance.requestParentClose(quit: true);
+  if (nativeClose) {
+    // The runner exits after the close request. This bounds a stuck close.
+    unawaited(closing);
     await Future<void>.delayed(limit);
   } else {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    try {
+      await closing.timeout(limit);
+    } on TimeoutException {
+      // The installer is waiting for this process to exit.
+    }
   }
   exit(0);
 }
@@ -51,9 +61,7 @@ Future<void> _quit({Duration limit = const Duration(seconds: 6)}) async {
 void _installCloseHooks(AppUpdateController controller) {
   final windows = ApplicationWindows.instance;
   windows.beforeExit = controller.installOnExit;
-  controller.closeRequests.listen(
-    (_) => unawaited(_quit(limit: const Duration(seconds: 20))),
-  );
+  controller.closeRequests.listen((_) => unawaited(_quit()));
 }
 
 AppUpdateController? createAppUpdateController({

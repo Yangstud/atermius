@@ -6475,7 +6475,8 @@ _showMessage(
               child: Column(
                 children: [
                   // Installed copies: a new version waits for a restart.
-                  if (AppUpdateController.instance case final appUpdate?)
+                  if (AppUpdateController.instance case final appUpdate?
+                      when _workspace == _LocalWorkspace.hosts)
                     AppUpdateBanner(
                       controller: appUpdate,
                       openSessions: _openSessionCount,

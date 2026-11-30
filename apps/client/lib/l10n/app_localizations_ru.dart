@@ -11661,7 +11661,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Выбор сохранён в зашифрованном виде на этом устройстве и ждёт синхронизации; повторите попытку, когда сеть восстановится.';
 
   @override
-  String get notificationsAndUpdates => 'Уведомления и обновления';
+  String get notificationsSettingsTitle => 'Уведомления';
 
   @override
   String invitationActionFailedError(String error) {
@@ -20169,7 +20169,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String appUpdateReadyBody(String version) {
-    return 'Atermius $version установлен в фоновом режиме. Перезапустите приложение, чтобы начать им пользоваться.';
+    return 'Atermius $version готов к установке. Перезапустите приложение, чтобы применить обновление.';
   }
 
   @override
@@ -20213,6 +20213,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String appUpdateDownloading(String version, int percent) {
     return 'Загрузка Atermius $version… $percent%';
   }
+
+  @override
+  String get appUpdatePreparing => 'Проверка и подготовка обновления…';
 
   @override
   String get appUpdateInstalling => 'Установка…';
@@ -20274,11 +20277,11 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get appUpdateAutomatic => 'Устанавливать обновления автоматически';
+  String get appUpdateAutomatic => 'Скачивать обновления автоматически';
 
   @override
   String get appUpdateAutomaticHelp =>
-      'Новые версии загружаются и устанавливаются в фоновом режиме и начинают работать после перезапуска.';
+      'Новые версии скачиваются в фоновом режиме. Когда обновление будет готово, появится предложение его установить.';
 
   @override
   String get appUpdateStatusCurrent => 'Установлена последняя версия Atermius.';

@@ -15,7 +15,10 @@ import 'app_theme.dart';
 
 bool get _android => defaultTargetPlatform == TargetPlatform.android;
 
-Future<void> _openReleasePage(BuildContext context, AppUpdateRelease release) async {
+Future<void> _openReleasePage(
+  BuildContext context,
+  AppUpdateRelease release,
+) async {
   try {
     await launchUrl(release.page, mode: LaunchMode.externalApplication);
   } on Exception {
@@ -32,13 +35,14 @@ String _problemText(BuildContext context, AppUpdateApplyProblem problem) =>
       AppUpdateApplyProblem.failed => context.l10n.appUpdateFailed,
     };
 
-String _waitText(BuildContext context, AppUpdateWaitReason reason) =>
-    switch (reason) {
-      AppUpdateWaitReason.manualInstall =>
-        context.l10n.appUpdateManualInstallBody,
-      AppUpdateWaitReason.automaticOff => context.l10n.appUpdateAutomaticOffBody,
-      AppUpdateWaitReason.metered => context.l10n.appUpdateMeteredBody,
-    };
+String _waitText(
+  BuildContext context,
+  AppUpdateWaitReason reason,
+) => switch (reason) {
+  AppUpdateWaitReason.manualInstall => context.l10n.appUpdateManualInstallBody,
+  AppUpdateWaitReason.automaticOff => context.l10n.appUpdateAutomaticOffBody,
+  AppUpdateWaitReason.metered => context.l10n.appUpdateMeteredBody,
+};
 
 /// Asks before the app closes for the update, then switches to the new
 /// version. On desktop the app ends inside this call when it works.
@@ -115,9 +119,7 @@ Future<void> restartForAppUpdate(
   await controller.restart(closeOthers: !_android);
 }
 
-/// The Home strip that says a new version is installed and waits for a
-/// restart. Also announces a version that could not be installed
-/// automatically, and the outcome right after an update.
+/// The Home strip offers a restart once an update is verified and ready.
 class AppUpdateBanner extends StatelessWidget {
   const AppUpdateBanner({
     required this.controller,
@@ -136,8 +138,6 @@ class AppUpdateBanner extends StatelessWidget {
     builder: (context, _) {
       final l10n = context.l10n;
       final ready = controller.ready;
-      final found = controller.found;
-      final reason = controller.waitReason;
       final result = controller.result;
       final String title;
       final String body;
@@ -162,7 +162,10 @@ class AppUpdateBanner extends StatelessWidget {
           ..add(
             FilledButton.icon(
               key: const ValueKey('app_update_restart'),
-              onPressed: controller.applying
+              onPressed:
+                  controller.applying ||
+                      controller.downloading ||
+                      controller.checking
                   ? null
                   : () => unawaited(
                       restartForAppUpdate(
@@ -185,38 +188,6 @@ class AppUpdateBanner extends StatelessWidget {
               ),
             ),
           );
-      } else if (controller.downloading && controller.downloadRequested) {
-        final release = found;
-        if (release == null) return const SizedBox.shrink();
-        title = l10n.appUpdateDownloading(
-          releaseLabel(release.tag),
-          (controller.progress * 100).floor(),
-        );
-        body = '';
-      } else if (found != null && reason != null) {
-        title = l10n.appUpdateAvailableTitle(releaseLabel(found.tag));
-        body = _waitText(context, reason);
-        actions.add(
-          TextButton(
-            key: const ValueKey('app_update_whats_new'),
-            onPressed: () => unawaited(_openReleasePage(context, found)),
-            child: Text(
-              reason == AppUpdateWaitReason.manualInstall
-                  ? l10n.appUpdateOpenDownloadPage
-                  : l10n.appUpdateWhatsNew,
-            ),
-          ),
-        );
-        if (reason != AppUpdateWaitReason.manualInstall) {
-          actions.add(
-            FilledButton.icon(
-              key: const ValueKey('app_update_download'),
-              onPressed: () => unawaited(controller.downloadNow()),
-              icon: const Icon(Icons.download_rounded, size: 17),
-              label: Text(l10n.appUpdateDownload),
-            ),
-          );
-        }
       } else if (result != null) {
         title = result.succeeded
             ? l10n.appUpdateUpdatedTo(releaseLabel(result.tag))
@@ -325,25 +296,29 @@ class AppUpdateSettingsCard extends StatelessWidget {
     final l10n = context.l10n;
     final ready = controller.ready, found = controller.found;
     if (controller.applying) return l10n.appUpdateInstalling;
+    if (controller.downloading && found != null) {
+      if (controller.progress >= 1) return l10n.appUpdatePreparing;
+      return l10n.appUpdateDownloading(
+        releaseLabel(found.tag),
+        (controller.progress * 100).floor(),
+      );
+    }
     if (ready != null) {
       final version = releaseLabel(ready.tag);
       return _android
           ? l10n.appUpdateReadyBodyAndroid(version)
           : l10n.appUpdateReadyBody(version);
     }
-    if (controller.downloading && found != null) {
-      return l10n.appUpdateDownloading(
-        releaseLabel(found.tag),
-        (controller.progress * 100).floor(),
-      );
-    }
     if (controller.checking) return l10n.appUpdateStatusChecking;
-    if (found != null && controller.waitReason != null) {
-      return '${l10n.appUpdateAvailableTitle(releaseLabel(found.tag))} '
-          '${_waitText(context, controller.waitReason!)}';
-    }
     if (controller.downloadFailed) return l10n.appUpdateStatusDownloadFailed;
     if (controller.checkFailed) return l10n.appUpdateStatusCheckFailed;
+    if (found != null) {
+      final available = l10n.appUpdateAvailableTitle(releaseLabel(found.tag));
+      final reason = controller.waitReason;
+      return reason == null
+          ? available
+          : '$available ${_waitText(context, reason)}';
+    }
     if (controller.checkedOnce) return l10n.appUpdateStatusCurrent;
     return '';
   }
@@ -355,7 +330,7 @@ class AppUpdateSettingsCard extends StatelessWidget {
       final l10n = context.l10n;
       final status = _status(context);
       final ready = controller.ready, found = controller.found;
-      final problem = ready != null ? controller.problem : null;
+      final problem = controller.problem;
       final busy =
           controller.checking || controller.downloading || controller.applying;
       return Semantics(
@@ -366,11 +341,6 @@ class AppUpdateSettingsCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  l10n.appUpdateSettingsTitle,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 7),
                 Text(
                   l10n.appUpdateCurrentVersion(
                     releaseLabel(controller.currentTag),
@@ -388,6 +358,13 @@ class AppUpdateSettingsCard extends StatelessWidget {
                       height: 1.4,
                       fontSize: 12,
                     ),
+                  ),
+                ],
+                if (controller.downloading) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    key: const ValueKey('app_update_download_progress'),
+                    value: controller.progress < 1 ? controller.progress : null,
                   ),
                 ],
                 if (problem != null) ...[
@@ -429,11 +406,11 @@ class AppUpdateSettingsCard extends StatelessWidget {
                           : const Icon(Icons.refresh_rounded),
                       label: Text(l10n.checkForUpdates),
                     ),
-                    if (ready == null &&
-                        found != null &&
-                        controller.waitReason != null &&
+                    if (found != null &&
                         controller.waitReason !=
-                            AppUpdateWaitReason.manualInstall)
+                            AppUpdateWaitReason.manualInstall &&
+                        (controller.waitReason != null ||
+                            controller.downloadFailed))
                       FilledButton.icon(
                         key: const ValueKey('app_update_settings_download'),
                         onPressed: busy
@@ -456,14 +433,14 @@ class AppUpdateSettingsCard extends StatelessWidget {
                     if (ready != null)
                       FilledButton.icon(
                         key: const ValueKey('app_update_settings_restart'),
-                        onPressed: controller.applying
+                        onPressed: busy
                             ? null
                             : () => unawaited(
                                 restartForAppUpdate(
-                        context,
-                        controller,
-                        openSessions: openSessions(),
-                      ),
+                                  context,
+                                  controller,
+                                  openSessions: openSessions(),
+                                ),
                               ),
                         icon: const Icon(Icons.restart_alt_rounded, size: 17),
                         label: Text(

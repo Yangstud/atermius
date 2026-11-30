@@ -29,10 +29,11 @@ class _Channel implements AppUpdateChannel {
   Future<AppUpdateRelease?> latest({
     required String currentTag,
     required AppUpdateTarget target,
+    Set<String> excludedTags = const {},
   }) async {
     calls++;
     if (error case final error?) throw error;
-    return release;
+    return excludedTags.contains(release?.tag) ? null : release;
   }
 }
 

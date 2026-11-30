@@ -1,38 +1,41 @@
 # Automatic updates / 自动更新
 
-Release builds for **Windows, Linux and Android** look for newer releases by themselves, install them in the background and show **"New version ready"** on Home. A restart starts the new version; on Windows, closing Atermius also finishes the update quietly. The browser frontend is updated by the server that hosts it; iOS and macOS are not covered.
+Release builds for **Windows, Linux and Android** look for newer releases by themselves, download and verify them in the background and show **"New version ready"** on Home. A restart starts the new version; on Windows, closing Atermius also finishes the update quietly. The browser frontend is updated by the server that hosts it; iOS and macOS are not covered.
 
-发布版的 **Windows、Linux、Android** 客户端会自己检查新版本，在后台装好，并在首页提示「新版本已就绪」，重启后生效；Windows 上关闭 Atermius 时也会在后台静默完成更新。浏览器端由托管它的服务器更新；iOS 和 macOS 不在此列。
+发布版的 **Windows、Linux、Android** 客户端会自己检查新版本，在后台下载并验证，并在首页提示「新版本已就绪」，重启后生效；Windows 上关闭 Atermius 时也会在后台静默完成更新。浏览器端由托管它的服务器更新；iOS 和 macOS 不在此列。
 
 ## What the user sees / 用户看到的
 
-| State | Home | Settings → Notifications and updates |
+| State | Home (hosts page only) | Settings → App updates |
 | --- | --- | --- |
 | Up to date | nothing | "Atermius is up to date." |
-| New release found, downloading | nothing (it happens in the background) | "Downloading Atermius … 42%" |
-| Installed in the background | **New version ready** · *What's new* · **Restart now** (asks, see below) | the same, with a restart button |
-| Automatic updates off, or metered connection (Android) | "Atermius … is available" · **Download** | the same |
-| Linux copy in a directory the user cannot write to | "Atermius … is available" · **Open download page** | the same |
+| New release found, downloading | nothing (it happens in the background) | "Downloading Atermius … 42%" with a progress bar, then "Verifying and preparing the update…" |
+| Downloaded and verified | **New version ready** · *What's new* · **Restart now** (asks, see below) | the same text, with a restart button |
+| Automatic updates off, or metered connection (Android) | nothing | "Atermius … is available" · **Download** |
+| The download did not finish | nothing | "The download did not finish. It continues at the next check." · **Download** to continue now |
+| Linux copy in a directory the user cannot write to | nothing | "Atermius … is available" · **Open download page** |
 | First start after an update | "Updated to Atermius …" (dismissible) | — |
+
+The Home strip only appears once there is something to do (restart) or to report (the outcome of an update); everything before that stays in Settings. Android phones have a second section, Settings → Notifications, for push notifications.
 
 - **Restart now** always asks first on Windows and Linux: *Close the current workspace and update?* It names the open sessions that are disconnected and, when other Atermius windows of the user run (also one hidden in the notification area because MCP runs in the background), says that they close too. **Close and update** closes those windows itself and switches; nothing has to be closed by hand. Only a window that does not close within 30 seconds (an older version) is reported: "Some Atermius windows did not close". On Android it asks only when sessions are open; the system asks before installing anyway.
 - **Windows: closing Atermius finishes the update quietly.** When the last Atermius window really ends (the close button with MCP off, or *Quit* in the notification-area menu), the ready version replaces the installed one in the background, with no window and no prompt, and the app is not started again; the next start runs the new version and says "Updated to …". A window hidden in the notification area keeps running (its sessions and MCP stay), so nothing is replaced until it quits.
 - Starting the app again also switches to the new version (where the user can write the installed directory); no click needed. A start during a quiet switch waits for it and then runs the new version.
-- *Install updates automatically* (on by default) is a device-local setting. Off: releases are announced, the user starts the download.
+- *Download updates automatically* (on by default) is a device-local setting. Off: Settings says that a release is available, and the user starts the download there.
 - On Android the download does not start by itself on a metered connection.
 
 ## Where releases come from / 更新渠道
 
-GitHub Releases of `aterm-project/atermius`, read anonymously (`GET /repos/…/releases`, one request per check: 20 seconds after start, then every 4 hours, or on *Check for updates*). The rest of the updater only talks to the `AppUpdateChannel` interface, so the channel can be replaced later.
+GitHub Releases of `aterm-project/atermius`, read anonymously (`GET /repos/…/releases`, one request per check: 3 seconds after start, then every 4 hours, or on *Check for updates*). The rest of the updater only talks to the `AppUpdateChannel` interface, so the channel can be replaced later.
 
 A release is an update when all of this holds:
 
 - it is published and not marked as a pre-release (daily test builds are pre-releases);
 - its tag ends in `<yyyymmdd>.<n>-<commit>` and that stamp is later than the running build's (`local-20261124.3-…` is newer than `local-20261124.2-…`; the prefix does not matter);
 - it has this platform's package: `atermius-desktop-windows-x64-*.zip`, `atermius-desktop-linux-x64-*.tar.gz` or `atermius-android-*.apk`;
-- it has a `SHA256SUMS` file that lists that package.
+- the package has a SHA-256 digest: the one GitHub publishes for the release file (`digest` in the API answer), or its line in the release's `SHA256SUMS` file. When both are there they must agree, or the release is not offered; when `SHA256SUMS` is missing or cannot be read, GitHub's digest alone is enough.
 
-If the newest release lacks the package for a platform, the newest one that has it is used.
+If the newest release lacks the package for a platform, or was skipped for good on this device (see below), the newest one after the running build that qualifies is used.
 
 After the download the app also checks that the new build carries its own release tag in its compiled program. A build made without `ATERMIUS_RELEASE_TAG` (or from code without the updater) could never update again, so it is skipped for good instead of being installed; the device stays on its current version and takes the next proper release.
 

@@ -210,6 +210,34 @@ void main() {
     );
   });
 
+  test('a GitHub asset digest works while SHA256SUMS is unavailable', () async {
+    final release = _release(next);
+    final package = (release['assets']! as List)
+        .cast<Map<String, Object?>>()
+        .firstWhere((asset) => (asset['name'] as String).endsWith('.zip'));
+    package['digest'] = 'sha256:$_hash';
+    final channel = _channel([release]);
+    final found = await channel.latest(
+      currentTag: current,
+      target: AppUpdateTarget.windowsX64,
+    );
+    expect(found?.tag, next);
+    expect(found?.sha256, _hash);
+  });
+
+  test('a blocked release does not hide the next compatible GitHub release', () async {
+    final channel = _channel(
+      [_release(later), _release(next)],
+      sums: {next: _sums(next)},
+    );
+    final found = await channel.latest(
+      currentTag: current,
+      target: AppUpdateTarget.windowsX64,
+      excludedTags: {later},
+    );
+    expect(found?.tag, next);
+  });
+
   test('packages hosted anywhere else are refused', () async {
     final release = _release(next);
     for (final asset in release['assets']! as List) {

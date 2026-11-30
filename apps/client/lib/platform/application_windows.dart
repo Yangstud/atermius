@@ -451,6 +451,8 @@ class ApplicationWindows extends ChangeNotifier {
         try {
           check();
           await drained.future.timeout(transferDrainTimeout);
+        } on TimeoutException {
+          if (!quit) rethrow;
         } finally {
           sshTransferActivity.removeListener(check);
         }
@@ -467,7 +469,7 @@ class ApplicationWindows extends ChangeNotifier {
       for (final close in _visibleClosers.values.toList()) {
         await close();
       }
-      if (hasDetachedWindows) {
+      if (!quit && hasDetachedWindows) {
         _hidden = true;
         await _chrome.hide();
       } else {

@@ -11660,7 +11660,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Choice saved encrypted on this device and waiting to sync; you can retry once the network is back.';
 
   @override
-  String get notificationsAndUpdates => 'Notifications and updates';
+  String get notificationsSettingsTitle => 'Notifications';
 
   @override
   String invitationActionFailedError(String error) {
@@ -20088,7 +20088,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appUpdateReadyBody(String version) {
-    return 'Atermius $version was installed in the background. Restart to start using it.';
+    return 'Atermius $version is ready to install. Restart to apply the update.';
   }
 
   @override
@@ -20131,6 +20131,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String appUpdateDownloading(String version, int percent) {
     return 'Downloading Atermius $version… $percent%';
   }
+
+  @override
+  String get appUpdatePreparing => 'Verifying and preparing the update…';
 
   @override
   String get appUpdateInstalling => 'Installing…';
@@ -20190,11 +20193,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get appUpdateAutomatic => 'Install updates automatically';
+  String get appUpdateAutomatic => 'Download updates automatically';
 
   @override
   String get appUpdateAutomaticHelp =>
-      'New versions are downloaded and installed in the background and take effect after a restart.';
+      'New versions download in the background. A message appears when an update is ready to install.';
 
   @override
   String get appUpdateStatusCurrent => 'Atermius is up to date.';

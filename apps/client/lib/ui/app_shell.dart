@@ -2688,7 +2688,7 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                           // Installed copies: a new version waits for a
                           // restart. Home only, like the banner above.
                           if (AppUpdateController.instance case final appUpdate?
-                              when app.page != WorkspacePage.terminal &&
+                              when app.page == WorkspacePage.hosts &&
                                   _selectedFileId == null)
                             AppUpdateBanner(
                               controller: appUpdate,
@@ -19272,13 +19272,11 @@ class _SettingsPage extends StatelessWidget {
             icon: Icons.verified_user_outlined,
             builder: (_) => _KnownHostTrustPanel(app: app),
           ),
-        if (webAppUpdateMonitor != null ||
-            AppUpdateController.instance != null ||
-            app.mobilePushSupported)
+        if (webAppUpdateMonitor != null || AppUpdateController.instance != null)
           SettingsSection(
-            id: 'notifications',
-            title: context.l10n.notificationsAndUpdates,
-            icon: Icons.notifications_outlined,
+            id: 'updates',
+            title: context.l10n.appUpdateSettingsTitle,
+            icon: Icons.system_update_alt_rounded,
             builder: (_) => SettingsCards(
               children: [
                 if (webAppUpdateMonitor != null)
@@ -19288,8 +19286,16 @@ class _SettingsPage extends StatelessWidget {
                     controller: appUpdate,
                     openSessions: () => _openSessionCount(app),
                   ),
-                if (app.mobilePushSupported) _MobilePushSettingsCard(app: app),
               ],
+            ),
+          ),
+        if (app.mobilePushSupported)
+          SettingsSection(
+            id: 'notifications',
+            title: context.l10n.notificationsSettingsTitle,
+            icon: Icons.notifications_outlined,
+            builder: (_) => SettingsCards(
+              children: [_MobilePushSettingsCard(app: app)],
             ),
           ),
         SettingsSection(

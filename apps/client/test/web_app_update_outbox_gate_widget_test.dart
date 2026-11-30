@@ -335,7 +335,7 @@ Future<void> _pumpSettings(
   );
   await tester.pump();
   if (find.byKey(const ValueKey('cloud_settings')).evaluate().isNotEmpty) {
-    await openSettingsCategory(tester, 'notifications', ifAvailable: true);
+    await openSettingsCategory(tester, 'updates', ifAvailable: true);
   }
   await tester.pumpAndSettle();
   expect(_reviewButton(), findsOneWidget);
@@ -357,7 +357,7 @@ Future<void> _exportArchive(WidgetTester tester) async {
   await tester.tap(find.text('Continue'));
   await tester.pumpAndSettle();
   expect(find.text('Encrypted Vault archive saved.'), findsOneWidget);
-  await openSettingsCategory(tester, 'notifications');
+  await openSettingsCategory(tester, 'updates');
 }
 
 Future<void> _insertPendingOperation(

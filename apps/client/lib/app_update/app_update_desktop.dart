@@ -1259,7 +1259,7 @@ class DesktopAppUpdateBackend implements AppUpdateBackend {
         return AppUpdateApplyProblem.otherWindowsOpen;
       }
     }
-    // The installer takes the lock over as soon as this process lets go.
+    // The installer takes the lock over after this process shuts down.
     final elevated =
         layout.windows && (_testElevation || !_writable(layout.installDir));
     switch (await _handOver(
@@ -1278,8 +1278,12 @@ class DesktopAppUpdateBackend implements AppUpdateBackend {
         _lock.share();
         return AppUpdateApplyProblem.failed;
     }
-    _lock.release();
-    await _quit();
+    // Keep other launches out while this process closes its child windows.
+    try {
+      await _quit();
+    } finally {
+      _lock.release();
+    }
     return null;
   }
 

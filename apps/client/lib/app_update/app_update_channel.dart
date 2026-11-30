@@ -98,11 +98,12 @@ class AppUpdateRelease {
 /// updater only sees this interface.
 abstract interface class AppUpdateChannel {
   /// The newest published release after [currentTag] that has a package for
-  /// [target], or null when the running build is current. Throws when the
-  /// channel could not be read.
+  /// [target] and isn't in [excludedTags], or null when no such release is
+  /// available. Throws when the channel could not be read.
   Future<AppUpdateRelease?> latest({
     required String currentTag,
     required AppUpdateTarget target,
+    Set<String> excludedTags = const {},
   });
 }
 
@@ -139,6 +140,7 @@ class GitHubReleaseChannel implements AppUpdateChannel {
   Future<AppUpdateRelease?> latest({
     required String currentTag,
     required AppUpdateTarget target,
+    Set<String> excludedTags = const {},
   }) async {
     final current = ReleaseStamp.tryParse(currentTag);
     if (current == null) return null;
@@ -160,7 +162,7 @@ class GitHubReleaseChannel implements AppUpdateChannel {
       // Drafts are unpublished; pre-releases are the daily test builds.
       if (entry['draft'] == true || entry['prerelease'] == true) continue;
       final tag = entry['tag_name'];
-      if (tag is! String) continue;
+      if (tag is! String || excludedTags.contains(tag)) continue;
       final stamp = ReleaseStamp.tryParse(tag);
       if (stamp == null || !(stamp > current)) continue;
       candidates.add((stamp, entry));
@@ -189,22 +191,37 @@ class GitHubReleaseChannel implements AppUpdateChannel {
       if (name == _sumsName) sums = asset;
       if (package == null && target.matchesAsset(name)) package = asset;
     }
-    if (package == null || sums == null) return null;
+    if (package == null) return null;
     final name = package['name'] as String;
     final size = package['size'];
-    final url = _downloadUrl(package), sumsUrl = _downloadUrl(sums);
-    if (size is! int || size <= 0 || url == null || sumsUrl == null) {
+    final url = _downloadUrl(package);
+    if (size is! int || size <= 0 || url == null) return null;
+
+    final assetDigest = package['digest'];
+    final published = assetDigest is String && assetDigest.startsWith('sha256:')
+        ? assetDigest.substring(7).toLowerCase()
+        : '';
+    final githubDigest = _digest.hasMatch(published) ? published : null;
+    final sumsUrl = sums == null ? null : _downloadUrl(sums);
+    String? manifestDigest;
+    if (sumsUrl != null) {
+      try {
+        manifestDigest = _digestFor(await _get(sumsUrl, _maxSumsBytes), name);
+      } on AppUpdateChannelException {
+        if (githubDigest == null) rethrow;
+      } on http.ClientException {
+        if (githubDigest == null) rethrow;
+      } on TimeoutException {
+        if (githubDigest == null) rethrow;
+      }
+    }
+    if (githubDigest != null &&
+        manifestDigest != null &&
+        githubDigest != manifestDigest) {
       return null;
     }
-    final digest = _digestFor(await _get(sumsUrl, _maxSumsBytes), name);
+    final digest = githubDigest ?? manifestDigest;
     if (digest == null) return null;
-    // GitHub also publishes a digest per file; when present it must agree.
-    final published = package['digest'];
-    if (published is String &&
-        published.startsWith('sha256:') &&
-        published.substring(7).toLowerCase() != digest) {
-      return null;
-    }
     final tag = entry['tag_name'] as String;
     final title = entry['name'];
     final page = Uri.tryParse('${entry['html_url']}');

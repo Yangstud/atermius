@@ -8606,8 +8606,8 @@
   "@choiceSavedEncryptedOnThisDevice": {},
   "choiceSavedEncryptedOnThisDevice2": "Choice saved encrypted on this device and waiting to sync; you can retry once the network is back.",
   "@choiceSavedEncryptedOnThisDevice2": {},
-  "notificationsAndUpdates": "Notifications and updates",
-  "@notificationsAndUpdates": {},
+  "notificationsSettingsTitle": "Notifications",
+  "@notificationsSettingsTitle": {},
   "invitationActionFailedError": "Invitation action failed: {error}",
   "@invitationActionFailedError": {
     "placeholders": {
@@ -16862,7 +16862,7 @@
   "@appUpdateReadyTitle": {
     "description": "Automatic app updates from published releases (Windows, Linux, Android)."
   },
-  "appUpdateReadyBody": "Atermius {version} was installed in the background. Restart to start using it.",
+  "appUpdateReadyBody": "Atermius {version} is ready to install. Restart to apply the update.",
   "@appUpdateReadyBody": {
     "description": "Automatic app updates from published releases (Windows, Linux, Android).",
     "placeholders": {
@@ -16933,6 +16933,8 @@
       }
     }
   },
+  "appUpdatePreparing": "Verifying and preparing the update…",
+  "@appUpdatePreparing": {},
   "appUpdateInstalling": "Installing…",
   "@appUpdateInstalling": {
     "description": "Automatic app updates from published releases (Windows, Linux, Android)."
@@ -17005,11 +17007,11 @@
       }
     }
   },
-  "appUpdateAutomatic": "Install updates automatically",
+  "appUpdateAutomatic": "Download updates automatically",
   "@appUpdateAutomatic": {
     "description": "Automatic app updates from published releases (Windows, Linux, Android)."
   },
-  "appUpdateAutomaticHelp": "New versions are downloaded and installed in the background and take effect after a restart.",
+  "appUpdateAutomaticHelp": "New versions download in the background. A message appears when an update is ready to install.",
   "@appUpdateAutomaticHelp": {
     "description": "Automatic app updates from published releases (Windows, Linux, Android)."
   },

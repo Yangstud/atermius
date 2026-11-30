@@ -10294,7 +10294,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get choiceSavedEncryptedOnThisDevice2 => '选择已加密保存在本设备，等待同步；网络恢复后可重试。';
 
   @override
-  String get notificationsAndUpdates => '通知与更新';
+  String get notificationsSettingsTitle => '通知';
 
   @override
   String invitationActionFailedError(String error) {
@@ -17997,7 +17997,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appUpdateReadyBody(String version) {
-    return 'Atermius $version 已在后台安装完成，重启后即可使用。';
+    return 'Atermius $version 已下载并验证，重启后即可使用。';
   }
 
   @override
@@ -18038,6 +18038,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String appUpdateDownloading(String version, int percent) {
     return '正在下载 Atermius $version… $percent%';
   }
+
+  @override
+  String get appUpdatePreparing => '正在验证并准备安装更新…';
 
   @override
   String get appUpdateInstalling => '正在安装…';
@@ -18092,10 +18095,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get appUpdateAutomatic => '自动安装更新';
+  String get appUpdateAutomatic => '自动下载更新';
 
   @override
-  String get appUpdateAutomaticHelp => '新版本会在后台下载并安装，重启后生效。';
+  String get appUpdateAutomaticHelp => '新版本会在后台下载，准备就绪后会提示安装。';
 
   @override
   String get appUpdateStatusCurrent => '已是最新版本。';

@@ -553,4 +553,35 @@ void main() {
     manager.dispose();
     chrome.dispose();
   });
+  test('explicit quit waits for a detached child to exit', () async {
+    final chrome = _Chrome(), child = _Child(), owner = Object();
+    child.exitGate = Completer<void>();
+    final manager = ApplicationWindows(
+      windowChrome: chrome,
+      opener: child.open,
+      liveWindowsSupported: true,
+    );
+    addTearDown(manager.dispose);
+    addTearDown(chrome.dispose);
+    final opening = manager.detach(
+      owner: owner,
+      sessionId: 'a',
+      terminal: MirroredTerminal(),
+      title: 'shell',
+      onDetached: () {},
+      onUserClosed: () async {},
+      onRestored: () {},
+    );
+    await _flush();
+    child.paintReady();
+    await opening;
+    final quitting = manager.requestParentClose(quit: true);
+    await _flush();
+    expect(child.ownerCloses, 1);
+    expect(chrome.calls, isEmpty);
+    child.exitGate!.complete();
+    await quitting;
+    expect(child.processExited.isCompleted, isTrue);
+    expect(chrome.calls, ['close']);
+  });
 }
