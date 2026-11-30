@@ -11,14 +11,38 @@ import 'mcp_workspace.dart';
 /// is the shell's. A command it runs on a channel of its own (`ssh_exec`,
 /// `ssh_run`) is shown the way the shell would have shown it: the command
 /// after the prompt, its output below, the prompt again. The one difference
-/// is colour: what the AI entered is tinted [tint]. Nothing else is written
-/// into a terminal; every call is listed in the AI activity panel.
+/// is colour: what the AI entered runs through the [rainbow], a colour per
+/// character. Nothing else is written into a terminal; every call is listed
+/// in the AI activity panel.
 ///
 /// A remote desktop has no text to blend into, so it keeps a short notice
 /// over its view.
 abstract final class McpActivity {
-  /// Colour of what an AI client entered (Claude orange), as 0xRRGGBB.
-  static const tint = 0xD97757;
+  /// Colours of what an AI client entered, as 0xRRGGBB: a rainbow the text
+  /// runs through one step per character, from red-orange round to red-orange
+  /// again every 24 characters.
+  ///
+  /// All of them are equally light, so no character reads fainter than its
+  /// neighbours: OKLCH with L = 0.74 and hue 25° + 15° per step. Chroma is
+  /// 0.16, lowered where sRGB has no such colour until it has one (never by
+  /// clipping a channel). On #1E1E1E their contrast is 6.7:1 to 7.8:1.
+  static const List<int> rainbow = [
+    0xFF7E77, 0xFD8358, 0xF68C36, 0xEA9602, 0xD6A200, 0xC2AC00,
+    0xA8B61F, 0x89BE47, 0x61C568, 0x23C987, 0x00C7A6, 0x00C4BD,
+    0x00C1D0, 0x00BEE5, 0x00B8FF, 0x60B0FF, 0x81A8FF, 0x9AA0FF,
+    0xB296FF, 0xCA8CF5, 0xDD84E2, 0xEC7FCA, 0xF77CB0, 0xFE7B94,
+  ];
+
+  /// Colour, as 0xRRGGBB, of the character at [index] of what an AI client
+  /// entered. It goes by the character's place in the text, not by where it
+  /// is on the screen, so a line the shell draws again keeps its colours.
+  static int tintAt(int index) => rainbow[index % rainbow.length];
+
+  /// Whether [cellForeground], a foreground as a buffer cell stores it, is
+  /// one of the [rainbow] colours.
+  static bool isTint(int cellForeground) =>
+      cellForeground & ~CellColor.valueMask == CellColor.rgb &&
+      rainbow.contains(cellForeground & CellColor.valueMask);
 
   /// Longest argument shown on one line of a remote-desktop notice.
   static const maxValueLength = 240;
@@ -36,9 +60,6 @@ abstract final class McpActivity {
 
   static final _pending = Expando<List<void Function(Terminal)>>('mcp shown');
   static final _waiting = Expando<bool>('mcp waiting');
-
-  static const _tintCell = CellColor.rgb | tint;
-  static const _tintOn = '\x1b[38;2;217;119;87m';
 
   /// [value] on one line: control characters become visible escapes so
   /// nothing an AI client or a remote command produced can drive the
@@ -86,9 +107,10 @@ abstract final class McpActivity {
   }
 
   /// Call right before [text] is sent to [session] as terminal input: when
-  /// the shell echoes it, the echo is tinted. Only text that really comes
-  /// back is coloured (a password is not echoed and nothing changes), and
-  /// only up to the first line break. Full-screen programs are left alone.
+  /// the shell echoes it, the echo is tinted, each character with its
+  /// [tintAt]. Only text that really comes back is coloured (a password is
+  /// not echoed and nothing changes), and only up to the first line break.
+  /// Full-screen programs are left alone.
   static void typed(McpSession session, String text) {
     final terminal = session.terminal;
     if (terminal == null || terminal.isUsingAltBuffer) return;
@@ -108,11 +130,11 @@ abstract final class McpActivity {
   }
 
   /// Shows [command], run on a channel of its own, and its [output] in
-  /// [session]'s terminal the way the shell would have: the command (tinted)
-  /// where the cursor is, the output below it and whatever stood on the
-  /// cursor's line (the prompt) once more underneath, so the shell and the
-  /// screen still agree on where the cursor is. Nothing is sent to the
-  /// remote.
+  /// [session]'s terminal the way the shell would have: the command (tinted,
+  /// each character with its [tintAt]) where the cursor is, the output below
+  /// it and whatever stood on the cursor's line (the prompt) once more
+  /// underneath, so the shell and the screen still agree on where the cursor
+  /// is. Nothing is sent to the remote.
   static void ran(McpSession session, String command, {String output = ''}) {
     final terminal = session.terminal;
     if (terminal == null) {
@@ -160,16 +182,25 @@ abstract final class McpActivity {
     final pen = terminal.cursor;
     final restore = _sgr(pen.foreground, pen.background, pen.attrs);
     final prompt = _lineBeforeCursor(buffer);
-    final text = StringBuffer()
-      ..write(_tintOn)
-      ..write(
-        printable(
-          command.trimRight(),
-          max: maxCommandLength,
-          keepLines: true,
-        ).replaceAll('\n', '\r\n'),
-      )
-      ..write('\x1b[0m\r\n');
+    final shown = printable(
+      command.trimRight(),
+      max: maxCommandLength,
+      keepLines: true,
+    );
+    final text = StringBuffer();
+    // A script of several lines runs on through the rainbow: line breaks
+    // take no colour and do not count.
+    var index = 0;
+    for (final rune in shown.runes) {
+      if (rune == 0x0a) {
+        text.write('\r\n');
+        continue;
+      }
+      text
+        ..write(_foreground(tintAt(index++)))
+        ..writeCharCode(rune);
+    }
+    text.write('\x1b[0m\r\n');
     final lines = _echo(output);
     for (final line in lines.shown) {
       text
@@ -223,6 +254,12 @@ abstract final class McpActivity {
     if (text.isEmpty) return '';
     return '$text\x1b[0m';
   }
+
+  /// The sequence that makes [colour] (0xRRGGBB) the foreground and leaves
+  /// the rest of the pen as it is.
+  static String _foreground(int colour) =>
+      '\x1b[38;2;${(colour >> 16) & 0xff};${(colour >> 8) & 0xff};'
+      '${colour & 0xff}m';
 
   static String _sgr(int foreground, int background, int attributes) {
     final codes = <Object>[0];
@@ -280,9 +317,10 @@ abstract final class McpActivity {
 /// Tints the echo of text an AI client typed, as it arrives.
 ///
 /// The cells from where the cursor was are compared with what was sent; the
-/// leading part that matches is what the shell echoed and gets the tint.
-/// Shells that redraw the line while or after it is entered (syntax
-/// highlighting) are followed until the window ends.
+/// leading part that matches is what the shell echoed and gets the tint,
+/// each character the colour of its place in what was sent. Shells that
+/// redraw the line while or after it is entered (syntax highlighting) are
+/// followed until the window ends.
 class _EchoTint {
   _EchoTint(this.terminal, this.buffer, this.anchor, this.expected);
 
@@ -341,22 +379,25 @@ class _EchoTint {
       }
       final codePoint = line.getCodePoint(column);
       if (codePoint == 0 && column > 0 && line.getWidth(column - 1) == 2) {
-        // Second half of the wide glyph just matched.
-        if (line.getForeground(column) != McpActivity._tintCell) {
-          line.setForeground(column, McpActivity._tintCell);
-          changed = true;
-        }
+        // Second half of the wide glyph just matched: that glyph's colour.
+        if (_paint(line, column, matched > 0 ? matched - 1 : 0)) changed = true;
         column++;
         continue;
       }
       if (codePoint != expected[matched]) break;
-      if (line.getForeground(column) != McpActivity._tintCell) {
-        line.setForeground(column, McpActivity._tintCell);
-        changed = true;
-      }
+      if (_paint(line, column, matched)) changed = true;
       matched++;
       column++;
     }
     return changed;
+  }
+
+  /// Gives the cell at [column] the colour of character [index] of what was
+  /// typed; true when it had another.
+  bool _paint(BufferLine line, int column, int index) {
+    final colour = CellColor.rgb | McpActivity.tintAt(index);
+    if (line.getForeground(column) == colour) return false;
+    line.setForeground(column, colour);
+    return true;
   }
 }

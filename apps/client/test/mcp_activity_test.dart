@@ -21,7 +21,10 @@ Map<String, dynamic> _content(McpReply reply) =>
     ((reply.body!['result'] as Map)['structuredContent'] as Map)
         .cast<String, dynamic>();
 
-const _tint = CellColor.rgb | McpActivity.tint;
+/// The rainbow colours of the first [length] characters an AI entered.
+List<int> _rainbow(int length) => [
+  for (var i = 0; i < length; i++) McpActivity.tintAt(i),
+];
 
 class _Connection implements SshConnection {
   String stdout = 'one\ntwo\n', stderr = '';
@@ -134,16 +137,29 @@ class _Harness {
     final line = row(index);
     final text = StringBuffer();
     for (var column = 0; column < line.length; column++) {
-      if (line.getForeground(column) == _tint && line.getCodePoint(column) != 0) {
+      if (McpActivity.isTint(line.getForeground(column)) &&
+          line.getCodePoint(column) != 0) {
         text.writeCharCode(line.getCodePoint(column));
       }
     }
     return text.toString();
   }
+
+  /// The colours (0xRRGGBB) of those columns, left to right.
+  List<int> tints(int index) {
+    final line = row(index);
+    return [
+      for (var column = 0; column < line.length; column++)
+        if (McpActivity.isTint(line.getForeground(column)) &&
+            line.getCodePoint(column) != 0)
+          line.getForeground(column) & CellColor.valueMask,
+    ];
+  }
 }
 
 void main() {
-  test('a typed command looks like the user typed it, tinted orange', () async {
+  test('a typed command looks like the user typed it, in rainbow colours',
+      () async {
     final h = _Harness();
     h.terminal.write('user@host:~\$ ');
     h.remote = (text) => '${text.replaceAll('\r', '\r\n')}total 0\r\nuser@host:~\$ ';
@@ -165,6 +181,29 @@ void main() {
     expect(h.tinted(0), 'ls -la');
     expect(h.tinted(1), isEmpty);
     expect(h.tinted(2), isEmpty);
+    // Each character has the colour of its place in what was typed.
+    expect(h.tints(0), _rainbow('ls -la'.length));
+    expect(h.tints(0).toSet(), hasLength('ls -la'.length));
+  });
+
+  test('the rainbow has 24 colours and comes round again', () {
+    expect(McpActivity.rainbow, hasLength(24));
+    expect(McpActivity.rainbow.toSet(), hasLength(24));
+    for (final colour in McpActivity.rainbow) {
+      expect(colour, inInclusiveRange(0, 0xffffff));
+      expect(McpActivity.isTint(CellColor.rgb | colour), isTrue);
+      // The same number under another kind of colour is not it.
+      expect(McpActivity.isTint(CellColor.palette | colour), isFalse);
+      expect(McpActivity.isTint(colour), isFalse);
+    }
+    expect(McpActivity.tintAt(0), McpActivity.rainbow.first);
+    expect(McpActivity.tintAt(23), McpActivity.rainbow.last);
+    expect(McpActivity.tintAt(24), McpActivity.rainbow.first);
+    expect(McpActivity.tintAt(50), McpActivity.rainbow[2]);
+    // The colour it replaced, and colours a program may use itself.
+    expect(McpActivity.isTint(CellColor.rgb | 0xD97757), isFalse);
+    expect(McpActivity.isTint(CellColor.rgb | 0xFFFFFF), isFalse);
+    expect(McpActivity.isTint(CellColor.normal), isFalse);
   });
 
   test('typed text is tinted as it is echoed, also across a wrapped line', () async {
@@ -177,6 +216,34 @@ void main() {
     expect(h.input, [command]);
     expect(h.row(1).isWrapped, isTrue);
     expect(h.tinted(0) + h.tinted(1), command);
+    // The colours run on over the wrap and start again after 24 characters.
+    expect(h.tints(0), hasLength(18));
+    expect(h.tints(0) + h.tints(1), _rainbow(command.length));
+    expect(h.tints(1)[24 - 18], McpActivity.tintAt(0));
+  });
+
+  test('a wide glyph has one colour over both its cells', () async {
+    final h = _Harness();
+    h.terminal.write(r'$ ');
+    await h.protocol.handle(
+      _call('terminal_write', {'session_id': 's1', 'text': 'cat 日本.txt'}),
+    );
+    expect(h.tinted(0), 'cat 日本.txt');
+    // Colours go by character, not by column.
+    expect(h.tints(0), _rainbow('cat 日本.txt'.length));
+    final line = h.row(0);
+    const first = 2 + 4;
+    expect(line.getWidth(first), 2);
+    for (final (column, character) in [(first, 4), (first + 2, 5)]) {
+      final colour = CellColor.rgb | McpActivity.tintAt(character);
+      expect(line.getForeground(column), colour);
+      expect(line.getCodePoint(column + 1), 0);
+      expect(line.getForeground(column + 1), colour);
+    }
+    expect(
+      line.getForeground(first + 4),
+      CellColor.rgb | McpActivity.tintAt(6),
+    );
   });
 
   test('input that is not echoed tints nothing', () async {
@@ -213,10 +280,13 @@ void main() {
       _call('terminal_write', {'session_id': 's1', 'text': 'git status'}),
     );
     expect(h.tinted(0), 'git status');
+    expect(h.tints(0), _rainbow('git status'.length));
     // Syntax highlighting: the shell paints the line again in its own
     // colours.
     h.terminal.write('\r\x1b[K\$ \x1b[32mgit\x1b[0m status');
     expect(h.tinted(0), 'git status');
+    // Every character has the colour it had.
+    expect(h.tints(0), _rainbow('git status'.length));
   });
 
   test('full-screen programs are left alone', () async {
@@ -249,6 +319,11 @@ void main() {
     ]);
     expect(h.tinted(0), 'uname -a');
     expect(h.tinted(1), isEmpty);
+    // The command's characters take the rainbow's colours in order; the
+    // output and the prompt underneath have none of them.
+    expect(h.tints(0), _rainbow('uname -a'.length));
+    expect(h.tinted(2), isEmpty);
+    expect(h.tinted(3), isEmpty);
     // The prompt is drawn again as it was and the cursor is back after it,
     // where the shell believes it is.
     expect(h.row(3).getForeground(0), promptColour);
@@ -258,6 +333,48 @@ void main() {
     h.terminal.write('ls\r\n');
     expect(h.tinted(3), isEmpty);
     expect(h.input, isEmpty);
+  });
+
+  test('a script of several lines runs on through the rainbow', () {
+    final h = _Harness(columns: 20);
+    h.terminal.write('\x1b[1;34m~\x1b[0m \$ ');
+    const script =
+        'for f in *.log; do gzip "\$f"; done\n'
+        '\tls -la /var/log\n'
+        'echo 完了';
+    McpActivity.ran(h.workspace.sessions().first, script, output: 'ok\n');
+
+    expect(h.screen, [
+      r'~ $ for f in *.log;',
+      r'do gzip "$f"; done',
+      'ls -la /var/',
+      'log',
+      'echo 完了',
+      'ok',
+      r'~ $',
+    ]);
+    // A tab moves the cursor and is not a cell of its own.
+    expect(h.row(2).getCodePoint(7), 0);
+    expect(h.row(2).getCodePoint(8), 0x6c);
+    final shown = [for (var i = 0; i < 5; i++) h.tinted(i)].join();
+    expect(shown, script.replaceAll(RegExp(r'[\n\t]'), ''));
+    // Line breaks take no colour; every other character, the tab included,
+    // takes the next one.
+    final expected = <int>[];
+    var index = 0;
+    for (final rune in script.runes) {
+      if (rune == 0x0a) continue;
+      if (rune != 0x09) expected.add(McpActivity.tintAt(index));
+      index++;
+    }
+    expect([for (var i = 0; i < 5; i++) ...h.tints(i)], expected);
+    expect(h.tinted(5), isEmpty);
+    expect(h.tinted(6), isEmpty);
+    // The prompt keeps its own colours and the pen is what it was.
+    expect(h.row(6).getForeground(0), h.row(0).getForeground(0));
+    expect(h.row(6).getForeground(2), h.row(0).getForeground(2));
+    h.terminal.write('next');
+    expect(h.tinted(6), isEmpty);
   });
 
   test('nothing a command printed can drive the terminal', () async {

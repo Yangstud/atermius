@@ -277,9 +277,9 @@ abstract final class McpDocs {
         'Everything you do is shown to the user as it happens, and it looks '
         'like their own work: a command you run appears in the terminal as '
         'if they had typed it, with its output, and what you entered is '
-        'tinted orange. Every call is also listed in the AI activity panel '
-        'in the application\'s top bar. Work as if the user is watching, '
-        'because they are.',
+        'drawn in rainbow colours. Every call is also listed in the AI '
+        'activity panel in the application\'s top bar. Work as if the user '
+        'is watching, because they are.',
       )
       ..writeln()
       ..writeln('## Documentation')
@@ -397,8 +397,8 @@ abstract final class McpDocs {
 - A command run with `ssh_run`/`ssh_exec` and its output are also drawn in that session's terminal once it has finished (see below). That text was written by Atermius, not by the interactive shell, but it is part of what the terminal tools return afterwards.
 
 ## What the user sees
-- Your work looks like the user's own. What you type with `terminal_run`/`terminal_write` is typed at the prompt and echoed by the shell; the echo is tinted orange so the user can tell it was you. Nothing else is written into the terminal for it.
-- A command run with `ssh_run`/`ssh_exec` is drawn in the session's terminal when it has finished, the way the shell would have shown it: the command (orange) after the prompt, its output (bounded, control characters made visible), then the prompt again. While a full-screen program runs this waits until it exits.
+- Your work looks like the user's own. What you type with `terminal_run`/`terminal_write` is typed at the prompt and echoed by the shell; the echo is drawn in rainbow colours, a colour per character, so the user can tell it was you. Nothing else is written into the terminal for it.
+- A command run with `ssh_run`/`ssh_exec` is drawn in the session's terminal when it has finished, the way the shell would have shown it: the command (in the same rainbow colours) after the prompt, its output (bounded, control characters made visible), then the prompt again. While a full-screen program runs this waits until it exits.
 - Reading, searching, waiting, focusing and file operations leave the terminal untouched.
 - The top bar shows an AI activity indicator with every call (tool, target, arguments summary, outcome). `ui_notify` shows a short message to the user — use it to explain what you are about to do before a long or risky step, or to report a result that is not visible in a terminal.
 

@@ -96,7 +96,7 @@ void main() {
       ].where((line) => line.isNotEmpty).toList();
       String tinted(BufferLine line) => String.fromCharCodes([
         for (var column = 0; column < line.length; column++)
-          if (line.getForeground(column) == (CellColor.rgb | McpActivity.tint) &&
+          if (McpActivity.isTint(line.getForeground(column)) &&
               line.getCodePoint(column) != 0)
             line.getCodePoint(column),
       ]);
