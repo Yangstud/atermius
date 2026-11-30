@@ -5570,9 +5570,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get atermiusRemoteDesktop => 'Atermius · Удалённый рабочий стол';
 
   @override
-  String get atermiusTerminal => 'Atermius · Терминал';
-
-  @override
   String get atermiusNeedsReliablePersistentBrowserStorage =>
       'Atermius требуется надёжное постоянное хранилище браузера, чтобы безопасно хранить офлайн-данные и синхронизировать вкладки. Используйте браузер с поддержкой OPFS или общего IndexedDB, разрешите этому сайту локальное хранилище в обычном (не приватном) режиме и повторите попытку.';
 
@@ -12359,36 +12356,10 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get originalSshSessionConnected => 'Исходный SSH-сеанс · подключено';
-
-  @override
   String get tools => 'Функции';
 
   @override
-  String get originalSshSessionLive =>
-      'Исходный SSH-сеанс · активное подключение';
-
-  @override
   String get filesSftpScp => 'Файлы · SFTP / SCP';
-
-  @override
-  String get couldntOpenTheTerminalWindowGo =>
-      'Не удалось открыть окно терминала. Вернитесь в главное окно и проверьте подключение.';
-
-  @override
-  String get thisWindowKeepsUsingTheOriginal =>
-      'Это окно продолжает использовать исходный SSH-сеанс.';
-
-  @override
-  String get terminalProperties => 'Свойства терминала';
-
-  @override
-  String get earlierOutputExceedsThisWindowsDisplay =>
-      'Более ранний вывод превышает лимит отображения этого окна. Выполняемые команды не затронуты.';
-
-  @override
-  String get connectionLostReturnToTheOriginal =>
-      'Соединение потеряно · вернитесь в исходное окно';
 
   @override
   String get connectionLost => 'Соединение потеряно';

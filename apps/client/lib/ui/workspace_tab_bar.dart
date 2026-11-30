@@ -10,6 +10,7 @@ import 'app_motion.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'session_workspace.dart';
+import 'tab_throw.dart';
 import 'remote_file_workspace.dart' show FileTabDropTarget;
 import '../ssh/file_workspace_controller.dart' show FileWorkspaceController;
 import 'window_caption.dart';
@@ -679,6 +680,8 @@ class WorkspaceTabBar extends StatelessWidget {
       );
     }
     if (tab.isHome) return content;
+    // Where the tab is thrown from when it moves to a window of its own.
+    content = TabThrowAnchor(id: tab.id, child: content);
     final data = WorkspaceTabDragData(
       tabId: _selectionFor(tab),
       scope: dragScope,

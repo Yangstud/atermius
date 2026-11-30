@@ -74,4 +74,48 @@ void main() {
       expect(revoke, 1);
     },
   );
+
+  group('a workspace window that shows a moved tab', () {
+    test('goes on running when the tab is taken from it', () async {
+      final process = _OwnedProcess();
+      var released = false;
+      final child = OwnedLiveTerminalChild(
+        process: process,
+        stopBroker: () async {},
+        onProcessExit: () async {},
+        keepsRunning: () => true,
+      );
+      unawaited(child.released.then((_) => released = true));
+      await child.closeOwner();
+      await Future<void>.delayed(Duration.zero);
+      expect(process.kills, 0, reason: 'It has tabs of its own.');
+      expect(released, isTrue);
+    });
+    test('is ended when it never connected for the tab', () async {
+      final process = _OwnedProcess();
+      final child = OwnedLiveTerminalChild(
+        process: process,
+        stopBroker: () async {},
+        onProcessExit: () async {},
+        // Not a window the user can see yet.
+        keepsRunning: () => false,
+      );
+      await child.closeOwner();
+      expect(process.kills, 1);
+      await child.released;
+    });
+    test('that closed by itself is released without a kill', () async {
+      final process = _OwnedProcess();
+      final child = OwnedLiveTerminalChild(
+        process: process,
+        stopBroker: () async {},
+        onProcessExit: () async {},
+        keepsRunning: () => true,
+      );
+      process.exit.complete(0);
+      await child.released;
+      await child.closeOwner();
+      expect(process.kills, 0);
+    });
+  });
 }

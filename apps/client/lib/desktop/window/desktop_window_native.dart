@@ -13,7 +13,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../terminal/live_terminal_window_contract.dart';
 import '../../terminal/live_terminal_window_native.dart'
-    show OwnedLiveTerminalChild;
+    show OwnedLiveTerminalChild, linuxTabWindowsForTesting;
 import '../desktop_clipboard_sync.dart';
 import '../desktop_session.dart';
 import '../direct/connection.dart';
@@ -37,7 +37,10 @@ const _frameHeader = 32;
 const _maxFrameBytes = 8192 * 4096 * 4 + _frameHeader;
 const formatBgra = 0, formatRgba = 1;
 
-bool get supportsDesktopWindows => Platform.isWindows || Platform.isMacOS;
+bool get supportsDesktopWindows =>
+    Platform.isWindows ||
+    Platform.isMacOS ||
+    (linuxTabWindowsForTesting && Platform.isLinux);
 
 String _nonce(int bytes) => base64UrlEncode(
   List<int>.generate(bytes, (_) => Random.secure().nextInt(256)),
@@ -54,31 +57,77 @@ bool _equalCapability(String supplied, String expected) {
   return difference == 0;
 }
 
-DesktopWindowLaunch? detectDesktopWindow(List<String> arguments) {
-  final ports = arguments.where((a) => a.startsWith('--desktop-window-port='));
-  final sessions = arguments.where(
-    (a) => a.startsWith('--desktop-window-session='),
-  );
-  if (ports.isEmpty && sessions.isEmpty) return null;
-  if (ports.length != 1 || sessions.length != 1) {
+// A whole desktop that was moved out of a tab is shown by a workspace window
+// (started like `--new-window`) as one of its tabs; a monitor window stays a
+// renderer of its own. The tab arguments keep the `--desktop-window-` prefix
+// the macOS runner passes on, but not the `--desktop-window-port=` one that
+// gives a renderer window its own icon and taskbar group on Windows.
+const _portArgument = '--desktop-window-port=';
+const _sessionArgument = '--desktop-window-session=';
+const _tabPortArgument = '--desktop-window-tab-port=';
+const _tabSessionArgument = '--desktop-window-tab-session=';
+const _tabWorkspaceArgument = '--desktop-window-tab-workspace=';
+
+DesktopWindowLaunch? detectDesktopWindow(
+  List<String> arguments, {
+  Map<String, String>? environment,
+}) {
+  List<String> values(String name) => [
+    for (final argument in arguments)
+      if (argument.startsWith(name)) argument.substring(name.length),
+  ];
+  final ports = values(_portArgument), sessions = values(_sessionArgument);
+  final tabPorts = values(_tabPortArgument);
+  final tabSessions = values(_tabSessionArgument);
+  final workspaces = values(_tabWorkspaceArgument);
+  final renderer = ports.isNotEmpty || sessions.isNotEmpty;
+  final tab =
+      tabPorts.isNotEmpty || tabSessions.isNotEmpty || workspaces.isNotEmpty;
+  if (!renderer && !tab) return null;
+  if (renderer == tab ||
+      (tab ? tabPorts : ports).length != 1 ||
+      (tab ? tabSessions : sessions).length != 1 ||
+      workspaces.length > 1) {
     throw const FormatException('Invalid desktop window launch.');
   }
-  final port = int.tryParse(ports.single.split('=').last);
-  final sessionId = sessions.single.split('=').last;
-  final capability = Platform.environment[_capabilityEnv] ?? '';
+  final port = int.tryParse((tab ? tabPorts : ports).single);
+  final sessionId = (tab ? tabSessions : sessions).single;
+  final workspace = workspaces.firstOrNull;
+  final capability =
+      (environment ?? Platform.environment)[_capabilityEnv] ?? '';
   if (port == null ||
       port < 1 ||
       port > 65535 ||
       !_validId(sessionId) ||
-      !_validCapability(capability)) {
+      !_validCapability(capability) ||
+      (workspace != null &&
+          workspace != movedTabLocalWorkspace &&
+          workspace != movedTabCloudWorkspace)) {
     throw const FormatException('Invalid desktop window launch.');
   }
   return DesktopWindowLaunch(
     port: port,
     sessionId: sessionId,
     capability: capability,
+    tab: tab,
+    workspace: workspace,
   );
 }
+
+/// The arguments the window for [spec] is started with.
+List<String> desktopWindowArguments({
+  required DesktopWindowSpec spec,
+  required int port,
+  required String sessionId,
+}) => spec.isTab
+    ? [
+        '--new-window',
+        '$_tabPortArgument$port',
+        '$_tabSessionArgument$sessionId',
+        if (spec.workspace case final workspace?)
+          '$_tabWorkspaceArgument$workspace',
+      ]
+    : ['$_portArgument$port', '$_sessionArgument$sessionId'];
 
 Map<String, Object?>? _rectJson(ui.Rect? r) => r == null
     ? null
@@ -148,6 +197,9 @@ class DesktopWindowBroker {
   WebSocket? _socket;
   StreamSubscription<DesktopFrame>? _frames;
   bool _claimed = false, _disposed = false, _clientReady = false;
+
+  /// A window connected for the session (whether or not it got to show it).
+  bool get claimed => _claimed;
   bool _needFull = false, _snapshotting = false;
   int _sequence = 0, _acknowledged = 0, _outstandingBytes = 0;
   final Map<int, int> _sizes = {};
@@ -179,6 +231,8 @@ class DesktopWindowBroker {
     port: port,
     sessionId: sessionId,
     capability: _capability,
+    tab: spec.isTab,
+    workspace: spec.isTab ? spec.workspace : null,
   );
 
   Future<SavedWindowPlacement?> capturePlacement() async {
@@ -275,6 +329,8 @@ class DesktopWindowBroker {
         'title': spec.title.substring(0, spec.title.length.clamp(0, 256)),
         'viewport': _rectJson(spec.viewport),
         'cover': _rectJson(spec.coverMonitor),
+        if (spec.hostId case final hostId? when hostId.length <= 128)
+          'host_id': hostId,
         if (spec.initialPlacement case final placement?)
           'placement': placement.toJson(),
         'follow': spec.viewport == null && session.followsWindowSize,
@@ -608,10 +664,11 @@ Future<LiveTerminalWindowHandle> openDesktopWindow({
   try {
     process = await (startProcess ?? _startProcess)(
       Platform.resolvedExecutable,
-      [
-        '--desktop-window-port=${broker.port}',
-        '--desktop-window-session=${broker.sessionId}',
-      ],
+      desktopWindowArguments(
+        spec: spec,
+        port: broker.port,
+        sessionId: broker.sessionId,
+      ),
       {_capabilityEnv: broker.launch.capability},
     );
     unawaited(process.stdout.drain<void>());
@@ -621,16 +678,20 @@ Future<LiveTerminalWindowHandle> openDesktopWindow({
       stopBroker: broker.close,
       onProcessExit: () =>
           broker.close(reason: LiveTerminalWindowCloseReason.transportLost),
+      // A workspace window that showed the desktop as a tab goes on with
+      // its other tabs; one that never connected is not a window yet.
+      keepsRunning: spec.isTab ? () => broker.claimed : null,
     );
     final outcome = broker.outcome.then((reason) async {
       // A desktop renderer cannot outlive its mirror: on every outcome
       // (including the user's own close and transport loss) make sure the
       // process and its possibly borderless monitor window are gone. The
-      // parent session is untouched; only the renderer ends.
+      // parent session is untouched; only the renderer ends. A workspace
+      // window only loses the tab.
       try {
         await owned.closeOwner();
       } catch (_) {}
-      await owned.exited;
+      await owned.released;
       return reason;
     });
     unawaited(
@@ -648,7 +709,7 @@ Future<LiveTerminalWindowHandle> openDesktopWindow({
       ready: broker.ready,
       closed: outcome.then<void>((_) {}),
       outcome: outcome,
-      processExited: owned.exited,
+      processExited: owned.released,
       close: owned.closeOwner,
       port: broker.port,
       sessionId: broker.sessionId,
@@ -668,9 +729,18 @@ class MirroredDesktopSession extends DesktopSession {
   final _initialized = Completer<SavedWindowPlacement?>();
   final _closeAck = Completer<void>();
   late final StreamSubscription<dynamic> _subscription;
+  final _done = Completer<void>();
   String title = 'Remote desktop';
+
+  /// The saved Host the desktop belongs to in the window it came from; only
+  /// used to show the tab like that Host's other tabs.
+  String? hostId;
+
+  /// Completes when the mirror ended, whoever ended it.
+  Future<void> get done => _done.future;
   ui.Rect? viewport, coverMonitor;
   bool _follow = false, _confirmed = false, _disposedSocket = false;
+  bool _tab = false, _userClosing = false;
   bool _painting = false, _clipboardSync = false;
   final List<Uint8List> _queue = [];
 
@@ -729,12 +799,17 @@ class MirroredDesktopSession extends DesktopSession {
           if (!_confirmed || _disposedSocket) throw const FormatException();
           unawaited(handleWindowGeometryRequest(data).then((reply) {
             if (!_disposedSocket) _socket.add(jsonEncode(reply));
-          }).catchError((Object _) { unawaited(close()); }));
+          }).catchError((Object _) { unawaited(_shutdown()); }));
         case 'init':
           if (_initialized.isCompleted || data['title'] is! String) {
             throw const FormatException();
           }
           title = data['title'] as String;
+          final host = data['host_id'];
+          if (host != null && (host is! String || host.length > 128)) {
+            throw const FormatException();
+          }
+          hostId = host as String?;
           viewport = _rectFrom(data['viewport']);
           coverMonitor = _rectFrom(data['cover']);
           final placement = data['placement'];
@@ -766,7 +841,7 @@ class MirroredDesktopSession extends DesktopSession {
           throw const FormatException();
       }
     } catch (_) {
-      unawaited(close());
+      unawaited(_shutdown());
     }
   }
 
@@ -813,7 +888,7 @@ class MirroredDesktopSession extends DesktopSession {
         }
       }
     } catch (_) {
-      unawaited(close());
+      unawaited(_shutdown());
     } finally {
       _painting = false;
     }
@@ -861,18 +936,25 @@ class MirroredDesktopSession extends DesktopSession {
   }
 
   Future<void> requestUserClose() async {
-    if (_disposedSocket) return;
+    if (_disposedSocket || _userClosing) return;
+    _userClosing = true;
     if (_confirmed) {
       _socket.add(jsonEncode({'type': 'close'}));
       try {
         await _closeAck.future.timeout(const Duration(milliseconds: 700));
       } catch (_) {}
     }
-    await close();
+    await _shutdown();
   }
 
+  /// A monitor window only stops rendering. As a tab of a workspace window,
+  /// closing the tab ends the desktop in the window it came from, like
+  /// closing the tab there would.
   @override
-  Future<void> close() async {
+  Future<void> close() =>
+      _tab && _confirmed ? requestUserClose() : _shutdown();
+
+  Future<void> _shutdown() async {
     if (_disposedSocket) return;
     _disposedSocket = true;
     if (identical(_activeDesktopClient, this)) _activeDesktopClient = null;
@@ -884,6 +966,7 @@ class MirroredDesktopSession extends DesktopSession {
     if (!_initialized.isCompleted) {
       _initialized.completeError(const SocketException('Desktop window unavailable.'));
     }
+    if (!_done.isCompleted) _done.complete();
     if (state != 'disconnected') {
       state = 'disconnected';
       error ??= currentL10n.theRemoteDesktopInTheMain;
@@ -907,8 +990,10 @@ Future<void> closeDesktopWindowClient() async {
 }
 
 Future<MirroredDesktopSession> connectDesktopWindow(
-  DesktopWindowLaunch launch,
-) async {
+  DesktopWindowLaunch launch, {
+  Future<void> Function(SavedWindowPlacement placement, bool Function() current)?
+  place,
+}) async {
   if (!_validId(launch.sessionId) ||
       !_validCapability(launch.capability) ||
       launch.port < 1 ||
@@ -934,11 +1019,11 @@ Future<MirroredDesktopSession> connectDesktopWindow(
   } finally {
     direct.close(force: !upgraded);
   }
-  final client = MirroredDesktopSession._(socket);
+  final client = MirroredDesktopSession._(socket).._tab = launch.tab;
   client._subscription = socket.listen(
     client._message,
-    onDone: () => unawaited(client.close()),
-    onError: (_) => unawaited(client.close()),
+    onDone: () => unawaited(client._shutdown()),
+    onError: (_) => unawaited(client._shutdown()),
     cancelOnError: true,
   );
   try {
@@ -946,15 +1031,21 @@ Future<MirroredDesktopSession> connectDesktopWindow(
       const Duration(seconds: 10),
     );
     if (placement != null) {
-      await WindowGeometry.instance.restorePlacement(
-        placement,
-        isCurrent: () => !client._disposedSocket,
-      );
+      if (place != null) {
+        await place(placement, () => !client._disposedSocket);
+      } else {
+        await WindowGeometry.instance.restorePlacement(
+          placement,
+          isCurrent: () => !client._disposedSocket,
+        );
+      }
     }
-    _activeDesktopClient = client;
+    // A monitor window closes its mirror from the close guard. A tab of a
+    // workspace window is closed like any other tab.
+    if (!launch.tab) _activeDesktopClient = client;
     return client;
   } catch (_) {
-    await client.close();
+    await client._shutdown();
     rethrow;
   }
 }

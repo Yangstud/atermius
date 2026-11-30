@@ -63,6 +63,8 @@ class _Child {
     VoidCallback? onReady,
     ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
     VoidCallback? onOpenFiles,
+    String? workspace,
+    String? hostId,
   }) async {
     this.onReady = onReady;
     onFiles = onOpenFiles;
@@ -389,6 +391,8 @@ void main() {
               onReady,
               onClosed,
               onOpenFiles,
+              workspace,
+              hostId,
             }) => children[title]!.open(
               terminal: terminal,
               title: title,

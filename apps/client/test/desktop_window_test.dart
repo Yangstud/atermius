@@ -277,7 +277,12 @@ void main() {
       final (session, fake) = await _connected();
       final broker = await DesktopWindowBroker.bind(
         session: session,
-        spec: const DesktopWindowSpec(title: 'Win'),
+        // A monitor window: closing its mirror is a lost renderer. (As a tab
+        // of a workspace window, closing ends the session instead.)
+        spec: const DesktopWindowSpec(
+          title: 'Win',
+          viewport: Rect.fromLTWH(0, 0, 64, 64),
+        ),
       );
       final child = await connectDesktopWindow(broker.launch);
       child.confirmReady();
@@ -356,6 +361,148 @@ void main() {
       expect(process.killed, isTrue);
       expect(session.state, 'connected');
       expect(fake.controller.isClosed, isFalse);
+      await session.close();
+    });
+  });
+
+  group('a whole desktop moved into a workspace window', () {
+    const capability = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const sessionId = 'BBBBBBBBBBBBBBBBBBBBBB';
+    const environment = {'ATERMIUS_DESKTOP_WINDOW_CAPABILITY': capability};
+
+    test('is started as a workspace window, a monitor region as a renderer', () {
+      final tab = desktopWindowArguments(
+        spec: const DesktopWindowSpec(
+          title: 'Win',
+          workspace: movedTabLocalWorkspace,
+        ),
+        port: 5151,
+        sessionId: sessionId,
+      );
+      expect(tab.first, '--new-window');
+      // No renderer identity (own icon and taskbar group) on Windows.
+      expect(
+        tab.any((value) => value.startsWith('--desktop-window-port=')),
+        isFalse,
+      );
+      // The macOS runner only passes on arguments with this prefix.
+      expect(
+        tab.skip(1).every((value) => value.startsWith('--desktop-window-')),
+        isTrue,
+      );
+      final launch = detectDesktopWindow(tab, environment: environment)!;
+      expect(launch.tab, isTrue);
+      expect(launch.port, 5151);
+      expect(launch.workspace, movedTabLocalWorkspace);
+
+      final monitor = desktopWindowArguments(
+        spec: const DesktopWindowSpec(
+          title: 'Win',
+          viewport: Rect.fromLTWH(0, 0, 32, 24),
+        ),
+        port: 5151,
+        sessionId: sessionId,
+      );
+      expect(monitor, [
+        '--desktop-window-port=5151',
+        '--desktop-window-session=$sessionId',
+      ]);
+      expect(detectDesktopWindow(monitor, environment: environment)!.tab, isFalse);
+      expect(
+        () => detectDesktopWindow([...tab, ...monitor], environment: environment),
+        throwsFormatException,
+        reason: 'A window is one or the other.',
+      );
+      expect(
+        () => detectDesktopWindow([
+          ...tab.take(3),
+          '--desktop-window-tab-workspace=other',
+        ], environment: environment),
+        throwsFormatException,
+      );
+    });
+
+    test('closing the tab there ends the desktop here; the window goes on', () async {
+      final (session, fake) = await _connected();
+      final process = _FakeProcess();
+      late MirroredDesktopSession child;
+      late List<String> arguments;
+      final handle = await openDesktopWindow(
+        session: session,
+        spec: const DesktopWindowSpec(
+          title: 'Win',
+          workspace: movedTabCloudWorkspace,
+          hostId: 'host-7',
+        ),
+        startProcess: (exe, args, env) async {
+          arguments = args;
+          unawaited(() async {
+            child = await connectDesktopWindow(
+              detectDesktopWindow(args, environment: env)!,
+            );
+            child.confirmReady();
+          }());
+          return process;
+        },
+      );
+      expect(await handle.ready, isTrue);
+      expect(arguments.first, '--new-window');
+      expect(child.hostId, 'host-7');
+      var ended = false;
+      unawaited(child.done.then((_) => ended = true));
+      // What closing the tab in the other window does.
+      await child.close();
+      expect(await handle.outcome, LiveTerminalWindowCloseReason.user);
+      await handle.processExited.timeout(const Duration(seconds: 5));
+      expect(ended, isTrue);
+      expect(
+        process.killed,
+        isFalse,
+        reason: 'It is a whole Atermius window with tabs of its own.',
+      );
+      expect(fake.controller.isClosed, isFalse);
+      await session.close();
+    });
+
+    test('revoking the tab takes it away from a window that keeps running', () async {
+      final (session, _) = await _connected();
+      final process = _FakeProcess();
+      late MirroredDesktopSession child;
+      final handle = await openDesktopWindow(
+        session: session,
+        spec: const DesktopWindowSpec(title: 'Win'),
+        startProcess: (exe, args, env) async {
+          unawaited(() async {
+            child = await connectDesktopWindow(
+              detectDesktopWindow(args, environment: env)!,
+            );
+            child.confirmReady();
+          }());
+          return process;
+        },
+      );
+      expect(await handle.ready, isTrue);
+      await handle.close();
+      expect(await handle.outcome, LiveTerminalWindowCloseReason.parentClosed);
+      await child.done.timeout(const Duration(seconds: 5));
+      await handle.processExited.timeout(const Duration(seconds: 5));
+      expect(process.killed, isFalse);
+      await session.close();
+    });
+
+    test('a window that never connected is ended with the attempt', () async {
+      final (session, _) = await _connected();
+      final process = _FakeProcess();
+      final handle = await openDesktopWindow(
+        session: session,
+        spec: const DesktopWindowSpec(title: 'Win'),
+        readyTimeout: const Duration(milliseconds: 80),
+        startProcess: (exe, args, env) async => process,
+      );
+      expect(await handle.ready, isFalse);
+      expect(await handle.outcome, LiveTerminalWindowCloseReason.startupFailed);
+      await handle.processExited.timeout(const Duration(seconds: 5));
+      expect(process.killed, isTrue);
       await session.close();
     });
   });

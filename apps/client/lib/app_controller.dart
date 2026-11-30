@@ -62,6 +62,9 @@ import 'ssh/ssh_service.dart';
 import 'ssh/tmux_service.dart';
 import 'terminal/terminal_collaboration_service.dart';
 import 'terminal/mirrored_terminal.dart';
+import 'terminal/live_terminal_window.dart';
+import 'terminal/moved_tab.dart';
+import 'desktop/window/desktop_window.dart';
 import 'terminal/terminal_output_coalescer.dart';
 import 'terminal/terminal_session_reset.dart';
 import 'terminal/terminal_scrollback.dart';
@@ -301,6 +304,17 @@ class TerminalTabSession {
   /// consoles and every non-Console tab). Used by duplicate/split/window sets.
   LocalShellLaunch? consoleShell;
   DesktopSession? desktop;
+
+  /// A terminal tab that was moved here from another Atermius window: the
+  /// session is that window's, and [console] passes on what is typed.
+  LiveTerminalWindowClient? moved;
+
+  /// The saved Host a moved tab belongs to in the window it came from.
+  String? movedHostId;
+
+  /// Shown here for another window, which keeps the session (a terminal
+  /// through [moved], a desktop through its mirror).
+  bool get isMoved => moved != null || desktop is MirroredDesktopSession;
 
   /// Plaintext Telnet session for a [HostProtocol.telnet] tab. Never set for
   /// SSH or Console tabs; SSH-only features check [connection] instead.
@@ -20543,6 +20557,81 @@ class AppController extends ChangeNotifier {
     return tab;
   }
 
+  /// Shows a terminal tab that was moved out of another Atermius window as
+  /// a tab of this workspace. The session stays in that window: this tab
+  /// shows what it prints and passes on what is typed, and closing it ends
+  /// the session there. When that window ends the mirror instead (its
+  /// session closed, or it took the tab back) the tab leaves this tab bar.
+  /// Call [LiveTerminalWindowClient.confirmReady] once the tab is on screen.
+  String showMovedTerminalTab(LiveTerminalWindowClient client) {
+    final tab = _addDeviceTab(
+      HostRecord(id: _uuid.v4(), name: client.title, address: 'localhost'),
+    );
+    _releaseTerminalRecovery(tab);
+    tab.moved = client;
+    tab.movedHostId = client.hostId;
+    tab.console = MovedTerminalConsole(client);
+    tab.state = 'connected';
+    // What the session printed so far, then everything it prints.
+    client.attach(tab.terminal);
+    notifyListeners();
+    unawaited(_closeMovedTabWhenEnded(tab, client.done));
+    return tab.id;
+  }
+
+  /// As [showMovedTerminalTab], for a remote desktop tab.
+  String showMovedDesktopTab(MirroredDesktopSession desktop) {
+    final tab = _addDeviceTab(
+      hosts.where((host) => host.id == desktop.hostId).firstOrNull ??
+          HostRecord(
+            id: _uuid.v4(),
+            name: desktop.title,
+            address: 'localhost',
+            protocol: HostProtocol.rdp,
+          ),
+    );
+    _releaseTerminalRecovery(tab);
+    tab.movedHostId = desktop.hostId;
+    tab.desktop = desktop;
+    tab.state = desktop.state;
+    desktop.addListener(() {
+      if (!_isTerminalTabOpen(tab) || !identical(tab.desktop, desktop)) return;
+      tab.state = desktop.state;
+      _notifyListenersIfAlive();
+    });
+    notifyListeners();
+    unawaited(_closeMovedTabWhenEnded(tab, desktop.done));
+    return tab.id;
+  }
+
+  /// The saved Host a moved tab belongs to, when this Vault has it.
+  HostRecord? movedTabHost(TerminalTabSession tab) {
+    final id = tab.movedHostId;
+    return id == null
+        ? null
+        : hosts.where((host) => host.id == id).firstOrNull;
+  }
+
+  // The session is another window's: nothing here may reconnect it.
+  void _releaseTerminalRecovery(TerminalTabSession tab) {
+    tab.recovery?.dispose();
+    tab.recovery = null;
+  }
+
+  Future<void> _closeMovedTabWhenEnded(
+    TerminalTabSession tab,
+    Future<void> ended,
+  ) async {
+    try {
+      await ended;
+      if (!_controllerDisposed && _isTerminalTabOpen(tab)) {
+        await closeTerminalTab(tab.id);
+      }
+    } on Object {
+      // Closing never reports.
+    }
+  }
+
   void _installTerminalRecovery(TerminalTabSession tab) {
     if (tab.recovery != null) return;
     final savedHostId = hosts.any((h) => h.id == tab.host?.id) ? tab.host?.id : null;
@@ -21269,7 +21358,12 @@ class AppController extends ChangeNotifier {
   /// [activate] false the copy is only added to the tab bar.
   Future<String?> duplicateConsoleTab(String id, {bool activate = true}) async {
     final source = _terminalTabs[id];
-    if (source == null || source.closed || source.console == null) return null;
+    if (source == null ||
+        source.closed ||
+        source.console == null ||
+        source.isMoved) {
+      return null;
+    }
     final serialPort = source.consoleSerialPort;
     if (serialPort != null) {
       return _openConsoleTab(

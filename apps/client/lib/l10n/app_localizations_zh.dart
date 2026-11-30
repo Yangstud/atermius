@@ -4691,9 +4691,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get atermiusRemoteDesktop => 'Atermius · 远程桌面';
 
   @override
-  String get atermiusTerminal => 'Atermius · 终端';
-
-  @override
   String get atermiusNeedsReliablePersistentBrowserStorage =>
       'Atermius 需要可靠的持久化浏览器存储，确保离线数据和多标签页同步安全。请使用支持 OPFS 或共享 IndexedDB 的浏览器，在普通浏览模式下允许此站点使用本地存储，然后重试。';
 
@@ -10914,32 +10911,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get originalSshSessionConnected => 'SSH 原会话 · 已连接';
-
-  @override
   String get tools => '功能';
 
   @override
-  String get originalSshSessionLive => '原 SSH 会话 · 实时连接';
-
-  @override
   String get filesSftpScp => '文件 · SFTP / SCP';
-
-  @override
-  String get couldntOpenTheTerminalWindowGo => '无法打开终端窗口，请返回主窗口检查连接。';
-
-  @override
-  String get thisWindowKeepsUsingTheOriginal => '此窗口继续使用原有 SSH 会话。';
-
-  @override
-  String get terminalProperties => '终端属性';
-
-  @override
-  String get earlierOutputExceedsThisWindowsDisplay =>
-      '较早输出超出此窗口的显示上限，正在运行的命令不受影响。';
-
-  @override
-  String get connectionLostReturnToTheOriginal => '连接中断 · 请返回原窗口';
 
   @override
   String get connectionLost => '连接已中断';

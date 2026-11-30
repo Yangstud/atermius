@@ -38,7 +38,7 @@ import 'platform/web_monospace_font.dart';
 import 'terminal/live_terminal_window.dart';
 import 'ui/app_motion.dart';
 import 'ui/clipboard_paste.dart';
-import 'ui/live_terminal_window_page.dart';
+import 'terminal/moved_tab.dart';
 import 'ui/window_caption.dart';
 import 'ui/workspace_controls.dart';
 import 'crypto/vault_crypto.dart';
@@ -168,7 +168,7 @@ Future<void> main(List<String> arguments) async {
       throw FormatException(currentL10n.conflictingWindowRequests);
     }
   } catch (_) {
-    await ApplicationWindows.instance.start(terminalChild: true);
+    await ApplicationWindows.instance.start(plainWindow: true);
     // A runner asked to start hidden shows nothing by itself; this page
     // must be seen.
     if (arguments.contains(backgroundStartArgument)) {
@@ -209,9 +209,17 @@ Future<void> main(List<String> arguments) async {
     );
     return;
   }
-  await ApplicationWindows.instance.start(
-    terminalChild: terminalLaunch != null,
-    desktopChild: desktopLaunch != null,
+  // A monitor window only renders a desktop of another window. A tab that
+  // was moved out of another window is shown by an ordinary workspace
+  // window: this process starts like any new window and takes the tab in.
+  final monitorLaunch = desktopLaunch != null && !desktopLaunch.tab
+      ? desktopLaunch
+      : null;
+  await ApplicationWindows.instance.start(desktopChild: monitorLaunch != null);
+  // Connecting now also moves this window to where the tab was dropped.
+  final movedTab = MovedTab.start(
+    terminal: terminalLaunch,
+    desktop: desktopLaunch,
   );
   // The main window owns MCP on this device: MCP the user left enabled starts
   // again by itself once a workspace is unlocked, and in resident mode
@@ -299,11 +307,11 @@ Future<void> main(List<String> arguments) async {
   // keys only ever lived in memory); files of running processes, including
   // other terminal windows, are recognised by their lock and left alone.
   unawaited(cleanStaleScrollbackSpill());
-  if (desktopLaunch != null) {
-    // A remote desktop child only renders the parent's RDP/VNC session: never
+  if (monitorLaunch != null) {
+    // A monitor window only renders the parent's RDP/VNC session: never
     // initialize secure storage, profiles, Sodium, Firebase or a protocol
     // connection; credentials and Host records stay in the parent.
-    final launch = desktopLaunch;
+    final launch = monitorLaunch;
     runApp(
       AppThemeModeBuilder(
         builder: (context, themeMode) => AppLanguageHost(
@@ -339,43 +347,6 @@ Future<void> main(List<String> arguments) async {
     );
     return;
   }
-  if (terminalLaunch != null) {
-    // A child is only a live terminal renderer: never initialize secure
-    // storage, profile catalogs, Sodium, Firebase or a second SSH connection.
-    final launch = terminalLaunch;
-    runApp(
-      AppThemeModeBuilder(
-        builder: (context, themeMode) => AppLanguageHost(
-          builder: (context, locale) => MaterialApp(
-            onGenerateTitle: (context) => context.l10n.atermiusTerminal,
-            debugShowCheckedModeBanner: false,
-            scrollBehavior: const AppleScrollBehavior(),
-            locale: locale,
-            localizationsDelegates: AppLocalizationSetup.delegates,
-            supportedLocales: AppLocalizationSetup.locales,
-            theme: buildAppTheme(
-              locale: locale,
-              brightness: Brightness.light,
-              accent: AppThemeController.instance.accent,
-            ),
-            darkTheme: buildAppTheme(
-              locale: locale,
-              accent: AppThemeController.instance.accent,
-            ),
-            themeMode: themeMode,
-            builder: (context, child) => WallpaperWindowHost(
-              child: WindowsWindowChrome(
-                navigationEmbedded: () => true,
-                child: child!,
-              ),
-            ),
-            home: LiveTerminalWindowPage(launch: launch),
-          ),
-        ),
-      ),
-    );
-    return;
-  }
   insecure_web_storage.useInsecureHttpStorageWhenNeeded();
   // Main windows only: release builds look for newer releases, install them
   // in the background and offer the restart on Home.
@@ -387,9 +358,17 @@ Future<void> main(List<String> arguments) async {
     ),
   );
   if (appUpdate != null) unawaited(appUpdate.start());
+  if (movedTab != null) {
+    // Be where the tab was dropped before the first frame shows the window.
+    await movedTab.placed.timeout(
+      const Duration(seconds: 3),
+      onTimeout: () {},
+    );
+  }
   runApp(
     AtermiusStartup(
-      initialize: () => _initializeAtermius(filesLaunch: filesLaunch),
+      initialize: () =>
+          _initializeAtermius(filesLaunch: filesLaunch, movedTab: movedTab),
     ),
   );
   // The hidden window stays behind the notification-area icon while MCP is
@@ -403,7 +382,10 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-Future<Widget> _initializeAtermius({FilesWindowLaunch? filesLaunch}) async {
+Future<Widget> _initializeAtermius({
+  FilesWindowLaunch? filesLaunch,
+  MovedTab? movedTab,
+}) async {
   final sodium = await SodiumSumoInit.init();
   final crypto = VaultCrypto(sodium);
   return AtermiusApp(
@@ -412,6 +394,7 @@ Future<Widget> _initializeAtermius({FilesWindowLaunch? filesLaunch}) async {
     enableProfileModeSelection: true,
     modeStore: createWorkspaceModeStore(),
     filesLaunch: filesLaunch,
+    movedTab: movedTab,
     serverInitializer: () async {
       // Defer opening the shared server schema and restoring a server session
       // until the user explicitly selects account/sync mode.
@@ -663,6 +646,7 @@ class AtermiusApp extends StatefulWidget {
     this.enableProfileModeSelection = false,
     this.modeStore,
     this.filesLaunch,
+    this.movedTab,
     super.key,
   }) : assert(controller != null || serverInitializer != null),
        assert(
@@ -680,6 +664,9 @@ class AtermiusApp extends StatefulWidget {
   final bool enableProfileModeSelection;
   final WorkspaceModeStore? modeStore;
   final FilesWindowLaunch? filesLaunch;
+
+  /// The tab of another window this window was started to show.
+  final MovedTab? movedTab;
 
   @override
   State<AtermiusApp> createState() => _AtermiusAppState();
@@ -725,6 +712,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     _localService = widget.localProfileService;
     WidgetsBinding.instance.addObserver(this);
     if (widget.filesLaunch != null ||
+        widget.movedTab?.workspace != null ||
         (widget.enableProfileModeSelection && widget.modeStore != null)) {
       _restoringMode = true;
       unawaited(_restoreMode());
@@ -791,6 +779,17 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
       if (serverHostedClient) {
         // The browser build belongs to its server: no local mode, whatever
         // an earlier version stored as the chosen mode.
+        await _enterServerMode(remember: false);
+        return;
+      }
+      // A window started for a moved tab opens the workspace the tab came
+      // from, without changing which one this device starts with.
+      final movedFrom = widget.movedTab?.workspace;
+      if (movedFrom == movedTabLocalWorkspace) {
+        await _enterLocalMode(remember: false);
+        return;
+      }
+      if (movedFrom == movedTabCloudWorkspace) {
         await _enterServerMode(remember: false);
         return;
       }
@@ -1054,6 +1053,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
             persistentMode: widget.modeStore != null,
             autoCreateOnFirstLaunch: !kIsWeb && widget.modeStore != null,
             filesLaunch: widget.filesLaunch,
+            movedTab: widget.movedTab,
             onExit: () async {
               if (!mounted) return;
               if (widget.modeStore != null) {
@@ -1192,6 +1192,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
             child: AppShell(
               controller: controller,
               filesLaunch: widget.filesLaunch,
+              movedTab: widget.movedTab,
               localImport: localImport,
             ),
           );

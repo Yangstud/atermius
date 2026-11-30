@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:aterm_client/terminal/live_terminal_window.dart';
 import 'package:aterm_client/terminal/mirrored_terminal.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xterm/xterm.dart';
 
 class _RealNetwork extends HttpOverrides {}
 
@@ -53,7 +54,13 @@ void main() {
       );
       final client = await connectLiveTerminalWindow(broker.launch);
       expect(client.canOpenFiles, isTrue);
-      expect(client.terminal.buffer.getText(), contains('before-window'));
+      // The tab the window makes for the session: its terminal is bound to
+      // the client the way a connection would be.
+      final view = Terminal();
+      view.onOutput = client.input;
+      view.onResize = client.resize;
+      client.attach(view);
+      expect(view.buffer.getText(), contains('before-window'));
       var sourceReady = false;
       unawaited(broker.ready.then((value) => sourceReady = value));
       expect(
@@ -64,15 +71,15 @@ void main() {
       client.confirmReady();
       expect(await broker.ready, isTrue);
       await _until(() => terminal.onOutput == null);
-      client.terminal.textInput('echo live\n');
+      view.textInput('echo live\n');
       await _until(() => input.contains('echo live\n'));
       client.openFiles();
       await _until(() => fileRequests == 1);
-      client.terminal.resize(120, 40, 1200, 800);
+      view.resize(120, 40, 1200, 800);
       await _until(() => sizes.contains((120, 40)));
       terminal.write('after-window\r\n');
       await _until(
-        () => client.terminal.buffer.getText().contains('after-window'),
+        () => view.buffer.getText().contains('after-window'),
       );
       await client.close();
       expect(await broker.outcome, LiveTerminalWindowCloseReason.transportLost);
@@ -94,6 +101,8 @@ void main() {
         title: 'queries',
       );
       final client = await connectLiveTerminalWindow(broker.launch);
+      final view = Terminal()..onOutput = client.input;
+      client.attach(view);
       expect(
         replies,
         hasLength(1),
@@ -163,7 +172,7 @@ void main() {
       final client = await connectLiveTerminalWindow(broker.launch);
       client.confirmReady();
       await broker.ready;
-      await closeLiveTerminalWindowClient();
+      await client.requestUserClose();
       expect(await broker.outcome, LiveTerminalWindowCloseReason.user);
       await terminal.closeMirror();
     },
@@ -314,4 +323,199 @@ void main() {
       await terminal.closeMirror();
     },
   );
+
+  group('a workspace window that shows the tab', () {
+    _networkTest(
+      'output printed while the window is still starting waits for the tab, in order, and a busy session is not taken for a stalled window',
+      () async {
+        final replies = <String>[];
+        final terminal = MirroredTerminal(onOutput: replies.add);
+        terminal.write('first\r\n');
+        final broker = await LiveTerminalBroker.bind(
+          terminal: terminal,
+          title: 'busy',
+          hostId: 'host-1',
+        );
+        final client = await connectLiveTerminalWindow(broker.launch);
+        expect(client.hostId, 'host-1');
+        // More chunks than the broker lets a receiver leave unacknowledged
+        // (256), with a query among them that the source already answered.
+        // They arrive over several turns of the event loop, as SSH output
+        // does, and are acknowledged although no tab shows them yet.
+        for (var i = 0; i < 400; i++) {
+          terminal.write('line $i\r\n');
+          if (i % 25 == 24) {
+            await Future<void>.delayed(const Duration(milliseconds: 3));
+          }
+        }
+        terminal.write('\x1b[6n');
+        expect(replies, hasLength(1));
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(client.connected, isTrue);
+        final view = Terminal(maxLines: 2000)
+          ..onOutput = client.input
+          ..onResize = client.resize;
+        client.attach(view);
+        final text = view.buffer.getText();
+        expect(text, contains('first'));
+        expect(text, contains('line 0'));
+        expect(text, contains('line 399'));
+        expect(text.indexOf('line 7\n'), lessThan(text.indexOf('line 399')));
+        client.confirmReady();
+        expect(await broker.ready, isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(
+          replies,
+          hasLength(1),
+          reason: 'What was printed before this window answers is silent.',
+        );
+        terminal.write('\x1b[6n');
+        await _until(() => replies.length == 2);
+        await client.close();
+        await broker.closed;
+        await terminal.closeMirror();
+      },
+    );
+    _networkTest(
+      'the size the tab has here reaches the session once the tab is confirmed',
+      () async {
+        final sizes = <(int, int)>[];
+        final terminal = MirroredTerminal(
+          onOutput: (_) {},
+          onResize: (columns, rows, _, _) => sizes.add((columns, rows)),
+        );
+        final broker = await LiveTerminalBroker.bind(
+          terminal: terminal,
+          title: 'size',
+        );
+        final client = await connectLiveTerminalWindow(broker.launch);
+        final view = Terminal()
+          ..onOutput = client.input
+          ..onResize = client.resize;
+        client.attach(view);
+        // Laid out before the first frame, i.e. before the confirmation.
+        view.resize(132, 43, 0, 0);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(sizes, isEmpty);
+        client.confirmReady();
+        await broker.ready;
+        await _until(() => sizes.contains((132, 43)));
+        await client.close();
+        await broker.closed;
+        await terminal.closeMirror();
+      },
+    );
+    _networkTest(
+      'a paste larger than one message, and than a second of input, arrives whole',
+      () async {
+        final input = StringBuffer();
+        final terminal = MirroredTerminal(onOutput: input.write);
+        final broker = await LiveTerminalBroker.bind(
+          terminal: terminal,
+          title: 'paste',
+        );
+        final client = await connectLiveTerminalWindow(broker.launch);
+        final view = Terminal()..onOutput = client.input;
+        client.attach(view);
+        client.confirmReady();
+        await broker.ready;
+        // 400 KiB with a surrogate pair on every piece boundary candidate.
+        final pasted = '😀' * (200 * 1024);
+        client.input(pasted);
+        final deadline = DateTime.now().add(const Duration(seconds: 10));
+        while (input.length < pasted.length &&
+            DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(client.connected, isTrue);
+        expect(input.toString(), pasted);
+        await client.close();
+        await broker.closed;
+        await terminal.closeMirror();
+      },
+    );
+    _networkTest(
+      'ending the mirror tells the window, which then takes the tab away',
+      () async {
+        final terminal = MirroredTerminal(onOutput: (_) {});
+        final broker = await LiveTerminalBroker.bind(
+          terminal: terminal,
+          title: 'release',
+        );
+        expect(broker.claimed, isFalse);
+        final client = await connectLiveTerminalWindow(broker.launch);
+        expect(broker.claimed, isTrue);
+        client.confirmReady();
+        await broker.ready;
+        var ended = false;
+        unawaited(client.done.then((_) => ended = true));
+        // The owner revokes the tab (its session closed, or it locked).
+        await broker.close();
+        await _until(() => ended);
+        expect(client.connected, isFalse);
+        expect(await broker.outcome, LiveTerminalWindowCloseReason.parentClosed);
+        await terminal.closeMirror();
+      },
+    );
+    test('a process that never connected is not a window yet', () async {
+      final terminal = MirroredTerminal(onOutput: (_) {});
+      final broker = await LiveTerminalBroker.bind(
+        terminal: terminal,
+        title: 'unclaimed',
+      );
+      await broker.close();
+      expect(broker.claimed, isFalse);
+      await terminal.closeMirror();
+    });
+    test('launch arguments start a workspace window and name the workspace', () {
+      const capability = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+      const session = 'BBBBBBBBBBBBBBBBBBBBBB';
+      final arguments = liveTerminalWindowArguments(
+        port: 4242,
+        sessionId: session,
+        workspace: movedTabCloudWorkspace,
+      );
+      expect(arguments.first, '--new-window');
+      // The Windows runner gives windows started with this prefix an icon
+      // and taskbar group of their own; a workspace window keeps the app's.
+      expect(
+        arguments.any((value) => value.startsWith('--terminal-window-port=')),
+        isFalse,
+      );
+      // The macOS runner only passes on arguments with this prefix.
+      expect(
+        arguments.skip(1).every((v) => v.startsWith('--terminal-window-')),
+        isTrue,
+      );
+      final launch = detectLiveTerminalWindow(
+        arguments,
+        environment: {'ATERMIUS_TERMINAL_WINDOW_CAPABILITY': capability},
+      )!;
+      expect(launch.port, 4242);
+      expect(launch.sessionId, session);
+      expect(launch.workspace, movedTabCloudWorkspace);
+      expect(detectLiveTerminalWindow(const ['--new-window']), isNull);
+      for (final bad in [
+        // The terminal-only window of earlier versions.
+        ['--terminal-window-port=4242', '--terminal-window-session=$session'],
+        [...arguments, '--terminal-window-tab-port=1'],
+        [arguments[0], arguments[1]],
+        [...arguments.take(3), '--terminal-window-tab-workspace=other'],
+      ]) {
+        expect(
+          () => detectLiveTerminalWindow(
+            bad,
+            environment: {'ATERMIUS_TERMINAL_WINDOW_CAPABILITY': capability},
+          ),
+          throwsFormatException,
+          reason: '$bad',
+        );
+      }
+      expect(
+        () => detectLiveTerminalWindow(arguments, environment: const {}),
+        throwsFormatException,
+        reason: 'No capability in the environment.',
+      );
+    });
+  });
 }

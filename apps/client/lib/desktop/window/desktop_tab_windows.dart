@@ -20,8 +20,9 @@ class DesktopTabWindows {
 
   static String monitorId(String tabId, int index) => '$tabId#monitor$index';
 
-  /// Move the whole desktop into its own window. Same contract as terminal
-  /// detach: [onDetached] hides the tab, [onRestored] shows it again if the
+  /// Move the whole desktop into another workspace window, as one of its
+  /// tabs ([workspace]: the workspace that window opens). Same contract as
+  /// terminal detach: [onDetached] hides the tab, [onRestored] shows it again if the
   /// window is lost, [onUserClosed] runs when the user closes the window.
   static Future<bool> detach({
     required ApplicationWindows windows,
@@ -33,13 +34,20 @@ class DesktopTabWindows {
     required FutureOr<void> Function() onUserClosed,
     required VoidCallback onRestored,
     SavedWindowPlacement? initialPlacement,
+    String? workspace,
+    String? hostId,
   }) {
     if (session.state != 'connected') return Future.value(false);
     return windows.detachDesktop(
       owner: owner,
       windowId: tabId,
       session: session,
-      spec: DesktopWindowSpec(title: title, initialPlacement: initialPlacement),
+      spec: DesktopWindowSpec(
+        title: title,
+        initialPlacement: initialPlacement,
+        workspace: workspace,
+        hostId: hostId,
+      ),
       onDetached: onDetached,
       onUserClosed: onUserClosed,
       onRestored: onRestored,

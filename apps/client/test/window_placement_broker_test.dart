@@ -200,6 +200,8 @@ void main() {
             onReady,
             onClosed,
             onOpenFiles,
+            workspace,
+            hostId,
           }) async {
             final child = _Child();
             children.add(child);
@@ -307,6 +309,8 @@ void main() {
             onReady,
             onClosed,
             onOpenFiles,
+            workspace,
+            hostId,
           }) async {
             onReady?.call();
             return child.handle;
@@ -345,6 +349,8 @@ void main() {
             onReady,
             onClosed,
             onOpenFiles,
+            workspace,
+            hostId,
           }) async {
             onReady?.call();
             return child.handle;

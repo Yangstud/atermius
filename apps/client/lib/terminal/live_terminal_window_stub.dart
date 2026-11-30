@@ -4,8 +4,10 @@ import 'live_terminal_window_contract.dart';
 import 'mirrored_terminal.dart';
 
 bool get supportsLiveTerminalWindows => false;
-LiveTerminalWindowLaunch? detectLiveTerminalWindow(List<String> arguments) =>
-    null;
+LiveTerminalWindowLaunch? detectLiveTerminalWindow(
+  List<String> arguments, {
+  Map<String, String>? environment,
+}) => null;
 Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   required MirroredTerminal terminal,
   required String title,
@@ -13,11 +15,13 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
   VoidCallback? onOpenFiles,
   SavedWindowPlacement? initialPlacement,
+  String? workspace,
+  String? hostId,
   Duration readyTimeout = const Duration(seconds: 30),
 }) =>
     Future.error(UnsupportedError('Live terminal windows require a desktop.'));
 Future<LiveTerminalWindowClient> connectLiveTerminalWindow(
-  LiveTerminalWindowLaunch launch,
-) => Future.error(UnsupportedError('Live terminal windows require a desktop.'));
-
-Future<void> closeLiveTerminalWindowClient() async {}
+  LiveTerminalWindowLaunch launch, {
+  Future<void> Function(SavedWindowPlacement placement, bool Function() current)?
+  place,
+}) => Future.error(UnsupportedError('Live terminal windows require a desktop.'));

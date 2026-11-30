@@ -49,6 +49,9 @@ import 'file_workspace_tabs.dart';
 import 'group_session_layout.dart';
 import 'remote_file_workspace.dart';
 import '../platform/files_window_launch.dart';
+import '../terminal/live_terminal_window.dart';
+import '../terminal/moved_tab.dart';
+import 'tab_throw.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -221,6 +224,7 @@ class LocalProfileFlow extends StatefulWidget {
     this.persistentMode = false,
     this.autoCreateOnFirstLaunch = false,
     this.filesLaunch,
+    this.movedTab,
     super.key,
   });
 
@@ -231,6 +235,9 @@ class LocalProfileFlow extends StatefulWidget {
   final bool persistentMode;
   final bool autoCreateOnFirstLaunch;
   final FilesWindowLaunch? filesLaunch;
+
+  /// The tab of another window this window was started to show.
+  final MovedTab? movedTab;
   final LocalVaultDatabaseFactory? databaseFactory;
   final LocalHostRepositoryFactory? repositoryFactory;
   final DatabaseQuarantineRegistry? quarantineRegistry;
@@ -1883,8 +1890,9 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   }
 
   void _installLocalRecovery(_LocalTerminalSession session) {
+    // A moved tab's session is another window's: nothing here reconnects it.
     if (session.recovery != null || session.console != null ||
-        session.isConsoleTab) {
+        session.isConsoleTab || session.isMoved) {
       return;
     }
     final profile = _activeProfile, repository = _repository;
@@ -2108,7 +2116,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   /// "Retry": a new attempt in the same tab with the Host and credential that
   /// are current in this profile now.
   Future<void> _retryLocalSession(_LocalTerminalSession session) async {
-    if (!_canRetryLocalSession(session)) return;
+    if (!_canRetryLocalSession(session) || session.isMoved) return;
     if (_activeProfile != null && !session.isConsoleTab) {
       HostSortController.instance.requested(
           localHostSortScope(_activeProfile!.record.profileId), [session.host.id]);
@@ -3426,7 +3434,12 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     }
     final source = _visibleSessions.where((s) => s.id == id).firstOrNull;
     if (source == null || _busy) return;
-    if (source.console != null) {
+    if (source.isMoved) {
+      // The session is another window's: a copy is a new connection to its
+      // Host from here, where this profile has that Host.
+      final host = _movedTabHost(source);
+      if (host != null) await _connectLocalHost(host, select: switchToCopy);
+    } else if (source.console != null) {
       await _duplicateConsole(source, select: switchToCopy);
     } else {
       await _connectLocalHost(_savedLocalHost(source.host), select: switchToCopy);
@@ -3476,7 +3489,11 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
                   .firstOrNull ??
               _visibleSessions.where((s) => s.id != id).firstOrNull;
     var other = target;
-    if (other == null && source.console != null) {
+    // A moved tab's session is another window's: its new pane is a new
+    // connection to its Host from here, where this profile has that Host.
+    final movedHost = source.isMoved ? _movedTabHost(source) : null;
+    if (other == null && source.isMoved && movedHost == null) return;
+    if (other == null && source.console != null && !source.isMoved) {
       // A lone Console splits into a new independent PTY/serial session.
       final copyId = await _duplicateConsole(source);
       other = _visibleSessions.where((s) => s.id == copyId).firstOrNull;
@@ -3486,7 +3503,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       // The new tab exists before its connection settles: split now so the
       // pane shows the real progress (stop/retry/close stay in that pane).
       final opening = _connectLocalHost(
-        _savedLocalHost(source.host),
+        movedHost ?? _savedLocalHost(source.host),
         onTabCreated: (session) => created = session,
       );
       if (created == null) {
@@ -3517,6 +3534,11 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
 
   Future<void> _openSessionFilesById(String id) async {
     final session = _sessions.where((s) => s.id == id).firstOrNull;
+    if (session?.moved case final moved?) {
+      // The connection is the other window's: its files open there.
+      moved.openFiles();
+      return;
+    }
     if (session != null) await _openSessionFiles(session);
   }
 
@@ -3525,6 +3547,10 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     SshTransferDirection direction,
   ) async {
     final session = _sessions.where((s) => s.id == id).firstOrNull;
+    if (session?.moved case final moved?) {
+      moved.openFiles();
+      return;
+    }
     if (session != null) {
       await _openSessionFiles(session, protocol: SshTransferProtocol.scp);
     }
@@ -3641,12 +3667,116 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     });
   }
 
-  Future<void> _detachFilesTab(
+  bool _movedTabScheduled = false;
+
+  /// Takes in the tab this window was started for, once a profile is open
+  /// to show it in.
+  void _scheduleMovedTab() {
+    final moved = widget.movedTab;
+    if (moved == null ||
+        moved.taken ||
+        _movedTabScheduled ||
+        _busy ||
+        _catalogLoading ||
+        _activeProfile == null) {
+      return;
+    }
+    _movedTabScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _movedTabScheduled = false;
+      if (!mounted ||
+          _disposing ||
+          _busy ||
+          _activeProfile == null ||
+          moved.taken) {
+        return;
+      }
+      unawaited(_showMovedTab(moved));
+    });
+  }
+
+  Future<void> _showMovedTab(MovedTab moved) async {
+    final profile = _activeProfile;
+    bool current() => mounted && !_disposing && _activeProfile == profile;
+    final _LocalTerminalSession session;
+    final Future<void> ended;
+    final VoidCallback shown;
+    if (moved.isDesktop) {
+      final desktop = await moved.takeDesktop();
+      if (desktop == null) return;
+      if (!current()) {
+        // Not shown here after all: the window it came from keeps it.
+        unawaited(desktop.close());
+        return;
+      }
+      session = _LocalTerminalSession.desktop(
+        _hosts.where((host) => host.id == desktop.hostId).firstOrNull ??
+            HostRecord(
+              id: const Uuid().v4(),
+              name: desktop.title,
+              address: 'localhost',
+              protocol: HostProtocol.rdp,
+            ),
+        desktop,
+      )..movedHostId = desktop.hostId;
+      ended = desktop.done;
+      shown = desktop.confirmReady;
+    } else {
+      final client = await moved.takeTerminal();
+      if (client == null) return;
+      if (!current()) {
+        unawaited(client.close());
+        return;
+      }
+      session = _LocalTerminalSession.console(
+        MovedTerminalConsole(client),
+        title: client.title,
+      )
+        ..moved = client
+        ..movedHostId = client.hostId;
+      // What the session printed so far, then everything it prints.
+      client.attach(session.terminal);
+      ended = client.done;
+      shown = client.confirmReady;
+    }
+    _addDeviceSession(session);
+    // Once the tab is on screen the window it came from hides its own.
+    WidgetsBinding.instance.addPostFrameCallback((_) => shown());
+    WidgetsBinding.instance.scheduleFrame();
+    unawaited(
+      ended.then((_) {
+        // The session ended in its own window, or that window took the tab
+        // back: it leaves this tab bar. (Closed here, it is already gone.)
+        if (_sessions.contains(session)) _closeTerminalTab(session.id);
+      }),
+    );
+  }
+
+  /// The saved Host a moved tab belongs to, when this profile has it.
+  HostRecord? _movedTabHost(_LocalTerminalSession session) {
+    final id = session.movedHostId;
+    return id == null
+        ? null
+        : _hosts.where((host) => host.id == id).firstOrNull;
+  }
+
+  /// The copy of a tab that flies out of this window while the window that
+  /// takes the tab is starting.
+  TabThrowHandle _throwTab(String id, String title, Offset? dropPosition) =>
+      TabThrow.start(
+        context,
+        tabId: id,
+        title: title,
+        icon: const Icon(Icons.open_in_new),
+        dropPosition: dropPosition,
+      );
+
+  Future<bool> _detachFilesTab(
     FileWorkspaceTab entry, {
     SavedWindowPlacement? initialPlacement,
   }) async {
     final profile = _activeProfile;
-    if (profile == null || !supportsFilesWindows) return;
+    if (profile == null || !supportsFilesWindows) return false;
     try {
       await _files.moveToWindow(
         entry,
@@ -3663,32 +3793,65 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         placement: initialPlacement,
         isCurrent: () => mounted && !_disposing && _activeProfile == profile,
       );
+      return true;
     } on Object {
       if (mounted) _showMessage(context.l10n.theFileWindowDidntOpenTry);
+      return false;
     }
   }
 
   Future<void> _detachTerminalTab(String id, {Offset? dropPosition}) async {
+    if (TabThrow.leaving.value.contains(id)) return;
+    final file = _files.find(id);
+    final session = file != null
+        ? null
+        : _visibleSessions.where((s) => s.id == id).firstOrNull;
+    if (file == null) {
+      // A tab that was itself moved here stays in this window.
+      if (session == null || session.isMoved) return;
+      if (session.desktop == null &&
+          (!session.connected.value ||
+              (session.connection == null &&
+                  session.telnet == null &&
+                  session.console == null))) {
+        return;
+      }
+      if (session.desktop != null && session.desktop!.state != 'connected') {
+        return;
+      }
+    }
+    // The other window is a whole Atermius window and takes a moment to
+    // start: meanwhile the tab is thrown out of this one.
+    final thrown = _throwTab(
+      id,
+      file?.title ?? session!.host.name,
+      dropPosition,
+    );
+    var moved = false;
+    try {
+      moved = await _moveTabToWindow(id, file, session, dropPosition);
+    } finally {
+      thrown.finish(moved: moved);
+    }
+  }
+
+  /// Whether the tab is now shown by another window.
+  Future<bool> _moveTabToWindow(
+    String id,
+    FileWorkspaceTab? file,
+    _LocalTerminalSession? session,
+    Offset? dropPosition,
+  ) async {
     final placement = dropPosition == null
         ? null
         : await WindowGeometry.instance.placementForTabDrop(dropPosition);
-    if (!mounted || _disposing) return;
-    final file = _files.find(id);
+    if (!mounted || _disposing) return false;
     if (file != null) {
-      await _detachFilesTab(file, initialPlacement: placement);
-      return;
+      return _detachFilesTab(file, initialPlacement: placement);
     }
-    final session = _visibleSessions.where((s) => s.id == id).firstOrNull;
-    if (session == null) return;
+    if (session == null || !_visibleSessions.contains(session)) return false;
     if (session.desktop != null) {
-      await _detachDesktopTab(session, initialPlacement: placement);
-      return;
-    }
-    if (!session.connected.value ||
-        (session.connection == null &&
-            session.telnet == null &&
-            session.console == null)) {
-      return;
+      return _detachDesktopTab(session, initialPlacement: placement);
     }
     final opened = await ApplicationWindows.instance.detach(
       owner: _windowOwner,
@@ -3696,6 +3859,8 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       terminal: session.terminal,
       title: session.host.name,
       initialPlacement: placement,
+      workspace: movedTabLocalWorkspace,
+      hostId: session.console == null ? session.host.id : null,
       onDetached: () {
         if (!mounted || _disposing || !_sessions.contains(session)) return;
         setState(() {
@@ -3725,13 +3890,15 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     if (!opened && mounted && !_disposing) {
       _showMessage(context.l10n.theNewWindowDidntOpenThe);
     }
+    return opened;
   }
 
-  Future<void> _detachDesktopTab(
+  Future<bool> _detachDesktopTab(
     _LocalTerminalSession session, {
     SavedWindowPlacement? initialPlacement,
   }) async {
     final id = session.id;
+    if (session.isMoved) return false;
     final opened = await DesktopTabWindows.detach(
       windows: ApplicationWindows.instance,
       owner: _windowOwner,
@@ -3739,6 +3906,8 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       session: session.desktop!,
       title: session.host.name,
       initialPlacement: initialPlacement,
+      workspace: movedTabLocalWorkspace,
+      hostId: session.host.id,
       onDetached: () {
         if (!mounted || _disposing || !_sessions.contains(session)) return;
         setState(() {
@@ -3763,6 +3932,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     if (!opened && mounted && !_disposing) {
       _showMessage(context.l10n.theNewWindowDidntOpenThe2);
     }
+    return opened;
   }
 
   Future<void> _openDesktopMonitorWindows(_LocalTerminalSession session) async {
@@ -4533,6 +4703,13 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
             );
           final session = _sessions.where((s) => s.id == id).firstOrNull;
           if (session == null) return null;
+          if (session.isMoved) {
+            // Saved as its Host: opening the layout connects from here.
+            final host = _movedTabHost(session);
+            return host == null
+                ? null
+                : CombinationPane(kind: host.protocol.name, hostId: host.id);
+          }
           return session.console != null
               ? CombinationPane(
                   kind: 'console',
@@ -4603,6 +4780,8 @@ _showMessage(error is FileWindowCaptureUnavailable?FileWindowCaptureUnavailable.
       session: session.desktop!,
       spec: DesktopWindowSpec(
         title: session.host.name,
+        workspace: movedTabLocalWorkspace,
+        hostId: session.host.id,
         viewport: viewport == null
             ? null
             : Rect.fromLTWH(
@@ -5382,6 +5561,7 @@ _showMessage(
       );
     final active = _activeProfile;
     _scheduleFilesLaunch();
+    _scheduleMovedTab();
     final activeSession = _sessions
         .where((session) => session.id == _selectedTabId)
         .firstOrNull;
@@ -5768,11 +5948,14 @@ _showMessage(
                               DesktopView(
                                 key: ValueKey(session.id),
                                 session: session.desktop!,
-                                onDetach: ApplicationWindows.instance.supported
+                                onDetach:
+                                    ApplicationWindows.instance.supported &&
+                                        !session.isMoved
                                     ? () => unawaited(_detachTerminalTab(id))
                                     : null,
                                 onOpenMonitorWindows:
-                                    ApplicationWindows.instance.supported
+                                    ApplicationWindows.instance.supported &&
+                                        !session.isMoved
                                     ? () => unawaited(
                                         _openDesktopMonitorWindows(session),
                                       )
@@ -5943,7 +6126,7 @@ _showMessage(
                           title: session.host.name,
                           icon: hostSessionIcon(session.host.protocol),
                           host: session.console != null
-                              ? null
+                              ? _movedTabHost(session)
                               : _hosts
                                         .where(
                                           (host) => host.id == session.host.id,
@@ -5964,8 +6147,11 @@ _showMessage(
                                   session.telnetState == 'connecting' ||
                                   session.progress.isLoading ||
                                   session.recovery?.automaticEnabled == true),
-                          canOpenFiles: session.connection != null,
+                          canOpenFiles:
+                              session.connection != null ||
+                              session.moved?.canOpenFiles == true,
                           canDetach:
+                              !session.isMoved &&
                               ApplicationWindows.instance.supported &&
                               (session.desktop?.state == 'connected' ||
                                   (session.connected.value &&
@@ -9028,6 +9214,17 @@ class _LocalTerminalSession {
   int? consoleBaudRate;
   LocalShellLaunch? consoleShell;
   DesktopSession? desktop;
+
+  /// A terminal tab that was moved here from another Atermius window: the
+  /// session is that window's, and [console] passes on what is typed.
+  LiveTerminalWindowClient? moved;
+
+  /// The saved Host a moved tab belongs to in the window it came from.
+  String? movedHostId;
+
+  /// Shown here for another window, which keeps the session (a terminal
+  /// through [moved], a desktop through its mirror).
+  bool get isMoved => moved != null || desktop is MirroredDesktopSession;
 
   /// Set only for Telnet tabs (never SSH/Console); SSH-only tools check
   /// [connection], which stays null here.

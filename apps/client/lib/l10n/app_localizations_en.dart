@@ -5590,9 +5590,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get atermiusRemoteDesktop => 'Atermius · Remote desktop';
 
   @override
-  String get atermiusTerminal => 'Atermius · Terminal';
-
-  @override
   String get atermiusNeedsReliablePersistentBrowserStorage =>
       'Atermius needs reliable persistent browser storage to keep offline data and multi-tab sync safe. Use a browser that supports OPFS or shared IndexedDB, allow this site to use local storage in a normal (non-private) window, and try again.';
 
@@ -12349,35 +12346,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get originalSshSessionConnected => 'Original SSH session · connected';
-
-  @override
   String get tools => 'Tools';
 
   @override
-  String get originalSshSessionLive => 'Original SSH session · live';
-
-  @override
   String get filesSftpScp => 'Files · SFTP / SCP';
-
-  @override
-  String get couldntOpenTheTerminalWindowGo =>
-      'Couldn\'t open the terminal window. Go back to the main window and check the connection.';
-
-  @override
-  String get thisWindowKeepsUsingTheOriginal =>
-      'This window keeps using the original SSH session.';
-
-  @override
-  String get terminalProperties => 'Terminal properties';
-
-  @override
-  String get earlierOutputExceedsThisWindowsDisplay =>
-      'Earlier output exceeds this window\'s display limit. Running commands are not affected.';
-
-  @override
-  String get connectionLostReturnToTheOriginal =>
-      'Connection lost · return to the original window';
 
   @override
   String get connectionLost => 'Connection lost';

@@ -1354,7 +1354,7 @@ void main() {
     expect(main.substring(0, load), contains('await'));
     expect(
       load,
-      lessThan(main.indexOf('if (desktopLaunch != null)')),
+      lessThan(main.indexOf('if (monitorLaunch != null)')),
       reason: 'loaded with the other device-local preferences',
     );
   });

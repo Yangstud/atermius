@@ -16,6 +16,8 @@ typedef LiveTerminalWindowOpener =
       VoidCallback? onReady,
       ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
       VoidCallback? onOpenFiles,
+      String? workspace,
+      String? hostId,
     });
 
 typedef DesktopWindowOpener =
@@ -25,8 +27,11 @@ typedef DesktopWindowOpener =
       VoidCallback? onReady,
     });
 
-/// Coordinates child-window lifetimes without moving SSH or credentials.
-/// An owner must revoke its windows before locking/discarding its session keys.
+/// Coordinates the windows that show this window's tabs, without moving SSH
+/// or credentials: a tab moved out of the tab bar is shown by another
+/// workspace window (a whole Atermius window, started like a new window)
+/// while its session stays here. An owner must revoke its windows before
+/// locking/discarding its session keys.
 class ApplicationWindows extends ChangeNotifier {
   ApplicationWindows({
     WindowChromeController? windowChrome,
@@ -122,17 +127,19 @@ class ApplicationWindows extends ChangeNotifier {
     }
   }
 
+  /// [plainWindow]: a window with nothing to close first (the notice shown
+  /// for a window request that could not be verified). [desktopChild]: a
+  /// monitor window, which only renders a desktop of another window. Every
+  /// other window is a workspace window, also the one that was started to
+  /// show a moved tab: closing it closes its tabs in order.
   Future<void> start({
-    bool terminalChild = false,
+    bool plainWindow = false,
     bool desktopChild = false,
   }) async {
     await _chrome.start();
     await _chrome.setCloseGuard(
-      terminalChild
-          ? () async {
-              await closeLiveTerminalWindowClient();
-              await _chrome.closeNow();
-            }
+      plainWindow
+          ? _chrome.closeNow
           : desktopChild
           ? () async {
               await closeDesktopWindowClient();
@@ -176,6 +183,8 @@ class ApplicationWindows extends ChangeNotifier {
     required VoidCallback onRestored,
     VoidCallback? onOpenFiles,
     SavedWindowPlacement? initialPlacement,
+    String? workspace,
+    String? hostId,
   }) async {
     return _detachWith(
       owner: owner,
@@ -187,6 +196,8 @@ class ApplicationWindows extends ChangeNotifier {
         terminal: terminal,
         title: title,
         initialPlacement: initialPlacement,
+        workspace: workspace,
+        hostId: hostId,
         onReady: onReady,
         onOpenFiles: onOpenFiles == null
             ? null

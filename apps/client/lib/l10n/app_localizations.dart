@@ -8374,12 +8374,6 @@ abstract class AppLocalizations {
   /// **'Atermius · Remote desktop'**
   String get atermiusRemoteDesktop;
 
-  /// No description provided for @atermiusTerminal.
-  ///
-  /// In en, this message translates to:
-  /// **'Atermius · Terminal'**
-  String get atermiusTerminal;
-
   /// No description provided for @atermiusNeedsReliablePersistentBrowserStorage.
   ///
   /// In en, this message translates to:
@@ -19298,59 +19292,17 @@ abstract class AppLocalizations {
   /// **'Operating system: {label}'**
   String operatingSystemLabel(String label);
 
-  /// No description provided for @originalSshSessionConnected.
-  ///
-  /// In en, this message translates to:
-  /// **'Original SSH session · connected'**
-  String get originalSshSessionConnected;
-
   /// No description provided for @tools.
   ///
   /// In en, this message translates to:
   /// **'Tools'**
   String get tools;
 
-  /// No description provided for @originalSshSessionLive.
-  ///
-  /// In en, this message translates to:
-  /// **'Original SSH session · live'**
-  String get originalSshSessionLive;
-
   /// No description provided for @filesSftpScp.
   ///
   /// In en, this message translates to:
   /// **'Files · SFTP / SCP'**
   String get filesSftpScp;
-
-  /// No description provided for @couldntOpenTheTerminalWindowGo.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t open the terminal window. Go back to the main window and check the connection.'**
-  String get couldntOpenTheTerminalWindowGo;
-
-  /// No description provided for @thisWindowKeepsUsingTheOriginal.
-  ///
-  /// In en, this message translates to:
-  /// **'This window keeps using the original SSH session.'**
-  String get thisWindowKeepsUsingTheOriginal;
-
-  /// No description provided for @terminalProperties.
-  ///
-  /// In en, this message translates to:
-  /// **'Terminal properties'**
-  String get terminalProperties;
-
-  /// No description provided for @earlierOutputExceedsThisWindowsDisplay.
-  ///
-  /// In en, this message translates to:
-  /// **'Earlier output exceeds this window\'s display limit. Running commands are not affected.'**
-  String get earlierOutputExceedsThisWindowsDisplay;
-
-  /// No description provided for @connectionLostReturnToTheOriginal.
-  ///
-  /// In en, this message translates to:
-  /// **'Connection lost · return to the original window'**
-  String get connectionLostReturnToTheOriginal;
 
   /// No description provided for @connectionLost.
   ///

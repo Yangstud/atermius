@@ -11,6 +11,9 @@ import '../desktop/desktop_keyboard_mode.dart';
 import '../platform/file_window_tracking.dart';
 import '../platform/window_geometry.dart';
 import '../desktop/window/desktop_window.dart';
+import '../terminal/live_terminal_window.dart';
+import '../terminal/moved_tab.dart';
+import 'tab_throw.dart';
 import '../domain/window_combination.dart';
 import '../domain/window_placement.dart';
 import '../platform/server_hosted.dart';
@@ -198,6 +201,7 @@ class AppShell extends StatefulWidget {
   const AppShell({
     required this.controller,
     this.filesLaunch,
+    this.movedTab,
     this.localImport,
     this.webAppUpdateMonitor,
     this.enableWebCommandSuggestionsForTesting = false,
@@ -206,6 +210,9 @@ class AppShell extends StatefulWidget {
 
   final AppController controller;
   final FilesWindowLaunch? filesLaunch;
+
+  /// The tab of another window this window was started to show.
+  final MovedTab? movedTab;
 
   /// Imports local-only profiles in the background (Settings › Sync and
   /// conflicts); null where there is no local profile storage.
@@ -454,6 +461,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     }
     _fileTabs.addListener(_onFilesChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _consumeFilesLaunch());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showMovedTab());
     _unregisterVisibleOwner = ApplicationWindows.instance.registerVisibleOwner(
       app,
       () async {
@@ -727,6 +735,48 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     return true;
   }
 
+  /// Takes in the tab this window was started for.
+  Future<void> _showMovedTab() async {
+    final moved = widget.movedTab;
+    if (!mounted || moved == null || moved.taken) return;
+    final client = moved.isDesktop ? null : await moved.takeTerminal();
+    final desktop = moved.isDesktop ? await moved.takeDesktop() : null;
+    if (client == null && desktop == null) return;
+    try {
+      if (!mounted) throw StateError('unmounted');
+      if (client != null) {
+        app.showMovedTerminalTab(client);
+      } else {
+        app.showMovedDesktopTab(desktop!);
+      }
+    } on Object {
+      // Not shown here after all (the workspace was locked or left
+      // meanwhile): the window it came from keeps it.
+      unawaited(client?.close());
+      unawaited(desktop?.close());
+      return;
+    }
+    setState(() => _selectedFileId = null);
+    app.showWorkspacePage(WorkspacePage.terminal);
+    // Once the tab is on screen the window it came from hides its own.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      client?.confirmReady();
+      desktop?.confirmReady();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// The copy of a tab that flies out of this window while the window that
+  /// takes the tab is starting.
+  TabThrowHandle _throwTab(String id, String title, Offset? dropPosition) =>
+      TabThrow.start(
+        context,
+        tabId: id,
+        title: title,
+        icon: const Icon(Icons.open_in_new),
+        dropPosition: dropPosition,
+      );
+
   Future<void> _consumeFilesLaunch() async {
     final launch = widget.filesLaunch;
     if (!mounted ||
@@ -895,7 +945,11 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
       describe: (id) {
         final tab = app.terminalTabFor(id);
         final host = tab?.host;
-        return tab == null || tab.closed || tab.console != null || host == null
+        return tab == null ||
+                tab.closed ||
+                tab.console != null ||
+                tab.isMoved ||
+                host == null
             ? null
             : CombinationPane(kind: host.protocol.name, hostId: host.id);
       },
@@ -950,6 +1004,13 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
             );
           final tab = app.terminalTabs.where((t) => t.id == id).firstOrNull;
           if (tab == null || tab.closed) return null;
+          if (tab.isMoved) {
+            // Saved as its Host: opening the layout connects from here.
+            final host = app.movedTabHost(tab);
+            return host == null
+                ? null
+                : CombinationPane(kind: host.protocol.name, hostId: host.id);
+          }
           if (tab.console != null)
             return CombinationPane(
               kind: 'console',
@@ -1016,6 +1077,8 @@ _snack(
       session: tab.desktop!,
       spec: DesktopWindowSpec(
         title: tab.host?.name ?? context.l10n.remoteDesktop,
+        workspace: movedTabCloudWorkspace,
+        hostId: tab.host?.id,
         viewport: viewport == null
             ? null
             : Rect.fromLTWH(
@@ -1587,6 +1650,11 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   }) async {
     if (app.workspaceLocked) return;
     final tab = app.terminalTabFor(id);
+    if (tab?.moved case final moved? when !tab!.closed) {
+      // The connection is the other window's: its files open there.
+      moved.openFiles();
+      return;
+    }
     if (tab == null ||
         tab.closed ||
         tab.state != 'connected' ||
@@ -1659,7 +1727,13 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     if (tab == null || tab.closed) return;
     if (switchToCopy) setState(() => _selectedFileId = null);
     try {
-      if (tab.console != null) {
+      if (tab.isMoved) {
+        // The session is another window's: a copy is a new connection to
+        // its Host from here, where this Vault has that Host.
+        final host = app.movedTabHost(tab);
+        if (host == null) return;
+        await app.openTerminalTab(host, activate: switchToCopy);
+      } else if (tab.console != null) {
         // Serial stays serial; a shell keeps its kind and working directory.
         await app.duplicateConsoleTab(id, activate: switchToCopy);
       } else if (tab.host != null) {
@@ -1690,24 +1764,46 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   }
 
   Future<void> _detachWorkspaceTab(String id, {Offset? dropPosition}) async {
-    final placement = dropPosition == null
-        ? null
-        : await WindowGeometry.instance.placementForTabDrop(dropPosition);
-    if (!mounted) return;
-    if (_fileTabs.find(id) != null) {
-      await _detachFile(id, initialPlacement: placement);
-    } else {
-      await _detachSession(id, initialPlacement: placement);
+    if (TabThrow.leaving.value.contains(id)) return;
+    final file = _fileTabs.find(id);
+    final tab = file == null ? app.terminalTabFor(id) : null;
+    if (file == null) {
+      // A tab that was itself moved here stays in this window.
+      if (tab == null || tab.closed || tab.detached || tab.isMoved) return;
+      if (tab.desktop == null
+          ? tab.connection == null && tab.telnet == null && tab.console == null
+          : tab.desktop!.state != 'connected') {
+        return;
+      }
+    }
+    // The other window is a whole Atermius window and takes a moment to
+    // start: meanwhile the tab is thrown out of this one.
+    final thrown = _throwTab(
+      id,
+      file?.title ?? tab?.host?.name ?? context.l10n.terminal,
+      dropPosition,
+    );
+    var moved = false;
+    try {
+      final placement = dropPosition == null
+          ? null
+          : await WindowGeometry.instance.placementForTabDrop(dropPosition);
+      if (!mounted) return;
+      moved = file != null
+          ? await _detachFile(id, initialPlacement: placement)
+          : await _detachSession(id, initialPlacement: placement);
+    } finally {
+      thrown.finish(moved: moved);
     }
   }
 
-  Future<void> _detachFile(
+  Future<bool> _detachFile(
     String id, {
     SavedWindowPlacement? initialPlacement,
   }) async {
     final entry = _fileTabs.find(id);
     final scope = _currentFilesScope;
-    if (entry == null || scope == null || !supportsFilesWindows) return;
+    if (entry == null || scope == null || !supportsFilesWindows) return false;
     try {
       await _fileTabs.moveToWindow(
         entry,
@@ -1726,8 +1822,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         placement: initialPlacement,
         isCurrent: () => mounted && scope == _currentFilesScope,
       );
+      return true;
     } catch (_) {
       if (mounted) _snack(context, context.l10n.couldntOpenTheFileWindow, error: true);
+      return false;
     }
   }
 
@@ -1783,17 +1881,20 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                           candidate.console != null),
                 )
                 .firstOrNull;
-      if (source == null && tab.console != null) {
+      // A moved tab's session is another window's: its new pane is a new
+      // connection to its Host from here, where this Vault has that Host.
+      final newHost = tab.isMoved ? app.movedTabHost(tab) : tab.host;
+      if (source == null && tab.console != null && !tab.isMoved) {
         // A lone Console splits into a new independent PTY/serial session.
         final copyId = await app.duplicateConsoleTab(id);
         source = app.visibleTerminalTabs
             .where((candidate) => candidate.id == copyId)
             .firstOrNull;
-      } else if (source == null && tab.host != null) {
+      } else if (source == null && newHost != null) {
         final previous = app.terminalTabs.map((tab) => tab.id).toSet();
         // The new tab exists before its connection settles: split now so the
         // pane shows the real progress, then report a failure afterwards.
-        opening = app.openTerminalTab(tab.host!);
+        opening = app.openTerminalTab(newHost);
         TerminalTabSession? created() => app.visibleTerminalTabs
             .where((tab) => !previous.contains(tab.id))
             .firstOrNull;
@@ -1825,11 +1926,13 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     }
   }
 
-  Future<void> _detachSession(
+  /// Whether the tab is now shown by another window.
+  Future<bool> _detachSession(
     String id, {
     SavedWindowPlacement? initialPlacement,
   }) async {
     final tab = app.terminalTabFor(id);
+    if (tab != null && tab.isMoved) return false;
     if (tab != null && !tab.closed && tab.desktop != null) {
       final opened = await _detachCloudDesktop(
         app,
@@ -1839,12 +1942,12 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       if (!opened && mounted) {
         _snack(context, context.l10n.theNewWindowWasntReadyThe2, error: true);
       }
-      return;
+      return opened;
     }
     if (tab == null ||
         tab.closed ||
         (tab.connection == null && tab.telnet == null && tab.console == null)) {
-      return;
+      return false;
     }
     final opened = await ApplicationWindows.instance.detach(
       owner: app,
@@ -1852,6 +1955,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       terminal: tab.terminal,
       title: tab.host?.name ?? context.l10n.sshTerminal,
       initialPlacement: initialPlacement,
+      workspace: movedTabCloudWorkspace,
+      hostId: tab.console == null ? tab.host?.id : null,
       onDetached: () => app.markTerminalDetached(id, true),
       onUserClosed: () => app.closeTerminalTab(id),
       onRestored: () {
@@ -1865,6 +1970,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     if (!opened && mounted) {
       _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
     }
+    return opened;
   }
 
   /// Copies the sign-in details of the Host behind tab [id] as JSON: what
@@ -2423,7 +2529,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         // The current record, so the tab follows the home
                         // page card when the operating system is identified
                         // during this very session.
-                        host: tab.console != null || tab.host == null
+                        host: tab.moved != null
+                            ? app.movedTabHost(tab)
+                            : tab.console != null || tab.host == null
                             ? null
                             : app.hosts
                                       .where((host) => host.id == tab.host!.id)
@@ -2433,13 +2541,15 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         needsAttention: tab.connectProgress.question != null,
                         canDisconnect: tab.host?.protocol.isTerminal == true && tab.console == null &&
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
-                        canOpenFiles:
-                            tab.host?.protocol == HostProtocol.ssh &&
-                            (kIsWeb || tab.connection != null),
+                        canOpenFiles: tab.moved != null
+                            ? tab.moved!.canOpenFiles
+                            : tab.host?.protocol == HostProtocol.ssh &&
+                                  (kIsWeb || tab.connection != null),
                         status: tab.connectProgress.question != null
                             ? context.l10n.connectProgressStageAwaitingUser
                             : terminalStateLabel(context.l10n, tab.state),
                         canDetach:
+                            !tab.isMoved &&
                             ApplicationWindows.instance.supported &&
                             (tab.connection != null ||
                                 tab.telnet != null ||
@@ -12335,6 +12445,27 @@ class _TerminalPageState extends State<_TerminalPage> {
     await app.retryTerminalConnectVia(id, choice.jumpHostId);
   }
 
+  /// The desktop's own "move to a window" control: as from the tab bar, the
+  /// tab is thrown out of this window while the other one is starting.
+  Future<void> _moveDesktopToWindow(String id) async {
+    if (TabThrow.leaving.value.contains(id)) return;
+    final thrown = TabThrow.start(
+      context,
+      tabId: id,
+      title: app.terminalTabFor(id)?.host?.name ?? context.l10n.remoteDesktop,
+      icon: const Icon(Icons.open_in_new),
+    );
+    var moved = false;
+    try {
+      moved = await _detachCloudDesktop(app, id);
+      if (!moved && mounted) {
+        _snack(context, context.l10n.theNewWindowWasntReadyThe2, error: true);
+      }
+    } finally {
+      thrown.finish(moved: moved);
+    }
+  }
+
   Widget _temporarySessionPane(String id) {
     final tab = app.terminalTabFor(id);
     if (tab == null || tab.detached) return const SizedBox.shrink();
@@ -12343,16 +12474,12 @@ class _TerminalPageState extends State<_TerminalPage> {
 return DesktopView(
         key: ValueKey(tab.id),
         session: tab.desktop!,
-        onDetach: ApplicationWindows.instance.supported
-            ? () => unawaited(
-                _detachCloudDesktop(app, id).then((opened) {
-                  if (!opened && mounted) {
-                    _snack(context, context.l10n.theNewWindowWasntReadyThe2, error: true);
-                  }
-                }),
-              )
+        // A desktop that was itself moved here stays in this window.
+        onDetach: ApplicationWindows.instance.supported && !tab.isMoved
+            ? () => unawaited(_moveDesktopToWindow(id))
             : null,
-        onOpenMonitorWindows: ApplicationWindows.instance.supported
+        onOpenMonitorWindows:
+            ApplicationWindows.instance.supported && !tab.isMoved
             ? () => unawaited(
                 _openCloudDesktopMonitors(app, id).then((missing) {
                   if (missing > 0 && mounted) {
@@ -28477,7 +28604,7 @@ Future<bool> _detachCloudDesktop(
 }) async {
   final tab = app.terminalTabFor(id);
   final desktop = tab?.desktop;
-  if (tab == null || tab.closed || desktop == null) return false;
+  if (tab == null || tab.closed || desktop == null || tab.isMoved) return false;
   return DesktopTabWindows.detach(
     windows: ApplicationWindows.instance,
     owner: app,
@@ -28485,6 +28612,8 @@ Future<bool> _detachCloudDesktop(
     session: desktop,
     title: tab.host?.name ?? currentL10n.remoteDesktop2,
     initialPlacement: initialPlacement,
+    workspace: movedTabCloudWorkspace,
+    hostId: tab.host?.id,
     onDetached: () => app.markTerminalDetached(id, true),
     onUserClosed: () => app.closeTerminalTab(id),
     onRestored: () {

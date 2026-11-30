@@ -11,8 +11,6 @@ import 'package:flutter/foundation.dart';
 import 'package:xterm/xterm.dart';
 import 'live_terminal_window_contract.dart';
 import 'mirrored_terminal.dart';
-import 'terminal_scrollback.dart';
-import 'terminal_scrollback_tiers.dart';
 
 const _origin = 'atermius://terminal-window';
 const _protocol = 'atermius-terminal-v1';
@@ -21,8 +19,33 @@ const _maxFrameBytes = 4 * 1024 * 1024;
 const _maxInputBytes = 64 * 1024;
 const _maxOutstandingBytes = 512 * 1024;
 
+// The window that takes a moved tab is a whole workspace window, started
+// like `--new-window`. Its arguments keep the `--terminal-window-` prefix the
+// macOS runner passes on, but not the `--terminal-window-port=` one that made
+// the Windows runner give the old terminal-only window an icon and taskbar
+// group of its own.
+const _portArgument = '--terminal-window-tab-port=';
+const _sessionArgument = '--terminal-window-tab-session=';
+const _workspaceArgument = '--terminal-window-tab-workspace=';
+
+// What the window may type per second stays under what the broker accepts
+// (256 KiB and 512 messages), so a large paste never ends the mirror.
+const _inputPieceChars = 8 * 1024;
+const _inputBytesPerSecond = 160 * 1024;
+
+// Output that arrives while the window is still starting waits here.
+const _maxBacklogChars = 8 * 1024 * 1024;
+
 // The owning engine can be hidden safely by the Windows/macOS close-guard bridge.
-bool get supportsLiveTerminalWindows => Platform.isWindows || Platform.isMacOS;
+// Linux is not offered this yet. The define only lets the build machine run
+// the same code end to end in a Linux bundle (it is never set for a release).
+const linuxTabWindowsForTesting = bool.fromEnvironment(
+  'ATERMIUS_LINUX_TAB_WINDOWS',
+);
+bool get supportsLiveTerminalWindows =>
+    Platform.isWindows ||
+    Platform.isMacOS ||
+    (linuxTabWindowsForTesting && Platform.isLinux);
 String _nonce(int bytes) => base64UrlEncode(
   List<int>.generate(bytes, (_) => Random.secure().nextInt(256)),
 ).replaceAll('=', '');
@@ -38,33 +61,67 @@ bool _equalCapability(String supplied, String expected) {
   return difference == 0;
 }
 
-LiveTerminalWindowLaunch? detectLiveTerminalWindow(List<String> arguments) {
-  final ports = arguments
-      .where((arg) => arg.startsWith('--terminal-window-port='))
-      .toList();
-  final sessions = arguments
-      .where((arg) => arg.startsWith('--terminal-window-session='))
-      .toList();
-  if (ports.isEmpty && sessions.isEmpty) return null;
-  if (ports.length != 1 || sessions.length != 1) {
+LiveTerminalWindowLaunch? detectLiveTerminalWindow(
+  List<String> arguments, {
+  Map<String, String>? environment,
+}) {
+  List<String> values(String name) => [
+    for (final argument in arguments)
+      if (argument.startsWith(name)) argument.substring(name.length),
+  ];
+  final ports = values(_portArgument);
+  final sessions = values(_sessionArgument);
+  final workspaces = values(_workspaceArgument);
+  // The terminal-only window of earlier versions is gone: its arguments are
+  // refused instead of opening a workspace window nobody asked for.
+  final retired = arguments.any(
+    (argument) =>
+        argument.startsWith('--terminal-window-port=') ||
+        argument.startsWith('--terminal-window-session='),
+  );
+  if (ports.isEmpty && sessions.isEmpty && workspaces.isEmpty && !retired) {
+    return null;
+  }
+  if (retired ||
+      ports.length != 1 ||
+      sessions.length != 1 ||
+      workspaces.length > 1) {
     throw const FormatException('Invalid terminal window launch.');
   }
-  final port = int.tryParse(ports.single.split('=').last);
-  final sessionId = sessions.single.split('=').last;
-  final capability = Platform.environment[_capabilityEnv] ?? '';
+  final port = int.tryParse(ports.single);
+  final sessionId = sessions.single;
+  final workspace = workspaces.firstOrNull;
+  final capability =
+      (environment ?? Platform.environment)[_capabilityEnv] ?? '';
   if (port == null ||
       port < 1 ||
       port > 65535 ||
       !_validId(sessionId) ||
-      !_validCapability(capability)) {
+      !_validCapability(capability) ||
+      (workspace != null &&
+          workspace != movedTabLocalWorkspace &&
+          workspace != movedTabCloudWorkspace)) {
     throw const FormatException('Invalid terminal window launch.');
   }
   return LiveTerminalWindowLaunch(
     port: port,
     sessionId: sessionId,
     capability: capability,
+    workspace: workspace,
   );
 }
+
+/// The arguments a workspace window is started with to show the tab.
+List<String> liveTerminalWindowArguments({
+  required int port,
+  required String sessionId,
+  String? workspace,
+}) => [
+  '--new-window',
+  '$_portArgument$port',
+  '$_sessionArgument$sessionId',
+  if (workspace != null) '$_workspaceArgument$workspace',
+];
 
 /// Testable loopback endpoint. It never owns, reconnects, or closes SSH.
 class LiveTerminalBroker {
@@ -78,10 +135,15 @@ class LiveTerminalBroker {
     this._onClosed,
     this._onOpenFiles,
     this._initialPlacement,
+    this.hostId,
   );
   final HttpServer _server;
   final MirroredTerminal terminal;
   final String title, sessionId, _capability;
+
+  /// The saved Host the session belongs to, so the window that shows the
+  /// tab can give it that Host's icon. Not a credential and not a path.
+  final String? hostId;
   final VoidCallback? _onReady;
   final ValueChanged<LiveTerminalWindowCloseReason>? _onClosed;
   final VoidCallback? _onOpenFiles;
@@ -96,6 +158,10 @@ class LiveTerminalBroker {
   bool _ownsTerminalCallbacks = false;
   StreamSubscription<MirroredTerminalChunk>? _output;
   bool _claimed = false, _disposed = false, _clientReady = false;
+
+  /// A window connected for the tab (whether or not it got to show it):
+  /// from then on it is a window the user can see and work in.
+  bool get claimed => _claimed;
   final Queue<({int sequence, int bytes})> _unacknowledged = Queue();
   int _outstandingBytes = 0, _lastSent = 0, _lastAcknowledged = 0;
   int _inputBytes = 0, _messages = 0;
@@ -128,6 +194,7 @@ class LiveTerminalBroker {
     ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
     VoidCallback? onOpenFiles,
     SavedWindowPlacement? initialPlacement,
+    String? hostId,
     Duration readyTimeout = const Duration(seconds: 30),
   }) async {
     final server = await HttpServer.bind(
@@ -145,6 +212,7 @@ class LiveTerminalBroker {
       onClosed,
       onOpenFiles,
       initialPlacement,
+      hostId != null && hostId.length <= 128 ? hostId : null,
     );
     server.listen(
       (request) {
@@ -233,6 +301,7 @@ class LiveTerminalBroker {
           'truncated': terminal.historyTruncated,
           'history': terminal.history,
           'can_open_files': _onOpenFiles != null,
+          if (hostId case final hostId?) 'host_id': hostId,
           if (_initialPlacement case final placement?)
             'placement': placement.toJson(),
         }),
@@ -406,25 +475,40 @@ class LiveTerminalBroker {
 
 /// Owns only the Process.start child supplied by the caller. Socket loss never
 /// kills it; explicit owner revocation does, even if the socket was lost first.
+///
+/// A workspace window that shows a moved tab is a whole Atermius window with
+/// tabs of its own. Revoking the tab only ends the mirror, on which that
+/// window takes the tab off its tab bar: [keepsRunning] says the process is
+/// such a window. A process that never got that far (it did not connect for
+/// the tab) is ended as before.
 class OwnedLiveTerminalChild {
   OwnedLiveTerminalChild({
     required Process process,
     required Future<void> Function() stopBroker,
     required Future<void> Function() onProcessExit,
     this.exitTimeout = const Duration(seconds: 3),
+    bool Function()? keepsRunning,
   }) : _process = process,
+       _keepsRunning = keepsRunning,
        // Keep the callback private while allowing scoped lifecycle tests.
        // ignore: prefer_initializing_formals
        _stopBroker = stopBroker {
     exited = process.exitCode.then<void>((_) {
       _hasExited = true;
+      if (!_released.isCompleted) _released.complete();
       unawaited(onProcessExit().catchError((Object _) {}));
     });
   }
   final Process _process;
   final Future<void> Function() _stopBroker;
+  final bool Function()? _keepsRunning;
   final Duration exitTimeout;
+  final _released = Completer<void>();
   late final Future<void> exited;
+
+  /// The window no longer shows the session: its process ended, or it is a
+  /// workspace window that let go of the tab and goes on without it.
+  Future<void> get released => _released.future;
   bool _hasExited = false;
   Future<void>? _closing;
   Future<void> closeOwner() => _closing ??= _closeOwner();
@@ -432,14 +516,21 @@ class OwnedLiveTerminalChild {
     try {
       await _stopBroker();
     } finally {
-      if (!_hasExited) _process.kill();
-      // A timeout is a failure, never a false report that a plaintext window
-      // disappeared. The manager retains its lifetime record until real exit.
-      await exited.timeout(exitTimeout);
+      if (!_hasExited && (_keepsRunning?.call() ?? false)) {
+        if (!_released.isCompleted) _released.complete();
+      } else {
+        if (!_hasExited) _process.kill();
+        // A timeout is a failure, never a false report that a plaintext window
+        // disappeared. The manager retains its lifetime record until real exit.
+        await exited.timeout(exitTimeout);
+      }
     }
   }
 }
 
+/// Starts a workspace window (the same executable, started like a new
+/// window) that shows [terminal] as one of its tabs. The session, its Host
+/// and its credentials stay in this process.
 Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   required MirroredTerminal terminal,
   required String title,
@@ -447,6 +538,8 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
   VoidCallback? onOpenFiles,
   SavedWindowPlacement? initialPlacement,
+  String? workspace,
+  String? hostId,
   Duration readyTimeout = const Duration(seconds: 30),
 }) async {
   if (!supportsLiveTerminalWindows) {
@@ -458,6 +551,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
     onReady: onReady,
     onOpenFiles: onOpenFiles,
     initialPlacement: initialPlacement,
+    hostId: hostId,
     readyTimeout: readyTimeout,
   );
   Process? process;
@@ -465,12 +559,16 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
     final executable = File(Platform.resolvedExecutable);
     process = await Process.start(
       executable.path,
-      [
-        '--terminal-window-port=${broker.port}',
-        '--terminal-window-session=${broker.sessionId}',
-      ],
+      liveTerminalWindowArguments(
+        port: broker.port,
+        sessionId: broker.sessionId,
+        workspace: workspace,
+      ),
       workingDirectory: executable.parent.path,
-      environment: windowLaunchEnvironment(Platform.environment,capability:{_capabilityEnv: broker.launch.capability}),
+      environment: windowLaunchEnvironment(
+        Platform.environment,
+        capability: {_capabilityEnv: broker.launch.capability},
+      ),
       includeParentEnvironment: false,
     );
     unawaited(process.stdout.drain<void>());
@@ -480,16 +578,21 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
       stopBroker: broker.close,
       onProcessExit: () =>
           broker.close(reason: LiveTerminalWindowCloseReason.transportLost),
+      // A window that never connected is not a window the user can see yet.
+      keepsRunning: () => broker.claimed,
     );
     final outcome = broker.outcome.then((reason) async {
+      // Whatever ended the mirror, the other window is done with this tab
+      // (and a process that never became a window is ended).
+      try {
+        await owned.closeOwner();
+      } catch (_) {}
       if (reason == LiveTerminalWindowCloseReason.parentClosed ||
           reason == LiveTerminalWindowCloseReason.startupFailed) {
-        try {
-          await owned.closeOwner();
-        } catch (_) {}
-        // Do not notify the manager that an owner-revoked window is gone until
-        // its OS process actually exited. closeOwner itself remains bounded.
-        await owned.exited;
+        // Do not notify the manager that an owner-revoked tab is gone until
+        // the mirror to the other window is closed or its OS process
+        // actually exited. closeOwner itself remains bounded.
+        await owned.released;
       }
       try {
         onClosed?.call(reason);
@@ -511,7 +614,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
       ready: broker.ready,
       closed: outcome.then<void>((_) {}),
       outcome: outcome,
-      processExited: owned.exited,
+      processExited: owned.released,
       close: owned.closeOwner,
       port: broker.port,
       sessionId: broker.sessionId,
@@ -525,31 +628,6 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
 
 class _LiveTerminalClient extends LiveTerminalWindowClient {
   _LiveTerminalClient(this._socket) {
-    terminal.onOutput = (input) {
-      if (_connected &&
-          _confirmed &&
-          (!_remoteWrite ||
-              (_ownsReplies && _parsingSequence > _ownershipAfterSequence))) {
-        _socket.add(jsonEncode({'type': 'input', 'data': input}));
-      }
-    };
-    terminal.onResize = (columns, rows, width, height) {
-      if (_remoteWrite || !_connected) return;
-      _resizeTimer?.cancel();
-      _resizeTimer = Timer(const Duration(milliseconds: 40), () {
-        if (_connected) {
-          _socket.add(
-            jsonEncode({
-              'type': 'resize',
-              'columns': columns.clamp(2, 500),
-              'rows': rows.clamp(1, 300),
-              'pixel_width': width.clamp(0, 16384),
-              'pixel_height': height.clamp(0, 16384),
-            }),
-          );
-        }
-      });
-    };
     _subscription = _socket.listen(
       _message,
       onDone: _disconnected,
@@ -558,14 +636,21 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
     );
   }
   final WebSocket _socket;
-  @override
-  final Terminal terminal = Terminal(
-    maxLines: terminalScrollbackLines,
-    scrollback: newTerminalScrollback(),
-  );
   final _initialized = Completer<SavedWindowPlacement?>();
   final _closeAcknowledged = Completer<void>();
+  final _done = Completer<void>();
   late final StreamSubscription<dynamic> _subscription;
+
+  /// The tab's terminal once the workspace made the tab.
+  Terminal? _terminal;
+
+  /// What the session printed before this window asked ([_history]) and
+  /// while it was still starting ([_backlog]); both go to the tab's terminal
+  /// when it is attached.
+  List<String> _history = const [];
+  final List<({int sequence, String data})> _backlog = [];
+  int _backlogChars = 0;
+  int _columns = 80, _rows = 24;
   bool _connected = true,
       _remoteWrite = false,
       _confirmed = false,
@@ -576,16 +661,31 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
   int _ownershipAfterSequence = 0, _parsingSequence = 0;
   bool _notifierDisposed = false;
   String _title = 'SSH terminal';
+  String? _hostId;
   int _sequence = 0;
   Timer? _resizeTimer;
+  ({int columns, int rows, int width, int height})? _size;
+
+  // Typed and pasted text on its way to the session, paced (see
+  // [_inputBytesPerSecond]).
+  final Queue<String> _pendingInput = Queue();
+  Timer? _inputTimer;
+  DateTime _inputWindow = DateTime.now();
+  int _inputWindowBytes = 0, _inputWindowMessages = 0;
+
   @override
   bool get connected => _connected;
   @override
   String get title => _title;
   @override
+  String? get hostId => _hostId;
+  @override
   bool get historyTruncated => _truncated;
   @override
   bool get canOpenFiles => _canOpenFiles;
+  @override
+  Future<void> get done => _done.future;
+
   void _message(dynamic message) {
     if (message is! String || utf8.encode(message).length > _maxFrameBytes) {
       unawaited(close());
@@ -598,7 +698,8 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
         final history = data['history'],
             columns = data['columns'],
             rows = data['rows'],
-            sequence = data['sequence'];
+            sequence = data['sequence'],
+            hostId = data['host_id'];
         if (history is! List ||
             history.any((chunk) => chunk is! String) ||
             columns is! int ||
@@ -609,23 +710,18 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
             rows > 300 ||
             sequence is! int ||
             sequence < 0 ||
-            data['title'] is! String) {
+            data['title'] is! String ||
+            (hostId != null && (hostId is! String || hostId.length > 128))) {
           throw const FormatException();
         }
         _title = data['title'] as String;
+        _hostId = hostId as String?;
         _truncated = data['truncated'] == true;
         _canOpenFiles = data['can_open_files'] == true;
         _sequence = sequence;
-        _remoteWrite = true;
-        try {
-          terminal.resize(columns, rows);
-          if (_truncated) terminal.write('\x1bc');
-          for (final chunk in history.cast<String>()) {
-            terminal.write(chunk);
-          }
-        } finally {
-          _remoteWrite = false;
-        }
+        _columns = columns;
+        _rows = rows;
+        _history = history.cast<String>().toList(growable: false);
         final placement = data['placement'];
         _initialized.complete(
           placement == null
@@ -636,9 +732,15 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
         );
         notifyListeners();
       } else if (data['type'] == 'window_geometry_request' && _confirmed) {
-        unawaited(handleWindowGeometryRequest(data).then((reply) {
-          if (_connected) _socket.add(jsonEncode(reply));
-        }).catchError((Object _) { unawaited(close()); }));
+        unawaited(
+          handleWindowGeometryRequest(data)
+              .then((reply) {
+                if (_connected) _socket.add(jsonEncode(reply));
+              })
+              .catchError((Object _) {
+                unawaited(close());
+              }),
+        );
       } else if (data['type'] == 'owner' && _confirmed) {
         final cutoff = data['after_sequence'];
         if (cutoff is! int || cutoff < _sequence) throw const FormatException();
@@ -653,12 +755,16 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
             output is! String) {
           throw const FormatException();
         }
-        _remoteWrite = true;
-        _parsingSequence = sequence;
-        try {
-          terminal.write(output);
-        } finally {
-          _remoteWrite = false;
+        final terminal = _terminal;
+        if (terminal == null) {
+          // The workspace is still starting. Keep the output in order and
+          // acknowledge it, so a busy session is not taken for a stalled
+          // window meanwhile.
+          _backlogChars += output.length;
+          if (_backlogChars > _maxBacklogChars) throw const FormatException();
+          _backlog.add((sequence: sequence, data: output));
+        } else {
+          _write(terminal, sequence, output);
         }
         _sequence = sequence;
         _socket.add(jsonEncode({'type': 'ack', 'sequence': sequence}));
@@ -668,6 +774,130 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
     } catch (_) {
       unawaited(close());
     }
+  }
+
+  /// Output of the session. What the terminal answers while it parses it
+  /// (cursor position reports and the like) is only passed on once this
+  /// window answers for the session; see [input].
+  void _write(Terminal terminal, int sequence, String output) {
+    _remoteWrite = true;
+    _parsingSequence = sequence;
+    try {
+      terminal.write(output);
+    } finally {
+      _remoteWrite = false;
+    }
+  }
+
+  @override
+  void attach(Terminal terminal) {
+    if (_terminal != null || _disposed || !_initialized.isCompleted) return;
+    _terminal = terminal;
+    _remoteWrite = true;
+    try {
+      terminal.resize(_columns, _rows);
+      if (_truncated) terminal.write('\x1bc');
+      for (final chunk in _history) {
+        terminal.write(chunk);
+      }
+    } finally {
+      _remoteWrite = false;
+    }
+    _history = const [];
+    final backlog = List.of(_backlog);
+    _backlog.clear();
+    _backlogChars = 0;
+    for (final item in backlog) {
+      _write(terminal, item.sequence, item.data);
+    }
+  }
+
+  @override
+  void input(String text) {
+    if (text.isEmpty ||
+        !_connected ||
+        !_confirmed ||
+        (_remoteWrite &&
+            !(_ownsReplies && _parsingSequence > _ownershipAfterSequence))) {
+      return;
+    }
+    for (var start = 0; start < text.length;) {
+      var end = (start + _inputPieceChars).clamp(0, text.length);
+      // Never split a surrogate pair between two pieces.
+      if (end < text.length &&
+          end > start + 1 &&
+          text.codeUnitAt(end - 1) >= 0xd800 &&
+          text.codeUnitAt(end - 1) <= 0xdbff) {
+        end--;
+      }
+      _pendingInput.addLast(text.substring(start, end));
+      start = end;
+    }
+    _sendInput();
+  }
+
+  void _sendInput() {
+    _inputTimer?.cancel();
+    _inputTimer = null;
+    while (_connected && _pendingInput.isNotEmpty) {
+      final now = DateTime.now();
+      if (now.difference(_inputWindow) >= const Duration(milliseconds: 1100)) {
+        _inputWindow = now;
+        _inputWindowBytes = 0;
+        _inputWindowMessages = 0;
+      }
+      final bytes = utf8EncodedLength(_pendingInput.first);
+      if (_inputWindowMessages > 0 &&
+          (_inputWindowBytes + bytes > _inputBytesPerSecond ||
+              _inputWindowMessages >= 256)) {
+        _inputTimer = Timer(
+          const Duration(milliseconds: 1100) - now.difference(_inputWindow),
+          _sendInput,
+        );
+        return;
+      }
+      _inputWindowBytes += bytes;
+      _inputWindowMessages++;
+      _socket.add(
+        jsonEncode({'type': 'input', 'data': _pendingInput.removeFirst()}),
+      );
+    }
+  }
+
+  @override
+  void resize(
+    int columns,
+    int rows, [
+    int pixelWidth = 0,
+    int pixelHeight = 0,
+  ]) {
+    if (_remoteWrite || !_connected) return;
+    _size = (
+      columns: columns.clamp(2, 500),
+      rows: rows.clamp(1, 300),
+      width: pixelWidth.clamp(0, 16384),
+      height: pixelHeight.clamp(0, 16384),
+    );
+    // Until the session is this window's, its size stays what it was.
+    if (!_confirmed) return;
+    _resizeTimer?.cancel();
+    _resizeTimer = Timer(const Duration(milliseconds: 40), _sendSize);
+  }
+
+  void _sendSize() {
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
+    final size = _size;
+    if (!_connected || !_confirmed || size == null) return;
+    _socket.add(
+      jsonEncode({
+        'type': 'resize',
+        'columns': size.columns,
+        'rows': size.rows,
+        'pixel_width': size.width,
+        'pixel_height': size.height,
+      }),
+    );
   }
 
   @override
@@ -682,17 +912,23 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
     if (_confirmed || !_connected || !_initialized.isCompleted) return;
     _confirmed = true;
     _socket.add(jsonEncode({'type': 'ready', 'sequence': _sequence}));
+    // The tab was laid out before it was confirmed: give the session the
+    // size it has here.
+    _sendSize();
   }
 
   void _disconnected() {
     if (!_connected) return;
     _connected = false;
     _resizeTimer?.cancel();
+    _inputTimer?.cancel();
+    _pendingInput.clear();
     if (!_initialized.isCompleted) {
       _initialized.completeError(
         const SocketException('Terminal window unavailable.'),
       );
     }
+    if (!_done.isCompleted) _done.complete();
     if (!_disposed) notifyListeners();
   }
 
@@ -714,12 +950,13 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
   Future<void> close() async {
     if (_disposed) return;
     _disposed = true;
-    if (identical(_activeClient, this)) _activeClient = null;
     _resizeTimer?.cancel();
+    _inputTimer?.cancel();
     await _socket.close().timeout(const Duration(seconds: 1), onTimeout: () {});
     await _subscription.cancel();
     _disconnected();
-    disposeTerminalScrollback(terminal);
+    _history = const [];
+    _backlog.clear();
     if (!_notifierDisposed) dispose();
   }
 
@@ -733,9 +970,14 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
   }
 }
 
+/// Connects this window to the tab it was started for and moves the window
+/// to where the tab was dropped. The tab's content waits in the client
+/// until a workspace attaches a terminal.
 Future<LiveTerminalWindowClient> connectLiveTerminalWindow(
-  LiveTerminalWindowLaunch launch,
-) async {
+  LiveTerminalWindowLaunch launch, {
+  Future<void> Function(SavedWindowPlacement placement, bool Function() current)?
+  place,
+}) async {
   if (!_validId(launch.sessionId) ||
       !_validCapability(launch.capability) ||
       launch.port < 1 ||
@@ -769,27 +1011,18 @@ Future<LiveTerminalWindowClient> connectLiveTerminalWindow(
       const Duration(seconds: 10),
     );
     if (placement != null) {
-      await WindowGeometry.instance.restorePlacement(
-        placement,
-        isCurrent: () => client.connected,
-      );
+      if (place != null) {
+        await place(placement, () => client.connected);
+      } else {
+        await WindowGeometry.instance.restorePlacement(
+          placement,
+          isCurrent: () => client.connected,
+        );
+      }
     }
-    _activeClient = client;
     return client;
   } catch (_) {
     await client.close();
     rethrow;
   }
-}
-
-_LiveTerminalClient? _activeClient;
-Future<void> closeLiveTerminalWindowClient() async {
-  final client = _activeClient;
-  _activeClient = null;
-  try {
-    await client?.requestUserClose().timeout(
-      const Duration(seconds: 3),
-      onTimeout: () {},
-    );
-  } catch (_) {}
 }

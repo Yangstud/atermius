@@ -89,5 +89,4 @@ around SSH or an OS `telnet` binary. No external program is launched.
 - No local echo or local line editing for servers that do not echo.
 - No transport write-backlog cap beyond the per-write 1 MiB limit (the OS/
   WebSocket sink buffers).
-- Telnet tabs cannot be detached to a separate window (same as Console).
 - Termius-compatible CSV import now recognizes `telnet`; review import/export previews for protocol-specific omissions. See [transfer formats](IMPORT_EXPORT.md).

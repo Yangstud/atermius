@@ -5158,9 +5158,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get atermiusRemoteDesktop => 'Atermius · リモートデスクトップ';
 
   @override
-  String get atermiusTerminal => 'Atermius · ターミナル';
-
-  @override
   String get atermiusNeedsReliablePersistentBrowserStorage =>
       'Atermius では、オフラインデータと複数タブ間の同期を安全に保つため、信頼できる永続的なブラウザストレージが必要です。OPFS または共有 IndexedDB に対応したブラウザを使用し、通常のブラウズモードでこのサイトにローカルストレージの使用を許可してから、もう一度お試しください。';
 
@@ -11572,35 +11569,10 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get originalSshSessionConnected => '元の SSH セッション · 接続済み';
-
-  @override
   String get tools => '機能';
 
   @override
-  String get originalSshSessionLive => '元の SSH セッション · ライブ接続';
-
-  @override
   String get filesSftpScp => 'ファイル · SFTP / SCP';
-
-  @override
-  String get couldntOpenTheTerminalWindowGo =>
-      'ターミナルウィンドウを開けませんでした。メインウィンドウに戻って接続を確認してください。';
-
-  @override
-  String get thisWindowKeepsUsingTheOriginal =>
-      'このウィンドウは元の SSH セッションを引き続き使用します。';
-
-  @override
-  String get terminalProperties => 'ターミナルのプロパティ';
-
-  @override
-  String get earlierOutputExceedsThisWindowsDisplay =>
-      '以前の出力はこのウィンドウの表示上限を超えています。実行中のコマンドには影響しません。';
-
-  @override
-  String get connectionLostReturnToTheOriginal =>
-      '接続が切断されました · 元のウィンドウに戻ってください';
 
   @override
   String get connectionLost => '接続が切断されました';
