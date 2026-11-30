@@ -31,6 +31,22 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   bool ready = true;
   bool failWrites = false;
   bool localDevice = true;
+  @override
+  bool passwordExportSupported = false;
+  @override
+  bool passwordExportEnabled = false;
+  final passwordExportChanges = <bool>[];
+
+  @override
+  Future<void> setPasswordExport(
+    bool allowed, {
+    required Future<bool> Function() confirm,
+  }) async {
+    if (allowed && !await confirm()) return;
+    passwordExportChanges.add(allowed);
+    passwordExportEnabled = allowed;
+    notifyListeners();
+  }
   Completer<void>? writeGate;
   McpAccessMode mode = McpAccessMode.readOnly;
   final overrides = <String, McpAccessMode>{};
@@ -869,6 +885,39 @@ void main() {
       find.text(l10n.mcpRunningDefaultAccess(l10n.mcpAccessModeDenied)),
       findsOneWidget,
     );
+  });
+
+  testWidgets('password export is off, requires warning approval, and turns off directly', (
+    tester,
+  ) async {
+    final service = _FakeMcpService()..passwordExportSupported = true;
+    await _pump(tester, service, size: const Size(1080, 800), platform: TargetPlatform.windows);
+    final toggle = find.byKey(const ValueKey('mcp_password_export_toggle'));
+    final warning = find.byKey(const ValueKey('mcp_password_export_warning'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(warning, findsOneWidget);
+    expect(find.textContaining('can use the password to sign in as you'), findsOneWidget);
+    final cancel = find.descendant(of: warning, matching: find.byType(TextButton));
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(service.passwordExportChanges, isEmpty);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp_password_export_enable')));
+    await tester.pumpAndSettle();
+    expect(service.passwordExportChanges, [true]);
+    expect(find.text('Enabled. Exported files contain passwords in plain text.'), findsOneWidget);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(service.passwordExportChanges, [true, false]);
+    expect(warning, findsNothing);
   });
 
   testWidgets('while settings load or are unavailable nothing can be changed '

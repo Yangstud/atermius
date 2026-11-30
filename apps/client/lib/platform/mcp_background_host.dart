@@ -196,6 +196,7 @@ class McpBackgroundHost {
       // Decided on what is known.
     }
     if (_disposed ||
+        !service.ownsLocalEndpoint ||
         !service.resident ||
         !(service.running || service.starting)) {
       return false;
@@ -291,6 +292,10 @@ class McpBackgroundHost {
     // MCP also stops while the app quits (e.g. another window restarts into
     // a new version): the window stays out of sight then.
     if (_disposed || !_hidden || windows.quitting) return;
+    if (service.running && !service.ownsLocalEndpoint) {
+      unawaited(_open());
+      return;
+    }
     if (service.running || service.starting) {
       _awaitingStart = false;
       if (service.running) _refreshTooltip();

@@ -10,8 +10,10 @@ import '../mcp/mcp_listener.dart'
     show McpBind, McpBindMode, normalizeMcpAddress;
 import '../mcp/mcp_listener_lifecycle.dart';
 import '../mcp/mcp_service.dart';
+import '../mcp/mcp_ui.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
+import 'mcp_ui_protected.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'ios_native/ios_native.dart';
@@ -84,6 +86,7 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   bool _tokenCopied = false;
   bool _resettingToken = false;
   bool _defaultPending = false;
+  bool _passwordExportPending = false;
   bool _applying = false;
   bool _residentPending = false;
   final _pendingHosts = <String>{};
@@ -538,6 +541,61 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
       ),
     );
     return confirmed == true;
+  }
+
+  Future<bool> _warnBeforePasswordExport() async {
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialog) {
+        final l10n = dialog.l10n;
+        final colors = Theme.of(dialog).colorScheme;
+        return McpUiProtected(
+          child: AlertDialog(
+            key: const ValueKey('mcp_password_export_warning'),
+            icon: Icon(Icons.warning_amber_rounded, color: colors.error),
+            title: Text(l10n.mcpPasswordExportWarningTitle),
+            content: Text(l10n.mcpPasswordExportWarningBody),
+            actions: [
+              TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(l10n.cancel),
+              ),
+              FilledButton(
+                key: const ValueKey('mcp_password_export_enable'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.error,
+                  foregroundColor: colors.onError,
+                ),
+                onPressed: () {
+                  if (!McpUiGuard.active) Navigator.pop(dialog, true);
+                },
+                child: Text(l10n.mcpPasswordExportEnable),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return confirmed == true && mounted;
+  }
+
+  Future<void> _setPasswordExport(bool enabled) async {
+    if (_passwordExportPending || McpUiGuard.active) return;
+    setState(() {
+      _passwordExportPending = true;
+      _accessError = null;
+    });
+    try {
+      await service.setPasswordExport(enabled, confirm: _warnBeforePasswordExport);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _accessError = context.l10n.mcpAccessSaveFailed);
+      }
+    } finally {
+      if (mounted) setState(() => _passwordExportPending = false);
+    }
   }
 
   Future<void> _setDefault(McpAccessMode mode) async {
@@ -1868,6 +1926,30 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
               ),
             ),
           ),
+          if (service.passwordExportSupported)
+            SwitchListTile.adaptive(
+              key: const ValueKey('mcp_password_export_toggle'),
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                service.passwordExportEnabled
+                    ? Icons.warning_amber_rounded
+                    : Icons.password_outlined,
+                color: service.passwordExportEnabled ? context.palette.red : null,
+              ),
+              title: Text(l10n.mcpPasswordExportTitle),
+              subtitle: Text(
+                service.passwordExportEnabled
+                    ? l10n.mcpPasswordExportOn
+                    : l10n.mcpPasswordExportOff,
+                style: service.passwordExportEnabled
+                    ? muted.copyWith(color: context.palette.red)
+                    : muted,
+              ),
+              value: service.passwordExportEnabled,
+              onChanged: ready && !_passwordExportPending
+                  ? _setPasswordExport
+                  : null,
+            ),
           if (ready) ...[
             // A gap, not a rule, opens the per-machine section.
             const SizedBox(height: 28),

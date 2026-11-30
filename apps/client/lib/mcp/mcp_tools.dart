@@ -208,6 +208,16 @@ const mcpTools = [
     title: 'Get a host',
   ),
   McpToolDefinition(
+    'host_password_export',
+    'Ask the local user to export one saved host password to a file they choose. '
+        'Requires read_write access and the workspace password export switch. '
+        'The result reports whether a file was saved. Never retry automatically.',
+    {'host_id': _id},
+    required: ['host_id'],
+    mutating: true,
+    title: 'Request a local password export',
+  ),
+  McpToolDefinition(
     'groups_list',
     'List the host groups that contain hosts available to external AI, directly or in a subgroup: id, name, parent_id and host_count (available hosts directly in the group). List a group\'s hosts with hosts_list group_id. Paged with offset/limit.',
     _page,
@@ -601,10 +611,16 @@ String mcpMergedOutput(String stdout, String stderr) => [
 ].join(stdout.isEmpty || stdout.endsWith('\n') ? '' : '\n');
 
 class McpToolRunner {
-  McpToolRunner(this.workspace, {required this.access, McpRuns? runs})
+  McpToolRunner(
+    this.workspace, {
+    required this.access,
+    McpRuns? runs,
+    this.allowPasswordExport,
+  })
     : runs = runs ?? McpRuns();
   final McpWorkspace workspace;
   final McpAccessResolver access;
+  final bool Function()? allowPasswordExport;
 
   /// Commands started with `ssh_run`; they outlive the call (and this
   /// runner), so the owner of the listener keeps them.
@@ -826,6 +842,16 @@ class McpToolRunner {
     };
   }
 
+  List<Map<String, Object?>> visibleSessionRows(String? hostId) {
+    final names = {for (final h in _visibleHosts()) h.id: h.name};
+    return [
+      for (final session in _visibleSessions())
+        if (hostId == null ||
+            (session.kind != 'console' && session.hostId == hostId))
+          _sessionJson(session, names),
+    ];
+  }
+
   Future<Map<String, Object?>> call(
     String name,
     Map<String, dynamic> args,
@@ -893,17 +919,33 @@ class McpToolRunner {
                 _sessionJson(session, names),
           ],
         };
+      case 'host_password_export':
+        final export = workspace.requestPasswordExport;
+        if (export == null) {
+          throw const McpToolException(
+            'export_unavailable',
+            'Password export requires a local desktop window.',
+          );
+        }
+        context.guard(() {
+          if (allowPasswordExport?.call() != true) {
+            throw const McpToolException(
+              'export_disabled',
+              'Password export is off in this workspace. Only the local user can enable it in Settings.',
+            );
+          }
+        });
+        final id = args['host_id'] as String;
+        final host = _visibleHosts().where((host) => host.id == id).firstOrNull;
+        if (host == null) throw _hostUnavailable;
+        _authorize(context, id, McpAccessMode.readWrite, denied: _hostUnavailable);
+        final saved = await export(host, context);
+        context.check();
+        return {'saved': saved};
       case 'groups_list':
         return _page(_groupRows(), args);
       case 'sessions_list':
-        final hostId = args['host_id'] as String?;
-        final names = {for (final h in _visibleHosts()) h.id: h.name};
-        return _page([
-          for (final session in _visibleSessions())
-            if (hostId == null ||
-                (session.kind != 'console' && session.hostId == hostId))
-              _sessionJson(session, names),
-        ], args);
+        return _page(visibleSessionRows(args['host_id'] as String?), args);
       case 'ui_notify':
         return _notify(args, context);
       case 'host_connect':

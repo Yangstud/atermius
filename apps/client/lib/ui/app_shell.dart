@@ -75,6 +75,7 @@ import '../domain/credential_conflict_merge.dart';
 import '../domain/host_security_conflict_merge.dart';
 import '../domain/known_host.dart';
 import 'host_login_copy.dart';
+import 'mcp_password_export.dart';
 import '../domain/models.dart';
 import '../domain/quick_connect.dart';
 import 'host_search_field.dart';
@@ -413,6 +414,15 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     _mcpWorkspace = appMcpWorkspace(
       app,
       ui: McpSemanticsUi.instance,
+      requestPasswordExport: mcpPasswordExport(
+        () => context,
+        currentHost: (id) => app.hosts.where((host) => host.id == id).firstOrNull,
+        credentialFor: (host) => app.resolveHostCredential(
+          host: host,
+          groupId: host.groupId,
+          hostCredentialId: host.credentialId,
+        ).credential,
+      ),
       dialogOpen: dialogFrames.hasDialogs,
       // A file manager pane belongs to the machine whose files it shows.
       uiFrame: (id) => _fileTabs.find(id)?.host.id,

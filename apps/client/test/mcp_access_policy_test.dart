@@ -8,6 +8,7 @@ import 'package:aterm_client/mcp/mcp_access_policy_store.dart';
 import 'package:aterm_client/mcp/mcp_access_policy_store_io.dart';
 import 'package:aterm_client/mcp/mcp_protocol.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
+import 'package:aterm_client/mcp/mcp_token_store.dart';
 import 'package:aterm_client/mcp/mcp_workspace.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,22 @@ void main() {
       }
     });
 
+    test('password export defaults to off and revocation survives a policy meet', () {
+      const old = '{"version":1,"scope":"local:p1","default":"read_write","hosts":{}}';
+      final policy = McpAccessPolicy.decode(old, 'local:p1');
+      final enabled = policy.withPasswordExport(true);
+      expect(policy.passwordExport, isFalse);
+      expect(McpAccessPolicy.decode(enabled.encode('local:p1'), 'local:p1'), enabled);
+      expect(enabled.withHost('a', ro).passwordExport, isTrue);
+      expect(enabled.withDefault(ro).passwordExport, isTrue);
+      expect(McpAccessPolicy.meet(policy, enabled).passwordExport, isFalse);
+      expect(enabled.reducedBy(policy), isTrue);
+      expect(
+        () => McpAccessPolicy.decode(old.replaceFirst('"hosts"', '"password_export":"true","hosts"'), 'local:p1'),
+        throwsA(isA<McpAccessPolicyFormatException>()),
+      );
+    });
+
     test('unattributable sessions are denied whatever the default', () {
       final policy = McpAccessPolicy(defaultAccess: rw);
       expect(policy.effective(null), denied);
@@ -92,6 +109,80 @@ void main() {
       expect(m.reducedBy(a), isFalse);
       expect(b.reducedBy(b.withHost('h2', null)), isTrue);
     });
+  });
+
+  test('password export requests are opt-in, host-scoped and return only status', () async {
+    final host = const HostRecord(id: 'a', name: 'Fixture', address: 'example.test');
+    var enabled = false;
+    var access = ro;
+    var requests = 0;
+    final workspace = McpWorkspace(
+      scope: () => 'fixture:export',
+      describe: () => const {},
+      hosts: () => [host],
+      sessions: () => const [],
+      connect: (_) async {},
+      openConsole: () async {},
+      requestPasswordExport: (requested, context) async {
+        context.check();
+        expect(requested, same(host));
+        requests++;
+        return true;
+      },
+    );
+    final protocol = McpProtocol(
+      workspace: workspace,
+      validateAccess: () {},
+      access: (_) => access,
+      allowPasswordExport: () => enabled,
+    );
+    addTearDown(protocol.close);
+    final request = call('host_password_export', {'host_id': host.id});
+    expect(errorOf(await protocol.handle(request)), 'export_disabled');
+    enabled = true;
+    expect(errorOf(await protocol.handle(request)), 'read_only');
+    expect(requests, 0);
+    access = rw;
+    expect(content(await protocol.handle(request)), {'saved': true});
+    expect(requests, 1);
+  });
+
+  test('export consent is specific to the workspace that showed the warning', () async {
+    var scope = 'local:first';
+    final store = MemoryMcpAccessPolicyStore();
+    final workspace = McpWorkspace(
+      scope: () => scope,
+      describe: () => const {},
+      hosts: () => const [],
+      sessions: () => const [],
+      connect: (_) async {},
+      openConsole: () async {},
+      requestPasswordExport: (_, _) async => false,
+    );
+    final service = McpService(policyStore: store, tokenStore: MemoryMcpTokenStore())
+      ..attach(workspace);
+    addTearDown(service.dispose);
+    await service.reloadPermissions();
+    expect(service.passwordExportEnabled, isFalse);
+    await service.setPasswordExport(true, confirm: () async => false);
+    expect(await store.read(scope), isNull);
+
+    final approval = Completer<bool>();
+    final awaiting = service.setPasswordExport(true, confirm: () => approval.future);
+    scope = 'local:second';
+    service.workspaceChanged();
+    approval.complete(true);
+    await expectLater(awaiting, throwsA(isA<McpPermissionsUnavailable>()));
+    await service.reloadPermissions();
+    expect(service.passwordExportEnabled, isFalse);
+    expect(await store.read('local:first'), isNull);
+
+    await service.setPasswordExport(true, confirm: () async => true);
+    expect((await store.read(scope))?.passwordExport, isTrue);
+    expect(service.passwordExportEnabled, isTrue);
+    await service.setPasswordExport(false, confirm: () => throw StateError('No confirmation needed'));
+    expect((await store.read(scope))?.passwordExport, isFalse);
+    expect(service.passwordExportEnabled, isFalse);
   });
 
   group('file store', () {

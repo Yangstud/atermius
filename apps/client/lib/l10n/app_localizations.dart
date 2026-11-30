@@ -27766,6 +27766,60 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save the access setting. Try again.'**
   String get mcpAccessSaveFailed;
 
+  /// No description provided for @mcpPasswordExportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow password export from MCP'**
+  String get mcpPasswordExportTitle;
+
+  /// No description provided for @mcpPasswordExportOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Let MCP ask you to save one host password on this device.'**
+  String get mcpPasswordExportOff;
+
+  /// No description provided for @mcpPasswordExportOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled. Exported files contain passwords in plain text.'**
+  String get mcpPasswordExportOn;
+
+  /// No description provided for @mcpPasswordExportWarningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable password export?'**
+  String get mcpPasswordExportWarningTitle;
+
+  /// No description provided for @mcpPasswordExportWarningBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Eligible MCP clients can request exports of saved passwords in this workspace. Anyone who obtains a plain-text export can use the password to sign in as you. Each request requires your local approval and a file location you choose.'**
+  String get mcpPasswordExportWarningBody;
+
+  /// No description provided for @mcpPasswordExportEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'I understand, enable'**
+  String get mcpPasswordExportEnable;
+
+  /// No description provided for @mcpPasswordExportRequestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP requests a password export'**
+  String get mcpPasswordExportRequestTitle;
+
+  /// No description provided for @mcpPasswordExportRequestBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Save the password for {host} ({address}) in a plain-text file on this device?'**
+  String mcpPasswordExportRequestBody(String host, String address);
+
+  /// No description provided for @mcpPasswordExportChooseFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where to save'**
+  String get mcpPasswordExportChooseFile;
+
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:

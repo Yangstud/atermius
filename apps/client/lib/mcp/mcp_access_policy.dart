@@ -79,6 +79,7 @@ bool mcpAccessPolicyValidHostId(String id) =>
 class McpAccessPolicy {
   McpAccessPolicy({
     this.defaultAccess = mcpDefaultAccessWhenUnconfigured,
+    this.passwordExport = false,
     Map<String, McpAccessMode> overrides = const {},
   }) : overrides = Map.unmodifiable(overrides) {
     if (overrides.length > mcpAccessPolicyMaxOverrides ||
@@ -91,6 +92,7 @@ class McpAccessPolicy {
   static final closed = McpAccessPolicy(defaultAccess: McpAccessMode.denied);
 
   final McpAccessMode defaultAccess;
+  final bool passwordExport;
   final Map<String, McpAccessMode> overrides;
 
   /// [hostId] null means the session cannot be attributed to a policy
@@ -101,8 +103,17 @@ class McpAccessPolicy {
       ? defaultAccess
       : overrides[hostId] ?? defaultAccess;
 
-  McpAccessPolicy withDefault(McpAccessMode mode) =>
-      McpAccessPolicy(defaultAccess: mode, overrides: overrides);
+  McpAccessPolicy withDefault(McpAccessMode mode) => McpAccessPolicy(
+    defaultAccess: mode,
+    overrides: overrides,
+    passwordExport: passwordExport,
+  );
+
+  McpAccessPolicy withPasswordExport(bool allowed) => McpAccessPolicy(
+    defaultAccess: defaultAccess,
+    overrides: overrides,
+    passwordExport: allowed,
+  );
 
   /// A null [mode] removes the override so the host inherits the default.
   McpAccessPolicy withHost(String hostId, McpAccessMode? mode) {
@@ -115,7 +126,11 @@ class McpAccessPolicy {
     } else {
       next[hostId] = mode;
     }
-    return McpAccessPolicy(defaultAccess: defaultAccess, overrides: next);
+    return McpAccessPolicy(
+      defaultAccess: defaultAccess,
+      overrides: next,
+      passwordExport: passwordExport,
+    );
   }
 
   /// The most restrictive combination: every host gets the lower of its two
@@ -129,11 +144,16 @@ class McpAccessPolicy {
       final mode = McpAccessMode.min(a.effective(id), b.effective(id));
       if (mode != defaultAccess) next[id] = mode;
     }
-    return McpAccessPolicy(defaultAccess: defaultAccess, overrides: next);
+    return McpAccessPolicy(
+      defaultAccess: defaultAccess,
+      overrides: next,
+      passwordExport: a.passwordExport && b.passwordExport,
+    );
   }
 
   /// True when some host has less access in [next] than in this policy.
   bool reducedBy(McpAccessPolicy next) {
+    if (passwordExport && !next.passwordExport) return true;
     if (next.defaultAccess.index < defaultAccess.index) return true;
     for (final id in {...overrides.keys, ...next.overrides.keys}) {
       if (next.effective(id).index < effective(id).index) return true;
@@ -146,6 +166,7 @@ class McpAccessPolicy {
     'version': 1,
     'scope': scope,
     'default': defaultAccess.storageName,
+    if (passwordExport) 'password_export': true,
     'hosts': {
       for (final entry
           in (overrides.entries.toList()
@@ -167,7 +188,9 @@ class McpAccessPolicy {
       throw const McpAccessPolicyFormatException();
     }
     if (value is! Map<String, dynamic> ||
-        value.length != 4 ||
+        value.length != (value.containsKey('password_export') ? 5 : 4) ||
+        (value.containsKey('password_export') &&
+            value['password_export'] is! bool) ||
         value['version'] != 1 ||
         value['scope'] != scope) {
       throw const McpAccessPolicyFormatException();
@@ -183,19 +206,25 @@ class McpAccessPolicy {
       if (mode == null) throw const McpAccessPolicyFormatException();
       overrides[entry.key] = mode;
     }
-    return McpAccessPolicy(defaultAccess: defaultAccess, overrides: overrides);
+    return McpAccessPolicy(
+      defaultAccess: defaultAccess,
+      overrides: overrides,
+      passwordExport: value['password_export'] == true,
+    );
   }
 
   @override
   bool operator ==(Object other) =>
       other is McpAccessPolicy &&
       other.defaultAccess == defaultAccess &&
+      other.passwordExport == passwordExport &&
       other.overrides.length == overrides.length &&
       overrides.entries.every((e) => other.overrides[e.key] == e.value);
 
   @override
   int get hashCode => Object.hash(
     defaultAccess,
+    passwordExport,
     Object.hashAllUnordered(
       overrides.entries.map((e) => Object.hash(e.key, e.value)),
     ),

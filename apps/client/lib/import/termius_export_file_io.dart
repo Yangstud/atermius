@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,17 +10,25 @@ bool get supportsRestrictedDesktopSave =>
 
 Future<bool> saveRestricted({
   required String fileName,
-  required Uint8List bytes,
+  required Future<Uint8List> Function() loadBytes,
   required bool restrictToOwner,
+  FutureOr<void> Function()? check,
 }) async {
   final path = await FilePicker.platform.saveFile(fileName: fileName);
   if (path == null) return false;
-  await writeRestrictedExport(
-    path: path,
-    bytes: bytes,
-    restrictToOwner: restrictToOwner,
-  );
-  return true;
+  if (check != null) await check();
+  final bytes = await loadBytes();
+  try {
+    await writeRestrictedExport(
+      path: path,
+      bytes: bytes,
+      restrictToOwner: restrictToOwner,
+      check: check,
+    );
+    return true;
+  } finally {
+    if (restrictToOwner) bytes.fillRange(0, bytes.length, 0);
+  }
 }
 
 /// Writes [bytes] to [path] via a sibling temporary file. When
@@ -28,6 +37,7 @@ Future<void> writeRestrictedExport({
   required String path,
   required Uint8List bytes,
   required bool restrictToOwner,
+  FutureOr<void> Function()? check,
 }) async {
   final destination = File(path);
   final temporary = File(
@@ -35,9 +45,12 @@ Future<void> writeRestrictedExport({
     '.atermius-export-${const Uuid().v4()}.partial',
   );
   try {
+    if (check != null) await check();
     await temporary.create(exclusive: true);
     if (restrictToOwner) await _restrictToOwner(temporary.path);
+    if (check != null) await check();
     await temporary.writeAsBytes(bytes, flush: true);
+    if (check != null) await check();
     await temporary.rename(destination.path);
   } on Object {
     try {

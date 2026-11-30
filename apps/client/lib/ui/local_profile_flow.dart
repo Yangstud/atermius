@@ -69,6 +69,7 @@ import '../attachments/attachment_file_saver.dart';
 import '../crypto/vault_crypto.dart';
 import '../domain/known_host.dart';
 import 'host_login_copy.dart';
+import 'mcp_password_export.dart';
 import '../domain/models.dart';
 import '../domain/snippet_invocation.dart';
 import '../domain/vault_preference.dart';
@@ -282,6 +283,11 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   final _homeSearch = TextEditingController();
   late final McpWorkspace _mcpWorkspace;
   McpWorkspace _createMcpWorkspace() => McpWorkspace(
+    requestPasswordExport: mcpPasswordExport(
+      () => context,
+      currentHost: (id) => _hosts.where((host) => host.id == id).firstOrNull,
+      credentialFor: (host) async => _repository?.resolveCredentialForHost(host),
+    ),
     scope: () =>
         !_disposing && !_storageRecoveryRequired && _activeProfile != null
         ? 'local:${_activeProfile!.record.profileId}'

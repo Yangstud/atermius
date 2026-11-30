@@ -6,6 +6,7 @@
 /// mobile uses the platform document picker, which own the file themselves.
 library;
 
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
@@ -35,10 +36,25 @@ Future<bool> saveTermiusExportFile({
     }
     return await platform.saveRestricted(
       fileName: fileName,
-      bytes: bytes,
+      loadBytes: () async => bytes,
       restrictToOwner: containsSecrets,
     );
   } finally {
     bytes.fillRange(0, bytes.length, 0);
   }
 }
+
+/// Lets an approved caller choose the destination before resolving secrets.
+bool get supportsProtectedExport =>
+    !kIsWeb && platform.supportsRestrictedDesktopSave;
+
+Future<bool> saveProtectedExport({
+  required String fileName,
+  required Future<Uint8List> Function() loadBytes,
+  required FutureOr<void> Function() check,
+}) => platform.saveRestricted(
+  fileName: fileName,
+  loadBytes: loadBytes,
+  restrictToOwner: true,
+  check: check,
+);

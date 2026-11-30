@@ -17624,6 +17624,39 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не удалось сохранить настройку доступа. Повторите попытку.';
 
   @override
+  String get mcpPasswordExportTitle =>
+      'Разрешить MCP запрашивать экспорт паролей';
+
+  @override
+  String get mcpPasswordExportOff =>
+      'MCP сможет попросить вас сохранить пароль одного хоста на этом устройстве.';
+
+  @override
+  String get mcpPasswordExportOn =>
+      'Включено. Экспортируемые файлы содержат пароли в открытом виде.';
+
+  @override
+  String get mcpPasswordExportWarningTitle => 'Разрешить экспорт паролей?';
+
+  @override
+  String get mcpPasswordExportWarningBody =>
+      'Клиенты MCP с нужными правами смогут запрашивать экспорт паролей из этого рабочего пространства. Любой, у кого окажется файл с паролем в открытом виде, сможет войти от вашего имени. Каждый экспорт нужно подтвердить на этом устройстве и выбрать место для файла.';
+
+  @override
+  String get mcpPasswordExportEnable => 'Понимаю риск, включить';
+
+  @override
+  String get mcpPasswordExportRequestTitle => 'MCP запрашивает экспорт пароля';
+
+  @override
+  String mcpPasswordExportRequestBody(String host, String address) {
+    return 'Сохранить пароль для $host ($address) в открытом виде на этом устройстве?';
+  }
+
+  @override
+  String get mcpPasswordExportChooseFile => 'Выбрать место для файла';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle =>
       'Разрешить чтение и запись на всех машинах?';
 

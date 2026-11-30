@@ -408,6 +408,7 @@ abstract final class McpDocs {
 - **Calls can run side by side.** Reads, searches, waits and `ssh_run`/`ssh_exec` never wait for another call, and calls on different sessions or hosts are independent, so you can work on several machines at once. Only calls that change the same target are kept apart: typing into the same terminal, changing files through the same session, opening the same host, acting on the application window (`ui_*`). The second such call gets `busy` (naming what is running); wait for the first one.
 - A new SSH host key or RDP certificate is yours to approve (see "Prompts" above) and you say afterwards what you trusted; never approve a `dangerous` one on your own. If `host_connect` returns `connection_not_opened`, tell the user to check the application.
 - You never see or receive credentials. A password or one-time code a login dialog asks for is typed only when the user gave it to you for that purpose (`ui_set_text`); never guess one and never read one back.
+- On a desktop, `host_password_export` may ask the user to save one host's password locally if that workspace permits password export. The user approves the request and chooses the file. You receive only the save status.
 - RDP and VNC sessions can be opened, focused and closed, but their pixels, mouse and keyboard are not available.
 
 ## Limits
@@ -528,6 +529,10 @@ Tool failures come back as a normal result with `isError: true`, `structuredCont
 | `session_unavailable` | Unknown, closed or not visible session | `sessions_list` again |
 | `host_unavailable` | Unknown or not visible host | `hosts_list` again |
 | `read_only` | The machine is read-only for AI | Ask the user for read_write, or use read-only tools |
+| `export_disabled` | Password export is off or was revoked for this workspace | The local user can change this in Settings |
+| `export_unavailable` | A local desktop window is needed for the export prompt | Ask the user to use the desktop app |
+| `host_changed` | The host changed while the export was awaiting approval | Ask the user to review the current host and request again |
+| `password_unavailable` | The approved host has no saved password available for export | Report that no password was saved |
 | `access_denied` | The local device is not available to AI | Ask the user |
 | `access_revoked` | Access was reduced while the call ran; outcome unknown | Inspect; ask the user before trying again |
 | `connection_not_opened` / `console_unavailable` | No tab was opened at all | Ask the user to check the application |

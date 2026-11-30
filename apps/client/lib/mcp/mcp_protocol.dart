@@ -109,6 +109,8 @@ class McpProtocol {
     required this.validateAccess,
     required this.access,
     this.onCallBegin,
+    this.allowPasswordExport,
+    this.refreshAuthorization,
   });
   final McpWorkspace workspace;
   final void Function() validateAccess;
@@ -118,6 +120,8 @@ class McpProtocol {
   /// it.
   final McpAccessResolver access;
   final McpCallBegin? onCallBegin;
+  final bool Function()? allowPasswordExport;
+  final Future<void> Function()? refreshAuthorization;
   final _calls = <_RunningCall>[];
 
   /// Commands started with `ssh_run`. They may outlive the call that
@@ -403,7 +407,7 @@ class McpProtocol {
               throw const McpToolException('stopped', 'MCP service stopped.');
             }
             validateAccess();
-          });
+          }, refreshAuthorization);
           final running = _RunningCall(
             _callKey(headers, id),
             tool.name,
@@ -413,22 +417,24 @@ class McpProtocol {
           _calls.add(running);
           final end = onCallBegin?.call(tool.name, arguments);
           try {
-            final output = await McpToolRunner(
-                  workspace,
-                  access: access,
-                  runs: runs,
-                )
-                .call(tool.name, arguments, context)
-                .timeout(
-                  const Duration(seconds: 130),
-                  onTimeout: () {
-                    context.cancel();
-                    throw const McpToolException(
-                      'timeout',
-                      'Request timed out. Its remote outcome may be unknown; inspect the application before retrying.',
+            final output =
+                await McpToolRunner(
+                      workspace,
+                      access: access,
+                      runs: runs,
+                      allowPasswordExport: allowPasswordExport,
+                    )
+                    .call(tool.name, arguments, context)
+                    .timeout(
+                      const Duration(seconds: 130),
+                      onTimeout: () {
+                        context.cancel();
+                        throw const McpToolException(
+                          'timeout',
+                          'Request timed out. Its remote outcome may be unknown; inspect the application before retrying.',
+                        );
+                      },
                     );
-                  },
-                );
             context.check();
             end?.call(true, output: output);
             return result({

@@ -16549,6 +16549,36 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mcpAccessSaveFailed => 'アクセス設定を保存できませんでした。もう一度お試しください。';
 
   @override
+  String get mcpPasswordExportTitle => 'MCP からのパスワード書き出しを許可';
+
+  @override
+  String get mcpPasswordExportOff => 'MCP がこの端末へのホストパスワードの保存を要求できるようにします。';
+
+  @override
+  String get mcpPasswordExportOn => '有効です。書き出しファイルには平文のパスワードが含まれます。';
+
+  @override
+  String get mcpPasswordExportWarningTitle => 'パスワードの書き出しを有効にしますか？';
+
+  @override
+  String get mcpPasswordExportWarningBody =>
+      '権限のある MCP クライアントは、このワークスペースに保存されたパスワードの書き出しを要求できます。平文のファイルを入手した人は、あなたになりすましてログインできる可能性があります。書き出しのたびに、この端末での承認と保存先の選択が必要です。';
+
+  @override
+  String get mcpPasswordExportEnable => 'リスクを理解して有効にする';
+
+  @override
+  String get mcpPasswordExportRequestTitle => 'MCP がパスワードの書き出しを要求しています';
+
+  @override
+  String mcpPasswordExportRequestBody(String host, String address) {
+    return '$host（$address）のパスワードをこの端末に平文で保存しますか？';
+  }
+
+  @override
+  String get mcpPasswordExportChooseFile => '保存先を選択';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle => 'すべてのマシンで読み書きを許可しますか？';
 
   @override

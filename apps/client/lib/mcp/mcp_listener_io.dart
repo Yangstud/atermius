@@ -21,7 +21,7 @@ bool mcpListenerPlatformSupported(String operatingSystem) => const {
 
 bool get supported => mcpListenerPlatformSupported(Platform.operatingSystem);
 
-const _maxRequestBytes = 512 * 1024;
+const _defaultMaxRequestBytes = 512 * 1024;
 
 /// Requests being handled at once. Reads, commands on their own channel and
 /// calls on different sessions run side by side, and a wait can hold a
@@ -56,6 +56,17 @@ Future<McpListener> start({
   );
 }
 
+/// The desktop IPC envelope adds base64 overhead to a normal MCP request.
+Future<McpListener> startDesktopWindowListener({
+  required String token,
+  required McpRequestHandler handler,
+}) => bindMcpListener(
+  port: 0,
+  token: token,
+  handler: handler,
+  maxRequestBytes: 768 * 1024,
+);
+
 /// Binds the authenticated listener on IPv4 loopback. Exposed for transport
 /// tests so the platform gate above stays the only production entry point.
 @visibleForTesting
@@ -83,6 +94,7 @@ Future<McpListener> bindMcpListener({
   required McpRequestHandler handler,
   McpBind bind = const McpBind.loopback(),
   Duration bodyTimeout = const Duration(seconds: 10),
+  int maxRequestBytes = _defaultMaxRequestBytes,
   Future<List<InternetAddress>> Function(InternetAddressType type)?
   localAddresses,
 }) async {
@@ -133,6 +145,7 @@ Future<McpListener> bindMcpListener({
     token,
     handler,
     bodyTimeout,
+    maxRequestBytes,
     exposed: !address.isLoopback,
     hosts: hosts,
   );
@@ -160,7 +173,8 @@ class _Listener
     this.server,
     this._token,
     this.handler,
-    this.bodyTimeout, {
+    this.bodyTimeout,
+    this.maxRequestBytes, {
     required this.exposed,
     required List<InternetAddress> hosts,
   }) : endpoints = List.unmodifiable([
@@ -185,6 +199,7 @@ class _Listener
   String _token;
   final McpRequestHandler handler;
   final Duration bodyTimeout;
+  final int maxRequestBytes;
 
   /// Other devices can reach this listener (not bound to loopback).
   final bool exposed;
@@ -332,14 +347,14 @@ class _Listener
         request.response.statusCode = 406;
       } else if (_active >= _maxActiveRequests) {
         request.response.statusCode = 429;
-      } else if (request.contentLength > _maxRequestBytes) {
+      } else if (request.contentLength > maxRequestBytes) {
         request.response.statusCode = 413;
       } else {
         _active++;
         counted = true;
         final bytes = BytesBuilder(copy: false);
         await for (final chunk in request.timeout(bodyTimeout)) {
-          if (bytes.length + chunk.length > _maxRequestBytes) {
+          if (bytes.length + chunk.length > maxRequestBytes) {
             throw const _BodyTooLarge();
           }
           bytes.add(chunk);
@@ -422,7 +437,7 @@ class _Listener
       try {
         await for (final chunk in request.timeout(const Duration(seconds: 2))) {
           rejectedBytes += chunk.length;
-          if (rejectedBytes > _maxRequestBytes) break;
+          if (rejectedBytes > maxRequestBytes) break;
         }
       } catch (_) {}
       await request.response.close();

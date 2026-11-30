@@ -17597,6 +17597,38 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save the access setting. Try again.';
 
   @override
+  String get mcpPasswordExportTitle => 'Allow password export from MCP';
+
+  @override
+  String get mcpPasswordExportOff =>
+      'Let MCP ask you to save one host password on this device.';
+
+  @override
+  String get mcpPasswordExportOn =>
+      'Enabled. Exported files contain passwords in plain text.';
+
+  @override
+  String get mcpPasswordExportWarningTitle => 'Enable password export?';
+
+  @override
+  String get mcpPasswordExportWarningBody =>
+      'Eligible MCP clients can request exports of saved passwords in this workspace. Anyone who obtains a plain-text export can use the password to sign in as you. Each request requires your local approval and a file location you choose.';
+
+  @override
+  String get mcpPasswordExportEnable => 'I understand, enable';
+
+  @override
+  String get mcpPasswordExportRequestTitle => 'MCP requests a password export';
+
+  @override
+  String mcpPasswordExportRequestBody(String host, String address) {
+    return 'Save the password for $host ($address) in a plain-text file on this device?';
+  }
+
+  @override
+  String get mcpPasswordExportChooseFile => 'Choose where to save';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle =>
       'Allow read & write on all machines?';
 

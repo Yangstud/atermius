@@ -14488,6 +14488,24 @@
   "@mcpAccessSaveFailed": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."
   },
+  "mcpPasswordExportTitle": "Allow password export from MCP",
+  "@mcpPasswordExportTitle": {},
+  "mcpPasswordExportOff": "Let MCP ask you to save one host password on this device.",
+  "@mcpPasswordExportOff": {},
+  "mcpPasswordExportOn": "Enabled. Exported files contain passwords in plain text.",
+  "@mcpPasswordExportOn": {},
+  "mcpPasswordExportWarningTitle": "Enable password export?",
+  "@mcpPasswordExportWarningTitle": {},
+  "mcpPasswordExportWarningBody": "Eligible MCP clients can request exports of saved passwords in this workspace. Anyone who obtains a plain-text export can use the password to sign in as you. Each request requires your local approval and a file location you choose.",
+  "@mcpPasswordExportWarningBody": {},
+  "mcpPasswordExportEnable": "I understand, enable",
+  "@mcpPasswordExportEnable": {},
+  "mcpPasswordExportRequestTitle": "MCP requests a password export",
+  "@mcpPasswordExportRequestTitle": {},
+  "mcpPasswordExportRequestBody": "Save the password for {host} ({address}) in a plain-text file on this device?",
+  "@mcpPasswordExportRequestBody": {"placeholders": {"host": {"type": "String"}, "address": {"type": "String"}}},
+  "mcpPasswordExportChooseFile": "Choose where to save",
+  "@mcpPasswordExportChooseFile": {},
   "mcpConfirmReadWriteDefaultTitle": "Allow read & write on all machines?",
   "@mcpConfirmReadWriteDefaultTitle": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."

@@ -25,6 +25,8 @@ class McpNativeGateway {
     required McpWorkspace? workspace,
     required McpAccessResolver access,
     required McpCallBegin onCallBegin,
+    bool Function()? allowPasswordExport,
+    Future<void> Function()? refreshAuthorization,
   }) : _boundScope = boundScope,
        _isReady = isReady,
        _access = access,
@@ -42,6 +44,8 @@ class McpNativeGateway {
                },
                access: access,
                onCallBegin: onCallBegin,
+               allowPasswordExport: allowPasswordExport,
+               refreshAuthorization: refreshAuthorization,
              );
 
   final String callerId;

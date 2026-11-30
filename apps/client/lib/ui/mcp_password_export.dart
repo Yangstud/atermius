@@ -1,0 +1,136 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../domain/models.dart';
+import '../import/termius_export_file.dart';
+import '../l10n/l10n.dart';
+import '../mcp/mcp_ui.dart';
+import '../mcp/mcp_workspace.dart';
+import 'app_motion.dart';
+import 'mcp_ui_protected.dart';
+
+bool _exportPending = false;
+
+/// Lets MCP request a local save; the request never resolves a password on
+/// the MCP side, receives a destination, or approves its own dialog.
+McpPasswordExport? mcpPasswordExport(
+  BuildContext Function() windowContext, {
+  required HostRecord? Function(String id) currentHost,
+  required FutureOr<CredentialRecord?> Function(HostRecord) credentialFor,
+}) {
+  if (!supportsProtectedExport) return null;
+
+  return (host, call) async {
+    call.check();
+    if (_exportPending) {
+      throw const McpToolException(
+        'busy',
+        'A password export already awaits the local user.',
+      );
+    }
+    final context = windowContext();
+    if (!context.mounted) return false;
+
+    Future<void> verifyHost() async {
+      await call.checkFresh();
+      if (!context.mounted || !identical(host, currentHost(host.id))) {
+        throw const McpToolException(
+          'host_changed',
+          'The host changed during the request. Ask the local user to review it again.',
+        );
+      }
+    }
+
+    _exportPending = true;
+    try {
+      Route<dynamic>? route;
+      void dismiss() {
+        final current = route;
+        if (current != null && current.isActive) {
+          current.navigator?.removeRoute(current);
+        }
+      }
+
+      call.onCancel(dismiss);
+      final approved = await showAppDialog<bool>(
+        context: context,
+        useRootNavigator: true,
+        builder: (dialog) {
+          route = ModalRoute.of(dialog);
+          if (call.cancelled) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => dismiss());
+          }
+          final l10n = dialog.l10n;
+          final colors = Theme.of(dialog).colorScheme;
+          return McpUiProtected(
+            child: AlertDialog(
+              key: const ValueKey('mcp_password_export_request'),
+              icon: Icon(Icons.warning_amber_rounded, color: colors.error),
+              title: Text(l10n.mcpPasswordExportRequestTitle),
+              content: Text(
+                l10n.mcpPasswordExportRequestBody(host.name, host.endpoint),
+              ),
+              actions: [
+                TextButton(
+                  autofocus: true,
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: Text(l10n.cancel),
+                ),
+                FilledButton(
+                  key: const ValueKey('mcp_password_export_request_accept'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.error,
+                    foregroundColor: colors.onError,
+                  ),
+                  onPressed: () {
+                    if (McpUiGuard.active || call.cancelled) return;
+                    Navigator.pop(dialog, true);
+                  },
+                  child: Text(l10n.mcpPasswordExportChooseFile),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (approved != true) return false;
+      await verifyHost();
+      return await saveProtectedExport(
+        fileName: 'atermius-password.json',
+        check: verifyHost,
+        loadBytes: () async {
+          await verifyHost();
+          final credential = host.protocol == HostProtocol.telnet
+              ? null
+              : await credentialFor(host);
+          await verifyHost();
+          final password = credential?.secret;
+          if (credential?.kind != AuthKind.password ||
+              password == null ||
+              password.isEmpty) {
+            throw const McpToolException(
+              'password_unavailable',
+              'The selected host has no saved password available to export.',
+            );
+          }
+          final username = credential!.username;
+          return Uint8List.fromList(
+            utf8.encode(
+              const JsonEncoder.withIndent('  ').convert({
+                'host': host.address,
+                'port': host.port,
+                'username': username.isEmpty ? host.username : username,
+                'password': password,
+              }),
+            ),
+          );
+        },
+      );
+    } finally {
+      _exportPending = false;
+    }
+  };
+}

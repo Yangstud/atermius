@@ -13,7 +13,9 @@ import 'mcp_listen_settings_store.dart';
 import 'mcp_listener.dart';
 import 'mcp_native_bridge.dart';
 import 'mcp_protocol.dart';
+import 'mcp_shared_desktop.dart';
 import 'mcp_token_store.dart';
+import 'mcp_tools.dart';
 import 'mcp_workspace.dart';
 
 export 'mcp_access_policy.dart' show McpAccessMode, mcpLocalDeviceHostId;
@@ -130,6 +132,105 @@ class McpService extends ChangeNotifier {
   /// processes that must not compete for the port.
   bool autoStart = false;
   bool _autoStartFailed = false;
+  Timer? _desktopPoll;
+  int Function()? _desktopFocus;
+  bool _readingDesktop = false;
+
+  /// Main windows on this OS account share one externally visible listener.
+  bool shareDesktopBackend(int Function() lastFocused) {
+    if (!sharedDesktopMcpSupported || _disposed || _desktopPoll != null) {
+      return false;
+    }
+    _desktopFocus = lastFocused;
+    _desktopPoll = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(_syncDesktopSettings()),
+    );
+    return true;
+  }
+
+  /// Only the process that serves the shared address needs a tray icon.
+  bool get ownsLocalEndpoint => switch (_listener) {
+    final SharedDesktopMcpListener shared => shared.ownsEndpoint,
+    _ => true,
+  };
+
+  Future<void> _syncDesktopSettings() async {
+    if (_disposed || _readingDesktop) return;
+    _readingDesktop = true;
+    try {
+      final saved = await savedListenSettings();
+      final scope = _policyScope;
+      if (_disposed || scope == null || _liveScope != scope) return;
+      final epoch = _policyEpoch;
+      final listener = _listener;
+      if (!saved.enabled) {
+        if (listener is SharedDesktopMcpListener) await stop();
+        return;
+      }
+      await _refreshPersistedPolicy(scope, epoch);
+      if (_disposed || epoch != _policyEpoch) return;
+      final token = await _tokens.read(scope).timeout(_tokenStoreTimeout);
+      if (_disposed || epoch != _policyEpoch) return;
+      if (listener is SharedDesktopMcpListener &&
+          identical(listener, _listener)) {
+        if (mcpTokenValid(token) && token != _token && listener.ownsEndpoint) {
+          await listener.rekey(token!);
+        }
+        if (!identical(listener, _listener)) return;
+        listener.rememberConfiguration(
+          port: saved.port,
+          bind: saved.bind,
+          token: token,
+        );
+        final changed =
+            saved.bind != _bind ||
+            (mcpTokenValid(token) && token != _savedToken);
+        _bind = saved.bind;
+        if (mcpTokenValid(token)) {
+          _deviceToken = _savedToken = _token = token;
+          _deviceTokenSaved = _tokenSaved = true;
+        }
+        if (changed) notifyListeners();
+      } else if (!running &&
+          !_starting &&
+          !_autoStartFailed &&
+          _enforced != null) {
+        if (mcpTokenValid(token)) {
+          _deviceToken = _savedToken = token;
+          _deviceTokenSaved = _tokenSaved = true;
+        }
+        await _autoStartFor(scope, epoch);
+      }
+    } on Object {
+      // An unreadable record does not grant access or replace a running token.
+    } finally {
+      _readingDesktop = false;
+    }
+  }
+
+  Future<void> _refreshPersistedPolicy(String scope, int epoch) =>
+      _enqueue(() async {
+        McpAccessPolicy? committed;
+        try {
+          committed = await _store.read(scope) ?? McpAccessPolicy();
+        } on Object {
+          // The last readable policy may have been narrowed in another window.
+        }
+        if (_disposed ||
+            epoch != _policyEpoch ||
+            scope != _liveScope ||
+            committed == _committed) {
+          return;
+        }
+        _committed = committed;
+        if (_pending.isEmpty) _requested = committed;
+        _policyError = committed == null;
+        _recompute();
+        _protocol?.revalidate();
+        _revalidateNativeGateways();
+        notifyListeners();
+      });
 
   /// MCP is enabled on this device but could not start by itself (for
   /// example the port is taken by another window). Cleared by any start.
@@ -381,8 +482,10 @@ class McpService extends ChangeNotifier {
   /// Stops MCP and turns it off on this device until the next [enable].
   Future<void> disable() async {
     _autoStartFailed = false;
-    await stop();
+    final shared = _desktopFocus != null;
+    if (!shared) await stop();
     await _updateSettings((saved) => saved.copyWith(enabled: false));
+    if (shared) await stop();
   }
 
   /// Listens on a new port and bind address. While MCP runs, the listener
@@ -396,6 +499,13 @@ class McpService extends ChangeNotifier {
     final listener = _listener;
     if (listener == null) {
       await _updateSettings((saved) => saved.copyWith(port: port, bind: bind));
+      return;
+    }
+    if (listener is SharedDesktopMcpListener) {
+      await listener.reconfigure(port: port, bind: bind);
+      _bind = bind;
+      await _updateSettings((saved) => saved.copyWith(port: port, bind: bind));
+      if (!_disposed) notifyListeners();
       return;
     }
     final previousPort = listener.endpoint.port;
@@ -552,7 +662,10 @@ class McpService extends ChangeNotifier {
     _tokenSaved = saved;
     final listener = _listener;
     if (listener != null && _scope == scope) {
-      if (listener is McpRekeyableListener) {
+      if (listener is SharedDesktopMcpListener) {
+        await listener.rekey(next);
+        _token = next;
+      } else if (listener is McpRekeyableListener) {
         listener.replaceToken(next);
         _token = next;
       } else {
@@ -641,6 +754,35 @@ class McpService extends ChangeNotifier {
   bool get localDeviceAccessApplicable =>
       _workspace?.localDeviceSupported() ?? false;
 
+  bool get passwordExportSupported => _workspace?.requestPasswordExport != null;
+
+  bool get passwordExportEnabled => _current?.passwordExport ?? false;
+
+  Future<void> setPasswordExport(
+    bool allowed, {
+    required Future<bool> Function() confirm,
+  }) async {
+    final workspace = _workspace;
+    final scope = workspace?.scope();
+    if (workspace?.requestPasswordExport == null ||
+        scope == null ||
+        !permissionsReady) {
+      throw const McpPermissionsUnavailable();
+    }
+    final epoch = _policyEpoch;
+    if (allowed && !await confirm()) return;
+    if (_disposed ||
+        epoch != _policyEpoch ||
+        !identical(workspace, _workspace) ||
+        workspace?.scope() != scope) {
+      throw const McpPermissionsUnavailable();
+    }
+    await _update(
+      (policy) => policy.withPasswordExport(allowed),
+      retry: _committed?.passwordExport != allowed,
+    );
+  }
+
   Future<void> setDefaultAccess(McpAccessMode mode) =>
       _update((policy) => policy.withDefault(mode));
 
@@ -660,7 +802,10 @@ class McpService extends ChangeNotifier {
     return _storeChain;
   }
 
-  Future<void> _update(McpAccessPolicy Function(McpAccessPolicy) change) async {
+  Future<void> _update(
+    McpAccessPolicy Function(McpAccessPolicy) change, {
+    bool retry = false,
+  }) async {
     if (_disposed) throw StateError('MCP service disposed.');
     _syncScope();
     final scope = _policyScope;
@@ -670,7 +815,7 @@ class McpService extends ChangeNotifier {
       throw const McpPermissionsUnavailable();
     }
     final next = change(base);
-    if (next == base) return;
+    if (next == base && !retry) return;
     final before = _enforced!;
     _requested = next;
     _pending.add(next);
@@ -896,6 +1041,12 @@ class McpService extends ChangeNotifier {
       access: (hostKey) => workspace == null || scope == null
           ? McpAccessMode.denied
           : _resolveNative(hostKey, capturedEpoch, workspace, scope),
+      allowPasswordExport: () => isGatewayReady() && passwordExportEnabled,
+      refreshAuthorization: () async {
+        if (scope != null && isGatewayReady()) {
+          await _refreshPersistedPolicy(scope, _policyEpoch);
+        }
+      },
       onCallBegin: (tool, arguments) {
         if (_disposed || capturedEpoch != _nativeEpoch) {
           return (success, {error, output}) {};
@@ -942,6 +1093,7 @@ class McpService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _desktopPoll?.cancel();
     _policyEpoch++;
     _nativeEpoch++;
     _closeNativeGateways();
@@ -999,6 +1151,13 @@ class McpService extends ChangeNotifier {
           }
         },
         access: (hostKey) => _resolve(hostKey, generation, workspace, scope),
+        allowPasswordExport: () =>
+            generation == _generation &&
+            identical(_workspace, workspace) &&
+            workspace.scope() == scope &&
+            passwordExportEnabled,
+        refreshAuthorization: () =>
+            _refreshPersistedPolicy(scope, _policyEpoch),
         onCallBegin: (tool, arguments) {
           if (generation != _generation) {
             return (success, {error, output}) {};
@@ -1007,12 +1166,51 @@ class McpService extends ChangeNotifier {
         },
       );
       _protocol = protocol;
-      final listener = await startMcpListener(
-        port: port,
-        token: _token!,
-        handler: protocol.handle,
-        bind: bind,
-      );
+      final focus = _desktopFocus;
+      final captured = protocol;
+      final epoch = _policyEpoch;
+      final listener = focus == null
+          ? await startMcpListener(
+              port: port,
+              token: _token!,
+              handler: captured.handle,
+              bind: bind,
+            )
+          : await startSharedDesktopMcp(
+              port: port,
+              token: _token!,
+              bind: bind,
+              scope: scope,
+              handler: (body, {headers = const {}}) async {
+                if (!(await savedListenSettings()).enabled) {
+                  return const McpReply(503);
+                }
+                await _refreshPersistedPolicy(scope, epoch);
+                return captured.handle(body, headers: headers);
+              },
+              targets: (runId) => (
+                sessions:
+                    generation == _generation && workspace.scope() == scope
+                    ? {for (final session in workspace.sessions()) session.id}
+                    : <String>{},
+                ownsRun: runId != null && captured.runs[runId] != null,
+              ),
+              listSessions: (hostId) async {
+                await _refreshPersistedPolicy(scope, epoch);
+                if (generation != _generation || workspace.scope() != scope) {
+                  return const [];
+                }
+                return McpToolRunner(
+                  workspace,
+                  access: (hostKey) =>
+                      _resolve(hostKey, generation, workspace, scope),
+                ).visibleSessionRows(hostId);
+              },
+              lastFocused: focus,
+              onChanged: () {
+                if (!_disposed && generation == _generation) notifyListeners();
+              },
+            );
       if (generation != _generation || workspace.scope() != scope) {
         protocol.close();
         await listener.close();

@@ -152,6 +152,12 @@ class McpGroup {
   final String? parentId;
 }
 
+/// Requests an attended local export. No credentials or path come back to MCP.
+typedef McpPasswordExport = Future<bool> Function(
+  HostRecord host,
+  McpCallContext context,
+);
+
 class McpWorkspace {
   const McpWorkspace({
     required this.scope,
@@ -163,6 +169,7 @@ class McpWorkspace {
     this.groups = _noGroups,
     this.localDeviceSupported = _localConsoleSupported,
     this.ui,
+    this.requestPasswordExport,
     this.uiFrame = mcpDefaultUiFrame,
   });
 
@@ -185,6 +192,7 @@ class McpWorkspace {
   /// Looks at and operates this window's interface for the `ui_*` tools.
   /// Null where there is none (tests, a platform without one).
   final McpUiDriver? ui;
+  final McpPasswordExport? requestPasswordExport;
 
   /// What a frame of the interface that is not a session (see
   /// [McpUiTagKind.frame]) belongs to: the ID of a saved host (a file
@@ -252,8 +260,9 @@ class McpToolException implements Exception {
 }
 
 class McpCallContext {
-  McpCallContext(this._validate);
+  McpCallContext(this._validate, [this._refreshAuthorization]);
   final void Function() _validate;
+  final Future<void> Function()? _refreshAuthorization;
   final List<void Function()> _cancellations = [];
   final List<void Function()> _guards = [];
   bool _cancelled = false;
@@ -268,6 +277,13 @@ class McpCallContext {
     for (final guard in _guards) {
       guard();
     }
+  }
+
+  /// Checks again at a sensitive local side effect after waiting for a user.
+  Future<void> checkFresh() async {
+    check();
+    await _refreshAuthorization?.call();
+    check();
   }
 
   /// Adds a per-target authorization check (for example "this host is still

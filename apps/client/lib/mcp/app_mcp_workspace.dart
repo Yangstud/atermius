@@ -13,8 +13,10 @@ McpWorkspace appMcpWorkspace(
   McpUiDriver? ui,
   bool Function(String tabId)? dialogOpen,
   String? Function(String frameId)? uiFrame,
+  McpPasswordExport? requestPasswordExport,
 }) => McpWorkspace(
   ui: ui,
+  requestPasswordExport: requestPasswordExport,
   uiFrame: (id) => uiFrame?.call(id) ?? mcpDefaultUiFrame(id),
   scope: () => _cloudScope(app),
   // Host/session counters are computed by the tool runner from the

@@ -15696,6 +15696,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mcpAccessSaveFailed => '无法保存访问权限设置，请重试。';
 
   @override
+  String get mcpPasswordExportTitle => '允许 MCP 请求导出密码';
+
+  @override
+  String get mcpPasswordExportOff => '允许 MCP 请求在本机保存指定主机的密码。';
+
+  @override
+  String get mcpPasswordExportOn => '已开启。导出文件包含明文密码。';
+
+  @override
+  String get mcpPasswordExportWarningTitle => '要开启密码导出吗？';
+
+  @override
+  String get mcpPasswordExportWarningBody =>
+      '有权限的 MCP 客户端可以请求导出当前工作区中保存的密码。任何拿到明文文件的人都可能用你的身份登录。每次导出都需要你在本机确认并选择保存位置。';
+
+  @override
+  String get mcpPasswordExportEnable => '我了解风险，开启';
+
+  @override
+  String get mcpPasswordExportRequestTitle => 'MCP 请求导出密码';
+
+  @override
+  String mcpPasswordExportRequestBody(String host, String address) {
+    return '要把 $host（$address）的密码保存为本机明文文件吗？';
+  }
+
+  @override
+  String get mcpPasswordExportChooseFile => '选择保存位置';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle => '允许在所有机器上读写？';
 
   @override

@@ -32,6 +32,7 @@ import 'desktop/window/desktop_window.dart';
 import 'desktop/window/desktop_window_page.dart';
 import 'platform/android_trackpad.dart';
 import 'platform/application_windows.dart';
+import 'platform/window_chrome.dart';
 import 'platform/file_drop_region.dart' show initializeFileDrop;
 import 'platform/files_window_launch.dart';
 import 'platform/web_monospace_font.dart';
@@ -231,6 +232,18 @@ Future<void> main(List<String> arguments) async {
       terminalLaunch == null && desktopLaunch == null && filesLaunch == null;
   if (mainWindow) {
     McpService.instance.autoStart = true;
+    final chrome = WindowChromeController.instance;
+    var focused = chrome.state.focused;
+    var lastFocused = focused ? DateTime.now().microsecondsSinceEpoch : 0;
+    if (McpService.instance.shareDesktopBackend(() => lastFocused)) {
+      chrome.addListener(() {
+        final next = chrome.state.focused;
+        if (next && !focused) {
+          lastFocused = DateTime.now().microsecondsSinceEpoch;
+        }
+        focused = next;
+      });
+    }
     mcpBackground = McpBackgroundHost.install(
       McpService.instance,
       texts: () => McpBackgroundTexts(

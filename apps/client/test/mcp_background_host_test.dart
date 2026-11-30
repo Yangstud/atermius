@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 class _Mcp extends ChangeNotifier implements McpService {
   bool isRunning = true;
   bool isStarting = false;
+  @override
+  bool ownsLocalEndpoint = true;
   bool failed = false;
   int port = 8765;
   McpListenSettings settings = const McpListenSettings(enabled: true);
@@ -194,6 +196,13 @@ void main() {
       expect(methods(), ['showTray', 'hide']);
     },
   );
+
+  test('a window sharing another process listener closes without a tray', () async {
+    mcp.ownsLocalEndpoint = false;
+    await fromNative('closeRequested');
+    expect(methods(), ['closeNow']);
+    expect(beacon.up, isFalse);
+  });
 
   test('Quit from the tray closes for real', () async {
     await fromNative('closeRequested');
