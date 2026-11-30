@@ -1,3 +1,4 @@
+import 'workspace_chrome_surface.dart';
 import 'cloud_ssh.dart';
 import '../domain/host_sort.dart';
 import 'app_notice.dart';
@@ -2247,39 +2248,39 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     return true;
   }
 
-  /// The background of the terminal that fills the page right under the tab
-  /// bar, for [WorkspaceTabBar.terminalBackground]; null when that page is
-  /// anything else. Every pane of the shown group has to show its terminal: a
-  /// file manager, a remote desktop, a tab still covered by its connection
-  /// progress and a saved layout (which has a row of its own above the
-  /// panes) leave the bar as it is.
-  Color? _tabBarTerminalBackground(BuildContext context) {
-    if (_selectedFileId != null ||
-        app.page != WorkspacePage.terminal ||
-        app.activeSavedWorkspace != null) {
-      return null;
+  WorkspaceChromeSurface _workspaceChromeSurface(BuildContext context) {
+    if (_selectedFileId != null || app.page != WorkspacePage.terminal) {
+      return WorkspaceChromeSurface.page;
     }
+    WorkspacePaneSurface surfaceOf(String id) {
+      final tab = app.terminalTabFor(id);
+      if (tab == null || tab.closed || tab.detached) {
+        return WorkspacePaneSurface.page;
+      }
+      if (tab.connectProgress.isVisible) return WorkspacePaneSurface.connection;
+      return tab.desktop == null &&
+              (tab.liveTerminalTransport != null ||
+                  tab.recovery?.everConnected == true)
+          ? WorkspacePaneSurface.terminal
+          : WorkspacePaneSurface.page;
+    }
+
+    final selectedId = _sessionWorkspace.selectedId ?? app.activeTerminalTabId;
     final shown = _sessionWorkspace.sessionIds;
     final ids = shown.isEmpty ? [?app.activeTerminalTabId] : shown;
-    if (ids.isEmpty) return null;
-    for (final id in ids) {
-      final tab = app.terminalTabFor(id);
-      if (tab == null ||
-          tab.closed ||
-          tab.detached ||
-          tab.desktop != null ||
-          tab.connectProgress.isVisible ||
-          // Live, or dropped with its scrollback still on screen.
-          (tab.liveTerminalTransport == null &&
-              tab.recovery?.everConnected != true)) {
-        return null;
-      }
-    }
-    return terminalColorThemeOf(
+    return WorkspaceChromeSurface.forPanes(
       context,
-      app.terminalTheme,
-      usesWallpaper: true,
-    ).background;
+      selectedId: selectedId,
+      panes: {for (final id in ids) id: surfaceOf(id)},
+      // Saved layouts have their own toolbar between the tab strip and panes.
+      terminalBackground: app.activeSavedWorkspace != null
+          ? null
+          : terminalColorThemeOf(
+              context,
+              app.terminalTheme,
+              usesWallpaper: true,
+            ).background,
+    );
   }
 
   /// Whether the admin console is on screen instead of the workspace.
@@ -2326,14 +2327,16 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       // browser it owns the whole page; an installed app keeps its tab row,
       // which is also the window's title bar and leads back to the sessions.
       final adminSite = _adminSiteShown;
+      final chromeSurface = adminSite
+          ? WorkspaceChromeSurface.page
+          : _workspaceChromeSurface(context);
       final scaffold = Scaffold(
         // Faint accent glows on the canvas give the glass bars something
         // to refract (skipped under a wallpaper).
         body: AmbientCanvas(
           child: WallpaperStatusBar(
-          terminalBackground: adminSite
-              ? null
-              : _tabBarTerminalBackground(context),
+          backgroundColor: chromeSurface.backgroundColor,
+          terminalBackground: chromeSurface.terminalBackground,
           child: SafeArea(
           child: DialogFrameLayer(
           controller: dialogFrames,
@@ -2341,9 +2344,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
             children: [
               if (!(adminSite && serverHostedClient))
               WorkspaceTabBar(
-                terminalBackground: adminSite
-                    ? null
-                    : _tabBarTerminalBackground(context),
+                backgroundColor: chromeSurface.backgroundColor,
+                terminalBackground: chromeSurface.terminalBackground,
                 onDisconnect: (id) => unawaited(app.disconnectTerminalTab(id)),
                 groups: _sessionWorkspace.groupedSessionIds,
                 groupSelections: _sessionWorkspace.retainedGroupSelections,

@@ -1,3 +1,4 @@
+import 'workspace_chrome_surface.dart';
 import '../domain/host_sort.dart';
 import 'app_notice.dart';
 import 'dialog_frames.dart';
@@ -2201,30 +2202,32 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     await _retryLocalSession(session);
   }
 
-  /// The background of the terminal that fills the page right under the tab
-  /// bar, for [WorkspaceTabBar.terminalBackground]; null when that page is
-  /// anything else. Every pane of the shown group has to show its terminal: a
-  /// file manager, a remote desktop and a tab still covered by its connection
-  /// progress leave the bar as it is.
-  Color? _tabBarTerminalBackground(BuildContext context) {
-    if (_selectedTabId == 'hosts') return null;
-    final shown = _layout.sessionIds;
-    for (final id in shown.isEmpty ? [_selectedTabId] : shown) {
+  WorkspaceChromeSurface _workspaceChromeSurface(BuildContext context) {
+    if (_selectedTabId == 'hosts') return WorkspaceChromeSurface.page;
+    WorkspacePaneSurface surfaceOf(String id) {
       final session = _visibleSessions.where((s) => s.id == id).firstOrNull;
-      if (session == null ||
-          session.desktop != null ||
-          session.progress.isVisible ||
-          !(session.isTelnet ||
-              session.console != null ||
-              session.connection != null)) {
-        return null;
-      }
+      if (session == null) return WorkspacePaneSurface.page;
+      if (session.progress.isVisible) return WorkspacePaneSurface.connection;
+      return session.desktop == null &&
+              (session.isTelnet ||
+                  session.console != null ||
+                  session.connection != null)
+          ? WorkspacePaneSurface.terminal
+          : WorkspacePaneSurface.page;
     }
-    return terminalColorThemeOf(
+
+    final shown = _layout.sessionIds;
+    final ids = shown.isEmpty ? [_selectedTabId] : shown;
+    return WorkspaceChromeSurface.forPanes(
       context,
-      _savedTerminalThemeChoice,
-      usesWallpaper: true,
-    ).background;
+      selectedId: _selectedTabId,
+      panes: {for (final id in ids) id: surfaceOf(id)},
+      terminalBackground: terminalColorThemeOf(
+        context,
+        _savedTerminalThemeChoice,
+        usesWallpaper: true,
+      ).background,
+    );
   }
 
   Widget _withLocalConnectProgress(
@@ -6068,6 +6071,7 @@ _showMessage(
                     ),
       ),
     );
+    final chromeSurface = _workspaceChromeSurface(context);
     final scaffold = Scaffold(
       resizeToAvoidBottomInset: !iosPhone,
       backgroundColor: iosPhone
@@ -6075,7 +6079,8 @@ _showMessage(
           : null,
       body: LayoutBuilder(
         builder: (context, body) => WallpaperStatusBar(
-          terminalBackground: _tabBarTerminalBackground(context),
+          backgroundColor: chromeSurface.backgroundColor,
+          terminalBackground: chromeSurface.terminalBackground,
           child: SafeArea(
           top: !iosPhone,
           bottom: !iosPhone,
@@ -6087,7 +6092,8 @@ _showMessage(
             children: [
               if (!iosPhone)
                 WorkspaceTabBar(
-                  terminalBackground: _tabBarTerminalBackground(context),
+                  backgroundColor: chromeSurface.backgroundColor,
+                  terminalBackground: chromeSurface.terminalBackground,
                   onDisconnect: (id) =>
                       unawaited(_disconnectTerminalSession(id)),
                   groups: _layout.groupedSessionIds,
@@ -6206,6 +6212,7 @@ _showMessage(
                         workspaceHeight: body.maxHeight,
                         home: homeSurface,
                         terminalChild: terminalSurface,
+                        loadingBackground: chromeSurface.backgroundColor,
                       )
                     : IndexedStack(
                         index: _selectedTabId == 'hosts' ? 0 : 1,

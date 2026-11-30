@@ -171,6 +171,7 @@ class WorkspaceTabBar extends StatelessWidget {
     this.onDisconnect,
     this.onOpenMcpSettings,
     this.terminalBackground,
+    this.backgroundColor,
   });
   final List<WorkspaceTab> tabs;
   final List<List<String>> groups;
@@ -213,6 +214,10 @@ class WorkspaceTabBar extends StatelessWidget {
   /// tabs and buttons in the dark palette, so they read on it in the light
   /// theme too. Menus and panels opened from the bar keep the app theme.
   final Color? terminalBackground;
+
+  /// The opaque surface covering the selected session while it connects.
+  /// Uses the page's palette rather than the terminal wallpaper palette.
+  final Color? backgroundColor;
 
   List<WorkspaceTab> get _displayTabs {
     final byId = {for (final tab in tabs) tab.id: tab};
@@ -931,12 +936,14 @@ class WorkspaceTabBar extends StatelessWidget {
     // shows through it.
     final tinted =
         !overPane &&
+        backgroundColor == null &&
         terminalBackground != null &&
         wallpaperTerminalBarTinted(context);
     Widget surface(Widget child) => overPane
-        ? Material(color: palette.background, child: child)
+        ? Material(color: backgroundColor ?? palette.background, child: child)
         : WallpaperTerminalBar(
             terminalBackground: terminalBackground,
+            backgroundColor: backgroundColor,
             child: Material(type: MaterialType.transparency, child: child),
           );
     return surface(

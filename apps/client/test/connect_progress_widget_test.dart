@@ -1,3 +1,5 @@
+import 'package:aterm_client/ui/wallpaper.dart';
+
 import 'dart:async';
 
 import 'package:aterm_client/api/api_client.dart';
@@ -71,6 +73,7 @@ void main() {
         expect(fixture.app.terminalTabs, [tab]);
         expect(fixture.app.page, WorkspacePage.terminal);
         expect(_pane, findsOneWidget);
+        _expectProgressChrome(tester);
         expect(find.text('Connecting to Progress host'), findsOneWidget);
         expect(
           find.bySemanticsLabel(
@@ -97,6 +100,7 @@ void main() {
         await tester.pump();
         expect(fixture.attempts.single.cancellation.isCancelled, isTrue);
         expect(find.text('Loading stopped'), findsOneWidget);
+        _expectProgressChrome(tester);
         expect(_enabled(tester, _stop), isFalse);
         expect(_enabled(tester, _retry), isTrue);
 
@@ -131,6 +135,12 @@ void main() {
         expect(tab.state, 'connected');
         expect(tab.connectProgress.phase, ConnectPhase.idle);
         expect(_pane, findsNothing);
+        expect(
+          tester
+              .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+              .backgroundColor,
+          isNull,
+        );
         expect(find.byType(TerminalView), findsOneWidget);
         expect(fixture.attempts, hasLength(3));
         expect(fixture.app.terminalTabs, [tab]);
@@ -194,8 +204,10 @@ void main() {
                 onStop: progress.cancel,
                 onRetry: () => progress.begin(),
                 onClose: () {},
-                onEdit: () => () => edits++,
-                onTemporaryJump: () => () => jumps++,
+                onEdit: () =>
+                    () => edits++,
+                onTemporaryJump: () =>
+                    () => jumps++,
                 temporaryJumpName: () => via,
                 child: const SizedBox.expand(),
               ),
@@ -216,8 +228,10 @@ void main() {
       progress.fail(attempt, 'Refused');
       await tester.pump();
       _expectNoOverflow(tester);
-      expect(find.byKey(const ValueKey('connect_progress_via_jump')),
-          findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('connect_progress_via_jump')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(jump));
       await tester.tap(find.byKey(edit));
       expect((edits, jumps), (2, 1));
@@ -282,15 +296,19 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('temporary_jump_option_bastion')),
-        findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('temporary_jump_option_bastion')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('temporary_jump_saved_route')));
     await tester.pumpAndSettle();
     expect(choice, (jumpHostId: null));
 
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('temporary_jump_option_bastion')));
+    await tester.tap(
+      find.byKey(const ValueKey('temporary_jump_option_bastion')),
+    );
     await tester.pumpAndSettle();
     expect(choice, (jumpHostId: 'bastion'));
   });
@@ -569,4 +587,22 @@ class _Connection implements SshConnection {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void _expectProgressChrome(WidgetTester tester) {
+  final panel = tester.widget<Material>(
+    find.byKey(const ValueKey('connect_progress_pane')),
+  );
+  expect(
+    tester
+        .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+        .backgroundColor,
+    panel.color,
+  );
+  expect(
+    tester
+        .widget<WallpaperStatusBar>(find.byType(WallpaperStatusBar))
+        .backgroundColor,
+    panel.color,
+  );
 }

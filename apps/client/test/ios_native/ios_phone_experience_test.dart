@@ -370,6 +370,15 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+      final loadingPanel = tester.widget<Material>(
+        find.byKey(const ValueKey('connect_progress_pane')),
+      );
+      expect(tester.widget<IosSessionBar>(find.byType(IosSessionBar)).backgroundColor, loadingPanel.color);
+      final detailStyle = tester.widget<IosPushStack>(find.byType(IosPushStack)).detailStatusBarStyle!;
+      expect(detailStyle.statusBarIconBrightness,
+          ThemeData.estimateBrightnessForColor(loadingPanel.color!) == Brightness.dark
+              ? Brightness.light : Brightness.dark);
+
       await tester.tap(
         find.byKey(const ValueKey('local_ssh_host_key_approve')),
       );

@@ -1,3 +1,7 @@
+import 'package:aterm_client/terminal/connect_progress.dart';
+import 'package:aterm_client/ui/connect_progress_view.dart';
+import 'package:aterm_client/ui/workspace_chrome_surface.dart';
+
 // The workspace tab bar and the window caption have no surface of their own:
 // the window canvas, and a whole-window wallpaper with it, runs on behind
 // them up to the top edge of the window. Above a terminal page the tab bar
@@ -27,10 +31,8 @@ const _imageColor = Color(0xFF3366CC);
 
 Future<Uint8List> _solidPng(Color color) async {
   final recorder = ui.PictureRecorder();
-  Canvas(recorder).drawRect(
-    const Rect.fromLTWH(0, 0, 64, 64),
-    Paint()..color = color,
-  );
+  Canvas(recorder)
+      .drawRect(const Rect.fromLTWH(0, 0, 64, 64), Paint()..color = color);
   final picture = recorder.endRecording();
   final image = await picture.toImage(64, 64);
   picture.dispose();
@@ -70,16 +72,13 @@ Widget _window({
   TargetPlatform? platform,
   Color? terminal,
   Terminal? keybarTerminal,
-
-  /// Adds an unselected tab and the workspace menu button.
+  ConnectProgress? progress,
   bool extras = false,
 }) => RepaintBoundary(
   key: _boundary,
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: buildAppTheme(
-      brightness: brightness,
-    ).copyWith(platform: platform),
+    theme: buildAppTheme(brightness: brightness).copyWith(platform: platform),
     builder: (context, child) => WallpaperWindowHost(
       controller: wallpaper,
       child: WindowsWindowChrome(
@@ -89,42 +88,85 @@ Widget _window({
         child: child!,
       ),
     ),
-    home: Scaffold(
-      body: WallpaperStatusBar(
-        terminalBackground: terminal,
-        child: SafeArea(
-        child: Column(
-        children: [
-          if (tabs)
-            WorkspaceTabBar(
-              terminalBackground: terminal,
-              tabs: [
-                const WorkspaceTab(id: 'hosts', title: 'Home', isHome: true),
-                const WorkspaceTab(id: 'ssh', title: 'prod', isConnected: true),
-                if (extras) const WorkspaceTab(id: 'idle', title: 'idle'),
-              ],
-              selectedId: 'ssh',
-              onSelect: (_) {},
-              onClose: (_) {},
-              onSearch: () {},
-              homeMenuActions: [
-                if (extras) WorkspaceAction('new', 'New', Icons.add_rounded, () {}),
-              ],
+    home: Builder(
+      builder: (context) {
+        final surface = WorkspaceChromeSurface.forPanes(
+          context,
+          selectedId: 'ssh',
+          panes: {
+            'ssh': progress?.isVisible == true
+                ? WorkspacePaneSurface.connection
+                : terminal == null
+                ? WorkspacePaneSurface.page
+                : WorkspacePaneSurface.terminal,
+          },
+          terminalBackground: terminal,
+        );
+        final page = terminal == null
+            ? const SizedBox.expand()
+            : _TerminalPage(background: terminal);
+        return Scaffold(
+          body: WallpaperStatusBar(
+            terminalBackground: surface.terminalBackground,
+            backgroundColor: surface.backgroundColor,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  if (tabs)
+                    WorkspaceTabBar(
+                      terminalBackground: surface.terminalBackground,
+                      backgroundColor: surface.backgroundColor,
+                      tabs: [
+                        const WorkspaceTab(
+                          id: 'hosts',
+                          title: 'Home',
+                          isHome: true,
+                        ),
+                        const WorkspaceTab(
+                          id: 'ssh',
+                          title: 'prod',
+                          isConnected: true,
+                        ),
+                        if (extras)
+                          const WorkspaceTab(id: 'idle', title: 'idle'),
+                      ],
+                      selectedId: 'ssh',
+                      onSelect: (_) {},
+                      onClose: (_) {},
+                      onSearch: () {},
+                      homeMenuActions: [
+                        if (extras)
+                          WorkspaceAction(
+                            'new',
+                            'New',
+                            Icons.add_rounded,
+                            () {},
+                          ),
+                      ],
+                    ),
+                  Expanded(
+                    child: progress == null
+                        ? page
+                        : ConnectProgressView(
+                            progress: progress,
+                            title: 'prod',
+                            onStop: () => progress.cancel(),
+                            onRetry: () => progress.begin(),
+                            onClose: () {},
+                            child: page,
+                          ),
+                  ),
+                  if (keybarTerminal != null)
+                    TerminalKeybar(
+                      terminal: keybarTerminal,
+                      terminalBackground: terminal,
+                    ),
+                ],
+              ),
             ),
-          Expanded(
-            child: terminal == null
-                ? const SizedBox.expand()
-                : _TerminalPage(background: terminal),
           ),
-          if (keybarTerminal != null)
-            TerminalKeybar(
-              terminal: keybarTerminal,
-              terminalBackground: terminal,
-            ),
-        ],
-      ),
-      ),
-      ),
+        );
+      },
     ),
   ),
 );
@@ -207,70 +249,208 @@ void main() {
   final navBar = find.byKey(const ValueKey('workspace_navigation_bar'));
   final caption = find.byKey(const ValueKey('windows_window_caption'));
 
+  for (final platform in [
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+    TargetPlatform.linux,
+    TargetPlatform.iOS,
+    TargetPlatform.android,
+  ]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'connection panel and top bars share a solid surface on ${platform.name} ${brightness.name}',
+        (tester) async {
+          view(tester);
+          if (platform == TargetPlatform.android)
+            tester.view.padding = const FakeViewPadding(top: 24, bottom: 12);
+          mockChrome();
+          for (final mode in [
+            null,
+            WallpaperLayoutMode.window,
+            WallpaperLayoutMode.panes,
+          ]) {
+            final wallpaper = await _wallpaper(tester, mode: mode);
+            final chrome = WindowChromeController(
+              supported: platform == TargetPlatform.windows,
+            );
+            addTearDown(chrome.dispose);
+            final progress = ConnectProgress();
+            addTearDown(progress.dispose);
+            Widget window({
+              Color? terminal = _terminalBackground,
+              bool covered = true,
+            }) => _window(
+              wallpaper: wallpaper,
+              chrome: chrome,
+              brightness: brightness,
+              platform: platform,
+              tabs: true,
+              terminal: terminal,
+              progress: covered ? progress : null,
+            );
+            for (final phase in [
+              ConnectPhase.loading,
+              ConnectPhase.failed,
+              ConnectPhase.cancelled,
+            ]) {
+              final attempt = progress.begin();
+              if (phase == ConnectPhase.failed)
+                progress.fail(attempt, 'Connection failed');
+              if (phase == ConnectPhase.cancelled) progress.cancel();
+              await tester.pumpWidget(window());
+              await tester.pump(const Duration(milliseconds: 40));
+              final panel = tester.widget<Material>(
+                find.byKey(const ValueKey('connect_progress_pane')),
+              );
+              final bar = tester.getRect(navBar);
+              final at = await _raster(tester);
+              expect(
+                at(Offset(800, bar.center.dy)),
+                panel.color,
+                reason: '$mode $phase',
+              );
+              expect(
+                at(Offset(800, bar.bottom + 20)),
+                panel.color,
+                reason: '$mode $phase',
+              );
+              expect(
+                Theme.of(tester.element(find.text('prod').first)).brightness,
+                brightness,
+              );
+              if (platform == TargetPlatform.android) {
+                expect(
+                  at(const Offset(800, 12)),
+                  panel.color,
+                  reason: '$mode $phase',
+                );
+                final style = SystemChrome.latestStyle!;
+                final ink = style.statusBarIconBrightness == Brightness.light
+                    ? Colors.white
+                    : Colors.black;
+                expect(_contrast(ink, panel.color!), greaterThanOrEqualTo(4.5));
+                expect(style.statusBarColor, Colors.transparent);
+              }
+              if (platform == TargetPlatform.android &&
+                  phase == ConnectPhase.loading) {
+                for (final top in [0.0, 36.0, 24.0]) {
+                  tester.view.padding = FakeViewPadding(top: top, bottom: 12);
+                  await tester.pump(const Duration(milliseconds: 30));
+                  expect(tester.getRect(navBar).top, top);
+                  if (top > 0)
+                    expect(
+                      (await _raster(tester))(Offset(800, top / 2)),
+                      panel.color,
+                    );
+                }
+              }
+              // The Home tab remains available while this session is covered.
+              expect(
+                find.byKey(const ValueKey('workspace-tab-hosts')).hitTestable(),
+                findsOneWidget,
+              );
+            }
+            final pageElement = tester.element(find.byType(_TerminalPage));
+            final attempt = progress.begin();
+            progress.succeed(attempt);
+            await tester.pumpWidget(window());
+            await tester.pumpAndSettle();
+            expect(
+              tester
+                  .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+                  .backgroundColor,
+              isNull,
+            );
+            expect(
+              tester.element(find.byType(_TerminalPage)),
+              same(pageElement),
+            );
+            await tester.pumpWidget(window(terminal: null, covered: false));
+            await tester.pumpAndSettle();
+            expect(
+              tester
+                  .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+                  .backgroundColor,
+              isNull,
+            );
+            expect(
+              tester
+                  .widget<WallpaperStatusBar>(find.byType(WallpaperStatusBar))
+                  .backgroundColor,
+              isNull,
+            );
+            await tester.runAsync(() => wallpaper.debugIdle);
+          }
+        },
+      );
+    }
+  }
+
   for (final brightness in Brightness.values) {
     AppPalette paletteOf(WidgetTester tester) =>
         AppPalette.of(tester.element(find.byType(Scaffold)));
 
     for (final customCaption in [false, true]) {
-      testWidgets('the tab bar is clear over the whole-window wallpaper '
-          '(${brightness.name}, ${customCaption ? 'merged title bar' : 'touch bar'})', (
-        tester,
-      ) async {
-        view(tester);
-        mockChrome();
-        final wallpaper = await _wallpaper(
-          tester,
-          mode: WallpaperLayoutMode.window,
-        );
-        final chrome = WindowChromeController(supported: customCaption);
-        addTearDown(chrome.dispose);
-        await tester.pumpWidget(
-          _window(
-            wallpaper: wallpaper,
-            chrome: chrome,
-            brightness: brightness,
-            tabs: true,
-          ),
-        );
-        await tester.pumpAndSettle();
-        final palette = paletteOf(tester);
+      testWidgets(
+        'the tab bar is clear over the whole-window wallpaper '
+        '(${brightness.name}, ${customCaption ? 'merged title bar' : 'touch bar'})',
+        (tester) async {
+          view(tester);
+          mockChrome();
+          final wallpaper = await _wallpaper(
+            tester,
+            mode: WallpaperLayoutMode.window,
+          );
+          final chrome = WindowChromeController(supported: customCaption);
+          addTearDown(chrome.dispose);
+          await tester.pumpWidget(
+            _window(
+              wallpaper: wallpaper,
+              chrome: chrome,
+              brightness: brightness,
+              tabs: true,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final palette = paletteOf(tester);
 
-        // No fill and no blur: nothing of the bar's own is between the
-        // wallpaper (with its color overlay) and the tabs.
-        expect(
-          find.descendant(
-            of: find.byType(WorkspaceTabBar),
-            matching: find.byType(BackdropFilter),
-          ),
-          findsNothing,
-        );
-        final bar = tester.getRect(navBar);
-        final tab = tester.getRect(
-          find.byKey(const ValueKey('workspace-tab-ssh')),
-        );
-        final at = await _raster(tester);
-        // The empty stretch of the bar right of the last tab, its padding
-        // rows above and below the tabs, and the page under the bar.
-        final gap = Offset(tab.right + 120, bar.center.dy);
-        final page = at(Offset(gap.dx, bar.bottom + 60));
-        expect(page, isNot(palette.background));
-        expect(at(gap), page);
-        expect(at(Offset(tab.center.dx, bar.bottom - 1)), page);
-        expect(at(Offset(gap.dx, bar.top + 1)), page);
-        // The selected tab is still a solid block on it.
-        expect(
-          at(Offset(tab.right - 30, tab.top + 3)),
-          palette.isDark ? palette.surfaceSoft : palette.surface,
-        );
-        // Unselected tab titles and bar icons stay readable on the overlay.
-        for (final ink in [palette.text, palette.muted]) {
-          expect(_contrast(ink, page), greaterThanOrEqualTo(4.5));
-        }
-        expect(tester.takeException(), isNull);
-        await tester.runAsync(
-          () => wallpaper.debugIdle.timeout(const Duration(seconds: 10)),
-        );
-      });
+          // No fill and no blur: nothing of the bar's own is between the
+          // wallpaper (with its color overlay) and the tabs.
+          expect(
+            find.descendant(
+              of: find.byType(WorkspaceTabBar),
+              matching: find.byType(BackdropFilter),
+            ),
+            findsNothing,
+          );
+          final bar = tester.getRect(navBar);
+          final tab = tester.getRect(
+            find.byKey(const ValueKey('workspace-tab-ssh')),
+          );
+          final at = await _raster(tester);
+          // The empty stretch of the bar right of the last tab, its padding
+          // rows above and below the tabs, and the page under the bar.
+          final gap = Offset(tab.right + 120, bar.center.dy);
+          final page = at(Offset(gap.dx, bar.bottom + 60));
+          expect(page, isNot(palette.background));
+          expect(at(gap), page);
+          expect(at(Offset(tab.center.dx, bar.bottom - 1)), page);
+          expect(at(Offset(gap.dx, bar.top + 1)), page);
+          // The selected tab is still a solid block on it.
+          expect(
+            at(Offset(tab.right - 30, tab.top + 3)),
+            palette.isDark ? palette.surfaceSoft : palette.surface,
+          );
+          // Unselected tab titles and bar icons stay readable on the overlay.
+          for (final ink in [palette.text, palette.muted]) {
+            expect(_contrast(ink, page), greaterThanOrEqualTo(4.5));
+          }
+          expect(tester.takeException(), isNull);
+          await tester.runAsync(
+            () => wallpaper.debugIdle.timeout(const Duration(seconds: 10)),
+          );
+        },
+      );
     }
 
     testWidgets('the tab bar is the plain canvas without a window wallpaper '
@@ -415,7 +595,10 @@ void main() {
         expect(tester.state(keybar), same(state));
         expect(tester.getSize(keybar).height, height);
         expect(find.text('F12'), findsOneWidget);
-        expect(find.byKey(const ValueKey('terminal-keybar-lock-ctrl')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('terminal-keybar-lock-ctrl')),
+          findsOneWidget,
+        );
       }
 
       // Changing the terminal palette must update the shared bar too.
@@ -433,7 +616,10 @@ void main() {
         tester.view.viewInsets = FakeViewPadding(bottom: bottom);
         await tester.pumpAndSettle();
         await expectSameSurface();
-        expect(tester.getRect(keybar).bottom, 400 - (bottom == 0 ? 12 : bottom));
+        expect(
+          tester.getRect(keybar).bottom,
+          400 - (bottom == 0 ? 12 : bottom),
+        );
         expect(tester.state(keybar), same(state));
       }
 
@@ -451,7 +637,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(Theme.of(tester.element(escape)).brightness, brightness);
       expect(find.text('F12'), findsOneWidget);
-      expect(find.byKey(const ValueKey('terminal-keybar-lock-ctrl')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('terminal-keybar-lock-ctrl')),
+        findsOneWidget,
+      );
       expect(tester.state(keybar), same(state));
       await tester.runAsync(() => wallpaper.debugIdle);
     }, variant: const TargetPlatformVariant({TargetPlatform.android}));
@@ -521,38 +710,53 @@ void main() {
     });
   }
 
-  testWidgets('Android status icons follow a bright wallpaper at zero overlay', (
-    tester,
-  ) async {
-    view(tester);
-    tester.view.padding = const FakeViewPadding(top: 24);
-    final wallpaper = await _wallpaper(
-      tester,
-      mode: WallpaperLayoutMode.window,
-      imageColor: Colors.white,
-    );
-    final chrome = WindowChromeController(supported: false);
-    addTearDown(chrome.dispose);
-    await tester.pumpWidget(_window(
-      wallpaper: wallpaper,
-      chrome: chrome,
-      brightness: Brightness.light,
-      tabs: true,
-      platform: TargetPlatform.android,
-      terminal: _terminalBackground,
-    ));
-    await tester.pumpAndSettle();
-    expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.light);
-    wallpaper.setOverlay(0, persist: false);
-    await tester.pumpAndSettle();
-    expect((await _raster(tester))(const Offset(800, 12)), Colors.white);
-    expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.dark);
-    wallpaper.setOverlay(1, persist: false);
-    await tester.pumpAndSettle();
-    expect((await _raster(tester))(const Offset(800, 12)), _terminalBackground);
-    expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.light);
-    await tester.runAsync(() => wallpaper.debugIdle);
-  });
+  testWidgets(
+    'Android status icons follow a bright wallpaper at zero overlay',
+    (tester) async {
+      view(tester);
+      tester.view.padding = const FakeViewPadding(top: 24);
+      final wallpaper = await _wallpaper(
+        tester,
+        mode: WallpaperLayoutMode.window,
+        imageColor: Colors.white,
+      );
+      final chrome = WindowChromeController(supported: false);
+      addTearDown(chrome.dispose);
+      await tester.pumpWidget(
+        _window(
+          wallpaper: wallpaper,
+          chrome: chrome,
+          brightness: Brightness.light,
+          tabs: true,
+          platform: TargetPlatform.android,
+          terminal: _terminalBackground,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        SystemChrome.latestStyle!.statusBarIconBrightness,
+        Brightness.light,
+      );
+      wallpaper.setOverlay(0, persist: false);
+      await tester.pumpAndSettle();
+      expect((await _raster(tester))(const Offset(800, 12)), Colors.white);
+      expect(
+        SystemChrome.latestStyle!.statusBarIconBrightness,
+        Brightness.dark,
+      );
+      wallpaper.setOverlay(1, persist: false);
+      await tester.pumpAndSettle();
+      expect(
+        (await _raster(tester))(const Offset(800, 12)),
+        _terminalBackground,
+      );
+      expect(
+        SystemChrome.latestStyle!.statusBarIconBrightness,
+        Brightness.light,
+      );
+      await tester.runAsync(() => wallpaper.debugIdle);
+    },
+  );
 
   testWidgets('Android status bar uses the canvas without a window wallpaper', (
     tester,
@@ -564,19 +768,24 @@ void main() {
         final wallpaper = await _wallpaper(tester, mode: mode);
         final chrome = WindowChromeController(supported: false);
         addTearDown(chrome.dispose);
-        await tester.pumpWidget(_window(
-          wallpaper: wallpaper,
-          chrome: chrome,
-          brightness: brightness,
-          tabs: true,
-          platform: TargetPlatform.android,
-          terminal: _terminalBackground,
-        ));
+        await tester.pumpWidget(
+          _window(
+            wallpaper: wallpaper,
+            chrome: chrome,
+            brightness: brightness,
+            tabs: true,
+            platform: TargetPlatform.android,
+            terminal: _terminalBackground,
+          ),
+        );
         await tester.pumpAndSettle();
         final palette = AppPalette.of(tester.element(navBar));
         final at = await _raster(tester);
         expect(at(const Offset(800, 12)), palette.background);
-        expect(at(Offset(800, tester.getRect(navBar).center.dy)), palette.background);
+        expect(
+          at(Offset(800, tester.getRect(navBar).center.dy)),
+          palette.background,
+        );
         expect(
           SystemChrome.latestStyle!.statusBarIconBrightness,
           brightness == Brightness.dark ? Brightness.light : Brightness.dark,
@@ -612,7 +821,9 @@ void main() {
       final app = AppPalette.of(tester.element(find.byType(Scaffold)));
       final dark = AppPalette.resolve(app.scheme, Brightness.dark);
       final bar = tester.getRect(navBar);
-      final tab = tester.getRect(find.byKey(const ValueKey('workspace-tab-idle')));
+      final tab = tester.getRect(
+        find.byKey(const ValueKey('workspace-tab-idle')),
+      );
       final gap = Offset(tab.right + 120, bar.center.dy);
       final windowOverlay = (await _raster(tester))(gap);
       expect(titleColor(tester, 'idle'), app.muted);
@@ -658,7 +869,11 @@ void main() {
         final color =
             tester.widget<Icon>(found).color ??
             IconTheme.of(tester.element(found)).color!;
-        expect(_contrast(color, page), greaterThanOrEqualTo(4.5), reason: '$icon');
+        expect(
+          _contrast(color, page),
+          greaterThanOrEqualTo(4.5),
+          reason: '$icon',
+        );
       }
       // The tabs were not rebuilt from scratch for it.
       expect(
@@ -737,7 +952,10 @@ void main() {
     late ThemeData first, second, fromDark;
     Widget app(Brightness brightness, void Function(BuildContext) read) =>
         MaterialApp(
-          theme: buildAppTheme(brightness: brightness, accent: AppAccent.values.last),
+          theme: buildAppTheme(
+            brightness: brightness,
+            accent: AppAccent.values.last,
+          ),
           home: Builder(
             builder: (context) {
               read(context);
@@ -784,7 +1002,10 @@ void main() {
       FullscreenTabsPeek.debugInstance = null;
       fullscreen.dispose();
     });
-    final wallpaper = await _wallpaper(tester, mode: WallpaperLayoutMode.window);
+    final wallpaper = await _wallpaper(
+      tester,
+      mode: WallpaperLayoutMode.window,
+    );
     final chrome = WindowChromeController(supported: false);
     addTearDown(chrome.dispose);
     await tester.pumpWidget(
@@ -812,6 +1033,60 @@ void main() {
     await tester.runAsync(
       () => wallpaper.debugIdle.timeout(const Duration(seconds: 10)),
     );
+    peek.hide();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+  testWidgets('fullscreen tab peek keeps the connection surface opaque', (
+    tester,
+  ) async {
+    view(tester);
+    var native = false;
+    final fullscreen = FullscreenController(
+      supported: true,
+      read: () async => native,
+      changes: const Stream.empty(),
+      apply: (value) async => native = value,
+    );
+    FullscreenController.debugInstance = fullscreen;
+    final peek = FullscreenTabsPeek();
+    FullscreenTabsPeek.debugInstance = peek;
+    addTearDown(() {
+      peek.hide();
+      FullscreenController.debugInstance = null;
+      FullscreenTabsPeek.debugInstance = null;
+      fullscreen.dispose();
+    });
+    final wallpaper = await _wallpaper(
+      tester,
+      mode: WallpaperLayoutMode.window,
+    );
+    final chrome = WindowChromeController(supported: false);
+    addTearDown(chrome.dispose);
+    final progress = ConnectProgress()..begin();
+    addTearDown(progress.dispose);
+    await tester.pumpWidget(
+      _window(
+        wallpaper: wallpaper,
+        chrome: chrome,
+        brightness: Brightness.light,
+        platform: TargetPlatform.android,
+        tabs: true,
+        terminal: _terminalBackground,
+        progress: progress,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 40));
+    await fullscreen.toggle();
+    await tester.pump(const Duration(milliseconds: 40));
+    peek.show();
+    await tester.pump(const Duration(milliseconds: 40));
+    final bar = tester.getRect(navBar);
+    final panel = tester.widget<Material>(
+      find.byKey(const ValueKey('connect_progress_pane')),
+    );
+    expect((await _raster(tester))(Offset(800, bar.center.dy)), panel.color);
+    await tester.runAsync(() => wallpaper.debugIdle);
     peek.hide();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

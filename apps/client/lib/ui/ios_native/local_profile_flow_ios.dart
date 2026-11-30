@@ -94,9 +94,9 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     UnlockedLocalProfile active,
   ) {
     final l10n = context.l10n;
-    final isZh = Localizations.localeOf(
-      context,
-    ).languageCode.toLowerCase().startsWith('zh');
+    final isZh = Localizations.localeOf(context).languageCode
+        .toLowerCase()
+        .startsWith('zh');
 
     return IosWorkspaceData(
       hosts: _hosts,
@@ -380,13 +380,16 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     required double workspaceHeight,
     required Widget home,
     required Widget terminalChild,
+    required Color? loadingBackground,
   }) {
     final terminalPalette = terminalColorThemeOf(
       context,
       _savedTerminalThemeChoice,
     );
     final isFileTab = _files.find(_selectedTabId) != null;
-    final detailBrightness = isFileTab
+    final detailBrightness = loadingBackground != null
+        ? ThemeData.estimateBrightnessForColor(loadingBackground)
+        : isFileTab
         ? Theme.of(context).brightness
         : ThemeData.estimateBrightnessForColor(terminalPalette.background);
     final detailStatusBar = detailBrightness == Brightness.dark
@@ -411,6 +414,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
         terminalPalette: terminalPalette,
         isFileTab: isFileTab,
         terminalChild: terminalChild,
+        loadingBackground: loadingBackground,
       ),
     );
   }
@@ -423,6 +427,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     required TerminalTheme terminalPalette,
     required bool isFileTab,
     required Widget terminalChild,
+    required Color? loadingBackground,
   }) {
     final media = MediaQuery.of(context);
     final keyboardBottom = media.viewInsets.bottom;
@@ -441,9 +446,11 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     );
 
     return ColoredBox(
-      color: isFileTab
-          ? IosColors.of(context).groupedBackground
-          : terminalPalette.background,
+      color:
+          loadingBackground ??
+          (isFileTab
+              ? IosColors.of(context).groupedBackground
+              : terminalPalette.background),
       child: AnimatedPadding(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
@@ -480,9 +487,9 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
                         )
                       : null,
                   transferActive: sshTransferActivity.activeCount > 0,
-                  backgroundColor: isFileTab
-                      ? null
-                      : terminalPalette.background,
+                  backgroundColor:
+                      loadingBackground ??
+                      (isFileTab ? null : terminalPalette.background),
                   sessionSubtitles: _iosSessionSubtitles(barContext),
                   onNewConnection: () {
                     _selectTerminalTab('hosts');
@@ -499,7 +506,10 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
               ),
               _sharedTerminalKeybar(
                 activeSession,
-                (workspaceHeight - keyboardBottom).clamp(120.0, workspaceHeight),
+                (workspaceHeight - keyboardBottom).clamp(
+                  120.0,
+                  workspaceHeight,
+                ),
               ),
             ],
           ),
@@ -561,9 +571,9 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
   Widget _buildProfilesIos(BuildContext context) {
     final l10n = context.l10n;
     final c = IosColors.of(context);
-    final isZh = Localizations.localeOf(
-      context,
-    ).languageCode.toLowerCase().startsWith('zh');
+    final isZh = Localizations.localeOf(context).languageCode
+        .toLowerCase()
+        .startsWith('zh');
 
     if (_profileListError != null) {
       return IosUnlockView(
@@ -842,9 +852,8 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
               title: Text(l10n.legacySharedCredentials),
               subtitle: Text(l10n.passwordsAndKeysForNewHosts),
               accessory: IosRowAccessory.chevron,
-              onTap: () => _iosSetState(
-                () => _workspace = _LocalWorkspace.credentials,
-              ),
+              onTap: () =>
+                  _iosSetState(() => _workspace = _LocalWorkspace.credentials),
             ),
           ],
         ),
@@ -1011,10 +1020,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
               onTap: _busy ? null : _importLocalArchive,
             ),
             IosListRow(
-              leading: IosIconTile(
-                icon: Icons.download_rounded,
-                color: c.teal,
-              ),
+              leading: IosIconTile(icon: Icons.download_rounded, color: c.teal),
               title: Text(l10n.exportLocalEncryptedArchive),
               enabled: !_busy,
               accessory: IosRowAccessory.chevron,
@@ -1131,8 +1137,7 @@ class _IosLocalArchivePasswordSheetState
       actionLabel: l10n.continueLabel2,
       actionKey: const ValueKey('local_archive_password_continue'),
       onAction: _continue,
-      isDirty: () =>
-          _password.text.isNotEmpty || _confirmation.text.isNotEmpty,
+      isDirty: () => _password.text.isNotEmpty || _confirmation.text.isNotEmpty,
       children: [
         IosListSection(
           footer: l10n.thisPassphraseIsSeparateFromThe,
@@ -1263,9 +1268,7 @@ class _IosLocalGroupEditorSheetState extends State<_IosLocalGroupEditorSheet> {
           );
 
     return IosSheetScaffold(
-      title: widget.existing == null
-          ? l10n.addLocalGroup
-          : l10n.editLocalGroup,
+      title: widget.existing == null ? l10n.addLocalGroup : l10n.editLocalGroup,
       cancelKey: const ValueKey('local_group_cancel'),
       actionLabel: l10n.saveGroup,
       actionKey: const ValueKey('local_group_save'),
@@ -1365,10 +1368,7 @@ class _IosLocalGroupEditorSheetState extends State<_IosLocalGroupEditorSheet> {
 // ============================================================================
 
 class _IosLocalSnippetEditorSheet extends StatefulWidget {
-  const _IosLocalSnippetEditorSheet({
-    required this.credentials,
-    this.existing,
-  });
+  const _IosLocalSnippetEditorSheet({required this.credentials, this.existing});
 
   final SnippetRecord? existing;
   final List<LocalCredentialSummary> credentials;
@@ -1415,7 +1415,8 @@ class _IosLocalSnippetEditorSheetState
       _body.text != (widget.existing?.body ?? '') ||
       _tags.text != (widget.existing?.tags.join(', ') ?? '') ||
       _program.text != (widget.existing?.program ?? '') ||
-      _mode != (widget.existing?.executionMode ?? SnippetExecutionMode.script) ||
+      _mode !=
+          (widget.existing?.executionMode ?? SnippetExecutionMode.script) ||
       _shell != (widget.existing?.shell ?? 'bash');
 
   @override

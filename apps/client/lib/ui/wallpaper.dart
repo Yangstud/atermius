@@ -1394,23 +1394,31 @@ class WallpaperTerminalBar extends StatelessWidget {
   const WallpaperTerminalBar({
     required this.terminalBackground,
     required this.child,
+    this.backgroundColor,
     super.key,
   });
 
   /// Background color of the terminal shown under the bar (its theme's), or
   /// null while the page under the bar is not a terminal.
   final Color? terminalBackground;
+
+  /// Opaque surface of a covering page, such as the initial connection panel.
+  /// It takes precedence over the terminal wallpaper while that page is shown.
+  final Color? backgroundColor;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final background = terminalBackground;
-    final tinted = background != null && wallpaperTerminalBarTinted(context);
+    final tinted = backgroundColor == null &&
+        background != null && wallpaperTerminalBarTinted(context);
     return Stack(
       fit: StackFit.passthrough,
       children: [
         Positioned.fill(
-          child: tinted
+          child: backgroundColor != null
+              ? ColoredBox(color: backgroundColor!)
+              : tinted
               ? WallpaperTerminalBackdrop(
                   key: const ValueKey('wallpaper_terminal_bar'),
                   child: ColoredBox(
@@ -1442,10 +1450,15 @@ class WallpaperStatusBar extends StatelessWidget {
   const WallpaperStatusBar({
     required this.terminalBackground,
     required this.child,
+    this.backgroundColor,
     super.key,
   });
 
   final Color? terminalBackground;
+
+  /// Opaque surface of a covering page, such as the initial connection panel.
+  /// It takes precedence over the terminal wallpaper while that page is shown.
+  final Color? backgroundColor;
   final Widget child;
 
   @override
@@ -1455,11 +1468,13 @@ class WallpaperStatusBar extends StatelessWidget {
     }
     final visibility = _WallpaperVisibility.of(context);
     final tinted =
+        backgroundColor == null &&
         terminalBackground != null && wallpaperTerminalBarTinted(context);
     final palette = tinted
         ? wallpaperDarkPaletteOf(context)
         : AppPalette.of(context);
     Color surface(double luminance) {
+      if (backgroundColor case final color?) return color;
       if (visibility?.windowActive != true) return palette.background;
       final scrim = palette.background.withValues(
         alpha: wallpaperOverlayAlpha(
@@ -1508,6 +1523,7 @@ class WallpaperStatusBar extends StatelessWidget {
             child: IgnorePointer(
               child: WallpaperTerminalBar(
                 terminalBackground: terminalBackground,
+                backgroundColor: backgroundColor,
                 child: const SizedBox.expand(),
               ),
             ),

@@ -1,3 +1,6 @@
+import 'package:aterm_client/ui/workspace_tab_bar.dart';
+import 'package:aterm_client/ui/wallpaper.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -206,6 +209,7 @@ void main() {
       // is still pending, so the SSH transport has not started.
       expect(ssh.sockets, isEmpty);
       expect(_pane, findsOneWidget);
+      _expectProgressChrome(tester);
       expect(find.text('Connecting to Progress local host'), findsOneWidget);
       expect(
         find.text('Checking host settings and sign-in details'),
@@ -223,6 +227,7 @@ void main() {
       await tester.tap(_stop);
       await tester.pump();
       expect(find.text('Loading stopped'), findsOneWidget);
+      _expectProgressChrome(tester);
       final late = _Socket();
       ssh.sockets[0].complete(late);
       await pumpFor(tester, () => late.closed);
@@ -330,4 +335,22 @@ class _GatedRepository extends LocalHostRepository {
     if (pending != null) await pending.future;
     return super.resolveCredentialForHost(host);
   }
+}
+
+void _expectProgressChrome(WidgetTester tester) {
+  final panel = tester.widget<Material>(
+    find.byKey(const ValueKey('connect_progress_pane')),
+  );
+  expect(
+    tester
+        .widget<WorkspaceTabBar>(find.byType(WorkspaceTabBar))
+        .backgroundColor,
+    panel.color,
+  );
+  expect(
+    tester
+        .widget<WallpaperStatusBar>(find.byType(WallpaperStatusBar))
+        .backgroundColor,
+    panel.color,
+  );
 }

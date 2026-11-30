@@ -5,6 +5,7 @@ import '../domain/models.dart';
 import '../l10n/l10n.dart';
 import '../terminal/connect_progress.dart';
 import 'app_theme.dart';
+import 'workspace_chrome_surface.dart';
 
 /// Wraps a session pane with its initial-connection surface. While an attempt
 /// is loading, failed or stopped, an opaque panel with the real stage and the
@@ -231,7 +232,7 @@ class ConnectProgressPane extends StatelessWidget {
         : l10n.connectProgressStoppedDetail;
     return Material(
       key: const ValueKey('connect_progress_pane'),
-      color: palette.surface,
+      color: connectionSurfaceColor(context),
       child: LayoutBuilder(
         builder: (context, constraints) => _content(
           context,
