@@ -143,6 +143,48 @@ void main() {
     expect(_button, findsNothing);
   });
 
+  testWidgets('its accessible name stays the same whatever call is running', (
+    tester,
+  ) async {
+    // The ui_* tools recognise an element by its name and its neighbours'
+    // names. A name that changed with every call made the tabs and buttons
+    // beside the indicator (Home, a session tab, search) stale for the very
+    // client whose calls renamed it.
+    for (final showLabel in [true, false]) {
+      final service = _service(listening: true);
+      addTearDown(service.dispose);
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        McpActivityButton(service: service, showLabel: showLabel),
+      );
+      String name() => tester.getSemantics(_button).label;
+      expect(name(), 'AI activity');
+      final look = service.debugBeginCall('ui_snapshot', const {});
+      await tester.pump();
+      expect(name(), 'AI activity');
+      expect(tester.getSemantics(_button).value, 'Look at the interface');
+      look(true, output: const {});
+      final click = service.debugBeginCall('ui_click', const {'ref': 's1e1'});
+      await tester.pump();
+      expect(name(), 'AI activity');
+      expect(tester.getSemantics(_button).value, 'Click an element');
+      // Still one button a pointer or an accessibility tap opens.
+      expect(
+        tester.getSemantics(_button),
+        matchesSemantics(
+          label: 'AI activity',
+          value: 'Click an element',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      click(true, output: const {});
+      await tester.pumpWidget(const SizedBox.shrink());
+      handle.dispose();
+    }
+  });
+
   testWidgets('without room the running call is a ring around the icon', (
     tester,
   ) async {

@@ -319,9 +319,29 @@ class _McpActivityButtonState extends State<McpActivityButton> {
         ? palette.accentText
         : palette.muted;
 
+    // What assistive technology and the ui_* tools read: one name that
+    // stays, with what is running as its value. The ui_* tools recognise an
+    // element by its own name and those of its neighbours, and this one
+    // would otherwise be renamed by every call: the tabs and buttons beside
+    // it (Home, a session tab, search) could never be operated by the very
+    // client whose calls rename it.
+    Widget named(Widget child) => Semantics(
+      container: true,
+      button: true,
+      label: l10n.mcpActivityTitle,
+      value: current == null
+          ? null
+          : current.target == null
+          ? title
+          : '$title · ${current.target}',
+      onTap: _open,
+      excludeSemantics: true,
+      child: child,
+    );
+
     if (current != null && widget.showLabel) {
       final radius = BorderRadius.circular(AppDensity.of(context).radiusMd);
-      return inChrome(Padding(
+      return inChrome(named(Padding(
         padding: EdgeInsets.symmetric(
           horizontal: 4,
           vertical: metrics?.tabInset ?? 8,
@@ -375,7 +395,7 @@ class _McpActivityButtonState extends State<McpActivityButton> {
             ),
           ),
         ),
-      ));
+      )));
     }
 
     Widget glyph = Icon(Icons.smart_toy_outlined, size: iconSize, color: color);
@@ -399,11 +419,13 @@ class _McpActivityButtonState extends State<McpActivityButton> {
       );
     }
     return inChrome(
-      IconButton(
-        key: const ValueKey('mcp_activity_button'),
-        tooltip: tooltip,
-        onPressed: _open,
-        icon: glyph,
+      named(
+        IconButton(
+          key: const ValueKey('mcp_activity_button'),
+          tooltip: tooltip,
+          onPressed: _open,
+          icon: glyph,
+        ),
       ),
     );
   }
