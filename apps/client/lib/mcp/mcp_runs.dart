@@ -148,6 +148,11 @@ class McpRuns {
 
   final _runs = <String, McpRun>{};
   final _guards = <McpRun, void Function()>{};
+
+  /// Hosts an `ssh_run` call is opening right now and whose tab is not
+  /// there yet. Calls for the same host that arrive in that moment wait for
+  /// that tab instead of opening the host once more.
+  final opening = <String>{};
   final _random = Random.secure();
 
   int get running => _runs.values.where((run) => run.running).length;

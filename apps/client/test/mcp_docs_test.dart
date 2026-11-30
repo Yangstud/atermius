@@ -151,6 +151,8 @@ void main() {
     // Argument and result field names that share the prefixes.
     const fields = {
       'host_id',
+      'host_key',
+      'host_keys_trusted',
       'session_id',
       'ssh_exec_available',
       'sftp_available',

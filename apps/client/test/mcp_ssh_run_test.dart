@@ -324,13 +324,15 @@ void main() {
     final asked = await h.call('ssh_run', {'host': 'db2', 'command': 'true'});
     // Not after the whole connection wait: the question will not go away.
     expect(clock.elapsed, lessThan(const Duration(seconds: 5)));
-    expect(asked['error'], 'connecting');
+    expect(asked['error'], 'answer_required');
+    expect(asked['session_id'], 's-db2');
+    expect((asked['prompt'] as Map)['id'], 'q1');
     expect(
       asked['message'],
       allOf(
         contains('s-db2'),
-        contains('ssh_host_key'),
-        contains('prompt_id q1'),
+        contains('SHA256:abc'),
+        contains('prompt_id: "q1"'),
         contains('session_answer_prompt'),
       ),
     );

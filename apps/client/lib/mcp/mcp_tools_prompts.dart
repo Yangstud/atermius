@@ -11,6 +11,88 @@ const _openWait = {
       'fail before returning it as it is (default 10).',
 };
 
+/// What a call that opens a connection does about an SSH host key question
+/// on the way (see [_HostKeyPolicy]).
+const _hostKey = {
+  'type': 'string',
+  'minLength': 1,
+  'maxLength': 600,
+  'description':
+      'What to do when the connection asks to verify an SSH host key that is not trusted yet (first connection to the host, or to a jump host on the way). '
+      '"ask" (default): answer nothing; the question is returned to you with its fingerprint. '
+      '"accept_new": trust the key and go on, like ssh -o StrictHostKeyChecking=accept-new. '
+      'A fingerprint as the question shows it ("SHA256:…"; several separated by spaces): trust the key only when its fingerprint is one of them. '
+      'Only a key that is new is ever trusted this way: one the user revoked before is always returned to you, and a key that differs from the trusted one still fails.',
+};
+
+/// The `host_key` argument: which SSH host key questions a call answers on
+/// its own while it waits for a connection.
+///
+/// Only ever approves a question whose key is new for its host. A key the
+/// user revoked before stays a question (it needs `confirm_dangerous`), and
+/// so does one whose approval could only be queued (the Vault is out of
+/// reach: approving ends the attempt anyway).
+class _HostKeyPolicy {
+  const _HostKeyPolicy._(this.acceptNew, this.fingerprints);
+
+  /// Answers nothing: every question goes back to the client.
+  static const ask = _HostKeyPolicy._(false, {});
+
+  final bool acceptNew;
+  final Set<String> fingerprints;
+
+  /// Whether no question is ever answered.
+  bool get asks => !acceptNew && fingerprints.isEmpty;
+
+  static final _digest = RegExp(r'^[A-Za-z0-9+/]{43}$');
+
+  /// `SHA256:<base64 without padding>`, as Atermius and `ssh-keygen -l`
+  /// write it; null for anything else.
+  static String? _fingerprint(String token) {
+    var digest = token;
+    if (digest.length > 7 && digest.substring(0, 7).toUpperCase() == 'SHA256:') {
+      digest = digest.substring(7);
+    }
+    digest = digest.replaceAll(RegExp(r'=+$'), '');
+    return _digest.hasMatch(digest) ? 'SHA256:$digest' : null;
+  }
+
+  factory _HostKeyPolicy.parse(Object? value) {
+    if (value == null) return ask;
+    final tokens = (value as String)
+        .split(RegExp(r'[\s,;]+'))
+        .where((token) => token.isNotEmpty)
+        .toList();
+    if (tokens.length == 1 && tokens.single == 'ask') return ask;
+    if (tokens.length == 1 && tokens.single == 'accept_new') {
+      return const _HostKeyPolicy._(true, {});
+    }
+    final fingerprints = {for (final token in tokens) _fingerprint(token)};
+    if (tokens.isEmpty || fingerprints.contains(null)) {
+      throw const McpToolException(
+        'invalid_arguments',
+        'host_key must be "ask", "accept_new", or the SHA256 fingerprints you expect, exactly as a host key question shows them ("SHA256:" followed by 43 characters), separated by spaces. Nothing was opened.',
+      );
+    }
+    return _HostKeyPolicy._(false, fingerprints.cast<String>());
+  }
+
+  /// Whether [prompt] is one this policy approves.
+  bool approves(McpSessionPrompt prompt) =>
+      prompt.kind == 'ssh_host_key' &&
+      !prompt.dangerous &&
+      prompt.details['key_status'] == 'new' &&
+      prompt.details['offline'] != true &&
+      (acceptNew || fingerprints.contains(prompt.details['fingerprint']));
+
+  /// Whether [prompt] was left open because its key is not one of the
+  /// fingerprints the client expects.
+  bool mismatches(McpSessionPrompt prompt) =>
+      fingerprints.isNotEmpty &&
+      prompt.kind == 'ssh_host_key' &&
+      !fingerprints.contains(prompt.details['fingerprint']);
+}
+
 const mcpPromptTools = [
   McpToolDefinition(
     'session_wait',
@@ -29,7 +111,7 @@ const mcpPromptTools = [
   ),
   McpToolDefinition(
     'session_answer_prompt',
-    'Answer the question a session waits on (state waiting): the prompt object in sessions_list, host_connect and session_wait results. Required: session_id, prompt_id (the id of that prompt; an answer for a prompt that is no longer open fails with prompt_changed and answers nothing) and approve (true to accept, false to reject). kind ssh_host_key: approving saves the host key fingerprint as trusted; compare the fingerprint with one the user or the host\'s administrator gave you when you can. kind rdp_certificate: approving saves the certificate fingerprint. A prompt with dangerous true (key_status changed: the server\'s identity differs from the saved one; key_status revoked: the user revoked this key before) may be an attack: STOP and ask the user; approve it only when the user told you, for this host, to accept it, and then pass confirm_dangerous true (without it the call fails with confirmation_required). Rejecting ends the connection attempt. After the answer the call waits up to wait_seconds (default 10) for what happens next and returns answered (approved or rejected), the answered prompt, the session as it is now (it may wait on another prompt: jump hosts ask one after another) and timed_out. Requires read_write access to the session\'s machine. Never retry automatically.',
+    'Answer the question a session waits on (state waiting): the prompt object in sessions_list, host_connect and session_wait results. Required: session_id, prompt_id (the id of that prompt; an answer for a prompt that is no longer open fails with prompt_changed and answers nothing) and approve (true to accept, false to reject). kind ssh_host_key: approving saves the host key fingerprint as trusted and the connection goes on; a key with key_status new (a first connection) is yours to decide, the user does not have to click: compare the fingerprint with one the user or the host\'s administrator gave you when you have one, and tell the user which fingerprint you trusted. kind rdp_certificate: approving saves the certificate fingerprint. A prompt with dangerous true (key_status changed: the server\'s identity differs from the saved one; key_status revoked: the user revoked this key before) may be an attack: STOP and ask the user; approve it only when the user told you, for this host, to accept it, and then pass confirm_dangerous true (without it the call fails with confirmation_required). Rejecting ends the connection attempt. After the answer the call waits up to wait_seconds (default 10) for what happens next and returns answered (approved or rejected), the answered prompt, the session as it is now (it may wait on another prompt: jump hosts ask one after another) and timed_out. Requires read_write access to the session\'s machine. Never retry automatically.',
     {
       'session_id': _id,
       'prompt_id': {
@@ -83,7 +165,51 @@ Map<String, Object?> _promptFacts(McpSessionPrompt prompt) => {
   'dangerous': prompt.dangerous,
 };
 
+/// A host key a call approved on its own, as its result lists it.
+Map<String, Object?> _trustedKey(McpSession session, McpSessionPrompt prompt) =>
+    {
+      for (final key in const ['host', 'port', 'key_type', 'fingerprint'])
+        if (prompt.details[key] != null) key: prompt.details[key],
+      'session_id': session.id,
+    };
+
+/// How the question [prompt] of [session] is answered, for a client that
+/// reads results and not the documentation.
+String _answerWith(McpSession session, McpSessionPrompt prompt) =>
+    'session_answer_prompt {session_id: "${session.id}", prompt_id: "${prompt.id}", approve: true}'
+    '${prompt.dangerous ? ' is refused without confirm_dangerous: true, which needs the user\'s explicit word for this host' : ' accepts'}'
+    '; approve: false rejects and ends the attempt. '
+    '${prompt.dangerous ? 'Ask the user first.' : 'You may answer it yourself: nobody has to click in Atermius.'}';
+
 extension _SessionFlow on McpToolRunner {
+  /// Approves the question [session] waits on when [hostKey] allows it and
+  /// the caller may change that machine; the key is added to [trusted].
+  /// Completes with whether there was a question to deal with: it may have
+  /// been answered by somebody else in the same moment, so look again.
+  Future<bool> _approveHostKey(
+    McpSession session,
+    _HostKeyPolicy hostKey,
+    List<Map<String, Object?>> trusted,
+    Set<String> failed,
+  ) async {
+    final prompt = session.prompt?.call();
+    if (prompt == null ||
+        failed.contains(prompt.id) ||
+        !hostKey.approves(prompt) ||
+        !access(session.accessHostId).atLeast(McpAccessMode.readWrite)) {
+      return false;
+    }
+    final key = _trustedKey(session, prompt);
+    if (await prompt.answer(true)) {
+      trusted.add(key);
+    } else if (session.prompt?.call()?.id == prompt.id) {
+      // Still the same question: answering it does not work. Report it.
+      failed.add(prompt.id);
+      return false;
+    }
+    return true;
+  }
+
   /// Waits until [done] says so or [limit] has passed, looking again every
   /// few moments. The call's authorization is checked every time, so a
   /// revocation or cancellation ends the wait.
@@ -122,8 +248,10 @@ extension _SessionFlow on McpToolRunner {
     McpCallContext context,
     Map<String, dynamic> args,
     Future<void> Function() start,
-    bool Function(McpSession) mine,
-  ) async {
+    bool Function(McpSession) mine, {
+    _HostKeyPolicy hostKey = _HostKeyPolicy.ask,
+    List<Map<String, Object?>>? trusted,
+  }) async {
     final before = workspace.sessions().map((s) => s.id).toSet();
     var finished = false;
     Object? failure;
@@ -146,15 +274,37 @@ extension _SessionFlow on McpToolRunner {
         .sessions()
         .where((s) => !before.contains(s.id) && s.isAlive() && mine(s))
         .toList();
-    await _waitFor(
-      context,
-      Duration(seconds: args['wait_seconds'] as int? ?? 10),
-      () {
-        if (finished) return true;
-        final sessions = added();
-        return sessions.isNotEmpty && !sessions.any((s) => s.settling);
-      },
-    );
+    final started = clock.now();
+    final limit = Duration(seconds: args['wait_seconds'] as int? ?? 10);
+    final unanswerable = <String>{};
+    while (true) {
+      final left = limit - clock.now().difference(started);
+      final reached = await _waitFor(
+        context,
+        left.isNegative ? Duration.zero : left,
+        () {
+          if (finished) return true;
+          final sessions = added();
+          return sessions.isNotEmpty && !sessions.any((s) => s.settling);
+        },
+      );
+      if (!reached || hostKey.asks) break;
+      // A host key question the caller chose to accept beforehand: answered
+      // here, and the wait goes on for what the connection does next (it
+      // may ask about the next host on the way).
+      var answered = false;
+      for (final session in added()) {
+        if (await _approveHostKey(
+          session,
+          hostKey,
+          trusted ?? [],
+          unanswerable,
+        )) {
+          answered = true;
+        }
+      }
+      if (!answered) break;
+    }
     context.check();
     final sessions = added();
     if (sessions.isEmpty && finished && failure != null) {

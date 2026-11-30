@@ -241,8 +241,14 @@ Map<String, Object?> mcpHostMetadata(
 
 /// These messages are suitable for MCP clients; arbitrary exceptions are not.
 class McpToolException implements Exception {
-  const McpToolException(this.code, this.message);
+  const McpToolException(this.code, this.message, {this.data});
   final String code, message;
+
+  /// Facts a client can act on, reported next to the code and the message
+  /// (the question a connection waits on, the session that asks it). Never
+  /// credentials. The message alone must still say everything: many clients
+  /// show their model only the text.
+  final Map<String, Object?>? data;
 }
 
 class McpCallContext {

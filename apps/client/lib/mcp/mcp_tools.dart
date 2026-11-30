@@ -215,14 +215,14 @@ const mcpTools = [
   ),
   McpToolDefinition(
     'sessions_list',
-    'List open SSH, Telnet, Console, RDP and VNC tabs on machines available to external AI, with each session\'s access (read_only or read_write), host_id and host_name, whether it is the tab the user is looking at (focused), and for terminals the size (columns, rows) and whether a full-screen program such as vim or top is using the alternate screen (alternate_screen). state is connecting, waiting, connected, reconnecting, disconnected, failed, ended or closed: waiting means the connection asks a question, described in prompt (answer it with session_answer_prompt); dialog_open means a dialog is open over the session\'s pane (read and operate it with ui_snapshot for that session); error is why the last attempt failed. Optional host_id lists only that host\'s sessions. Paged with offset/limit.',
+    'List open SSH, Telnet, Console, RDP and VNC tabs on machines available to external AI, with each session\'s access (read_only or read_write), host_id and host_name, whether it is the tab the user is looking at (focused), and for terminals the size (columns, rows) and whether a full-screen program such as vim or top is using the alternate screen (alternate_screen). state is connecting, waiting, connected, reconnecting, disconnected, failed, ended or closed: waiting means the connection asks a question, described in prompt (answer it yourself with session_answer_prompt, as its answer_with says); dialog_open means a dialog is open over the session\'s pane (read and operate it with ui_snapshot for that session); error is why the last attempt failed. Optional host_id lists only that host\'s sessions. Paged with offset/limit.',
     {..._page, 'host_id': _id},
     title: 'List sessions',
   ),
   McpToolDefinition(
     'host_connect',
-    'Open a saved host in an application tab. Requires read_write access to that host. Returns after at most wait_seconds (default 10) with the new session in sessions, whatever it is doing; the tab keeps connecting in Atermius. Look at the session\'s state: connected; waiting (the connection asks a question, for example an unknown SSH host key: read prompt and answer with session_answer_prompt); failed (error says why); or still connecting with pending true (call session_wait). dialog_open means a dialog (a login challenge) is open over the pane: use ui_snapshot with that session_id. Do not retry automatically: a second call opens a second tab.',
-    {'host_id': _id, 'wait_seconds': _openWait},
+    'Open a saved host in an application tab. Requires read_write access to that host. Returns after at most wait_seconds (default 10) with the new session in sessions, whatever it is doing; the tab keeps connecting in Atermius. Look at the session\'s state: connected; waiting (the connection asks a question, for example to verify an unknown SSH host key: read prompt and answer it yourself with session_answer_prompt, nobody has to click in Atermius); failed (error says why); or still connecting with pending true (call session_wait). With host_key ("accept_new" or the fingerprint you expect) a new SSH host key is trusted on the way without a question; host_keys_trusted lists what was trusted. dialog_open means a dialog (a login challenge) is open over the pane: use ui_snapshot with that session_id. Do not retry automatically: a second call opens a second tab.',
+    {'host_id': _id, 'wait_seconds': _openWait, 'host_key': _hostKey},
     required: ['host_id'],
     mutating: true,
     title: 'Connect to a host',
@@ -356,10 +356,11 @@ const mcpTools = [
   ),
   McpToolDefinition(
     'ssh_run',
-    'Run a shell command on a saved SSH host, the way `ssh host \'command\'` does, in one call. host is a host id, name or address from hosts_list (or pass session_id of an open SSH session instead); an open connection to it is reused, otherwise the host is opened in a tab first. The command runs through the remote login shell on a channel of its own, so it may be a whole script (several lines, pipes, here-documents), does not disturb the interactive terminal and does not change its directory; start with cd when you need one. Returns output (standard output and standard error together, in the order they arrived) and exit_code. The call waits up to wait_seconds (default 30, max 100) for the command to end; a longer command keeps running and the result has running: true and a run_id: continue with ssh_run_output, stop it with ssh_run_kill. timeout_seconds (default 120, max 3600) ends the command itself. Output over max_output_chars (default 30000) has its middle left out (truncated, omitted_chars). stdin is given to the command as its standard input. Commands on different hosts, or several on one host, may run at the same time. If the host is not connected yet and connecting takes longer than about 25 seconds or waits for an answer in Atermius, the error is connecting and the command was not run: resolve it and call again. Requires read_write access. Executes arbitrary commands; never retry automatically.',
+    'Run a shell command on a saved SSH host, the way `ssh host \'command\'` does, in one call. host is a host id, name or address from hosts_list (or pass session_id of an open SSH session instead); an open connection to it is reused, otherwise the host is opened in a tab first. The command runs through the remote login shell on a channel of its own, so it may be a whole script (several lines, pipes, here-documents), does not disturb the interactive terminal and does not change its directory; start with cd when you need one. Returns output (standard output and standard error together, in the order they arrived) and exit_code. The call waits up to wait_seconds (default 30, max 100) for the command to end; a longer command keeps running and the result has running: true and a run_id: continue with ssh_run_output, stop it with ssh_run_kill. timeout_seconds (default 120, max 3600) ends the command itself. Output over max_output_chars (default 30000) has its middle left out (truncated, omitted_chars). stdin is given to the command as its standard input. Commands on different hosts, or several on one host, may run at the same time. If the host is not connected yet and the connection asks to verify an SSH host key that is not trusted yet (a first connection), the command is not run and the error is answer_required: its message gives the fingerprint and the session; call ssh_run again with host_key set to that fingerprint (or "accept_new") to trust the key and run the command in one call, or reject it with session_answer_prompt. You decide; nobody has to click in Atermius. Pass host_key from the start when the user wants new hosts trusted, or gave you the fingerprint. host_keys_trusted in the result lists the keys trusted by the call. If connecting takes longer than about 25 seconds or a login dialog is open, the error is connecting and the command was not run: calling ssh_run again goes on with the same session, it never opens the host twice. Requires read_write access. Executes arbitrary commands; never retry automatically.',
     {
       'host': {'type': 'string', 'minLength': 1, 'maxLength': 255},
       'session_id': _id,
+      'host_key': _hostKey,
       'command': {'type': 'string', 'minLength': 1, 'maxLength': 100000},
       'stdin': {'type': 'string', 'maxLength': 262144},
       'timeout_seconds': {'type': 'integer', 'minimum': 1, 'maximum': 3600},
@@ -642,8 +643,15 @@ class McpToolRunner {
     final names =
         hostNames ?? {for (final host in _visibleHosts()) host.id: host.name};
     final hostName = session.kind == 'console' ? null : names[session.hostId];
+    final prompt = session.prompt?.call();
     return {
       ...session.toJson(),
+      // Says how to answer right where the question is read.
+      if (prompt != null)
+        'prompt': {
+          ...prompt.toJson(),
+          'answer_with': _answerWith(session, prompt),
+        },
       'host_name': ?hostName,
       'access': access(session.accessHostId).storageName,
     };
@@ -914,11 +922,14 @@ class McpToolRunner {
           McpAccessMode.readWrite,
           denied: _hostUnavailable,
         );
+        final trusted = <Map<String, Object?>>[];
         final opening = await _openBounded(
           context,
           args,
           () => workspace.connect(host),
           (s) => s.hostId == host.id && s.accessHostId == host.id,
+          hostKey: _HostKeyPolicy.parse(args['host_key']),
+          trusted: trusted,
         );
         final added = opening.sessions;
         if (added.isEmpty && !opening.pending) {
@@ -937,6 +948,7 @@ class McpToolRunner {
         return {
           'sessions': added.map(_sessionJson).toList(),
           'pending': opening.pending,
+          if (trusted.isNotEmpty) 'host_keys_trusted': trusted,
         };
       case 'console_open':
         _authorize(
@@ -1528,10 +1540,16 @@ class McpToolRunner {
     );
   }
 
-  /// A connected SSH session of [host]: an open one, or a tab opened now.
+  /// A connected SSH session of [host]: an open one, a tab that is already
+  /// connecting to it, or a tab opened now. An SSH host key question on the
+  /// way is answered as [hostKey] says and the key added to [trusted]; any
+  /// other question ends the wait with `answer_required`, which describes
+  /// it and says how to answer.
   Future<McpSession> _sshSessionFor(
     HostRecord host,
     McpCallContext context,
+    _HostKeyPolicy hostKey,
+    List<Map<String, Object?>> trusted,
   ) async {
     Iterable<McpSession> ofHost() => workspace.sessions().where(
       (session) =>
@@ -1545,33 +1563,71 @@ class McpToolRunner {
               session.connection != null && session.state == 'connected',
         )
         .firstOrNull;
+    // A tab on its way to this host: one an earlier call opened and left
+    // waiting for an answer, one another call is opening, or the user's.
+    // It is waited for (and answered) instead of opening the host again.
+    McpSession? underway() => ofHost()
+        .where((s) => s.state == 'connecting' || s.state == 'reconnecting')
+        .firstOrNull;
     var session = connected();
     if (session != null) return session;
     final before = workspace.sessions().map((s) => s.id).toSet();
+    var tabId = underway()?.id;
+    // Whether this call opens the host, and whether that has returned.
+    final opens = tabId == null && runs.opening.add(host.id);
     var settled = false;
-    // Not awaited: connecting may wait for an answer in the application.
-    unawaited(
-      workspace
-          .connect(host)
-          .then<void>((_) {}, onError: (Object _) {})
-          .whenComplete(() => settled = true),
-    );
-    McpSession? opened() =>
-        ofHost().where((s) => !before.contains(s.id)).firstOrNull;
-    final deadline = DateTime.now().add(connectWait);
-    while (true) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      context.check();
-      session = connected();
-      if (session != null) return session;
-      if (DateTime.now().isAfter(deadline)) break;
-      final tab = opened();
-      // A question or a dialog is open: nothing moves until it is answered.
-      if (tab != null && !tab.settling) break;
-      // Opening returned without a tab on its way: nothing to wait for.
-      if (settled && tab == null) break;
+    if (opens) {
+      // Not awaited: connecting may wait for an answer in the application.
+      unawaited(
+        workspace
+            .connect(host)
+            .then<void>((_) {}, onError: (Object _) {})
+            .whenComplete(() => settled = true),
+      );
     }
-    final tab = opened();
+    final started = DateTime.now();
+    var deadline = started.add(connectWait);
+    // However many hosts on the way ask: the call itself has a deadline.
+    final last = started.add(connectWait * 3);
+    final unanswerable = <String>{};
+    McpSession? tab;
+    try {
+      while (true) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        context.check();
+        session = connected();
+        if (session != null) return session;
+        final id = tabId;
+        tab = id != null
+            ? _liveSession(id)
+            : ofHost().where((s) => !before.contains(s.id)).firstOrNull ??
+                  underway();
+        if (tab != null && tabId == null) {
+          tabId = tab.id;
+          runs.opening.remove(host.id);
+        }
+        if (tab != null) {
+          if (await _approveHostKey(tab, hostKey, trusted, unanswerable)) {
+            // The handshake goes on, and may ask about the next host.
+            final next = DateTime.now().add(connectWait);
+            deadline = next.isAfter(last) ? last : next;
+            continue;
+          }
+          // A question left to the client, a dialog, or the attempt ended:
+          // nothing moves until somebody acts.
+          if (!tab.settling) break;
+        } else if (tabId != null) {
+          // The tab was closed.
+          break;
+        } else if (opens ? settled : !runs.opening.contains(host.id)) {
+          // Opening returned without a tab on its way: nothing to wait for.
+          break;
+        }
+        if (DateTime.now().isAfter(deadline)) break;
+      }
+    } finally {
+      if (opens) runs.opening.remove(host.id);
+    }
     if (tab == null) {
       throw const McpToolException(
         'connection_not_opened',
@@ -1579,26 +1635,21 @@ class McpToolRunner {
       );
     }
     final prompt = tab.prompt?.call();
-    if (prompt != null) {
-      throw McpToolException(
-        'connecting',
-        'The command was not run: session ${tab.id} waits for an answer '
-            '(${prompt.kind}, prompt_id ${prompt.id}${prompt.dangerous ? ', dangerous' : ''}). '
-            'Read the prompt with session_wait or sessions_list, answer it with session_answer_prompt, then call ssh_run again.',
-      );
-    }
+    if (prompt != null) throw _answerRequired(host, tab, prompt, hostKey);
     if (tab.dialogOpen?.call() ?? false) {
       throw McpToolException(
         'connecting',
         'The command was not run: a dialog is open over session ${tab.id} (for example a login question). '
-            'Look at it with ui_snapshot session_id=${tab.id}, answer it, then call ssh_run again.',
+            'Look at it with ui_snapshot session_id=${tab.id}, answer it, then call ssh_run again: it goes on with this session.',
+        data: {'session_id': tab.id},
       );
     }
     if (tab.settling) {
       throw McpToolException(
         'connecting',
         'The command was not run: session ${tab.id} to this host is still ${tab.state}. '
-            'Wait for it with session_wait, then call ssh_run again.',
+            'Call ssh_run again (it goes on with this session) or wait for it with session_wait.',
+        data: {'session_id': tab.id},
       );
     }
     final reason = tab.error?.call();
@@ -1607,6 +1658,67 @@ class McpToolRunner {
       'The command was not run: session ${tab.id} to this host is ${tab.state}'
           '${reason == null || reason.isEmpty ? '' : ' (${McpActivity.printable(reason, max: 300)})'}. '
           'Check the session in the application before trying again.',
+      data: {'session_id': tab.id},
+    );
+  }
+
+  /// `ssh_run` could not go on because [tab], on its way to [host], asks
+  /// [prompt] and [hostKey] did not cover it. The message says everything a
+  /// client needs to answer it without anybody clicking in the application.
+  McpToolException _answerRequired(
+    HostRecord host,
+    McpSession tab,
+    McpSessionPrompt prompt,
+    _HostKeyPolicy hostKey,
+  ) {
+    String fact(String key) =>
+        McpActivity.printable('${prompt.details[key] ?? '?'}', max: 120);
+    final name = McpActivity.printable(host.name, max: 60);
+    final reject =
+        'To refuse it: session_answer_prompt {session_id: "${tab.id}", prompt_id: "${prompt.id}", approve: false}.';
+    final String message;
+    if (prompt.kind != 'ssh_host_key') {
+      message =
+          'The command was not run: connecting to $name waits for an answer (${prompt.kind}) in session ${tab.id}. '
+          'Read it with session_wait or ui_snapshot session_id=${tab.id}, answer it with session_answer_prompt '
+          '(prompt_id ${prompt.id}), then call ssh_run again: it goes on with this session.';
+    } else {
+      final key =
+          '${fact('host')} port ${fact('port')}, ${fact('key_type')}, fingerprint ${fact('fingerprint')}';
+      if (prompt.dangerous) {
+        message =
+            'The command was not run: connecting to $name asks to verify the SSH host key of $key. '
+            '${prompt.warning} Ask the user. host_key never approves this key; it takes '
+            'session_answer_prompt {session_id: "${tab.id}", prompt_id: "${prompt.id}", approve: true, confirm_dangerous: true}, '
+            'then ssh_run again. $reject';
+      } else if (prompt.details['offline'] == true) {
+        message =
+            'The command was not run: connecting to $name asks to verify the SSH host key of $key, '
+            'and the Vault cannot be reached: approving only queues the approval and this connection attempt stops. '
+            'Decide with session_answer_prompt {session_id: "${tab.id}", prompt_id: "${prompt.id}", approve: true or false}; '
+            'ssh_run can run the command once the Vault has synced.';
+      } else {
+        message =
+            'The command was not run: connecting to $name asks to verify an SSH host key that is not trusted yet '
+            '(first connection, no key is saved for it): $key. '
+            '${hostKey.mismatches(prompt) ? 'This fingerprint is not one of those you passed in host_key, so the key was not trusted. ' : ''}'
+            'You can answer this yourself; nobody has to click in Atermius. '
+            'To trust this key and run the command, call ssh_run again with the same arguments plus host_key: "${fact('fingerprint')}" '
+            '(host_key: "accept_new" trusts every new key this connection asks about, jump hosts included). '
+            '$reject If the user gave you a fingerprint for this host, compare it first.';
+      }
+    }
+    return McpToolException(
+      'answer_required',
+      message,
+      data: {
+        'session_id': tab.id,
+        'host_id': host.id,
+        'prompt': {
+          ...prompt.toJson(),
+          'answer_with': _answerWith(tab, prompt),
+        },
+      },
     );
   }
 
@@ -1644,6 +1756,9 @@ class McpToolRunner {
         'Give either host (id, name or address of a saved host) or session_id, not both.',
       );
     }
+    final hostKeyPolicy = _HostKeyPolicy.parse(args['host_key']);
+    final trusted = <Map<String, Object?>>[];
+    final started = DateTime.now();
     final McpSession session;
     if (sessionId != null) {
       session = _session(sessionId, 'ssh_run', context);
@@ -1658,7 +1773,7 @@ class McpToolRunner {
         McpAccessMode.readWrite,
         denied: _hostUnavailable,
       );
-      session = await _sshSessionFor(host, context);
+      session = await _sshSessionFor(host, context, hostKeyPolicy, trusted);
     }
     final hostKey = session.accessHostId;
     if (hostKey == null) throw _sessionUnavailable;
@@ -1691,7 +1806,18 @@ class McpToolRunner {
     // Until this call returns nobody else knows the command: a client that
     // cancels or goes away takes it along.
     context.onCancel(run.cancel);
-    await run.wait(Duration(seconds: args['wait_seconds'] as int? ?? 30));
+    // Connecting took its share of the call's time: the wait for the
+    // command takes the rest, and a longer command is read on afterwards.
+    final wanted = Duration(seconds: args['wait_seconds'] as int? ?? 30);
+    final left =
+        const Duration(seconds: 120) - DateTime.now().difference(started);
+    await run.wait(
+      wanted < left
+          ? wanted
+          : left.isNegative
+          ? Duration.zero
+          : left,
+    );
     context.check();
     if (run.failed) {
       throw const McpToolException(
@@ -1701,7 +1827,10 @@ class McpToolRunner {
     }
     final piece = run.output.since(0);
     run.readOffset = run.output.end;
-    return _runJson(run, piece, args['max_output_chars'] as int? ?? 30000);
+    return {
+      ..._runJson(run, piece, args['max_output_chars'] as int? ?? 30000),
+      if (trusted.isNotEmpty) 'host_keys_trusted': trusted,
+    };
   }
 
   McpRun _knownRun(Map<String, dynamic> args, McpAccessMode required) {

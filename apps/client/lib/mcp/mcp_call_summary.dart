@@ -90,6 +90,30 @@ String summarizeArguments(
 /// showing beyond "done". Never includes output text.
 String? summarizeResult(String tool, Map<String, Object?>? output) {
   if (output == null) return null;
+  final outcome = _outcome(tool, output);
+  // A host key the call trusted on its own is never left unsaid.
+  final trusted = _trustedKeys(output['host_keys_trusted']);
+  if (trusted == null) return outcome;
+  return printableSummary(
+    outcome == null ? trusted : '$trusted · $outcome',
+    max: 160,
+  );
+}
+
+/// `trusted host key SHA256:…` for the keys a call approved by `host_key`.
+String? _trustedKeys(Object? keys) {
+  if (keys is! List || keys.isEmpty) return null;
+  final fingerprints = [
+    for (final key in keys)
+      if (key is Map && key['fingerprint'] is String) key['fingerprint'],
+  ];
+  return keys.length == 1
+      ? 'trusted new host key ${fingerprints.firstOrNull ?? ''}'.trimRight()
+      : 'trusted ${keys.length} new host keys ${fingerprints.join(', ')}'
+            .trimRight();
+}
+
+String? _outcome(String tool, Map<String, Object?> output) {
   if (_interfaceResult(tool, output) case final result?) {
     return printableSummary(result, max: 120);
   }

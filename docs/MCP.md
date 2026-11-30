@@ -16,7 +16,7 @@ Android 使用带“停止 MCP”按钮的前台通知；切换到其他应用�
 | `host_get` | 单台主机详情：端口转发配置和它当前打开的会话 | 否 |
 | `groups_list` | 分组（只列含可见主机的分组，`host_count` 只计可见主机） | 否 |
 | `sessions_list` | 分页列出会话，可按 `host_id` 筛选；返回是否为当前标签、终端行列数、是否处于全屏程序；`state` 为 `waiting` 时带 `prompt`（连接在等待回答），`dialog_open` 表示该窗格上开着对话框，`error` 是上次连接失败的原因 | 否 |
-| `host_connect` / `console_open` | 连接已保存的主机 / 打开 Console；最多等 `wait_seconds`（默认 10，最大 60）秒就返回新会话当时的状态，标签在应用里继续连接 | 是 |
+| `host_connect` / `console_open` | 连接已保存的主机 / 打开 Console；最多等 `wait_seconds`（默认 10，最大 60）秒就返回新会话当时的状态，标签在应用里继续连接。`host_connect` 可带 `host_key`（见「会话提示」），连接途中遇到新的 SSH 主机密钥时由 AI 直接信任 | 是 |
 | `session_wait` | 等到会话不再处于连接中（已连接、失败、在等待回答或弹出了对话框），最多 `wait_seconds` 秒；用它代替轮询 `sessions_list` | 否 |
 | `session_answer_prompt` | 回答会话正在等待的提示（SSH 主机密钥、RDP 证书）：`prompt_id` + `approve`；标为 `dangerous` 的提示须另带 `confirm_dangerous` | 是 |
 | `session_focus` / `session_close` | 切换 / 关闭标签 | 是 |
@@ -133,7 +133,8 @@ AI 的操作在终端里和用户自己操作时一样，不再插入 `[MCP]` �
 `ssh_run` 是给 AI 干活用的主要入口，用法和 Claude Code、Codex 这类工具里直接跑 `ssh host 'command'` 一样，一次调用完成：
 
 - `host` 填已保存主机的 ID、名称或地址（`用户@地址`、`地址:端口` 也能匹配，不区分大小写）；也可以改用 `session_id` 指定一个已打开的 SSH 会话。重名时报 `ambiguous_host` 并列出候选 ID。
-- 该主机已有连接就直接复用；没有就先在标签里打开它，最多等约 25 秒。到时还没连上（比如正等着回答主机密钥确认）返回 `connecting`，命令没有执行，处理完再调一次即可。
+- 该主机已有连接就直接复用；没有就先在标签里打开它，最多等约 25 秒。到时还没连上，或窗格上开着登录对话框，返回 `connecting`，命令没有执行；再调一次 `ssh_run` 会接着等同一个标签，不会把主机再打开一遍。
+- 第一次连接的主机会弹出「验证 SSH 主机密钥」。这一步由 AI 自己决定，不需要用户去点：不带 `host_key` 时 `ssh_run` 返回 `answer_required`，消息里写明主机、密钥类型、指纹、会话和下一步怎么调；AI 用同样的参数加上 `host_key: "<该指纹>"` 再调一次，密钥被信任、连接继续、命令执行，一次调用完成。事先就带 `host_key: "accept_new"` 则连提问都不返回，直接信任并执行。结果里的 `host_keys_trusted` 列出这次调用信任了哪些密钥。
 - `command` 可以是一整段脚本（多行、管道、here-document），在独立通道经远端登录 shell 执行，不影响交互终端，也不继承它的当前目录；`stdin` 作为标准输入。
 - 返回 `output`（标准输出和标准错误按到达顺序合并）和 `exit_code`。输出超过 `max_output_chars`（默认 30000）时保留开头和结尾、省略中间。
 - 调用最多等 `wait_seconds`（默认 30，上限 100）。命令还没结束就返回 `running: true` 和 `run_id`，之后用 `ssh_run_output {run_id}` 接着读（只返回新增的输出，命令结束时带上退出码），用 `ssh_run_kill {run_id}` 终止。`timeout_seconds`（默认 120，上限 3600）是命令本身的时限。
@@ -165,7 +166,19 @@ AI 的操作在终端里和用户自己操作时一样，不再插入 `[MCP]` �
 
 每个提示有唯一的 `id`。`session_answer_prompt {session_id, prompt_id, approve}` 只回答 `prompt_id` 指的那一个提问：提问已被回答、丢弃或换成新的提问时返回 `prompt_changed`，什么都不会被回答。批准等同于用户点击「信任」：指纹被保存。带 `dangerous: true` 的提示（证书已变、密钥曾被撤销）可能意味着连接被劫持，工具说明要求 AI 停下来问用户；未带 `confirm_dangerous: true` 的批准会以 `confirmation_required` 拒绝。SSH 主机密钥与已信任的不一致时应用根本不提问，连接直接失败。
 
-读取提示需要该机器的只读权限，回答需要读写权限。提示在哪个标签里出现就在哪个标签里回答，不会切换标签或抢走焦点；用户在界面上先回答时 AI 的回答失效。回答之后调用还会等最多 `wait_seconds` 秒并返回会话的新状态（经跳板机时可能紧接着出现下一个提示）。密码、一次性验证码等其他提问是窗格上的对话框（`dialog_open: true`），用下面的界面操作工具读取和回答。
+`ssh_run` 和 `host_connect` 的 `host_key` 参数让 AI 在同一次调用里回答新的 SSH 主机密钥，不需要用户点击：
+
+| `host_key` | 行为 |
+| --- | --- |
+| `ask`（默认） | 不回答。`host_connect` 返回 `waiting` 的会话和 `prompt`；`ssh_run` 返回 `answer_required`，消息和 `prompt` 里带指纹 |
+| `accept_new` | 信任途中遇到的每一把新密钥（含跳板机）并继续，相当于 `ssh -o StrictHostKeyChecking=accept-new` |
+| `SHA256:…`（可用空格分隔多个） | 只有指纹与其中之一完全相同时才信任；不同则保持提问，并在消息里说明指纹不符 |
+
+只有「新」密钥会被这样信任：用户撤销过的密钥（`dangerous`）始终交回给 AI，必须用 `session_answer_prompt` 加 `confirm_dangerous: true` 才能批准；Vault 不可达、批准只能排队时也不自动回答；与已信任密钥不一致时仍然直接连接失败。被信任的密钥列在结果的 `host_keys_trusted` 里，并显示在 AI 活动面板（`trusted new host key SHA256:…`）。会话 JSON 里的 `prompt.answer_with` 直接写出回答这个提问要调用的工具和参数。
+
+提问期间对话框照常显示在该标签的窗格里，用户也可以自己点，谁先回答算谁的。
+
+读取提示需要该机器的只读权限，回答（包括 `host_key`）需要读写权限。提示在哪个标签里出现就在哪个标签里回答，不会切换标签或抢走焦点；用户在界面上先回答时 AI 的回答失效。回答之后调用还会等最多 `wait_seconds` 秒并返回会话的新状态（经跳板机时可能紧接着出现下一个提示）。密码、一次性验证码等其他提问是窗格上的对话框（`dialog_open: true`），用下面的界面操作工具读取和回答。
 
 ## 界面操作（ui_* 工具）
 
