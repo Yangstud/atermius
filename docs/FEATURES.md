@@ -23,6 +23,12 @@ Dialogs, side sheets (the Host editor, Host properties), confirmations and promp
 
 弹窗、侧边面板（主机编辑、主机属性）、确认框和提示都只盖住所属的窗格，不再覆盖整个窗口。分屏时，某个窗格的主机编辑器只占这个窗格，顶部标签栏和其他窗格照常可用；在 Home 上，弹窗只盖住标签栏下方的 Home 区域。属于某个标签的弹窗跟着这个标签：切到别的标签时它连同已输入的内容一起隐藏，切回来时还在；关闭标签则取消这个弹窗。从标签栏或 ☰ 菜单打开的弹窗出现在当前选中的窗格（或 Home）。Android 返回键先关闭屏幕上的弹窗。iPhone 上的表单和提示仍是系统的全屏样式。
 
+## Notices / 通知
+
+Short messages of the app ("SSH connected to …", "Copied", an error of an action) are small cards at the top right of the window, right below the tab bar; they used to be a bar across the foot of the window. A card leaves by itself after about four seconds (longer for warnings from an AI client), at once when clicked, and stays while the pointer rests on it. Up to three are shown, newer ones below; a message that is already up is not repeated. A card with a button (for example **Settings** when clipboard access was denied, **View** on a message from an AI client) runs it on click. Everything beside the cards stays clickable. iPhone keeps its own capsule at the top for the messages that already used it.
+
+应用的简短提示（「SSH 已连接到…」「已复制」、某个操作的错误）现在是窗口右上角、标签栏正下方的小卡片，不再是横在窗口底部的一条。卡片约四秒后自己消失（AI 客户端发来的警告更久），点一下立即消失，鼠标停在上面时不消失。最多同时显示三条，新的排在下面；已经显示着的同一条消息不会重复出现。带按钮的卡片（例如剪贴板被拒绝时的「设置」、AI 消息上的「查看」）点按钮即执行。卡片以外的地方照常可以点击。iPhone 上原本使用顶部胶囊提示的消息保持不变。
+
 ## Tabs that do not fit / 放不下的标签
 
 On Windows, when the session tabs no longer fit the title row, the ones that do not fit move into a **More tabs** menu (⌄) at the right end of the tab area instead of scrolling out of sight. Choosing a tab there selects it and gives it the last visible place; the saved order of the tabs does not change, and widening the window brings the tabs back. On Android the compact tab switcher does the same job on narrow screens.

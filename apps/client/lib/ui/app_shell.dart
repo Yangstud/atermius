@@ -1,4 +1,5 @@
 import '../domain/host_sort.dart';
+import 'app_notice.dart';
 import 'dialog_frames.dart';
 import 'host_sort_menu.dart';
 import 'terminal_font_zoom.dart';
@@ -165,7 +166,7 @@ Future<void> _runSyncFromUi(AppController app) async {
   try {
     await app.synchronize();
   } catch (_) {
-    // The sync status and SnackBar already surface the failure.
+    // The sync status and the notice already surface the failure.
   }
 }
 
@@ -1151,7 +1152,7 @@ _snack(
     await Future.wait(ids.map(_terminalTabConnected));
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    if (mounted) AppNotices.maybeOf(context)?.clear();
   }
 
   /// Opens a saved window set as its split right away: every pane gets its
@@ -2009,7 +2010,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     );
     if (!mounted) return;
     // Shown at once, ahead of any notice (a "connected" line, say) still up.
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    AppNotices.of(context).clear();
     _snack(context, result.message, error: result.failed);
   }
 
@@ -2291,9 +2292,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     if (message != null && message.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        messenger?.hideCurrentSnackBar();
-        messenger?.showSnackBar(SnackBar(content: Text(message)));
+        AppNotices.maybeOf(context)
+          ?..clear()
+          ..show(message);
         if (app.errorMessage != null) app.errorMessage = null;
         if (app.noticeMessage != null) app.noticeMessage = null;
       });
@@ -11858,8 +11859,7 @@ class _TerminalPageState extends State<_TerminalPage> {
       final message = error is StateError
           ? error.message.toString()
           : context.l10n.couldntCompleteTheTmuxSessionAction;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      AppNotices.of(context).show(message);
     }
   }
 
@@ -11895,8 +11895,7 @@ class _TerminalPageState extends State<_TerminalPage> {
       final message = error is StateError
           ? error.message.toString()
           : context.l10n.couldntSaveChangesToTheTmux;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      AppNotices.of(context).show(message);
     }
   }
 
@@ -26636,11 +26635,9 @@ _snack(context, context.l10n.vaultArchiveImportedAndLocalState);
   }
 
   void _snack(BuildContext context, String message, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error ? context.palette.orange : null,
-      ),
+    AppNotices.of(context).show(
+      message,
+      tone: error ? AppNoticeTone.warning : AppNoticeTone.plain,
     );
   }
 
@@ -28467,12 +28464,9 @@ class _PublicFingerprintState extends State<_PublicFingerprint> {
 
 
 void _snack(BuildContext context, String text, {bool error = false}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      backgroundColor: error ? context.palette.errorContainer : null,
-    ),
-  );
+  AppNotices.of(
+    context,
+  ).show(text, tone: error ? AppNoticeTone.error : AppNoticeTone.plain);
 }
 
 /// Editor entry for the saved Host behind a session, offered wherever the

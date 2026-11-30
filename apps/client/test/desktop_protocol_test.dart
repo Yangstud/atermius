@@ -9,6 +9,7 @@ import 'package:aterm_client/desktop/desktop_session.dart';
 import 'package:aterm_client/desktop/direct/connection.dart';
 import 'package:flutter/material.dart';
 import 'package:aterm_client/domain/models.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -109,8 +110,7 @@ void main() {
       await tester.pump();
       expect(session.state, 'connected');
       expect(find.text('Clipboard disabled by target'), findsOneWidget);
-      ScaffoldMessenger.of(tester.element(find.byType(DesktopView)))
-          .clearSnackBars();
+      AppNotices.of(tester.element(find.byType(DesktopView))).clear();
       await tester.pumpAndSettle();
       expect(
         tester.getRect(find.byKey(const ValueKey('desktop_remote_surface'))),

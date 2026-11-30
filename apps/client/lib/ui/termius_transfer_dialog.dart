@@ -21,6 +21,7 @@ import '../import/termius_transfer_target.dart';
 import '../l10n/l10n.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'ios_native/ios_native.dart';
 import 'surfaces.dart';
 
@@ -263,7 +264,7 @@ Future<TermiusTransferOutcome?> runOneClickTermiusImport(
   if (!target.canWrite) return null;
   final l10n = context.l10n;
   final iosPhone = isIosPhone(context);
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final notices = AppNotices.maybeOf(context);
 
   void showImportNotice(String msg, {bool isError = false}) {
     if (!context.mounted) return;
@@ -274,9 +275,7 @@ Future<TermiusTransferOutcome?> runOneClickTermiusImport(
         kind: isError ? IosToastKind.warning : IosToastKind.info,
       );
     } else {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(msg)));
+      AppNotices.maybeOf(context)?.show(msg);
     }
   }
 
@@ -356,7 +355,7 @@ Future<TermiusTransferOutcome?> runOneClickTermiusImport(
     if (iosPhone) {
       showImportNotice(message, isError: isError);
     } else {
-      messenger?.showSnackBar(SnackBar(content: Text(message)));
+      notices?.show(message);
     }
   }
 

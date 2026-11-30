@@ -6,6 +6,7 @@ import 'package:aterm_client/mcp/mcp_listen_settings_store.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
 import 'package:aterm_client/mcp/mcp_token_store.dart';
 import 'package:aterm_client/mcp/mcp_workspace.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/mcp_activity_panel.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
@@ -354,7 +355,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
     expect(find.text('AI: Deploy  finished [31m'), findsOneWidget);
-    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.byType(AppNoticeCard), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp_notice_warning')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('mcp_notice_view')));

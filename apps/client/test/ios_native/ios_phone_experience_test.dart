@@ -15,6 +15,7 @@ import 'package:aterm_client/storage/local_profile_catalog.dart';
 import 'package:aterm_client/storage/local_profile_service.dart';
 import 'package:aterm_client/storage/local_vault_database.dart';
 import 'package:aterm_client/sync/known_host_decision_lock.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/home_sidebar.dart';
 import 'package:aterm_client/ui/ios_native/ios_native.dart';
@@ -302,9 +303,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('杭州核心节点-Pro'), findsOneWidget);
 
-      // 保存后提示为顶部灵动胶囊 IosToast，绝非底部 Material SnackBar，并在 2.6s 后自动收起
+      // 保存后提示为顶部灵动胶囊 IosToast，绝非通用通知卡片，并在 2.6s 后自动收起
       expect(find.byKey(const ValueKey('ios_toast_message')), findsOneWidget);
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AppNoticeCard), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ios_toast_message')), findsNothing);

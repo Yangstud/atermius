@@ -12,6 +12,7 @@ import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/database_quarantine.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/sync/local_vault_import.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/app_motion.dart';
@@ -532,6 +533,9 @@ void main() {
           tester.getCenter(find.byKey(ValueKey('pane-handle-$fileId'))),
         );
         await tester.pump();
+        // The "SSH connected" notice is still up, over the pane's corner.
+        AppNotices.of(tester.element(find.byType(TerminalView))).clear();
+        await tester.pump();
         await tester.tap(find.byKey(ValueKey('pane-unsplit-$fileId')));
         await tester.pumpAndSettle();
         expect(layout.sessionIds, [owner]);
@@ -973,7 +977,7 @@ void main() {
         expect(fixture.app.terminalTabs.single.state, 'connected');
         expect(
           find.descendant(
-            of: find.byType(SnackBar),
+            of: find.byType(AppNoticeCard),
             matching: find.text('Connection denied'),
           ),
           findsOneWidget,

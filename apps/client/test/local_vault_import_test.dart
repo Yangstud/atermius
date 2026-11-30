@@ -774,7 +774,7 @@ void main() {
       await tester.pump();
       expect(
         find.text('Imported 462 records into Imported local profiles'),
-        findsNWidgets(2), // The card line and the SnackBar.
+        findsNWidgets(2), // The card line and the notice.
       );
       expect(find.byKey(const ValueKey('local_import_notice')), findsOneWidget);
     });

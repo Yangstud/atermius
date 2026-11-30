@@ -5,6 +5,7 @@ import 'package:aterm_client/ssh/file_workspace_controller.dart';
 import 'package:aterm_client/ssh/local_profile_sftp_controller.dart';
 import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/remote_file_workspace.dart';
 import 'package:dartssh2/dartssh2.dart';
@@ -129,9 +130,7 @@ void main() {
         expect(tester.getRect(footer).right, lessThanOrEqualTo(width));
 
         Future<void> hideSnack() async {
-          tester
-              .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
-              .clearSnackBars();
+          AppNotices.of(tester.element(footer)).clear();
           await tester.pumpAndSettle();
         }
 

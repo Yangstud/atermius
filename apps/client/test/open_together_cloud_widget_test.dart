@@ -10,6 +10,7 @@ import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/sync/sync_repository.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
@@ -86,7 +87,7 @@ void main() {
     expect(find.byKey(_homeSearch).hitTestable(), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
     expect(
       tester.widget<ButtonStyleButton>(find.byKey(_groupButton)).onPressed,
       isNotNull,

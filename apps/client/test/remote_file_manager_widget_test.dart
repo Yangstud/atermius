@@ -9,6 +9,7 @@ import 'package:aterm_client/ssh/peer_file_copy.dart';
 import 'package:aterm_client/ssh/local_profile_sftp_controller.dart';
 import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/remote_file_workspace.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
@@ -446,16 +447,18 @@ void main() {
           'count': 500,
         });
         expect(find.text('Drop at most 64 files at a time.'), findsOneWidget);
-        ScaffoldMessenger.of(tester.element(find.byType(RemoteFileWorkspace)))
-            .removeCurrentSnackBar();
+        AppNotices.of(
+          tester.element(find.byType(RemoteFileWorkspace)),
+        ).clear();
         await tester.pump();
         await sendWeb(tester, 'performOperation_web_rejected', {
           'reason': 'failed',
           'count': 2,
         });
         expect(find.textContaining("couldn't be read"), findsOneWidget);
-        ScaffoldMessenger.of(tester.element(find.byType(RemoteFileWorkspace)))
-            .removeCurrentSnackBar();
+        AppNotices.of(
+          tester.element(find.byType(RemoteFileWorkspace)),
+        ).clear();
         await tester.pump();
         // A folder (no URL, no children) plus one skipped non-file item.
         await sendWeb(tester, 'performOperation_web_bounded', {

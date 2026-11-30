@@ -141,8 +141,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Lets a snack bar time out so it cannot cover the next tap target.
-  Future<void> dismissSnackBar(WidgetTester tester) async {
+  /// Lets a notice time out before the next step.
+  Future<void> dismissNotice(WidgetTester tester) async {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   }
@@ -171,7 +171,7 @@ void main() {
       expect(find.byKey(_dialog), findsNothing);
       expect(find.text(l10n.allowInsecureServerNeedsAddress), findsOneWidget);
       expect(optionOn(tester), isFalse);
-      await dismissSnackBar(tester);
+      await dismissNotice(tester);
 
       // Turning it on asks first and says plainly what it does.
       await typeServer(tester, '$_devServer/');
@@ -508,7 +508,7 @@ void main() {
         findsOneWidget,
       );
       expect(optionOn(tester), isFalse);
-      await dismissSnackBar(tester);
+      await dismissNotice(tester);
 
       // A plain http address is the one thing it can permit.
       await typeServer(tester, 'http://172.19.99.1:8080');

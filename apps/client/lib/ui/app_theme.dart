@@ -789,13 +789,6 @@ ThemeData buildAppTheme({
       labelStyle: TextStyle(color: p.muted),
       hintStyle: TextStyle(color: p.hint),
     ),
-    snackBarTheme: SnackBarThemeData(
-      backgroundColor: p.surfaceSoft,
-      contentTextStyle: TextStyle(color: p.text),
-      behavior: SnackBarBehavior.floating,
-      elevation: 8,
-      shape: appleSquircleBorder(radiusLg, platform: effectivePlatform),
-    ),
     // Dialogs float on a blurred barrier (showAppDialog), so a slightly
     // translucent surface reads as glass; no outline.
     dialogTheme: DialogThemeData(

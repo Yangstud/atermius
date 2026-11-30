@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../l10n/l10n.dart';
 import '../platform/server_hosted.dart';
+import 'app_notice.dart';
 import 'credential_visibility/credential_visibility_widgets.dart';
 import '../storage/workspace_mode.dart';
 import 'app_density.dart';
@@ -946,7 +947,5 @@ void _showAccountMessage(BuildContext context, String message) {
     IosToast.show(context, message, kind: IosToastKind.error);
     return;
   }
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-    SnackBar(content: Text(message)),
-  );
+  AppNotices.maybeOf(context)?.show(message);
 }

@@ -1,4 +1,5 @@
 import '../domain/host_sort.dart';
+import 'app_notice.dart';
 import 'dialog_frames.dart';
 import 'host_sort_menu.dart';
 import 'terminal_font_zoom.dart';
@@ -5551,9 +5552,9 @@ _showMessage(
       IosToast.show(context, message);
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    AppNotices.of(context)
+      ..clear()
+      ..show(message);
   }
 
   @override

@@ -11,6 +11,7 @@ import '../../cloud/host_share_plan.dart';
 import '../../credential_visibility/sensitive_clipboard.dart';
 import '../../domain/models.dart';
 import '../../l10n/l10n.dart';
+import '../app_notice.dart';
 import '../app_theme.dart';
 import '../credential_visibility/credential_visibility_widgets.dart';
 import 'cloud_access_common.dart';
@@ -180,9 +181,9 @@ class _LinksTabState extends State<_LinksTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text(cloudAccessErrorText(context, e))),
-        );
+        AppNotices.maybeOf(
+          context,
+        )?.show(cloudAccessErrorText(context, e));
       }
     }
   }
@@ -303,11 +304,9 @@ class _LinksTabState extends State<_LinksTab> {
                       });
                     } catch (e) {
                       if (context.mounted) {
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                          SnackBar(
-                            content: Text(cloudAccessErrorText(context, e)),
-                          ),
-                        );
+                        AppNotices.maybeOf(
+                          context,
+                        )?.show(cloudAccessErrorText(context, e));
                       }
                     }
                   },

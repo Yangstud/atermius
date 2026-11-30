@@ -12,6 +12,7 @@ import '../platform/file_drop_region.dart';
 import '../sftp/external_edit_manager.dart';
 import '../ssh/file_workspace_controller.dart';
 import '../ssh/peer_file_copy.dart';
+import 'app_notice.dart';
 import 'file_copy_route_dialog.dart';
 import 'app_motion.dart';
 import 'app_density.dart';
@@ -138,9 +139,7 @@ Future<void> _copyBetween(
         context.mounted && valid() && await _keepBothAt(context, name),
     onFallback: () {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.fileCopyFallingBack)),
-        );
+        AppNotices.of(context).show(context.l10n.fileCopyFallingBack);
       }
     },
   );
@@ -173,9 +172,7 @@ class FileTabDropTarget extends StatelessWidget {
         );
       } catch (error) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(fileWorkspaceErrorText(error))),
-          );
+          AppNotices.of(context).show(fileWorkspaceErrorText(error));
         }
       }
     },
@@ -350,8 +347,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppNotices.of(context).show(message);
   }
 
   Future<void> _run(Future<void> Function() operation) async {

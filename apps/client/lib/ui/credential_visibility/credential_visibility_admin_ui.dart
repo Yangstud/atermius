@@ -19,6 +19,7 @@ import '../../l10n/l10n.dart';
 import '../../mcp/mcp_ui.dart';
 import '../app_density.dart';
 import '../app_motion.dart';
+import '../app_notice.dart';
 import '../app_theme.dart';
 import '../mcp_ui_protected.dart';
 import '../password_field.dart';
@@ -62,8 +63,7 @@ String credentialEscrowAdminErrorText(AppController app, Object error) {
 }
 
 void _snack(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)
-      ?.showSnackBar(SnackBar(content: Text(message)));
+  AppNotices.maybeOf(context)?.show(message);
 }
 
 /// Asks for the admin's master password. Returns null when cancelled. The

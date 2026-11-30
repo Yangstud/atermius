@@ -12,6 +12,7 @@ import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/open_workspace_store.dart';
 import 'package:aterm_client/storage/secure_store.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/open_workspace_restore.dart';
@@ -169,7 +170,7 @@ void main() {
         'beta.example.test',
         'gamma.example.test',
       });
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AppNoticeCard), findsNothing);
 
       // The split is as it was.
       await tester.tap(find.byKey(ValueKey('workspace-tab-$alpha')));
@@ -277,10 +278,10 @@ void main() {
       expect(fixture.app.page, WorkspacePage.terminal);
       expect(tabBar(tester).selectedId, tabOf(tester, 'Beta host').id);
       expect(tabBar(tester).groups, isEmpty);
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AppNoticeCard), findsNothing);
       expect(fixture.app.errorMessage, isNull);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AppNoticeCard), findsNothing);
       // The snapshot now describes what is open.
       expect(stored()!.panes.map((pane) => pane.hostId), [_beta.id, _alpha.id]);
     } finally {

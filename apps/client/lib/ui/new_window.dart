@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../platform/files_window_launch.dart';
+import 'app_notice.dart';
 import 'new_window_native.dart'
     if (dart.library.js_interop) 'new_window_web.dart'
     as platform;
@@ -42,15 +43,14 @@ KeyEventResult handleNewWindowKeyEvent(BuildContext context, KeyEvent event) {
   }
   openNewWindow().catchError((Object _) {
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(context.l10n.couldntOpenANewWindow)),
-      );
+      AppNotices.maybeOf(context)?.show(context.l10n.couldntOpenANewWindow);
     }
   });
   return KeyEventResult.handled;
 }
 
-/// Put inside MaterialApp's builder so errors have a ScaffoldMessenger.
+/// Put inside MaterialApp's builder, under the window chrome: its overlay
+/// shows the errors.
 class WorkspaceWindowShortcuts extends StatelessWidget {
   const WorkspaceWindowShortcuts({
     super.key,
@@ -75,11 +75,9 @@ class WorkspaceWindowShortcuts extends StatelessWidget {
                 if (onError != null) {
                   onError!();
                 } else if (context.mounted) {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    SnackBar(
-                      content: Text(context.l10n.unableToOpenANewWindow),
-                    ),
-                  );
+                  AppNotices.maybeOf(
+                    context,
+                  )?.show(context.l10n.unableToOpenANewWindow);
                 }
               }
             },

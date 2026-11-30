@@ -9,6 +9,7 @@ import 'package:aterm_client/ssh/port_forward_runtime.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
@@ -191,6 +192,9 @@ void main() {
         _betaHost.id,
       ]);
 
+      // The "SSH connected" notice is still up, over the row's right end.
+      AppNotices.of(tester.element(find.byType(AppShell))).clear();
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('workspace-clear-staged')));
       await tester.pumpAndSettle();
       expect(app.activeSavedWorkspaceId, isNull);

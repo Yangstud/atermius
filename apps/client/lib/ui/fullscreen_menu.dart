@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../platform/fullscreen.dart';
+import 'app_notice.dart';
 import 'workspace_controls.dart';
 
 Future<void> toggleAppFullscreen(BuildContext context) async {
   if (!await FullscreenController.instance.toggle() && context.mounted) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(context.l10n.fullscreenUnavailable)),
-    );
+    AppNotices.maybeOf(context)?.show(context.l10n.fullscreenUnavailable);
   }
 }
 

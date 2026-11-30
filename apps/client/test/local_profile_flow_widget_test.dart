@@ -13,6 +13,7 @@ import 'package:aterm_client/storage/local_profile_catalog.dart';
 import 'package:aterm_client/storage/local_profile_namespace.dart';
 import 'package:aterm_client/storage/local_profile_service.dart';
 import 'package:aterm_client/storage/local_vault_database.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/local_profile_flow.dart';
 import 'package:aterm_client/ui/ssh_forwarding_page.dart';
@@ -1313,7 +1314,7 @@ void main() {
         isNotNull,
       );
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.byType(AppNoticeCard), findsOneWidget);
       expect(find.text('此凭据仍被分组“$rootName”引用。请先更改或移除该引用，再删除。'), findsOneWidget);
       expect(find.text(credentialSecret), findsNothing);
       expect(

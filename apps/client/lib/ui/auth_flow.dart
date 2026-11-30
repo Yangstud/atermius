@@ -9,6 +9,7 @@ import '../api/insecure_server.dart';
 import '../app_controller.dart';
 import '../credential_visibility/sensitive_clipboard.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'app_theme.dart';
 import '../l10n/l10n.dart';
 import 'app_language_settings.dart';
@@ -1240,9 +1241,9 @@ class _AuthFlowState extends State<AuthFlow> {
       _username.text = input.username.trim();
       _password.clear();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.accountRecoveredSignInWithYour)),
-        );
+        AppNotices.of(
+          context,
+        ).show(context.l10n.accountRecoveredSignInWithYour);
       }
     } catch (error) {
       await app.cancelPreparedAccountRecovery();
@@ -1257,9 +1258,9 @@ class _AuthFlowState extends State<AuthFlow> {
     try {
       await app.completePreparedAccountRecovery();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.accountRecoveredSignInWithThe)),
-        );
+        AppNotices.of(
+          context,
+        ).show(context.l10n.accountRecoveredSignInWithThe);
       }
     } catch (error) {
       if (mounted) _showError(app.errorMessage ?? error.toString());
@@ -1542,7 +1543,7 @@ class _AuthFlowState extends State<AuthFlow> {
   }
 
   void _showError(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    AppNotices.of(context).show(text);
   }
 }
 

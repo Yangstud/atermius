@@ -6,6 +6,7 @@ import '../l10n/l10n.dart';
 import '../storage/local_host_repository.dart';
 import '../sync/local_vault_import.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'app_theme.dart';
 import 'insecure_server_widgets.dart';
 import 'page_kit.dart';
@@ -595,7 +596,7 @@ class _Actions extends StatelessWidget {
   );
 }
 
-/// Shows a SnackBar when an import finishes in the background, wherever the
+/// Shows a notice when an import finishes in the background, wherever the
 /// user is in the workspace.
 class LocalVaultImportNotices extends StatefulWidget {
   const LocalVaultImportNotices({
@@ -638,16 +639,11 @@ class _LocalVaultImportNoticesState extends State<LocalVaultImportNotices> {
 
   void _changed() {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
+    final notices = AppNotices.maybeOf(context);
+    if (notices == null) return;
     final notice = widget.import?.takeNotice();
     if (notice == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        key: const ValueKey('local_import_notice'),
-        content: Text(notice),
-      ),
-    );
+    notices.show(notice, key: const ValueKey('local_import_notice'));
   }
 
   @override

@@ -13,6 +13,7 @@ import 'package:aterm_client/storage/local_host_repository.dart';
 import 'package:aterm_client/storage/local_profile_catalog.dart';
 import 'package:aterm_client/storage/local_profile_service.dart';
 import 'package:aterm_client/storage/local_vault_database.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/local_profile_flow.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
@@ -271,7 +272,7 @@ void main() {
       );
     }
     expect(find.byKey(_homeError, skipOffstage: false), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
   }
 
   /// Approves the host-key review for [address] once it is the only dialog.
@@ -389,7 +390,7 @@ void main() {
     expect(tester.widget<ButtonStyleButton>(_stop).onPressed, isNull);
     expect(tabOf(tester, 'Alpha host').status, isNull);
     expect(find.byKey(_homeError, skipOffstage: false), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
     await showHome(tester);
     expectHomeIdle(tester);
     expect(find.text(_connectFailure).hitTestable(), findsNothing);
@@ -634,7 +635,7 @@ void main() {
     );
     expect(find.byKey(_restore), findsOneWidget);
     expect(find.byKey(_homeError, skipOffstage: false), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
 
     // Restore again: the same tab is a live terminal once more.
     ssh.hold = false;

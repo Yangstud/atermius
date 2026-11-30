@@ -14,6 +14,7 @@ import '../../cloud/cloud_access_service.dart';
 import '../../cloud/host_share_plan.dart';
 import '../../domain/models.dart';
 import '../../l10n/l10n.dart';
+import '../app_notice.dart';
 import '../app_theme.dart';
 import '../credential_visibility/credential_visibility_widgets.dart';
 import 'cloud_access_common.dart';
@@ -145,13 +146,13 @@ class _PutInVaultPanelState extends State<_PutInVaultPanel> {
     try {
       await service.transferHostsToVault(plan, target, move: move);
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
+      final notices = AppNotices.maybeOf(context);
       final text = context.l10n.teamVaultTransferDone(
         '${widget.hosts.length}',
         teamVaultDisplayName(widget.app, target),
       );
       Navigator.pop(context, true);
-      messenger?.showSnackBar(SnackBar(content: Text(text)));
+      notices?.show(text);
     } catch (e) {
       if (mounted) setState(() => error = teamVaultErrorText(context, _app, e));
     } finally {

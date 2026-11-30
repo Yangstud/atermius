@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
 import 'app_density.dart';
+import 'app_notice.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'surfaces.dart';
@@ -164,9 +165,9 @@ class _WorkspaceMenuState extends State<WorkspaceMenu> {
       await action.run();
     } on Object {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text(context.l10n.theActionDidntCompleteTryAgain)),
-        );
+        AppNotices.maybeOf(
+          context,
+        )?.show(context.l10n.theActionDidntCompleteTryAgain);
       }
     }
   }

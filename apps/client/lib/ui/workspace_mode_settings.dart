@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../platform/server_hosted.dart';
 import '../storage/workspace_mode.dart';
+import 'app_notice.dart';
 import 'ios_native/ios_native.dart';
 import 'settings_scaffold.dart';
 
@@ -55,9 +56,7 @@ class _ScopedWorkspaceModeSettingsState
         if (isIosPhone(context)) {
           IosToast.show(context, message, kind: IosToastKind.error);
         } else {
-          ScaffoldMessenger.maybeOf(
-            context,
-          )?.showSnackBar(SnackBar(content: Text(message)));
+          AppNotices.maybeOf(context)?.show(message);
         }
       }
     } finally {

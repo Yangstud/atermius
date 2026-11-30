@@ -1,4 +1,5 @@
 import '../ui/app_menu.dart';
+import '../ui/app_notice.dart';
 import '../ui/session_workspace.dart';
 import '../ui/workspace_controls.dart' show workspaceMenuBorder;
 import '../ui/fullscreen_menu.dart';
@@ -565,21 +566,18 @@ class DesktopViewState extends State<DesktopView>
   static bool _touchpadHintShown = false;
   void _touchpadGestureUsedLocally() {
     if (_touchpadHintShown || !mounted || session.state != 'connected') return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
+    final notices = AppNotices.maybeOf(context);
+    if (notices == null) return;
     _touchpadHintShown = true;
-    messenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 12),
-        content: Text(context.l10n.touchpadGestureUsedByWindows),
-      ),
+    notices.show(
+      context.l10n.touchpadGestureUsedByWindows,
+      duration: const Duration(seconds: 12),
     );
   }
 
   void _showNotice(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(text)));
+    AppNotices.maybeOf(context)?.show(text);
   }
 
   @override
@@ -978,14 +976,10 @@ class DesktopViewState extends State<DesktopView>
             session.paste(text);
           } catch (error) {
             if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  error is FormatException
-                      ? error.message
-                      : context.l10n.couldntSendClipboardText,
-                ),
-              ),
+            AppNotices.of(context).show(
+              error is FormatException
+                  ? error.message
+                  : context.l10n.couldntSendClipboardText,
             );
           }
         } else if (value == 'copy') {

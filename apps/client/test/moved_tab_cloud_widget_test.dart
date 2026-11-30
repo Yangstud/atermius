@@ -8,6 +8,7 @@ import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/terminal/live_terminal_window_contract.dart';
 import 'package:aterm_client/terminal/moved_tab.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/tab_throw.dart';
@@ -443,7 +444,7 @@ void main() {
       expect(tabBar(tester).selectedId, 'hosts');
       expect(fixture.app.page, WorkspacePage.hosts);
       expect(find.byType(TerminalView), findsNothing);
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AppNoticeCard), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await fixture.cleanup(tester);
@@ -464,7 +465,7 @@ void main() {
       expect(tabBar(tester).selectedId, 'hosts');
       expect(fixture.app.page, WorkspacePage.hosts);
       expect(find.byType(TerminalView), findsNothing);
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AppNoticeCard), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await fixture.cleanup(tester);

@@ -12,6 +12,7 @@ import '../mcp/mcp_notices.dart';
 import '../mcp/mcp_service.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'app_theme.dart';
 import 'responsive_layout.dart';
 import 'window_caption.dart' show WindowBarMetrics;
@@ -143,68 +144,49 @@ class _McpActivityButtonState extends State<McpActivityButton> {
   }
 
   void _showNotice(McpNotice notice) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
+    final notices = AppNotices.maybeOf(context);
+    if (notices == null) return;
     final palette = context.palette;
     final l10n = context.l10n;
-    final (icon, iconColor, background, foreground) = switch (notice.level) {
+    final (icon, iconColor, tone) = switch (notice.level) {
       McpNoticeLevel.info => (
         Icons.smart_toy_outlined,
         palette.accentText,
-        null,
-        palette.text,
+        AppNoticeTone.plain,
       ),
       McpNoticeLevel.success => (
         Icons.check_circle_outline,
         palette.accentText,
-        null,
-        palette.text,
+        AppNoticeTone.plain,
       ),
       McpNoticeLevel.warning => (
         Icons.warning_amber_rounded,
         palette.orange,
-        palette.warningContainer,
-        palette.text,
+        AppNoticeTone.warning,
       ),
       McpNoticeLevel.error => (
         Icons.error_outline,
         palette.onErrorContainer,
-        palette.errorContainer,
-        palette.onErrorContainer,
+        AppNoticeTone.error,
       ),
     };
     final serious =
         notice.level == McpNoticeLevel.warning ||
         notice.level == McpNoticeLevel.error;
-    messenger.showSnackBar(
-      SnackBar(
-        key: ValueKey('mcp_notice_${notice.level.name}'),
-        backgroundColor: background,
-        duration: Duration(seconds: serious ? 8 : 5),
-        content: Row(
-          children: [
-            Icon(icon, size: 20, color: iconColor),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l10n.mcpNoticeFromAi(mcpPlainNoticeText(notice.message)),
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: foreground),
-              ),
-            ),
-          ],
-        ),
-        action: SnackBarAction(
-          key: const ValueKey('mcp_notice_view'),
-          label: l10n.mcpNoticeView,
-          textColor: notice.level == McpNoticeLevel.error
-              ? palette.onErrorContainer
-              : palette.accentText,
-          onPressed: () {
-            if (mounted) _open();
-          },
-        ),
+    notices.show(
+      l10n.mcpNoticeFromAi(mcpPlainNoticeText(notice.message)),
+      key: ValueKey('mcp_notice_${notice.level.name}'),
+      tone: tone,
+      icon: icon,
+      iconColor: iconColor,
+      duration: Duration(seconds: serious ? 8 : 5),
+      maxLines: 4,
+      action: AppNoticeAction(
+        key: const ValueKey('mcp_notice_view'),
+        label: l10n.mcpNoticeView,
+        onPressed: () {
+          if (mounted) _open();
+        },
       ),
     );
   }

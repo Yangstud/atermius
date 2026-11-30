@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../domain/window_combination.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'session_workspace.dart';
 import '../l10n/l10n.dart';
 
@@ -443,12 +444,8 @@ class _WindowCombinationsStripState extends State<WindowCombinationsStrip> {
                           if (mounted) setState(() => _future = widget.load());
                         } catch (_) {
                           if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  currentL10n.couldntDeleteTheWindowSetUnlock,
-                                ),
-                              ),
+                            AppNotices.of(context).show(
+                              currentL10n.couldntDeleteTheWindowSetUnlock,
                             );
                           }
                         }

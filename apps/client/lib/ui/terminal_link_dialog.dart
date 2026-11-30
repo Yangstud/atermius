@@ -6,10 +6,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/l10n.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 
 void showTerminalLink(BuildContext context, Uri uri) {
   final l10n = context.l10n;
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final notices = AppNotices.maybeOf(context);
 
   Future<void> openLink() async {
     try {
@@ -24,10 +25,8 @@ void showTerminalLink(BuildContext context, Uri uri) {
     } on Exception {
       // A platform with no registered handler may throw instead of returning false.
     }
-    if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.terminalLinkOpenFailed)),
-      );
+    if (notices != null && notices.mounted) {
+      notices.show(l10n.terminalLinkOpenFailed);
     }
   }
 

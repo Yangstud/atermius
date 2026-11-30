@@ -14,6 +14,7 @@ import 'package:aterm_client/storage/local_host_repository.dart';
 import 'package:aterm_client/storage/local_profile_catalog.dart';
 import 'package:aterm_client/storage/local_profile_service.dart';
 import 'package:aterm_client/storage/local_vault_database.dart';
+import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/local_profile_flow.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
@@ -333,7 +334,7 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(_homeError, skipOffstage: false), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
     // Groups and window sets can be opened again.
     expect(
       tester
@@ -507,7 +508,7 @@ void main() {
     }
     expect(layout(tester).sessionIds, [alpha.id, beta.id, gamma.id]);
     expect(find.byKey(_homeError, skipOffstage: false), findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
 
     // Stopping one member does not stop the others either.
     await tester.tap(inPane(gamma, find.byKey(_stopKey)));
@@ -659,7 +660,7 @@ void main() {
     await tester.pumpAndSettle();
     expectSavedArrangement();
     expect(_pane, findsNothing);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(AppNoticeCard), findsNothing);
     expect(ssh.authenticated, 2);
 
     await closeFlow(tester);

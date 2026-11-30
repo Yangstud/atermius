@@ -436,7 +436,7 @@ class LocalVaultImport extends ChangeNotifier {
   LocalImportResult? resultFor(String profileId) => _results[profileId];
 
   /// Completion message of an import that finished since the last call
-  /// (shown as a SnackBar wherever the user is).
+  /// (shown as a notice wherever the user is).
   String? takeNotice() => _notices.isEmpty ? null : _notices.removeAt(0);
 
   /// Completes when the running import (if any) has ended.

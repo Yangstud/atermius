@@ -7,6 +7,7 @@ import '../l10n/l10n.dart';
 import 'app_density.dart';
 import 'app_menu.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'surfaces.dart';
@@ -171,11 +172,9 @@ class WorkspaceOverflowMenu extends StatelessWidget {
           await DialogFrames.runInFrame(frame, action.run);
         } on Object {
           if (context.mounted) {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              SnackBar(
-                content: Text(context.l10n.theActionDidntCompleteTryAgain),
-              ),
-            );
+            AppNotices.maybeOf(
+              context,
+            )?.show(context.l10n.theActionDidntCompleteTryAgain);
           }
         }
       },
@@ -243,9 +242,9 @@ Future<void> showWorkspaceContextMenu(
       await DialogFrames.runInFrame(frame, action.run);
     } on Object {
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text(context.l10n.theActionDidntCompleteTryAgain)),
-        );
+        AppNotices.maybeOf(
+          context,
+        )?.show(context.l10n.theActionDidntCompleteTryAgain);
       }
     }
   }
