@@ -17207,5 +17207,19 @@
   "recordCompareSet": "Set",
   "@recordCompareSet": {"description": "Version history: comparison shown before restoring a version."},
   "chooseAtLeastTwoConnectedHosts": "Choose at least two connected Hosts.",
-  "@chooseAtLeastTwoConnectedHosts": {"description": "Batch command: fewer than two connected Hosts were chosen."}
+  "@chooseAtLeastTwoConnectedHosts": {"description": "Batch command: fewer than two connected Hosts were chosen."},
+  "cloudSshRunning": "Cloud running servers",
+  "cloudSshEmpty": "No cloud windows running",
+  "cloudSshConnectTitle": "Connect to server",
+  "cloudSshDirect": "Connect from this device",
+  "cloudSshStart": "Connect from cloud",
+  "cloudSshTrustNotice": "The cloud server uses your SSH login and processes terminal contents. The window keeps running when you disconnect or exit the app.",
+  "cloudSshCloseTitle": "Close cloud window?",
+  "cloudSshCloseNotice": "Keep running to return from any device. Ending the session closes this window on every connected device.",
+  "cloudSshKeepRunning": "Keep running in cloud",
+  "cloudSshEnd": "End session",
+  "cloudSshChooseWindow": "Choose a cloud window",
+  "cloudSshNewWindow": "New cloud window",
+  "cloudSshUnsupported": "Cloud SSH requires an enabled server and a saved SSH host without jump hosts or port forwarding.",
+  "cloudSshSyncHint": "Shared terminal · Input and output sync across devices"
 }

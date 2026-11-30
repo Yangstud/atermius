@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
 import 'app_theme.dart';
@@ -8,7 +9,15 @@ import 'surfaces.dart';
 
 /// Home destinations shown in the Home LEFT sidebar. The sidebar exists only
 /// on the Home surface; terminal/file panes never show it.
-enum HomeDestination { hosts, groups, logs, forwarding, snippets, keychain, settings }
+enum HomeDestination {
+  hosts,
+  groups,
+  logs,
+  forwarding,
+  snippets,
+  keychain,
+  settings,
+}
 
 /// One footer action (for example an Import / Export menu entry).
 @immutable
@@ -38,6 +47,182 @@ HomeSidebarLayout homeSidebarLayoutFor(double width) => width >= 1000
     ? HomeSidebarLayout.rail
     : HomeSidebarLayout.phoneRail;
 
+typedef HomeSidebarBuilder = Widget Function(
+  BuildContext context,
+  HomeSidebarLayout layout,
+  VoidCallback? onToggle,
+  VoidCallback onNavigate,
+);
+
+/// A compact Home rail can temporarily show its labels over the page. The
+/// page keeps its width and input state while the same sidebar expands.
+class HomeSidebarFrame extends StatefulWidget {
+  const HomeSidebarFrame({
+    super.key,
+    required this.layout,
+    required this.selected,
+    required this.sidebarBuilder,
+    required this.child,
+    this.visible = true,
+  });
+
+  final HomeSidebarLayout layout;
+  final Object selected;
+  final HomeSidebarBuilder sidebarBuilder;
+  final Widget child;
+  final bool visible;
+
+  @override
+  State<HomeSidebarFrame> createState() => _HomeSidebarFrameState();
+}
+
+class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
+  bool _expanded = false;
+  final _dismissFocus = FocusNode(
+    debugLabel: 'Home sidebar dismissal',
+    skipTraversal: true,
+  );
+  FocusNode? _previousFocus;
+
+  @override
+  void didUpdateWidget(HomeSidebarFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.layout != widget.layout ||
+        oldWidget.selected != widget.selected ||
+        !widget.visible) {
+      _expanded = false;
+      _restoreFocus();
+    }
+  }
+
+  void _collapse() {
+    if (!_expanded) return;
+    setState(() => _expanded = false);
+    _restoreFocus();
+  }
+
+  void _restoreFocus() {
+    final previous = _previousFocus;
+    _previousFocus = null;
+    if (!_dismissFocus.hasPrimaryFocus) return;
+    if (previous != null &&
+        previous.context != null &&
+        previous.canRequestFocus) {
+      previous.requestFocus();
+    } else {
+      _dismissFocus.unfocus();
+    }
+  }
+
+  void _toggle() {
+    if (_expanded) {
+      _collapse();
+    } else {
+      _previousFocus = FocusManager.instance.primaryFocus;
+      setState(() => _expanded = true);
+      _dismissFocus.requestFocus();
+    }
+  }
+
+  @override
+  void dispose() {
+    _dismissFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = widget.layout != HomeSidebarLayout.labelled;
+    final expanded = compact && _expanded && widget.visible;
+    return Focus(
+      focusNode: _dismissFocus,
+      includeSemantics: false,
+      onKeyEvent: (_, event) {
+        if (expanded &&
+            event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          _collapse();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PositionedDirectional(
+            top: 0,
+            bottom: 0,
+            start: widget.visible ? HomeSidebar.widthFor(widget.layout) : 0,
+            end: 0,
+            child: widget.child,
+          ),
+          if (widget.visible)
+            PositionedDirectional(
+              top: 0,
+              bottom: 0,
+              start: 0,
+              width: HomeSidebar.widthFor(
+                expanded ? HomeSidebarLayout.labelled : widget.layout,
+              ),
+              child: TapRegion(
+                // Wait for release so a footer popup can run its selected
+                // action before the sidebar changes its menu anchor's layout.
+                onTapUpOutside: expanded ? (_) => _collapse() : null,
+                child: widget.sidebarBuilder(
+                  context,
+                  expanded ? HomeSidebarLayout.labelled : widget.layout,
+                  compact ? _toggle : null,
+                  _collapse,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The top icon opens a compact rail's labels and closes its temporary panel.
+class HomeSidebarToggle extends StatelessWidget {
+  const HomeSidebarToggle({
+    super.key,
+    required this.expanded,
+    required this.onPressed,
+    required this.child,
+  });
+
+  final bool expanded;
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onPressed == null) return child;
+    final material = MaterialLocalizations.of(context);
+    final label = expanded
+        ? material.closeButtonTooltip
+        : material.openAppDrawerTooltip;
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      label: label,
+      onTap: onPressed,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: InkWell(
+          key: const ValueKey('home_nav_toggle'),
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 IconData homeDestinationIcon(HomeDestination destination) =>
     switch (destination) {
       HomeDestination.hosts => Icons.dns_outlined,
@@ -49,7 +234,10 @@ IconData homeDestinationIcon(HomeDestination destination) =>
       HomeDestination.settings => Icons.settings_outlined,
     };
 
-String homeDestinationLabel(AppLocalizations l10n, HomeDestination destination) {
+String homeDestinationLabel(
+  AppLocalizations l10n,
+  HomeDestination destination,
+) {
   return switch (destination) {
     HomeDestination.hosts => l10n.hosts,
     HomeDestination.groups => l10n.groups,
@@ -77,6 +265,8 @@ class HomeSidebar extends StatelessWidget {
     this.footerActions = const [],
     this.footerLabel,
     this.badges = const {},
+    this.onToggle,
+    this.onNavigate,
   });
 
   final HomeDestination selected;
@@ -91,6 +281,8 @@ class HomeSidebar extends StatelessWidget {
   final List<HomeSidebarAction> footerActions;
   final String? footerLabel;
   final Map<HomeDestination, int> badges;
+  final VoidCallback? onToggle;
+  final VoidCallback? onNavigate;
 
   static double widthFor(HomeSidebarLayout layout) => switch (layout) {
     HomeSidebarLayout.labelled => 200,
@@ -128,45 +320,77 @@ class HomeSidebar extends StatelessWidget {
               ? const EdgeInsets.fromLTRB(8, 2, 0, 8)
               : EdgeInsets.zero,
           child: GlassSurface(
-          tint: context.palette.rail,
-          sigma: 22,
-          borderRadius: BorderRadius.circular(
-            floating ? density.radiusLg : 0,
-          ),
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  children: [
-                    for (final destination in destinations)
-                      _HomeSidebarItem(
-                        key: ValueKey('home_nav_${destination.name}'),
-                        icon: homeDestinationIcon(destination),
-                        label: homeDestinationLabel(context.l10n, destination),
-                        selected: destination == selected,
-                        layout: mode,
-                        height: itemHeight,
-                        badge: badges[destination] ?? 0,
-                        onTap: () {
-                          AppleHaptics.selection(context);
-                          onSelect(destination);
-                        },
-                      ),
-                  ],
+            tint: context.palette.rail,
+            sigma: 22,
+            borderRadius: BorderRadius.circular(
+              floating ? density.radiusLg : 0,
+            ),
+            child: Column(
+              children: [
+                if (onToggle != null)
+                  HomeSidebarToggle(
+                    expanded: mode == HomeSidebarLayout.labelled,
+                    onPressed: onToggle,
+                    child: SizedBox(
+                      height: 48,
+                      child: mode == HomeSidebarLayout.labelled
+                          ? Row(
+                              children: [
+                                const SizedBox(width: 12),
+                                const Icon(Icons.menu_open_rounded, size: 22),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    context.l10n.r7NavHomeNavigation,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : const Center(
+                              child: Icon(Icons.menu_rounded, size: 22),
+                            ),
+                    ),
+                  ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    children: [
+                      for (final destination in destinations)
+                        _HomeSidebarItem(
+                          key: ValueKey('home_nav_${destination.name}'),
+                          icon: homeDestinationIcon(destination),
+                          label: homeDestinationLabel(
+                            context.l10n,
+                            destination,
+                          ),
+                          selected: destination == selected,
+                          layout: mode,
+                          height: itemHeight,
+                          badge: badges[destination] ?? 0,
+                          onTap: () {
+                            AppleHaptics.selection(context);
+                            onNavigate?.call();
+                            onSelect(destination);
+                          },
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              if (footerActions.isNotEmpty) ...[
-                _HomeSidebarFooterMenu(
-                  actions: footerActions,
-                  label: footerLabel ?? context.l10n.r7NavImportExport,
-                  layout: mode,
-                  height: itemHeight,
-                ),
-                const SizedBox(height: 6),
+                if (footerActions.isNotEmpty) ...[
+                  _HomeSidebarFooterMenu(
+                    actions: footerActions,
+                    label: footerLabel ?? context.l10n.r7NavImportExport,
+                    layout: mode,
+                    height: itemHeight,
+                    onNavigate: onNavigate,
+                  ),
+                  const SizedBox(height: 6),
+                ],
               ],
-            ],
-          ),
+            ),
           ),
         ),
       ),
@@ -260,24 +484,16 @@ class _HomeSidebarItem extends StatelessWidget {
     final (rowInset, rowRadius) = _homeSidebarRowGeometry(context, layout);
     final itemRadius = BorderRadius.circular(rowRadius);
     final pillShape = appleSquircleBorder(itemRadius, platform: platform);
-    final hitShape = appleSquircleBorder(
-      itemRadius,
-      platform: platform,
-    );
+    final hitShape = appleSquircleBorder(itemRadius, platform: platform);
     final pillColor = selected
         ? (palette.isDark
               ? palette.accent.withValues(alpha: apple ? 0.24 : 0.22)
-              : palette.accentContainer.withValues(
-                  alpha: apple ? 0.82 : 0.75,
-                ))
+              : palette.accentContainer.withValues(alpha: apple ? 0.82 : 0.75))
         : Colors.transparent;
     final tile = Padding(
       padding: EdgeInsets.symmetric(horizontal: rowInset, vertical: 1.5),
       child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: pillColor,
-          shape: pillShape,
-        ),
+        decoration: ShapeDecoration(color: pillColor, shape: pillShape),
         child: Material(
           type: MaterialType.transparency,
           shape: hitShape,
@@ -285,9 +501,7 @@ class _HomeSidebarItem extends StatelessWidget {
           child: InkWell(
             customBorder: hitShape,
             hoverColor: palette.text.withValues(alpha: apple ? 0.05 : 0.06),
-            highlightColor: apple
-                ? palette.text.withValues(alpha: 0.08)
-                : null,
+            highlightColor: apple ? palette.text.withValues(alpha: 0.08) : null,
             onTap: onTap,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: height),
@@ -316,12 +530,14 @@ class _HomeSidebarFooterMenu extends StatelessWidget {
     required this.label,
     required this.layout,
     required this.height,
+    this.onNavigate,
   });
 
   final List<HomeSidebarAction> actions;
   final String label;
   final HomeSidebarLayout layout;
   final double height;
+  final VoidCallback? onNavigate;
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +559,7 @@ class _HomeSidebarFooterMenu extends StatelessWidget {
               onPressed: action.enabled
                   ? () {
                       AppleHaptics.light(context);
+                      onNavigate?.call();
                       action.onSelected();
                     }
                   : null,

@@ -89,9 +89,10 @@ void main() {
         );
         final more = find.byKey(const ValueKey('workspace-more-tabs-button'));
         if (width == 390.0) {
-          // No room for a session tab: it is in the menu at the right of
-          // the tab area, still in the one row.
-          expect(find.byKey(const ValueKey('workspace-tab-ssh')), findsNothing);
+          // Overflow keeps the session in the scrollable strip, with a
+          // menu and scrollbar inside the same Windows caption row.
+          expect(find.byKey(const ValueKey('workspace-tab-ssh')), findsOneWidget);
+          expect(find.byKey(const ValueKey('workspace-tab-scrollbar')), findsOneWidget);
           final button = tester.getRect(more);
           expect(button.left, greaterThanOrEqualTo(home.right));
           expect(button.right, lessThanOrEqualTo(search.left));

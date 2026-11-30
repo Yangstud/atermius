@@ -20583,4 +20583,50 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get chooseAtLeastTwoConnectedHosts =>
       'Choose at least two connected Hosts.';
+
+  @override
+  String get cloudSshRunning => 'Cloud running servers';
+
+  @override
+  String get cloudSshEmpty => 'No cloud windows running';
+
+  @override
+  String get cloudSshConnectTitle => 'Connect to server';
+
+  @override
+  String get cloudSshDirect => 'Connect from this device';
+
+  @override
+  String get cloudSshStart => 'Connect from cloud';
+
+  @override
+  String get cloudSshTrustNotice =>
+      'The cloud server uses your SSH login and processes terminal contents. The window keeps running when you disconnect or exit the app.';
+
+  @override
+  String get cloudSshCloseTitle => 'Close cloud window?';
+
+  @override
+  String get cloudSshCloseNotice =>
+      'Keep running to return from any device. Ending the session closes this window on every connected device.';
+
+  @override
+  String get cloudSshKeepRunning => 'Keep running in cloud';
+
+  @override
+  String get cloudSshEnd => 'End session';
+
+  @override
+  String get cloudSshChooseWindow => 'Choose a cloud window';
+
+  @override
+  String get cloudSshNewWindow => 'New cloud window';
+
+  @override
+  String get cloudSshUnsupported =>
+      'Cloud SSH requires an enabled server and a saved SSH host without jump hosts or port forwarding.';
+
+  @override
+  String get cloudSshSyncHint =>
+      'Shared terminal · Input and output sync across devices';
 }

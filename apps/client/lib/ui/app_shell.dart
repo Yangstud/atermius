@@ -1,3 +1,4 @@
+import 'cloud_ssh.dart';
 import '../domain/host_sort.dart';
 import 'app_notice.dart';
 import 'dialog_frames.dart';
@@ -120,7 +121,8 @@ import 'record_history_dialog.dart';
 import 'browser_storage_status_card.dart';
 import 'host_attachments_dialog.dart';
 import 'host_editor_panel.dart';
-import 'home_sidebar.dart' show HomeSidebarAction;
+import 'home_sidebar.dart'
+    show HomeSidebarAction, HomeSidebarFrame, HomeSidebarLayout, HomeSidebarToggle;
 import 'keychain_page.dart';
 import 'session_logs_page.dart';
 import 'terminal_keybar.dart';
@@ -192,7 +194,7 @@ Future<void> _refreshVaultReadinessFromUi(AppController app) async {
 int _openSessionCount(AppController app) => app.terminalTabs
     .where(
       (tab) =>
-          !tab.closed &&
+          !tab.closed && tab.cloudVaultId == null &&
           (tab.connection != null ||
               tab.state == 'connected' ||
               tab.state == 'connecting'),
@@ -945,7 +947,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   WindowCombination? _captureOpenWorkspace() {
     final tabs = _tabOrder.ordered([
       for (final tab in app.terminalTabs)
-        if (!tab.closed) tab.id,
+        if (!tab.closed && tab.cloudVaultId == null) tab.id,
     ]);
     if (tabs.isEmpty) return null;
     return captureWindowCombination(
@@ -995,7 +997,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
         id: const Uuid().v4(),
         name: name,
         sessionIds: [
-          ...app.terminalTabs.where((t) => !t.closed).map((t) => t.id),
+          ...app.terminalTabs.where((t) => !t.closed && t.cloudVaultId == null).map((t) => t.id),
           ..._fileTabs.entries.map((e) => e.id),
         ],
         workspace: _sessionWorkspace,
@@ -1747,6 +1749,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       } else if (tab.console != null) {
         // Serial stays serial; a shell keeps its kind and working directory.
         await app.duplicateConsoleTab(id, activate: switchToCopy);
+      } else if (tab.cloudSession != null && tab.host != null) {
+        await app.openCloudSshTab(tab.host!, activate: switchToCopy);
       } else if (tab.host != null) {
         await app.openTerminalTab(tab.host!, activate: switchToCopy);
       }
@@ -1765,7 +1769,17 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     if (mounted) setState(() {});
   }
 
+  final Set<String> _closingCloudTabs = {};
   Future<void> _closeWorkspaceTab(String id) async {
+    if (app.terminalTabFor(id)?.cloudSession != null) {
+      if (!_closingCloudTabs.add(id)) return;
+      try {
+        if (!await closeCloudSshTab(context, app, id)) return;
+      } catch (error) {
+        if (mounted) _snack(context, app.friendlyError(error), error: true);
+        return;
+      } finally { _closingCloudTabs.remove(id); }
+    }
     if (_fileTabs.find(id) != null) {
       await _fileTabs.close(id);
     } else {
@@ -1905,7 +1919,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         final previous = app.terminalTabs.map((tab) => tab.id).toSet();
         // The new tab exists before its connection settles: split now so the
         // pane shows the real progress, then report a failure afterwards.
-        opening = app.openTerminalTab(newHost);
+        opening = tab.cloudSession != null
+            ? app.openCloudSshTab(newHost)
+            : app.openTerminalTab(newHost);
         TerminalTabSession? created() => app.visibleTerminalTabs
             .where((tab) => !previous.contains(tab.id))
             .firstOrNull;
@@ -2314,6 +2330,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         // Faint accent glows on the canvas give the glass bars something
         // to refract (skipped under a wallpaper).
         body: AmbientCanvas(
+          child: WallpaperStatusBar(
+          terminalBackground: adminSite
+              ? null
+              : _tabBarTerminalBackground(context),
           child: SafeArea(
           child: DialogFrameLayer(
           controller: dialogFrames,
@@ -2532,7 +2552,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                     for (final tab in app.visibleTerminalTabs)
                       WorkspaceTab(
                         id: tab.id,
-                        title: tab.host?.name ?? context.l10n.terminal,
+                        title: tab.cloudSession?.windowName ?? tab.host?.name ?? context.l10n.terminal,
                         icon: switch (tab.host?.protocol) {
                           final protocol? => hostSessionIcon(protocol),
                           null => null,
@@ -2554,7 +2574,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
                         canOpenFiles: tab.moved != null
                             ? tab.moved!.canOpenFiles
-                            : tab.host?.protocol == HostProtocol.ssh &&
+                            : tab.cloudVaultId == null && tab.host?.protocol == HostProtocol.ssh &&
                                   (kIsWeb || tab.connection != null),
                         status: tab.connectProgress.question != null
                             ? context.l10n.connectProgressStageAwaitingUser
@@ -2656,21 +2676,26 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                         sections: _adminSections,
                         onExit: () => _selectWorkspaceTab('hosts'),
                       )
-                    : Row(
-                  children: [
-                    // Home-only navigation: terminal/file panes get the full
-                    // width (no permanent sidebar beside a terminal).
-                    if (app.page != WorkspacePage.terminal &&
-                        _selectedFileId == null)
-                      _SideNavigation(
+                    : HomeSidebarFrame(
+                      layout: wide
+                          ? HomeSidebarLayout.labelled
+                          : constraints.maxWidth >= 600
+                          ? HomeSidebarLayout.rail
+                          : HomeSidebarLayout.phoneRail,
+                      selected: app.page,
+                      // Session and file tabs keep the whole page.
+                      visible: app.page != WorkspacePage.terminal &&
+                          _selectedFileId == null,
+                      sidebarBuilder: (context, layout, onToggle, onNavigate) => _SideNavigation(
                         app: app,
-                        wide: wide,
+                        wide: layout == HomeSidebarLayout.labelled,
+                        onToggle: onToggle,
+                        onNavigate: onNavigate,
                         forwardingAvailable: _forwardingPageBuilder != null,
                         importExportActions: app.activeVault == null
                             ? const []
                             : _cloudImportExportActions(context, app),
                       ),
-                    Expanded(
                       child: Column(
                         children: [
                           // Home tab only: a session tab keeps its whole
@@ -2737,8 +2762,6 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                           ),
                         ],
                       ),
-                    ),
-                  ],
                 ),
                 ),
               ),
@@ -2746,6 +2769,7 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
             ],
           ),
           ),
+        ),
         ),
         ),
       );
@@ -3158,11 +3182,15 @@ class _SideNavigation extends StatelessWidget {
     required this.wide,
     this.forwardingAvailable = false,
     this.importExportActions = const [],
+    this.onToggle,
+    this.onNavigate,
   });
 
   final AppController app;
   final bool wide;
   final List<HomeSidebarAction> importExportActions;
+  final VoidCallback? onToggle;
+  final VoidCallback? onNavigate;
 
   /// The Forwarding destination is listed only once a page builder is wired.
   final bool forwardingAvailable;
@@ -3230,6 +3258,7 @@ class _SideNavigation extends StatelessWidget {
         )
         .toList(growable: false);
     return SizedBox(
+      key: const ValueKey('home_sidebar'),
       width: wide ? 200 : phone ? 52 : 72,
       child: Padding(
         padding: floating
@@ -3240,7 +3269,10 @@ class _SideNavigation extends StatelessWidget {
           borderRadius: BorderRadius.circular(blockRadius),
           child: Column(
         children: [
-          Padding(
+          HomeSidebarToggle(
+            expanded: wide,
+            onPressed: onToggle,
+            child: Padding(
             padding: EdgeInsets.fromLTRB(
               wide ? 12 : 4,
               17,
@@ -3294,6 +3326,7 @@ class _SideNavigation extends StatelessWidget {
                 ],
               ],
             ),
+          ),
           ),
           if (wide)
             Padding(
@@ -3372,9 +3405,12 @@ class _SideNavigation extends StatelessWidget {
                     child: InkWell(
                       key: ValueKey('home_nav_${item.page.name}'),
                       borderRadius: BorderRadius.circular(itemRadius),
-                      onTap: () => app.showWorkspacePage(
-                        conflicts > 0 ? WorkspacePage.sync : item.page,
-                      ),
+                      onTap: () {
+                        onNavigate?.call();
+                        app.showWorkspacePage(
+                          conflicts > 0 ? WorkspacePage.sync : item.page,
+                        );
+                      },
                       child: AnimatedContainer(
                         duration: AppMotion.duration(
                           context,
@@ -3449,6 +3485,7 @@ class _SideNavigation extends StatelessWidget {
                     ),
                     child: _AdminConsoleNavRow(
                       app: app,
+                      onNavigate: onNavigate,
                       wide: wide,
                       height: itemHeight,
                       radius: itemRadius,
@@ -3467,7 +3504,12 @@ class _SideNavigation extends StatelessWidget {
                     MenuItemButton(
                       key: ValueKey('home_nav_action_${action.id}'),
                       leadingIcon: Icon(action.icon, size: 18),
-                      onPressed: action.enabled ? action.onSelected : null,
+                      onPressed: action.enabled
+                          ? () {
+                              onNavigate?.call();
+                              action.onSelected();
+                            }
+                          : null,
                       child: Text(action.label),
                     ),
                 ],
@@ -3585,7 +3627,10 @@ class _SideNavigation extends StatelessWidget {
                     key: const ValueKey('home_nav_lock'),
                     tooltip: context.l10n.lockWorkspace,
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => app.lock(),
+                    onPressed: () {
+                      onNavigate?.call();
+                      app.lock();
+                    },
                     icon: Icon(
                       Icons.lock_outline,
                       size: 17,
@@ -3598,7 +3643,10 @@ class _SideNavigation extends StatelessWidget {
           else
             IconButton(
               tooltip: context.l10n.lockWorkspace,
-              onPressed: () => app.lock(),
+              onPressed: () {
+                onNavigate?.call();
+                app.lock();
+              },
               icon: Icon(Icons.lock_outline, color: context.palette.muted),
             ),
           SizedBox(height: wide ? 0 : 9),
@@ -3619,11 +3667,13 @@ class _AdminConsoleNavRow extends StatelessWidget {
     required this.wide,
     required this.height,
     required this.radius,
+    this.onNavigate,
   });
 
   final AppController app;
   final bool wide;
   final double height;
+  final VoidCallback? onNavigate;
 
   /// Concentric radius of the sidebar rows.
   final double radius;
@@ -3641,7 +3691,10 @@ class _AdminConsoleNavRow extends StatelessWidget {
         child: InkWell(
           key: const ValueKey('home_nav_admin_console'),
           borderRadius: BorderRadius.circular(radius),
-          onTap: () => app.showWorkspacePage(WorkspacePage.admin),
+          onTap: () {
+            onNavigate?.call();
+            app.showWorkspacePage(WorkspacePage.admin);
+          },
           child: SizedBox(
             height: height,
             child: Padding(
@@ -4311,6 +4364,10 @@ class _HostsPageState extends State<_HostsPage> {
               ],
             ),
           ),
+          if (app.cloudSshAvailable) ...[
+            const SizedBox(height: 10),
+            CloudSshRunningSection(key: ValueKey('cloud-ssh-${app.session?.accountId}-${app.currentVaultId}'), app: app),
+          ],
           const SizedBox(height: 10),
           HomeAddSharingRow(
             idPrefix: 'cloud',
@@ -4593,7 +4650,7 @@ class _HostsPageState extends State<_HostsPage> {
   Future<void> _connect(HostRecord host) async {
     if (!_connectingHosts.add(host.id)) return;
     try {
-      await app.openTerminalTab(host);
+      await connectHostWithCloudChoice(context, app, host);
     } catch (error) {
       if (mounted) _snack(context, app.friendlyError(error), error: true);
     } finally {
@@ -11925,7 +11982,7 @@ class _TerminalPageState extends State<_TerminalPage> {
     final deviceSession =
         activeTab?.desktop != null ||
         activeTab?.console != null ||
-        activeTab?.telnet != null;
+        activeTab?.telnet != null || activeTab?.cloudSession != null;
     final shareStatus = activeTab == null
         ? null
         : app.terminalShareStatusFor(activeTab.id);
@@ -11995,6 +12052,11 @@ class _TerminalPageState extends State<_TerminalPage> {
               // The live split shows every pane itself, each with its own
               // connect button.
               showPanes: !liveSplitReady,
+            ),
+          if (activeTab?.cloudSession != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(context.l10n.cloudSshSyncHint, style: TextStyle(color: context.palette.muted, fontSize: 12)),
             ),
           if (shareStatus != null)
             Container(
@@ -12109,13 +12171,18 @@ class _TerminalPageState extends State<_TerminalPage> {
                   )
                 : _TerminalWelcome(errorMessage: activeTab?.errorMessage),
           ),
-          if (connected && activeTab != null)
+          if ((connected || activeTab?.cloudSsh != null) && activeTab != null)
             // The key bar types into this tab's session: for the MCP ui_*
             // tools it belongs to that session's machine, like the pane.
             McpUiScope.frame(
               activeTab.id,
               child: TerminalKeybar(
               terminal: activeTab.terminal,
+              terminalBackground: terminalColorThemeOf(
+                context,
+                app.terminalTheme,
+                usesWallpaper: true,
+              ).background,
               focusNode: _focusNodeFor(activeTab.id),
               readOnly: activeTab.state != 'connected',
               // Exclude the rows above the sessions.

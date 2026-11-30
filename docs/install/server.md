@@ -159,3 +159,9 @@ cargo +1.94.1 test --locked --manifest-path server/Cargo.toml --jobs 2 -- --test
 ```
 
 源码 CI 使用 Rust 1.94.1；这些检查不等于完成原生客户端设备验收或生产部署。
+
+## 云端持有 SSH 会话
+
+在 `deploy/.env` 中添加 `ATERMIUS_CLOUD_SSH_ENABLED=true`，并配置客户端实际使用的 `ATERMIUS_PUBLIC_ORIGIN`（非本机部署使用 HTTPS）。重新构建并启动服务端和 Web 镜像后，实例会公布 `cloud_ssh` 能力，客户端主页出现云端窗口分类。无需 guacd、tmux 或 SSH 命令行依赖；服务端直接建立 SSH 连接。云端 SSH 沿用 Relay 的目标地址限制，但不依赖 Relay 开关。
+
+客户端退出不会终止云端窗口；服务端进程重启会结束现有窗口。此功能要求 SQLite，并允许服务端使用登录凭据和处理终端内容，详见[功能边界](../FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)。更新既有反向代理时，请确保 `/cloud-ssh/` 路径支持 WebSocket Upgrade；仓库的 `deploy/nginx.conf` 已配置。

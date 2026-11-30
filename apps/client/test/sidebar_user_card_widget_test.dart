@@ -169,7 +169,9 @@ void main() {
       expect(
         row.bottom,
         lessThanOrEqualTo(
-          tester.getRect(find.byKey(const ValueKey('home_nav_import_export'))).top,
+          tester
+              .getRect(find.byKey(const ValueKey('home_nav_import_export')))
+              .top,
         ),
       );
       await tester.tap(console);
@@ -192,7 +194,10 @@ void main() {
       expect(console, findsOneWidget);
       expect(find.byTooltip('Open admin console'), findsOneWidget);
       final settings = tester.getRect(_nav('settings'));
-      expect(tester.getRect(console).top, greaterThanOrEqualTo(settings.bottom));
+      expect(
+        tester.getRect(console).top,
+        greaterThanOrEqualTo(settings.bottom),
+      );
       await tester.tap(console);
       await tester.pumpAndSettle();
       expect(h.app.page, WorkspacePage.admin);
@@ -201,6 +206,45 @@ void main() {
       await h.close(tester);
     }
   });
+
+  for (final size in [const Size(390, 844), const Size(900, 700)]) {
+    testWidgets('compact cloud sidebar expands and dismisses without resizing '
+        'Home (${size.width}px)', (tester) async {
+      final h = await _Harness.create();
+      try {
+        await h.pump(tester, size);
+        final sidebar = find.byKey(const ValueKey('home_sidebar'));
+        final toggle = find.byKey(const ValueKey('home_nav_toggle'));
+        final search = find.byKey(const ValueKey('cloud_home_search'));
+        final searchRect = tester.getRect(search);
+        final searchElement = tester.element(search);
+        final width = tester.getSize(sidebar).width;
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebar).width, 200);
+        expect(find.byKey(_card), findsOneWidget);
+        expect(tester.getRect(search), searchRect);
+        expect(tester.element(search), same(searchElement));
+        await tester.tapAt(Offset(size.width - 12, 200));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebar).width, width);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await tester.tap(_nav('groups'));
+        await tester.pumpAndSettle();
+        expect(h.app.page, WorkspacePage.groups);
+        expect(tester.getSize(sidebar).width, width);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await tester.tap(_nav('groups'));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebar).width, width);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await h.close(tester);
+      }
+    });
+  }
 
   testWidgets('a long account name stays on one ellipsized line', (
     tester,

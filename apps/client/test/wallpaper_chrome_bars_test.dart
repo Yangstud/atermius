@@ -7,8 +7,10 @@ import 'dart:ui' as ui;
 import 'package:aterm_client/platform/fullscreen.dart';
 import 'package:aterm_client/platform/window_chrome.dart';
 import 'package:aterm_client/storage/wallpaper_store.dart';
+import 'package:aterm_client/storage/terminal_keybar_store.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/fullscreen_tabs_peek.dart';
+import 'package:aterm_client/ui/terminal_keybar.dart';
 import 'package:aterm_client/ui/wallpaper.dart';
 import 'package:aterm_client/ui/window_caption.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
@@ -18,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xterm/xterm.dart';
 
 const _channel = MethodChannel('atermius/window_chrome');
 const _imageColor = Color(0xFF3366CC);
@@ -39,6 +42,7 @@ Future<Uint8List> _solidPng(Color color) async {
 Future<WallpaperController> _wallpaper(
   WidgetTester tester, {
   WallpaperLayoutMode? mode,
+  Color imageColor = _imageColor,
 }) async {
   final controller = (await tester.runAsync(() async {
     final created = WallpaperController();
@@ -46,7 +50,7 @@ Future<WallpaperController> _wallpaper(
     created.setBlur(0);
     if (mode != null) {
       created.setMode(mode);
-      expect(await created.setImageBytes(await _solidPng(_imageColor)), isNull);
+      expect(await created.setImageBytes(await _solidPng(imageColor)), isNull);
     }
     return created;
   }))!;
@@ -65,6 +69,7 @@ Widget _window({
   required bool tabs,
   TargetPlatform? platform,
   Color? terminal,
+  Terminal? keybarTerminal,
 
   /// Adds an unselected tab and the workspace menu button.
   bool extras = false,
@@ -85,7 +90,10 @@ Widget _window({
       ),
     ),
     home: Scaffold(
-      body: Column(
+      body: WallpaperStatusBar(
+        terminalBackground: terminal,
+        child: SafeArea(
+        child: Column(
         children: [
           if (tabs)
             WorkspaceTabBar(
@@ -108,7 +116,14 @@ Widget _window({
                 ? const SizedBox.expand()
                 : _TerminalPage(background: terminal),
           ),
+          if (keybarTerminal != null)
+            TerminalKeybar(
+              terminal: keybarTerminal,
+              terminalBackground: terminal,
+            ),
         ],
+      ),
+      ),
       ),
     ),
   ),
@@ -336,6 +351,240 @@ void main() {
 
   Color titleColor(WidgetTester tester, String title) =>
       tester.widget<Text>(find.text(title)).style!.color!;
+
+  for (final brightness in Brightness.values) {
+    testWidgets('Android input keybar matches the terminal overlay and keeps '
+        'its expanded keys (${brightness.name})', (tester) async {
+      view(tester);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 12);
+      final preferences = TerminalKeybarPreferences(
+        storeFactory: () => MemoryTerminalKeybarStore(),
+      );
+      TerminalKeybarPreferences.debugInstance = preferences;
+      addTearDown(() {
+        TerminalKeybarPreferences.debugInstance = null;
+        preferences.dispose();
+      });
+      final wallpaper = await _wallpaper(
+        tester,
+        mode: WallpaperLayoutMode.window,
+      );
+      final chrome = WindowChromeController(supported: false);
+      addTearDown(chrome.dispose);
+      final terminal = Terminal();
+      Widget window(Color background) => _window(
+        wallpaper: wallpaper,
+        chrome: chrome,
+        brightness: brightness,
+        tabs: true,
+        platform: TargetPlatform.android,
+        terminal: background,
+        keybarTerminal: terminal,
+      );
+      final keybar = find.byType(TerminalKeybar);
+      final escape = find.descendant(of: keybar, matching: find.text('Esc'));
+      Future<void> expectSameSurface() async {
+        final at = await _raster(tester);
+        final keys = tester.getRect(keybar);
+        final page = tester.getRect(find.byType(_TerminalPage));
+        final color = at(page.center);
+        for (final y in [keys.top + 1, keys.center.dy, keys.bottom - 1]) {
+          expect(at(Offset(keys.right - 1, y)), color);
+        }
+        expect(at(const Offset(800, 12)), color);
+        expect(at(Offset(800, tester.getRect(navBar).top + 1)), color);
+      }
+
+      await tester.pumpWidget(window(_terminalBackground));
+      await tester.pumpAndSettle();
+      await expectSameSurface();
+      expect(Theme.of(tester.element(escape)).brightness, Brightness.dark);
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ctrl'));
+      await tester.pump();
+      await tester.tap(find.text('Ctrl'));
+      await tester.pumpAndSettle();
+      final state = tester.state(keybar);
+      final height = tester.getSize(keybar).height;
+
+      for (final overlay in [null, .3, 0.0, 1.0]) {
+        wallpaper.setOverlay(overlay, persist: false);
+        await tester.pumpAndSettle();
+        await expectSameSurface();
+        expect(tester.state(keybar), same(state));
+        expect(tester.getSize(keybar).height, height);
+        expect(find.text('F12'), findsOneWidget);
+        expect(find.byKey(const ValueKey('terminal-keybar-lock-ctrl')), findsOneWidget);
+      }
+
+      // Changing the terminal palette must update the shared bar too.
+      await tester.pumpWidget(window(const Color(0xFF253343)));
+      await tester.pumpAndSettle();
+      await expectSameSurface();
+      expect(tester.state(keybar), same(state));
+
+      // The shared bar stays docked above the IME as its height changes.
+      for (final bottom in [120.0, 180.0, 0.0]) {
+        tester.view.padding = FakeViewPadding(
+          top: 24,
+          bottom: bottom == 0 ? 12 : 0,
+        );
+        tester.view.viewInsets = FakeViewPadding(bottom: bottom);
+        await tester.pumpAndSettle();
+        await expectSameSurface();
+        expect(tester.getRect(keybar).bottom, 400 - (bottom == 0 ? 12 : bottom));
+        expect(tester.state(keybar), same(state));
+      }
+
+      // Leaving the window wallpaper restores the app's chrome theme.
+      await tester.runAsync(() async {
+        wallpaper.setMode(WallpaperLayoutMode.panes);
+        await wallpaper.debugIdle.timeout(const Duration(seconds: 10));
+      });
+      await tester.pumpAndSettle();
+      expect(Theme.of(tester.element(escape)).brightness, brightness);
+      expect(tester.state(keybar), same(state));
+      await tester.runAsync(
+        () => wallpaper.reset().timeout(const Duration(seconds: 10)),
+      );
+      await tester.pumpAndSettle();
+      expect(Theme.of(tester.element(escape)).brightness, brightness);
+      expect(find.text('F12'), findsOneWidget);
+      expect(find.byKey(const ValueKey('terminal-keybar-lock-ctrl')), findsOneWidget);
+      expect(tester.state(keybar), same(state));
+      await tester.runAsync(() => wallpaper.debugIdle);
+    }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('Android status bar follows the terminal overlay and restores '
+        'Home (${brightness.name})', (tester) async {
+      view(tester);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 12);
+      final wallpaper = await _wallpaper(
+        tester,
+        mode: WallpaperLayoutMode.window,
+      );
+      final chrome = WindowChromeController(supported: false);
+      addTearDown(chrome.dispose);
+      Widget window(Color? terminal) => _window(
+        wallpaper: wallpaper,
+        chrome: chrome,
+        brightness: brightness,
+        tabs: true,
+        platform: TargetPlatform.android,
+        terminal: terminal,
+      );
+
+      await tester.pumpWidget(window(null));
+      await tester.pumpAndSettle();
+      final home = (await _raster(tester))(const Offset(800, 12));
+      final homeIcons = SystemChrome.latestStyle!.statusBarIconBrightness;
+      await tester.pumpWidget(window(_terminalBackground));
+      await tester.pumpAndSettle();
+      final pageElement = tester.element(find.byType(_TerminalPage));
+
+      for (final overlay in [null, .3, 0.0, 1.0]) {
+        wallpaper.setOverlay(overlay, persist: false);
+        await tester.pumpAndSettle();
+        final bar = tester.getRect(navBar);
+        expect(bar.top, 24);
+        final at = await _raster(tester);
+        final status = at(const Offset(800, 12));
+        expect(status, at(Offset(800, bar.center.dy)), reason: '$overlay');
+        expect(status, at(Offset(800, bar.bottom + 60)), reason: '$overlay');
+        final style = SystemChrome.latestStyle!;
+        expect(style.statusBarColor, Colors.transparent);
+        expect(style.systemStatusBarContrastEnforced, isFalse);
+        final ink = style.statusBarIconBrightness == Brightness.light
+            ? Colors.white
+            : Colors.black;
+        expect(_contrast(ink, status), greaterThanOrEqualTo(4.5));
+        expect(tester.element(find.byType(_TerminalPage)), same(pageElement));
+      }
+
+      // Status-bar insets change on fullscreen entry/exit and rotation.
+      for (final top in [0.0, 36.0, 24.0]) {
+        tester.view.padding = FakeViewPadding(top: top, bottom: 12);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(navBar).top, top);
+        expect(tester.element(find.byType(_TerminalPage)), same(pageElement));
+      }
+
+      wallpaper.setOverlay(null, persist: false);
+      await tester.pumpWidget(window(null));
+      await tester.pumpAndSettle();
+      expect((await _raster(tester))(const Offset(800, 12)), home);
+      expect(SystemChrome.latestStyle!.statusBarIconBrightness, homeIcons);
+      await tester.runAsync(() => wallpaper.debugIdle);
+    });
+  }
+
+  testWidgets('Android status icons follow a bright wallpaper at zero overlay', (
+    tester,
+  ) async {
+    view(tester);
+    tester.view.padding = const FakeViewPadding(top: 24);
+    final wallpaper = await _wallpaper(
+      tester,
+      mode: WallpaperLayoutMode.window,
+      imageColor: Colors.white,
+    );
+    final chrome = WindowChromeController(supported: false);
+    addTearDown(chrome.dispose);
+    await tester.pumpWidget(_window(
+      wallpaper: wallpaper,
+      chrome: chrome,
+      brightness: Brightness.light,
+      tabs: true,
+      platform: TargetPlatform.android,
+      terminal: _terminalBackground,
+    ));
+    await tester.pumpAndSettle();
+    expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.light);
+    wallpaper.setOverlay(0, persist: false);
+    await tester.pumpAndSettle();
+    expect((await _raster(tester))(const Offset(800, 12)), Colors.white);
+    expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.dark);
+    wallpaper.setOverlay(1, persist: false);
+    await tester.pumpAndSettle();
+    expect((await _raster(tester))(const Offset(800, 12)), _terminalBackground);
+    expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.light);
+    await tester.runAsync(() => wallpaper.debugIdle);
+  });
+
+  testWidgets('Android status bar uses the canvas without a window wallpaper', (
+    tester,
+  ) async {
+    view(tester);
+    tester.view.padding = const FakeViewPadding(top: 24);
+    for (final brightness in Brightness.values) {
+      for (final mode in [null, WallpaperLayoutMode.panes]) {
+        final wallpaper = await _wallpaper(tester, mode: mode);
+        final chrome = WindowChromeController(supported: false);
+        addTearDown(chrome.dispose);
+        await tester.pumpWidget(_window(
+          wallpaper: wallpaper,
+          chrome: chrome,
+          brightness: brightness,
+          tabs: true,
+          platform: TargetPlatform.android,
+          terminal: _terminalBackground,
+        ));
+        await tester.pumpAndSettle();
+        final palette = AppPalette.of(tester.element(navBar));
+        final at = await _raster(tester);
+        expect(at(const Offset(800, 12)), palette.background);
+        expect(at(Offset(800, tester.getRect(navBar).center.dy)), palette.background);
+        expect(
+          SystemChrome.latestStyle!.statusBarIconBrightness,
+          brightness == Brightness.dark ? Brightness.light : Brightness.dark,
+        );
+        await tester.runAsync(() => wallpaper.debugIdle);
+      }
+    }
+  });
 
   for (final brightness in Brightness.values) {
     testWidgets('above a terminal the tab bar takes the terminal\'s color '

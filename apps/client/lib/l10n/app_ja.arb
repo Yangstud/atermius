@@ -5456,5 +5456,19 @@
   "recordCompareNo": "いいえ",
   "recordCompareAttachmentCount": "添付ファイル {count} 件",
   "recordCompareSet": "設定あり",
-  "chooseAtLeastTwoConnectedHosts": "接続済みのホストを 2 台以上選択してください。"
+  "chooseAtLeastTwoConnectedHosts": "接続済みのホストを 2 台以上選択してください。",
+  "cloudSshRunning": "クラウドで実行中のサーバー",
+  "cloudSshEmpty": "実行中のクラウドウィンドウはありません",
+  "cloudSshConnectTitle": "サーバーに接続",
+  "cloudSshDirect": "このデバイスから接続",
+  "cloudSshStart": "クラウドから接続",
+  "cloudSshTrustNotice": "クラウドサーバーは SSH 認証情報を使用し、端末の内容を処理します。切断やアプリ終了後もウィンドウは動き続けます。",
+  "cloudSshCloseTitle": "クラウドウィンドウを閉じますか？",
+  "cloudSshCloseNotice": "実行を維持すると、どのデバイスからでも戻れます。セッションを終了すると、接続中のすべてのデバイスでこのウィンドウが閉じます。",
+  "cloudSshKeepRunning": "クラウドで実行を維持",
+  "cloudSshEnd": "セッションを終了",
+  "cloudSshChooseWindow": "クラウドウィンドウを選択",
+  "cloudSshNewWindow": "新しいクラウドウィンドウ",
+  "cloudSshUnsupported": "クラウド SSH を有効にし、踏み台やポート転送のない保存済み SSH ホストを選択してください。",
+  "cloudSshSyncHint": "共有端末 · 入出力をデバイス間で同期"
 }

@@ -266,7 +266,7 @@ class WorkspaceTabBar extends StatelessWidget {
   Widget _moreTabsButton(
     BuildContext context,
     WindowBarMetrics bar,
-    List<WorkspaceTab> hiddenTabs,
+    List<WorkspaceTab> menuTabs,
   ) {
     final palette = context.palette;
     return SizedBox(
@@ -277,7 +277,8 @@ class WorkspaceTabBar extends StatelessWidget {
         tooltip: context.l10n.moreWorkspaceTabs,
         // Only the trigger follows the bar; the menu keeps the app theme.
         icon: Icon(
-          Icons.expand_more,
+          Icons.filter_none,
+          size: bar.dense ? 17 : 21,
           color: _BarChrome.of(context).theme.colorScheme.onSurfaceVariant,
         ),
         padding: EdgeInsets.zero,
@@ -289,7 +290,7 @@ class WorkspaceTabBar extends StatelessWidget {
           if (tabs.any((tab) => tab.id == id)) onSelect(id);
         },
         itemBuilder: (context) => [
-          for (final tab in hiddenTabs)
+          for (final tab in menuTabs)
             appMenuItem(
               context,
               value: _selectionFor(tab),
@@ -1012,15 +1013,14 @@ class WorkspaceTabBar extends StatelessWidget {
                         final minHomeWidth = windows && !bar.dense
                             ? 45.0
                             : 44.0;
-                        final switcherSpace = windows && sessionTabs.isNotEmpty
+                        final switcherSpace = sessionTabs.isNotEmpty
                             ? bar.actionWidth
                             : 0.0;
                         final minHomeSlot = homeTabs.isEmpty
                             ? 0.0
                             : minHomeWidth + homePadding;
-                        if (windows &&
-                            tabConstraints.maxWidth <
-                                minHomeSlot + switcherSpace) {
+                        if (tabConstraints.maxWidth <
+                            minHomeSlot + switcherSpace) {
                           return Align(
                             alignment: Alignment.centerRight,
                             child: _moreTabsButton(context, bar, visibleTabs),
@@ -1046,54 +1046,37 @@ class WorkspaceTabBar extends StatelessWidget {
                                   final minTabWidth = bar.dense ? 128.0 : 148.0;
                                   const tabPadding = 4.0, minGap = 32.0;
                                   final minTabSlot = minTabWidth + tabPadding;
+                                  // All tabs stay in the strip. The menu appears
+                                  // precisely when their minimum widths need
+                                  // horizontal scrolling in the available space.
                                   final overflow =
-                                      windows &&
                                       sessionTabs.isNotEmpty &&
                                       sessionTabs.length * minTabSlot + minGap >
                                           constraints.maxWidth;
                                   final stripWidth =
                                       constraints.maxWidth -
                                       (overflow ? bar.actionWidth : 0.0);
-                                  final shownTabs = overflow
-                                      ? sessionTabs
-                                            .take(
-                                              ((stripWidth - minGap) /
-                                                      minTabSlot)
-                                                  .floor()
-                                                  .clamp(0, sessionTabs.length),
-                                            )
-                                            .toList()
-                                      : sessionTabs;
-                                  // Promote the selected tab without changing the saved order.
-                                  if (overflow && shownTabs.isNotEmpty) {
-                                    final selected = sessionTabs
-                                        .skip(shownTabs.length)
-                                        .where(_isSelected)
-                                        .firstOrNull;
-                                    if (selected != null) {
-                                      shownTabs[shownTabs.length - 1] =
-                                          selected;
-                                    }
-                                  }
-                                  final sessionWidth = shownTabs.isEmpty
+                                  final sessionWidth = sessionTabs.isEmpty
                                       ? maxTabWidth
                                       : ((stripWidth - 44.0) /
-                                                    shownTabs.length -
+                                                    sessionTabs.length -
                                                 tabPadding)
                                             .clamp(minTabWidth, maxTabWidth);
                                   final usedWidth =
-                                      shownTabs.length *
+                                      sessionTabs.length *
                                       (sessionWidth + tabPadding);
-                                  final gapWidth = overflow
-                                      ? stripWidth - usedWidth
-                                      : (stripWidth - usedWidth).clamp(
-                                          minGap,
-                                          double.infinity,
-                                        );
+                                  final gapWidth = (stripWidth - usedWidth)
+                                      .clamp(minGap, double.infinity);
                                   final strip = _HorizontalTabStrip(
+                                    showScrollbar: windows && overflow,
+                                    selectedId: selectedId,
+                                    selectedIndex: sessionTabs.indexWhere(
+                                      _isSelected,
+                                    ),
+                                    tabExtent: sessionWidth + tabPadding,
                                     child: Row(
                                       children: [
-                                        for (final tab in shownTabs)
+                                        for (final tab in sessionTabs)
                                           _TabEntrance(
                                             key: ValueKey(
                                               'workspace-tab-motion-${tab.id}',
@@ -1148,10 +1131,11 @@ class WorkspaceTabBar extends StatelessWidget {
                                   return Row(
                                     children: [
                                       Expanded(child: strip),
-                                      _moreTabsButton(context, bar, [
-                                        for (final tab in sessionTabs)
-                                          if (!shownTabs.contains(tab)) tab,
-                                      ]),
+                                      _moreTabsButton(
+                                        context,
+                                        bar,
+                                        sessionTabs,
+                                      ),
                                     ],
                                   );
                                 },
@@ -1591,9 +1575,19 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
 }
 
 class _HorizontalTabStrip extends StatefulWidget {
-  const _HorizontalTabStrip({required this.child});
+  const _HorizontalTabStrip({
+    required this.child,
+    this.showScrollbar = false,
+    this.selectedId,
+    this.selectedIndex = -1,
+    this.tabExtent = 0,
+  });
 
   final Widget child;
+  final bool showScrollbar;
+  final String? selectedId;
+  final int selectedIndex;
+  final double tabExtent;
 
   @override
   State<_HorizontalTabStrip> createState() => _HorizontalTabStripState();
@@ -1601,6 +1595,48 @@ class _HorizontalTabStrip extends StatefulWidget {
 
 class _HorizontalTabStripState extends State<_HorizontalTabStrip> {
   final _scrollController = ScrollController();
+  bool _revealScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _revealSelected();
+  }
+
+  @override
+  void didUpdateWidget(_HorizontalTabStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedId != widget.selectedId ||
+        oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.tabExtent != widget.tabExtent) {
+      _revealSelected();
+    }
+  }
+
+  // Reveal a menu selection or a tab clipped by resizing, while leaving a
+  // manual scroll free to browse the other tabs until selection changes.
+  void _revealSelected() {
+    if (_revealScheduled || widget.selectedIndex < 0) return;
+    _revealScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      if (!position.hasContentDimensions) return;
+      final start = widget.selectedIndex * widget.tabExtent;
+      final end = start + widget.tabExtent;
+      final target = start < position.pixels
+          ? start
+          : end > position.pixels + position.viewportDimension
+          ? end - position.viewportDimension
+          : position.pixels;
+      final offset = target.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (offset != position.pixels) _scrollController.jumpTo(offset);
+    });
+  }
 
   @override
   void dispose() {
@@ -1629,14 +1665,62 @@ class _HorizontalTabStripState extends State<_HorizontalTabStrip> {
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerSignal: _handlePointerSignal,
-    child: SingleChildScrollView(
-      controller: _scrollController,
-      scrollDirection: Axis.horizontal,
-      child: widget.child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final strip = ScrollConfiguration(
+      // Windows has a dedicated slim scrollbar in the bottom tab inset.
+      // Suppress the desktop scroll behavior's automatically added bar.
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          _revealSelected();
+          return false;
+        },
+        child: Listener(
+          onPointerSignal: _handlePointerSignal,
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            scrollDirection: Axis.horizontal,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+    if (!widget.showScrollbar) return strip;
+    final palette = _BarChrome.of(context).palette;
+    return ScrollbarTheme(
+      data: ScrollbarThemeData(
+        thickness: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.dragged)
+              ? 3.0
+              : 2.0,
+        ),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.dragged)
+              ? palette.accentText.withValues(alpha: .9)
+              : states.contains(WidgetState.hovered)
+              ? palette.accentText.withValues(alpha: .7)
+              : palette.muted.withValues(alpha: .45),
+        ),
+        trackColor: WidgetStatePropertyAll(palette.text.withValues(alpha: .06)),
+        trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
+        crossAxisMargin: .5,
+        mainAxisMargin: 4,
+        minThumbLength: 28,
+      ),
+      child: Scrollbar(
+        key: const ValueKey('workspace-tab-scrollbar'),
+        controller: _scrollController,
+        thumbVisibility: true,
+        trackVisibility: true,
+        interactive: true,
+        radius: const Radius.circular(999),
+        scrollbarOrientation: ScrollbarOrientation.bottom,
+        child: strip,
+      ),
+    );
+  }
 }
 
 class _TabSurfaceChip extends StatefulWidget {

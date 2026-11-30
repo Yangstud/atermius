@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../storage/wallpaper_store.dart';
 import 'app_theme.dart';
@@ -1433,6 +1434,89 @@ class WallpaperTerminalBar extends StatelessWidget {
 /// is drawn on it uses the dark palette.
 bool wallpaperTerminalBarTinted(BuildContext context) =>
     wallpaperWindowActive(context);
+
+/// Extends the workspace bar's wallpaper overlay behind Android's status bar.
+/// Place inside the scaffold body, outside its [SafeArea], so only the inset
+/// is painted and the workspace keeps its size and session states.
+class WallpaperStatusBar extends StatelessWidget {
+  const WallpaperStatusBar({
+    required this.terminalBackground,
+    required this.child,
+    super.key,
+  });
+
+  final Color? terminalBackground;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (kIsWeb || Theme.of(context).platform != TargetPlatform.android) {
+      return child;
+    }
+    final visibility = _WallpaperVisibility.of(context);
+    final tinted =
+        terminalBackground != null && wallpaperTerminalBarTinted(context);
+    final palette = tinted
+        ? wallpaperDarkPaletteOf(context)
+        : AppPalette.of(context);
+    Color surface(double luminance) {
+      if (visibility?.windowActive != true) return palette.background;
+      final scrim = palette.background.withValues(
+        alpha: wallpaperOverlayAlpha(
+          palette,
+          visibility!.luminance,
+          pane: false,
+          overlay: visibility.overlay,
+        ),
+      );
+      final background = Color.alphaBlend(scrim, _grayOfLuminance(luminance));
+      return tinted
+          ? Color.alphaBlend(
+              terminalBackground!.withValues(
+                alpha:
+                    terminalBackground!.a *
+                    wallpaperTerminalBackgroundOpacity(context),
+              ),
+              background,
+            )
+          : background;
+    }
+
+    // Compare the worst contrast for either icon color. This also follows a
+    // manually reduced overlay over a bright image, rather than assuming
+    // that the terminal's surface is always dark.
+    final luminance = visibility?.luminance ?? WallpaperLuminance.unknown;
+    final lightContrast = _contrast(Colors.white, surface(luminance.max));
+    final darkContrast = _contrast(Colors.black, surface(luminance.min));
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: lightContrast >= darkContrast
+            ? Brightness.light
+            : Brightness.dark,
+        systemStatusBarContrastEnforced: false,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: MediaQuery.paddingOf(context).top,
+            child: IgnorePointer(
+              child: WallpaperTerminalBar(
+                terminalBackground: terminalBackground,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Always a [Theme]; only its data changes, and it is cached per base theme.
 class _WallpaperThemeOverride extends StatefulWidget {

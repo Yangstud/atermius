@@ -6,6 +6,7 @@ import 'package:aterm_client/ui/home_sidebar.dart';
 import 'package:aterm_client/ui/keychain_page.dart';
 import 'package:aterm_client/ui/session_logs_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _all = [
@@ -17,7 +18,11 @@ const _all = [
   HomeDestination.settings,
 ];
 
-Widget _app(Widget child, {Locale locale = const Locale('en'), TargetPlatform? platform}) {
+Widget _app(
+  Widget child, {
+  Locale locale = const Locale('en'),
+  TargetPlatform? platform,
+}) {
   debugCurrentL10n = appLocalizationsFor(locale);
   return MaterialApp(
     locale: locale,
@@ -28,40 +33,191 @@ Widget _app(Widget child, {Locale locale = const Locale('en'), TargetPlatform? p
   );
 }
 
-Widget _homeWithSidebar(double width, ValueChanged<HomeDestination> onSelect) =>
-    Center(
-      child: SizedBox(
-        width: width,
-        height: 640,
-        child: LayoutBuilder(
-          builder: (context, c) => Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HomeSidebar(
-                layout: homeSidebarLayoutFor(c.maxWidth),
-                selected: HomeDestination.hosts,
-                onSelect: onSelect,
-                destinations: _all,
-                footerActions: [
-                  HomeSidebarAction(
-                    id: 'archive',
-                    label: 'Archive',
-                    icon: Icons.archive,
-                    onSelected: () {},
-                  ),
-                ],
-              ),
-              const Expanded(child: Placeholder(key: ValueKey('home_body'))),
-            ],
-          ),
+Widget _homeWithSidebar(
+  double width,
+  ValueChanged<HomeDestination> onSelect, {
+  VoidCallback? onArchive,
+  Widget? body,
+}) => Center(
+  child: SizedBox(
+    width: width,
+    height: 640,
+    child: LayoutBuilder(
+      builder: (context, c) => HomeSidebarFrame(
+        layout: homeSidebarLayoutFor(c.maxWidth),
+        selected: HomeDestination.hosts,
+        sidebarBuilder: (context, layout, onToggle, onNavigate) => HomeSidebar(
+          layout: layout,
+          onToggle: onToggle,
+          onNavigate: onNavigate,
+          selected: HomeDestination.hosts,
+          onSelect: onSelect,
+          destinations: _all,
+          footerActions: [
+            HomeSidebarAction(
+              id: 'archive',
+              label: 'Archive',
+              icon: Icons.archive,
+              onSelected: onArchive ?? () {},
+            ),
+          ],
         ),
+        child: body ?? const Placeholder(key: ValueKey('home_body')),
       ),
-    );
+    ),
+  ),
+);
 
 void main() {
   tearDown(() => debugCurrentL10n = appLocalizationsFor(const Locale('en')));
 
   group('HomeSidebar', () {
+    for (final width in [360.0, 800.0]) {
+      testWidgets('compact rail expands over Home and closes after selection '
+          'or an outside click ($width px)', (tester) async {
+        tester.view.physicalSize = const Size(1000, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        HomeDestination? picked;
+        await tester.pumpWidget(
+          _app(_homeWithSidebar(width, (d) => picked = d)),
+        );
+        final sidebar = find.byKey(const ValueKey('home_sidebar'));
+        final toggle = find.byKey(const ValueKey('home_nav_toggle'));
+        final body = find.byKey(const ValueKey('home_body'));
+        final compactWidth = tester.getSize(sidebar).width;
+        final bodyRect = tester.getRect(body);
+        final bodyElement = tester.element(body);
+
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebar).width, 200);
+        expect(find.text('Keychain'), findsOneWidget);
+        expect(tester.getRect(body), bodyRect);
+        expect(tester.element(body), same(bodyElement));
+
+        await tester.tap(find.byKey(const ValueKey('home_nav_logs')));
+        await tester.pumpAndSettle();
+        expect(picked, HomeDestination.logs);
+        expect(tester.getSize(sidebar).width, compactWidth);
+
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await tester.tapAt(bodyRect.bottomRight - const Offset(12, 12));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebar).width, compactWidth);
+        expect(tester.getRect(body), bodyRect);
+        expect(tester.element(body), same(bodyElement));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('toggle, Escape and resizing dismiss the temporary sidebar', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(_homeWithSidebar(360, (_) {})));
+      final sidebar = find.byKey(const ValueKey('home_sidebar'));
+      final toggle = find.byKey(const ValueKey('home_nav_toggle'));
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 200);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 52);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 52);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(_app(_homeWithSidebar(800, (_) {})));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 72);
+      await tester.pumpWidget(_app(_homeWithSidebar(1200, (_) {})));
+      await tester.pumpAndSettle();
+      expect(toggle, findsNothing);
+      expect(tester.getSize(sidebar).width, 200);
+    });
+
+    testWidgets('an expanded footer menu runs its action before collapsing', (
+      tester,
+    ) async {
+      var ran = 0;
+      await tester.pumpWidget(
+        _app(_homeWithSidebar(360, (_) {}, onArchive: () => ran++)),
+      );
+      final sidebar = find.byKey(const ValueKey('home_sidebar'));
+      await tester.tap(find.byKey(const ValueKey('home_nav_toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home_nav_import_export')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 200);
+      await tester.tap(find.byKey(const ValueKey('home_nav_action_archive')));
+      await tester.pumpAndSettle();
+      expect(ran, 1);
+      expect(tester.getSize(sidebar).width, 52);
+    });
+
+    testWidgets('outside clicks reach the page and preserve its input state', (
+      tester,
+    ) async {
+      final focus = FocusNode();
+      final text = TextEditingController(text: 'unsent search');
+      var clicks = 0;
+      await tester.pumpWidget(
+        _app(
+          _homeWithSidebar(
+            360,
+            (_) {},
+            body: Column(
+              children: [
+                TextField(
+                  key: const ValueKey('home_input'),
+                  focusNode: focus,
+                  controller: text,
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const ValueKey('home_action'),
+                    onPressed: () => clicks++,
+                    child: const Text('Run'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final input = find.byKey(const ValueKey('home_input'));
+      final element = tester.element(input);
+      focus.requestFocus();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('home_nav_toggle')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+      await tester.tap(find.byKey(const ValueKey('home_nav_toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home_action')));
+      await tester.pumpAndSettle();
+      expect(clicks, 1);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('home_sidebar'))).width,
+        52,
+      );
+      expect(text.text, 'unsent search');
+      expect(tester.element(input), same(element));
+      await tester.pumpWidget(const SizedBox.shrink());
+      focus.dispose();
+      text.dispose();
+    });
+
     testWidgets('always a LEFT column: labelled, rail and phone rail', (
       tester,
     ) async {
@@ -74,7 +230,9 @@ void main() {
         (360.0, 52.0, false),
       ]) {
         HomeDestination? picked;
-        await tester.pumpWidget(_app(_homeWithSidebar(width, (d) => picked = d)));
+        await tester.pumpWidget(
+          _app(_homeWithSidebar(width, (d) => picked = d)),
+        );
         final bar = tester.getRect(find.byKey(const ValueKey('home_sidebar')));
         final body = tester.getRect(find.byKey(const ValueKey('home_body')));
         expect(bar.width, expected);
@@ -95,10 +253,7 @@ void main() {
     ) async {
       final semantics = tester.ensureSemantics();
       await tester.pumpWidget(
-        _app(
-          _homeWithSidebar(360, (_) {}),
-          platform: TargetPlatform.android,
-        ),
+        _app(_homeWithSidebar(360, (_) {}), platform: TargetPlatform.android),
       );
       for (final d in _all) {
         final size = tester.getSize(find.byKey(ValueKey('home_nav_${d.name}')));
@@ -118,7 +273,9 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('labels localized in zh/ja/ru without overflow', (tester) async {
+    testWidgets('labels localized in zh/ja/ru without overflow', (
+      tester,
+    ) async {
       for (final code in ['zh', 'ja', 'ru']) {
         final locale = Locale(code);
         await tester.pumpWidget(
@@ -156,9 +313,8 @@ void main() {
                 supportedLocales: AppLocalizationSetup.locales,
                 theme: buildAppTheme(),
                 builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: const TextScaler.linear(1.6)),
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(1.6)),
                   child: child!,
                 ),
                 home: Scaffold(body: _homeWithSidebar(width, (_) {})),
@@ -167,7 +323,9 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$code@$width');
-          final bar = tester.getRect(find.byKey(const ValueKey('home_sidebar')));
+          final bar = tester.getRect(
+            find.byKey(const ValueKey('home_sidebar')),
+          );
           expect(bar.left, lessThanOrEqualTo(0.5), reason: '$code@$width');
         }
       }
@@ -217,8 +375,18 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final book = SessionLogBook.memory();
-      const ok = HostRecord(id: 'a', name: 'alpha', address: 'a.test', username: 'u');
-      const bad = HostRecord(id: 'b', name: 'beta', address: 'b.test', username: 'u');
+      const ok = HostRecord(
+        id: 'a',
+        name: 'alpha',
+        address: 'a.test',
+        username: 'u',
+      );
+      const bad = HostRecord(
+        id: 'b',
+        name: 'beta',
+        address: 'b.test',
+        username: 'u',
+      );
       await book.setRecordTranscripts(true);
       final first = book.begin(host: ok)..markConnected();
       first.output('hello transcript\n');
@@ -231,7 +399,9 @@ void main() {
       expect(find.textContaining('beta'), findsOneWidget);
       expect(find.textContaining('secret text'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('session_logs_filter_failed')));
+      await tester.tap(
+        find.byKey(const ValueKey('session_logs_filter_failed')),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('alpha'), findsNothing);
       expect(find.textContaining('other error'), findsOneWidget);
@@ -301,10 +471,7 @@ void main() {
       await tester.tap(find.text('Delete credential').last);
       await tester.pumpAndSettle();
       expect(deleted, ['pw']);
-      expect(
-        find.byKey(const ValueKey('keychain_usage_key')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('keychain_usage_key')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('keychain_filter_keys')));
       await tester.pumpAndSettle();
@@ -319,15 +486,18 @@ void main() {
       expect(find.text('deploy password'), findsNothing);
     });
 
-    test('checkKeychainKey keeps key-only behaviour and rejects garbage cert', () {
-      final noCert = checkKeychainKey(privateKey: 'not-a-real-key');
-      expect(noCert.error, isNull);
-      expect(noCert.certificate, isNull);
-      final badCert = checkKeychainKey(
-        privateKey: 'not-a-real-key',
-        certificateText: 'ssh-ed25519-cert-v01@openssh.com AAAA',
-      );
-      expect(badCert.error, isNotNull);
-    });
+    test(
+      'checkKeychainKey keeps key-only behaviour and rejects garbage cert',
+      () {
+        final noCert = checkKeychainKey(privateKey: 'not-a-real-key');
+        expect(noCert.error, isNull);
+        expect(noCert.certificate, isNull);
+        final badCert = checkKeychainKey(
+          privateKey: 'not-a-real-key',
+          certificateText: 'ssh-ed25519-cert-v01@openssh.com AAAA',
+        );
+        expect(badCert.error, isNotNull);
+      },
+    );
   });
 }

@@ -31,6 +31,7 @@ pub(crate) const DEFAULT_MAX_GUEST_CONNECTIONS: usize = 32;
 #[derive(Debug, Clone)]
 pub(crate) struct CloudConfig {
     pub(crate) links_enabled: bool,
+    pub(crate) cloud_ssh_enabled: bool,
     pub(crate) gateway_key_file: Option<PathBuf>,
     pub(crate) allow_cidrs: Vec<IpNet>,
     pub(crate) allow_ports: Vec<u16>,
@@ -144,6 +145,7 @@ impl CloudConfig {
 
     pub(crate) fn from_lookup(lookup: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Self {
         let mut settings = Settings { lookup, errors: Vec::new() };
+        let cloud_ssh_enabled = settings.boolean("ATERMIUS_CLOUD_SSH_ENABLED", false);
         let links_enabled = settings.boolean("ATERMIUS_SHARE_LINKS_ENABLED", false);
         let gateway_key_file = settings.raw("ATERMIUS_SHARE_GATEWAY_KEY_FILE").map(PathBuf::from);
         let allow_cidrs = settings.cidrs("ATERMIUS_SHARE_ALLOW_CIDRS");
@@ -177,6 +179,7 @@ impl CloudConfig {
         };
         Self {
             links_enabled,
+            cloud_ssh_enabled,
             gateway_key_file,
             allow_cidrs,
             allow_ports,
@@ -198,6 +201,7 @@ impl CloudConfig {
     pub(crate) fn for_tests() -> Self {
         Self {
             links_enabled: true,
+            cloud_ssh_enabled: false,
             gateway_key_file: None,
             allow_cidrs: vec!["10.0.0.0/8".parse().unwrap(), "192.0.2.0/24".parse().unwrap()],
             allow_ports: vec![22, 3389],

@@ -19388,4 +19388,49 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get chooseAtLeastTwoConnectedHosts => '接続済みのホストを 2 台以上選択してください。';
+
+  @override
+  String get cloudSshRunning => 'クラウドで実行中のサーバー';
+
+  @override
+  String get cloudSshEmpty => '実行中のクラウドウィンドウはありません';
+
+  @override
+  String get cloudSshConnectTitle => 'サーバーに接続';
+
+  @override
+  String get cloudSshDirect => 'このデバイスから接続';
+
+  @override
+  String get cloudSshStart => 'クラウドから接続';
+
+  @override
+  String get cloudSshTrustNotice =>
+      'クラウドサーバーは SSH 認証情報を使用し、端末の内容を処理します。切断やアプリ終了後もウィンドウは動き続けます。';
+
+  @override
+  String get cloudSshCloseTitle => 'クラウドウィンドウを閉じますか？';
+
+  @override
+  String get cloudSshCloseNotice =>
+      '実行を維持すると、どのデバイスからでも戻れます。セッションを終了すると、接続中のすべてのデバイスでこのウィンドウが閉じます。';
+
+  @override
+  String get cloudSshKeepRunning => 'クラウドで実行を維持';
+
+  @override
+  String get cloudSshEnd => 'セッションを終了';
+
+  @override
+  String get cloudSshChooseWindow => 'クラウドウィンドウを選択';
+
+  @override
+  String get cloudSshNewWindow => '新しいクラウドウィンドウ';
+
+  @override
+  String get cloudSshUnsupported =>
+      'クラウド SSH を有効にし、踏み台やポート転送のない保存済み SSH ホストを選択してください。';
+
+  @override
+  String get cloudSshSyncHint => '共有端末 · 入出力をデバイス間で同期';
 }

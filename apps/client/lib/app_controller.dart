@@ -60,6 +60,7 @@ import 'sftp/sftp_text_editor_service.dart';
 import 'ssh/ssh_keepalive_policy.dart';
 import 'ssh/ssh_service.dart';
 import 'ssh/tmux_service.dart';
+import 'ssh/cloud_ssh.dart';
 import 'terminal/terminal_collaboration_service.dart';
 import 'terminal/mirrored_terminal.dart';
 import 'terminal/live_terminal_window.dart';
@@ -296,6 +297,13 @@ class TerminalTabSession {
   HostRecord? host;
   final MirroredTerminal terminal;
   SshConnection? connection;
+  CloudSshSession? cloudSession;
+  CloudSshAttachment? cloudSsh;
+  String? cloudVaultId;
+  String? cloudAccountId;
+  String? cloudServerUrl;
+  bool cloudEnded = false;
+  bool cloudRenderingOutput = false;
   LocalConsole? console;
   String? consoleSerialPort;
   int? consoleBaudRate;
@@ -328,7 +336,7 @@ class TerminalTabSession {
 
   /// The live interactive transport (SSH, Telnet or Console), used for
   /// terminal focus/keyboard decisions. SSH-only features use [connection].
-  Object? get liveTerminalTransport => connection ?? telnet ?? console;
+  Object? get liveTerminalTransport => cloudSsh ?? connection ?? telnet ?? console;
   SshConnectCancellation? connectionCancellation = SshConnectCancellation();
   StreamSubscription<String>? outputSubscription;
   TerminalOutputCoalescer? outputCoalescer;
@@ -20747,7 +20755,7 @@ class AppController extends ChangeNotifier {
   bool canRetryTerminalConnect(String id) {
     final tab = _terminalTabs[id];
     return tab != null &&
-        _isTerminalTabOpen(tab) &&
+        _isTerminalTabOpen(tab) && !tab.cloudEnded &&
         tab.connectProgress.isVisible &&
         !tab.connectProgress.isLoading &&
         tab.recovery?.available == true;
@@ -20801,6 +20809,11 @@ class AppController extends ChangeNotifier {
     if (tab == null || !canRetryTerminalConnect(id)) return;
     if (tab.host case final host?) noteHostRequested(host);
     try {
+      if (tab.cloudVaultId != null) {
+        if (tab.cloudSession != null) { await _attachCloudSsh(tab); }
+        else if (tab.host case final host?) { await closeTerminalTab(id); await openCloudSshTab(host); }
+        return;
+      }
       if (tab.consoleShell != null || tab.consoleSerialPort != null) {
         await _openConsoleTab(
           shell: tab.consoleShell,
@@ -20847,7 +20860,7 @@ class AppController extends ChangeNotifier {
   /// host: an SSH tab whose retry is allowed.
   bool canUseTemporaryJumpHost(String id) =>
       _terminalTabs[id]?.host?.protocol == HostProtocol.ssh &&
-      canRetryTerminalConnect(id);
+      _terminalTabs[id]?.cloudVaultId == null && canRetryTerminalConnect(id);
 
   /// Retries [id] through [jumpHostId] (null: the Host's saved route again).
   /// The choice lives on the tab only; the Host record is not changed.
@@ -20867,7 +20880,9 @@ class AppController extends ChangeNotifier {
     if (savedHost == null) return;
     final host = _hostSavedNow(savedHost);
     try {
-      if (tab.desktop != null) {
+      if (tab.cloudSession != null) {
+        await _attachCloudSsh(tab);
+      } else if (tab.desktop != null) {
         // The latest saved Host, so mappings saved since the first connect
         // apply (the session keeps its in-session display choice).
         await tab.desktop!.reconnect(host: host);
@@ -20891,6 +20906,16 @@ class AppController extends ChangeNotifier {
   Future<void> disconnectTerminalTab(String id) async {
     final tab = _terminalTabs[id];
     if (tab == null || !_isTerminalTabOpen(tab) || workspaceLocked) return;
+    if (tab.cloudSession != null) {
+      tab.recovery?.blockAutomatic();
+      final cloud = tab.cloudSsh;
+      tab.cloudSsh = null;
+      tab.state = 'disconnected';
+      await cloud?.close();
+      tab.recovery?.update(connected: false);
+      _notifyListenersIfAlive();
+      return;
+    }
     if (tab.console != null) return closeTerminalTab(id);
     if (tab.desktop != null) return;
     tab.recovery?.blockAutomatic();
@@ -21121,6 +21146,233 @@ class AppController extends ChangeNotifier {
     } else {
       await desktop.connect(client, deviceId!, host);
     }
+  }
+
+  bool get cloudSshAvailable =>
+      api != null &&
+      instance?.capabilities.contains('cloud_ssh') == true &&
+      activeVault?.canWrite == true;
+
+  CloudSshApi _cloudApiFor(TerminalTabSession tab) {
+    if (workspaceLocked ||
+        stage != ClientStage.workspace ||
+        activeVault?.id != tab.cloudVaultId ||
+        session?.accountId != tab.cloudAccountId ||
+        api?.baseUrl != tab.cloudServerUrl) {
+      throw StateError(currentL10n.theWorkspaceChanged);
+    }
+    return CloudSshApi(_requireApi(), tab.cloudVaultId!);
+  }
+
+  Future<void> openCloudSshTab(HostRecord host, {bool activate = true}) async {
+    if (!cloudSshAvailable ||
+        host.protocol != HostProtocol.ssh ||
+        host.jumpHostId != null ||
+        host.portForwardProfiles.isNotEmpty) {
+      throw StateError(currentL10n.cloudSshUnsupported);
+    }
+    final resolution = resolveHostCredential(
+      host: host,
+      groupId: host.groupId,
+      hostCredentialId: host.credentialId,
+    );
+    final credential = resolution.credential;
+    if (credential == null) throw StateError(resolution.connectionError);
+    if (credential.certificate != null) throw StateError(currentL10n.cloudSshUnsupported);
+    final tab = _addDeviceTab(host, activate: activate);
+    tab.cloudVaultId = activeVault!.id;
+    tab.cloudAccountId = session!.accountId;
+    tab.cloudServerUrl = api!.baseUrl;
+    final generation = ++tab.connectionGeneration;
+    final hostSnapshot = canonicalJson(host.toJson());
+    final credentialSnapshot = canonicalJson(credential.toJson());
+    final cloud = _cloudApiFor(tab);
+    final progress = tab.connectProgress.begin(ConnectStage.connecting);
+    bool current() =>
+        _isTerminalTabOpen(tab) &&
+        tab.connectionGeneration == generation &&
+        !workspaceLocked &&
+        activeVault?.id == tab.cloudVaultId &&
+        session?.accountId == tab.cloudAccountId &&
+        api?.baseUrl == tab.cloudServerUrl;
+    notifyListeners();
+    try {
+      // The same synchronized, explicit host-key approval used by direct SSH.
+      final description = await _connectWithVerifiedHostKeys<CloudSshSession>(
+        tab: tab,
+        reviewTabId: tab.id,
+        hostCount: 1,
+        attemptCurrent: current,
+        advance: (stage) => tab.connectProgress.advance(progress, stage),
+        initialKnownHostAccountId: tab.cloudAccountId,
+        initialKnownHostDeviceId: identity?.deviceId,
+        initialKnownHostVaultId: tab.cloudVaultId,
+        close: (_) async {},
+        connect: (verify) async {
+          final key = await cloud.probe(host);
+          if (!current()) throw const SshConnectCancelledException();
+          final algorithm = key['algorithm'] as String;
+          final fingerprint = key['fingerprint'] as String;
+          if (!await verify(host, algorithm, fingerprint)) {
+            throw const SshHostKeyVerificationException(
+              SshHostKeyFailure.rejected,
+            );
+          }
+          if (!current()) throw const SshConnectCancelledException();
+          final latestCredential = resolveHostCredential(
+            host: host,
+            groupId: host.groupId,
+            hostCredentialId: host.credentialId,
+          ).credential;
+          if (canonicalJson(_hostSavedNow(host).toJson()) != hostSnapshot ||
+              latestCredential == null ||
+              canonicalJson(latestCredential.toJson()) != credentialSnapshot) {
+            throw StateError(currentL10n.theWorkspaceChanged);
+          }
+          return cloud.start(
+            id: tab.id,
+            host: host,
+            credential: credential,
+            fingerprint: fingerprint,
+            windowName:
+                '${host.name} · ${DateTime.now().toLocal().toIso8601String().substring(11, 19)}',
+          );
+        },
+      );
+      if (!current()) return; // The created cloud window remains discoverable.
+      tab.cloudSession = description;
+      await _attachCloudSsh(tab);
+    } catch (error) {
+      if (current()) {
+        tab.state = 'failed';
+        tab.errorMessage = friendlyError(error);
+        tab.connectProgress.fail(progress, tab.errorMessage!);
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> joinCloudSshSession(CloudSshSession description) async {
+    for (final tab in terminalTabs) {
+      if (tab.cloudSession?.id == description.id && !tab.closed) {
+        activateTerminalTab(tab.id);
+        if (tab.cloudSsh == null && !tab.cloudEnded) await _attachCloudSsh(tab);
+        return;
+      }
+    }
+    final host =
+        hosts.where((h) => h.id == description.hostId).firstOrNull ??
+        HostRecord(
+          id: description.hostId,
+          name: description.hostName,
+          address: 'cloud',
+        );
+    final tab = _addDeviceTab(host);
+    tab.cloudVaultId = activeVault!.id;
+    tab.cloudAccountId = session!.accountId;
+    tab.cloudServerUrl = api!.baseUrl;
+    tab.cloudSession = description;
+    notifyListeners();
+    await _attachCloudSsh(tab);
+  }
+
+  Future<void> _attachCloudSsh(TerminalTabSession tab) async {
+    final cloud = _cloudApiFor(tab);
+    if (tab.cloudEnded) return;
+    final generation = ++tab.connectionGeneration;
+    bool current() =>
+        _isTerminalTabOpen(tab) &&
+        tab.connectionGeneration == generation &&
+        !workspaceLocked &&
+        activeVault?.id == tab.cloudVaultId &&
+        session?.accountId == tab.cloudAccountId &&
+        api?.baseUrl == tab.cloudServerUrl;
+    final previous = tab.cloudSsh;
+    tab.cloudSsh = null;
+    await previous?.close();
+    await tab.outputSubscription?.cancel();
+    tab.outputSubscription = null;
+    if (!current()) return;
+    tab.state = 'connecting';
+    final progress = tab.connectProgress.begin(ConnectStage.connecting);
+    _notifyListenersIfAlive();
+    try {
+      final attachment = await cloud.attach(
+        tab.cloudSession!.id,
+        onResize: (columns, rows) {
+          if (!current()) return;
+          tab.terminal.resize(columns, rows);
+        },
+      );
+      if (!current()) {
+        await attachment.close();
+        return;
+      }
+      tab.cloudSsh = attachment;
+      resetTerminalForNewSession(tab.terminal);
+      tab.terminal.resize(attachment.columns, attachment.rows);
+      tab.outputSubscription = attachment.output.listen((text) {
+        if (!current() || !identical(tab.cloudSsh, attachment)) return;
+        tab.cloudRenderingOutput = true;
+        try {
+          tab.terminal.write(text);
+        } finally {
+          tab.cloudRenderingOutput = false;
+        }
+        tab.outputListener?.call(text);
+        tab.publishOutputToFanout(text);
+      });
+      tab.state = 'connected';
+      tab.errorMessage = null;
+      tab.connectProgress.succeed(progress);
+      tab.recovery?.update(connected: true);
+      _notifyListenersIfAlive();
+      unawaited(
+        attachment.done.then((_) {
+          if (!current() || !identical(tab.cloudSsh, attachment)) return;
+          tab.cloudSsh = null;
+          tab.state = 'disconnected';
+          tab.cloudEnded = attachment.remoteEnded;
+          if (tab.cloudEnded) {
+            tab.recovery?.dispose();
+            tab.recovery = null;
+            tab.terminal.write('\r\n${currentL10n.sshSessionClosed}\r\n');
+          }
+          tab.recovery?.update(
+            connected: false,
+            disconnectReason: 'transport_error',
+          );
+          _notifyListenersIfAlive();
+        }),
+      );
+    } catch (error) {
+      if (current()) {
+        tab.state = 'disconnected';
+        tab.errorMessage = friendlyError(error);
+        if (error is ApiException && error.statusCode == 404) {
+          tab.cloudEnded = true;
+          tab.recovery?.dispose();
+          tab.recovery = null;
+        }
+        tab.connectProgress.fail(progress, tab.errorMessage!);
+        tab.recovery?.update(connected: false);
+        _notifyListenersIfAlive();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> endCloudSshTab(String id) async {
+    final tab = _terminalTabs[id];
+    if (tab == null || tab.cloudSession == null) return;
+    try {
+      await _cloudApiFor(tab).stop(tab.cloudSession!.id);
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+    }
+    tab.cloudEnded = true;
+    await closeTerminalTab(id);
   }
 
   /// Opens a plaintext Telnet terminal tab (RFC 854) for [host].
@@ -22818,6 +23070,9 @@ class AppController extends ChangeNotifier {
     tab.connectProgress.retire();
     tab.recovery?.dispose();
     tab.recovery = null;
+    final cloud = tab.cloudSsh;
+    tab.cloudSsh = null;
+    await cloud?.close();
     tab.log?.markClosed(SessionLogEndReason.user);
     final desktop = tab.desktop;
     tab.desktop = null;
@@ -22895,6 +23150,8 @@ class AppController extends ChangeNotifier {
       );
       return;
     }
+    final cloud = _terminalTabs[id]?.cloudSsh;
+    if (cloud != null) { cloud.input(input, automatic: _terminalTabs[id]!.cloudRenderingOutput); return; }
     _terminalTabs[id]?.console?.input(input);
     if (_terminalTabs[id]?.telnet?.input(input) ==
         TelnetInputResult.tooLarge) {
@@ -22912,6 +23169,7 @@ class AppController extends ChangeNotifier {
     if (tmuxHandle != null) {
       tmuxHandle.resize(columns, rows);
     } else {
+      _terminalTabs[id]?.cloudSsh?.resize(columns, rows);
       _terminalTabs[id]?.console?.resize(columns, rows);
       _terminalTabs[id]?.telnet?.resize(columns, rows);
       _terminalTabs[id]?.connection?.resize(columns, rows);

@@ -55,7 +55,7 @@ def verify(conf, web_root):
 
         def do_GET(self):
             seen['requests'].append(self.path)
-            if self.path == '/gateway/v1/connect':
+            if self.path in ('/gateway/v1/connect', '/cloud-ssh/v1/connect'):
                 assert self.headers.get('Upgrade', '').lower() == 'websocket'
                 seen['ws_origin'] = self.headers.get('Origin')
                 key = self.headers['Sec-WebSocket-Key']
@@ -162,34 +162,37 @@ def verify(conf, web_root):
             assert seen['requests'] == [], 'Landing pages must not call/redeem against API'
             assert get('/share-bootstrap.js')[0] == 200
             assert get('/api/v1/instance')[2] == b'{"fixture":true}'
-            sock = socket.create_connection(('127.0.0.1', port), timeout=5)
-            key = base64.b64encode(os.urandom(16)).decode()
-            request = ('GET /gateway/v1/connect HTTP/1.1\r\nHost: fixture.example\r\n'
-                       'Upgrade: websocket\r\nConnection: Upgrade\r\n'
-                       'Origin: https://fixture.example\r\nSec-WebSocket-Version: 13\r\n'
-                       f'Sec-WebSocket-Key: {key}\r\n\r\n')
-            try:
-                sock.sendall(request.encode())
-                reader = sock.makefile('rb')
-                assert b'101' in reader.readline(), 'gateway did not upgrade through nginx'
-                while reader.readline() not in (b'\r\n', b''):
-                    pass
-                payload = b'gateway-proxy-roundtrip'
-                mask = os.urandom(4)
-                sock.sendall(bytes([0x81, 0x80 | len(payload)])+mask+bytes(b ^ mask[i % 4] for i,b in enumerate(payload)))
-                head = read_exact(reader, 2)
-                assert head == bytes([0x81, len(payload)])
-                assert read_exact(reader, len(payload)) == payload
-                assert seen['ws_origin'] == 'https://fixture.example'
-                assert seen['payload'] == payload.decode()
-                reader.close()
-            finally:
-                sock.close()
+            websocket_paths = ['/gateway/v1/connect', '/cloud-ssh/v1/connect']
+            for endpoint in websocket_paths:
+                sock = socket.create_connection(('127.0.0.1', port), timeout=5)
+                key = base64.b64encode(os.urandom(16)).decode()
+                request = (f'GET {endpoint} HTTP/1.1\r\nHost: fixture.example\r\n'
+                           'Upgrade: websocket\r\nConnection: Upgrade\r\n'
+                           'Origin: https://fixture.example\r\nSec-WebSocket-Version: 13\r\n'
+                           f'Sec-WebSocket-Key: {key}\r\n\r\n')
+                try:
+                    sock.sendall(request.encode())
+                    reader = sock.makefile('rb')
+                    assert b'101' in reader.readline(), f'{endpoint} did not upgrade through nginx'
+                    while reader.readline() not in (b'\r\n', b''):
+                        pass
+                    payload = b'gateway-proxy-roundtrip'
+                    mask = os.urandom(4)
+                    sock.sendall(bytes([0x81, 0x80 | len(payload)])+mask+bytes(b ^ mask[i % 4] for i,b in enumerate(payload)))
+                    head = read_exact(reader, 2)
+                    assert head == bytes([0x81, len(payload)])
+                    assert read_exact(reader, len(payload)) == payload
+                    assert seen['ws_origin'] == 'https://fixture.example'
+                    assert seen['payload'] == payload.decode()
+                    reader.close()
+                finally:
+                    sock.close()
             return {'nginx_image': IMAGE, 'nginx_config_valid': True, 'nonroot_user': 'nginx',
                     'landing_paths_checked': paths, 'security_headers_checked': 7,
                     'header_assertions_per_landing': 8,
                     'landing_backend_requests': 0, 'api_proxy': True,
                     'websocket_upgrade_and_masked_echo': True, 'origin_preserved': True,
+                    'websocket_paths_checked': websocket_paths,
                     'config_sha256': hashlib.sha256(conf.read_bytes()).hexdigest(),
                     'web_index_sha256': hashlib.sha256(index).hexdigest()}
         finally:

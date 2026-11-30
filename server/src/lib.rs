@@ -14,6 +14,7 @@ mod cloud_orgs;
 #[cfg(test)]
 mod cloud_tests;
 mod collaboration;
+mod cloud_ssh;
 mod control;
 // Per-account credential visibility and client-side Vault-key escrow (SQLite only).
 mod credential_visibility;
@@ -254,6 +255,7 @@ pub struct AppState {
     pub notification_query_slots: Arc<Semaphore>,
     pub(crate) pg_notification_hub: pg_notifications::PgNotificationHub,
     pub(crate) collaboration: collaboration::CollaborationState,
+    pub(crate) cloud_ssh: cloud_ssh::CloudSshState,
     /// Organizations, temporary links and the trusted share gateway.
     pub(crate) cloud: Arc<cloud::CloudState>,
     pub maintenance_lock: Arc<tokio::sync::Mutex<()>>,
@@ -980,6 +982,7 @@ pub(crate) async fn open_state_with_restore_policy(
         notification_query_slots: Arc::new(Semaphore::new(notifications::MAX_GLOBAL_POLL_QUERIES)),
         pg_notification_hub: pg_notifications::PgNotificationHub::default(),
         collaboration: collaboration::CollaborationState::default(),
+        cloud_ssh: cloud_ssh::CloudSshState::default(),
         cloud: Arc::new(cloud),
         maintenance_lock: Arc::new(tokio::sync::Mutex::new(())),
         vault_limits,
@@ -1591,7 +1594,12 @@ pub async fn router(state: AppState) -> Router {
 /// returning PG_SYNC_SCOPE_LIMITED), so no partial sharing path is exposed.
 fn cloud_routes(app: Router<AppState>) -> Router<AppState> {
     let guest_body_limit = RequestBodyLimitLayer::new(16 * 1024);
-    app.route("/api/v1/share-gateway/keys", get(share_gateway::keys))
+    app.route("/api/v1/vaults/{vault_id}/cloud-ssh", get(cloud_ssh::list).post(cloud_ssh::start))
+        .route("/api/v1/vaults/{vault_id}/cloud-ssh/probe", post(cloud_ssh::probe))
+        .route("/api/v1/vaults/{vault_id}/cloud-ssh/{session_id}", delete(cloud_ssh::stop))
+        .route("/api/v1/vaults/{vault_id}/cloud-ssh/{session_id}/ticket", post(cloud_ssh::ticket))
+        .route("/cloud-ssh/v1/connect", get(cloud_ssh::connect))
+        .route("/api/v1/share-gateway/keys", get(share_gateway::keys))
         .route(
             "/api/v1/vaults/{vault_id}/share-capsules",
             get(share_gateway::list_capsules),
@@ -1897,7 +1905,7 @@ fn pg_web_fallback_request_is_supported(method: &Method, path: &str) -> bool {
     // Keep API, health, Relay, and collaboration namespaces out of the
     // fallback path so unsupported operations remain fail-closed and a
     // WebSocket endpoint can never be interpreted as a page request.
-    !["/api", "/health", "/relay", "/collaboration", "/gateway", "/desktop"]
+    !["/api", "/health", "/relay", "/collaboration", "/gateway", "/desktop", "/cloud-ssh"]
         .iter()
         .any(|prefix| {
             path == *prefix
@@ -2946,6 +2954,9 @@ async fn instance_info(
             }
             if credential_visibility_default.is_some() {
                 c.push("credential_visibility");
+            }
+            if cloud_ssh::available(&state) {
+                c.push("cloud_ssh");
             }
             if cloud::organizations_ready(&state) {
                 c.push("organizations");

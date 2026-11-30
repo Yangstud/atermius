@@ -18442,4 +18442,47 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chooseAtLeastTwoConnectedHosts => '请至少选择 2 台已连接的主机。';
+
+  @override
+  String get cloudSshRunning => '云端正在运行的服务器';
+
+  @override
+  String get cloudSshEmpty => '暂无正在运行的云端窗口';
+
+  @override
+  String get cloudSshConnectTitle => '连接服务器';
+
+  @override
+  String get cloudSshDirect => '从本设备连接';
+
+  @override
+  String get cloudSshStart => '从云端发起连接';
+
+  @override
+  String get cloudSshTrustNotice =>
+      '云端服务器会使用 SSH 登录凭据并处理终端内容。断开连接或退出应用后，窗口仍会保持运行。';
+
+  @override
+  String get cloudSshCloseTitle => '关闭云端窗口？';
+
+  @override
+  String get cloudSshCloseNotice => '保留运行后可从任意设备重新进入。结束会话会关闭所有设备上的这个窗口。';
+
+  @override
+  String get cloudSshKeepRunning => '云端保持运行';
+
+  @override
+  String get cloudSshEnd => '结束会话';
+
+  @override
+  String get cloudSshChooseWindow => '选择云端窗口';
+
+  @override
+  String get cloudSshNewWindow => '新建云端窗口';
+
+  @override
+  String get cloudSshUnsupported => '云端 SSH 需要服务端启用，并使用不带跳板机或端口转发的已保存 SSH 主机。';
+
+  @override
+  String get cloudSshSyncHint => '共享终端 · 输入和输出在各设备实时同步';
 }

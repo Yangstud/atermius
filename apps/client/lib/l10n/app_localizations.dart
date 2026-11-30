@@ -32433,6 +32433,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Choose at least two connected Hosts.'**
   String get chooseAtLeastTwoConnectedHosts;
+
+  /// No description provided for @cloudSshRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud running servers'**
+  String get cloudSshRunning;
+
+  /// No description provided for @cloudSshEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No cloud windows running'**
+  String get cloudSshEmpty;
+
+  /// No description provided for @cloudSshConnectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to server'**
+  String get cloudSshConnectTitle;
+
+  /// No description provided for @cloudSshDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect from this device'**
+  String get cloudSshDirect;
+
+  /// No description provided for @cloudSshStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect from cloud'**
+  String get cloudSshStart;
+
+  /// No description provided for @cloudSshTrustNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'The cloud server uses your SSH login and processes terminal contents. The window keeps running when you disconnect or exit the app.'**
+  String get cloudSshTrustNotice;
+
+  /// No description provided for @cloudSshCloseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Close cloud window?'**
+  String get cloudSshCloseTitle;
+
+  /// No description provided for @cloudSshCloseNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep running to return from any device. Ending the session closes this window on every connected device.'**
+  String get cloudSshCloseNotice;
+
+  /// No description provided for @cloudSshKeepRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep running in cloud'**
+  String get cloudSshKeepRunning;
+
+  /// No description provided for @cloudSshEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End session'**
+  String get cloudSshEnd;
+
+  /// No description provided for @cloudSshChooseWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a cloud window'**
+  String get cloudSshChooseWindow;
+
+  /// No description provided for @cloudSshNewWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'New cloud window'**
+  String get cloudSshNewWindow;
+
+  /// No description provided for @cloudSshUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud SSH requires an enabled server and a saved SSH host without jump hosts or port forwarding.'**
+  String get cloudSshUnsupported;
+
+  /// No description provided for @cloudSshSyncHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared terminal · Input and output sync across devices'**
+  String get cloudSshSyncHint;
 }
 
 class _AppLocalizationsDelegate

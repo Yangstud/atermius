@@ -42,16 +42,20 @@ class TerminalToolsWorkspace {
   }
 
   void toggleQuery(FocusNode terminalFocus) {
-    if (open && showQuery) {
+    if (open && section == TerminalToolsSection.search && showQuery) {
       history.remember(query.text);
       showQuery = false;
       terminalFocus.requestFocus();
       return;
     }
-    if (!open) show(TerminalToolsSection.search);
-    showQuery = true;
+    show(TerminalToolsSection.search);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (open && showQuery && focus.context != null) focus.requestFocus();
+      if (open &&
+          section == TerminalToolsSection.search &&
+          showQuery &&
+          focus.context != null) {
+        focus.requestFocus();
+      }
     });
   }
 
@@ -629,6 +633,10 @@ const _prefixConstraints = BoxConstraints(minWidth: 40, minHeight: 40);
 const _fieldPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 10);
 const _tilePadding = EdgeInsets.symmetric(horizontal: 12);
 const _listDensity = VisualDensity(horizontal: 0, vertical: -2);
+const _headerGap = 8.0;
+const _materialHeaderInset = 12.0;
+const _iosHeaderInset = 16.0;
+const _iosHeaderControlHeight = 44.0;
 
 /// Icon section selector for the SSH tools sidebar. Each icon carries a
 /// localized tooltip and an exclusive selected state for assistive tech; the
@@ -665,7 +673,12 @@ class TerminalToolsSectionTabs extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           CupertinoSlidingSegmentedControl<TerminalToolsSection>(
+            key: const ValueKey('terminal-tools-section-track'),
             groupValue: section,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 3,
+              vertical: _sectionTrackInset,
+            ),
             backgroundColor: c.fill,
             thumbColor: c.isDark ? const Color(0xFF636366) : Colors.white,
             onValueChanged: (value) {
@@ -682,8 +695,12 @@ class TerminalToolsSectionTabs extends StatelessWidget {
                   selected: value == section,
                   inMutuallyExclusiveGroup: true,
                   label: labelFor(context, value),
-                  child: Padding(
+                  child: Container(
                     key: ValueKey('terminal-tools-section-${value.name}'),
+                    constraints: const BoxConstraints(
+                      minHeight:
+                          _iosHeaderControlHeight - 2 * _sectionTrackInset,
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
                       vertical: 7,
@@ -739,6 +756,7 @@ class TerminalToolsSectionTabs extends StatelessWidget {
       key: const ValueKey('terminal-tools-sections'),
       children: [
         DecoratedBox(
+          key: const ValueKey('terminal-tools-section-track'),
           decoration: BoxDecoration(
             color: context.palette.fill,
             borderRadius: BorderRadius.circular(density.radiusMd),
@@ -784,6 +802,9 @@ class TerminalToolsSectionTabs extends StatelessWidget {
 
 /// Inset of the section icons in their track.
 const _sectionTrackInset = 2.0;
+
+double _materialQueryHeight(BuildContext context) =>
+    _touch(context) ? 48 + 2 * _sectionTrackInset : 40;
 
 /// A section icon's corners, concentric with the track around it.
 BorderRadius _sectionIconRadius(BuildContext context) {
@@ -837,7 +858,7 @@ class _SectionIcon extends StatelessWidget {
             child: SizedBox(
               // Touch platforms keep a real 48x48 hit box.
               width: _touch(context) ? 48 : 40,
-              height: _touch(context) ? 48 : 32,
+              height: _materialQueryHeight(context) - 2 * _sectionTrackInset,
               child: Icon(
                 icon,
                 size: 18,
@@ -941,6 +962,24 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
     }
   }
 
+  bool get _showTerminalQuery =>
+      widget.section == TerminalToolsSection.search && widget.showQuery;
+
+  void _selectSection(TerminalToolsSection section) {
+    if (section == widget.section &&
+        (section != TerminalToolsSection.search || _showTerminalQuery)) {
+      return;
+    }
+    setState(() {
+      if (widget.section == TerminalToolsSection.search) {
+        widget.searchHistory.remember(widget.query.text);
+      }
+      _filter = '';
+      _error = null;
+    });
+    widget.onSection(section);
+  }
+
   @override
   Widget build(BuildContext context) {
     return isIosPhone(context) ? _buildIos(context) : _buildMaterial(context);
@@ -949,13 +988,16 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
   Widget _pinnedHeader({
     required Color color,
     required Widget controls,
-    required Widget query,
+    Widget? query,
   }) => PinnedHeaderSliver(
     child: ColoredBox(
       color: color,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        children: [controls, if (widget.showQuery) query],
+        children: [
+          controls,
+          if (query != null) ...[const SizedBox(height: _headerGap), query],
+        ],
       ),
     ),
   );
@@ -978,25 +1020,20 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
           // close never scrolls away in short (keyboard-open) viewports.
           _pinnedHeader(
             color: context.palette.surface,
-            query: _searchField(),
+            query: _showTerminalQuery ? _searchField() : null,
             controls: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 4, 2),
+              padding: const EdgeInsets.fromLTRB(
+                _materialHeaderInset,
+                _headerGap,
+                _materialHeaderInset,
+                0,
+              ),
               child: Row(
                 children: [
                   Expanded(
                     child: TerminalToolsSectionTabs(
                       section: widget.section,
-                      onSection: (value) {
-                        if (value == widget.section && widget.showQuery) return;
-                        if (widget.section == TerminalToolsSection.search) {
-                          _remember();
-                        }
-                        setState(() {
-                          _filter = '';
-                          _error = null;
-                        });
-                        widget.onSection(value);
-                      },
+                      onSection: _selectSection,
                     ),
                   ),
                   IconButton(
@@ -1026,7 +1063,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
                 ),
               ),
             ),
-          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+          const SliverToBoxAdapter(child: SizedBox(height: _headerGap)),
           ...switch (widget.section) {
             TerminalToolsSection.search => _search(),
             TerminalToolsSection.commands => _quickCommands(),
@@ -1066,25 +1103,20 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
         slivers: [
           _pinnedHeader(
             color: c.isDark ? const Color(0xE61C1C1E) : const Color(0xF2FFFFFF),
-            query: _iosSearchField(context, c),
+            query: _showTerminalQuery ? _iosSearchField(context, c) : null,
             controls: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 10, 8),
+              padding: const EdgeInsets.fromLTRB(
+                _iosHeaderInset,
+                _headerGap,
+                _iosHeaderInset,
+                0,
+              ),
               child: Row(
                 children: [
                   Expanded(
                     child: TerminalToolsSectionTabs(
                       section: widget.section,
-                      onSection: (value) {
-                        if (value == widget.section && widget.showQuery) return;
-                        if (widget.section == TerminalToolsSection.search) {
-                          _remember();
-                        }
-                        setState(() {
-                          _filter = '';
-                          _error = null;
-                        });
-                        widget.onSection(value);
-                      },
+                      onSection: _selectSection,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1100,7 +1132,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
                         widget.onClose();
                       },
                       child: SizedBox.square(
-                        dimension: 44,
+                        dimension: _iosHeaderControlHeight,
                         child: Center(
                           child: SizedBox.square(
                             dimension: 30,
@@ -1141,7 +1173,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
                 ),
               ),
             ),
-          const SliverToBoxAdapter(child: SizedBox(height: 6)),
+          const SliverToBoxAdapter(child: SizedBox(height: _headerGap)),
           ...switch (widget.section) {
             TerminalToolsSection.search => _iosSearch(context, c),
             TerminalToolsSection.commands => _iosQuickCommands(context, c),
@@ -1158,17 +1190,21 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
   }
 
   Widget _iosSearchField(BuildContext context, IosColors c) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    padding: const EdgeInsets.symmetric(horizontal: _iosHeaderInset),
     child: Focus(
       onKeyEvent: _queryKey,
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: widget.query,
         builder: (context, value, _) => DecoratedBox(
+          key: const ValueKey('terminal-tools-query-surface'),
           decoration: ShapeDecoration(
             color: c.fill,
             shape: const StadiumBorder(),
           ),
-          child: Padding(
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: _iosHeaderControlHeight,
+            ),
             padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 6, 4),
             child: Row(
               children: [
@@ -1190,7 +1226,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
                     autocorrect: false,
                     clearButtonMode: OverlayVisibilityMode.never,
                     decoration: null,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 7),
                     placeholder: context.l10n.searchCurrentTerminalOutput,
                     placeholderStyle: IosType.subheadline.copyWith(
                       color: c.secondaryLabel,
@@ -1347,7 +1383,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
             padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 4),
             child: Row(
               children: [
-                Icon(IosIcons.search, size: 18, color: c.secondaryLabel),
+                Icon(Icons.filter_list, size: 18, color: c.secondaryLabel),
                 const SizedBox(width: 8),
                 Expanded(
                   child: CupertinoTextField(
@@ -1373,9 +1409,6 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
       );
 
   List<Widget> _iosQuickCommands(BuildContext context, IosColors c) => [
-    SliverToBoxAdapter(
-      child: _iosFilterField(context, c, context.l10n.filterByNameOrCommand),
-    ),
     SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 12, 4),
@@ -1435,7 +1468,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
         return _iosCommandSection(
           context,
           c,
-          _filtered(snapshot.data!),
+          snapshot.data!,
           editable: true,
           footer: context.l10n.clickToInsertPressEnterTo,
         );
@@ -1566,7 +1599,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
   }
 
   Widget _searchField() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12),
+    padding: const EdgeInsets.symmetric(horizontal: _materialHeaderInset),
     child: Focus(
       onKeyEvent: _queryKey,
       child: ValueListenableBuilder<TextEditingValue>(
@@ -1600,7 +1633,9 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
             suffixIcon: value.text.isEmpty ? const SizedBox(width: 40) : null,
             suffixIconConstraints: _prefixConstraints,
             contentPadding: _fieldPadding,
-            constraints: BoxConstraints(minHeight: _touch(context) ? 48 : 40),
+            constraints: BoxConstraints(
+              minHeight: _materialQueryHeight(context),
+            ),
             counterText: '',
             isDense: true,
           ),
@@ -1755,7 +1790,6 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
   }
 
   List<Widget> _quickCommands() => [
-    SliverToBoxAdapter(child: _filterField(context.l10n.filterByNameOrCommand)),
     SliverToBoxAdapter(
       child: Row(
         children: [
@@ -1813,7 +1847,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
             hasScrollBody: false,
             child: Center(child: CircularProgressIndicator()),
           );
-        return _commandList(_filtered(snapshot.data!), editable: true);
+        return _commandList(snapshot.data!, editable: true);
       },
     ),
   ];

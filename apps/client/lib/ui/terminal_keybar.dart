@@ -13,11 +13,13 @@ import '../platform/window_keyboard_insets.dart';
 import '../storage/terminal_keybar_store.dart';
 import 'terminal_font_zoom.dart';
 import 'app_density.dart';
+import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'surfaces.dart';
 import 'ios_native/ios_native.dart';
 import 'paste_safety_dialog.dart';
 import 'clipboard_paste.dart';
+import 'wallpaper.dart';
 
 /// Soft Ctrl/Alt/Shift state reported by [TerminalKeybar.onModifiersChanged].
 ///
@@ -204,6 +206,7 @@ class TerminalKeybar extends StatefulWidget {
   const TerminalKeybar({
     super.key,
     required this.terminal,
+    this.terminalBackground,
     this.focusNode,
     this.readOnly = false,
     this.availablePaneHeight,
@@ -211,6 +214,10 @@ class TerminalKeybar extends StatefulWidget {
   });
 
   final Terminal terminal;
+
+  /// Background of the terminal driven by this bar. A whole-window wallpaper
+  /// uses the same overlay as that terminal and its workspace tab bar.
+  final Color? terminalBackground;
   final FocusNode? focusNode;
   final bool readOnly;
 
@@ -570,17 +577,45 @@ class _TerminalKeybarState extends State<TerminalKeybar>
         ),
       );
     }
-    return GlassSurface(
-      tint: Theme.of(context).colorScheme.surfaceContainerLow,
-      sigma: 22,
-      child: ExcludeFocus(
-        // Pointer/semantics activation must not take focus from the IME.
-        child: TerminalFontZoom.enabled
-            ? ValueListenableBuilder<double>(
-                valueListenable: TerminalFontZoom.scaleFor(widget.terminal),
-                builder: (context, _, _) => LayoutBuilder(builder: _buildRows),
-              )
-            : LayoutBuilder(builder: _buildRows),
+    final tinted =
+        widget.terminalBackground != null &&
+        wallpaperTerminalBarTinted(context);
+    return Theme(
+      data: tinted ? darkAppThemeOf(context) : Theme.of(context),
+      child: WallpaperTerminalBar(
+        terminalBackground: widget.terminalBackground,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Positioned.fill(
+              child: tinted
+                  ? const SizedBox.shrink()
+                  : GlassSurface(
+                      tint: Theme.of(context).colorScheme.surfaceContainerLow,
+                      sigma: 22,
+                      material: false,
+                      child: const SizedBox.expand(),
+                    ),
+            ),
+            // Keep the key rows in the same slot as the wallpaper changes so
+            // expanded rows, scrolling and held modifiers keep their state.
+            Material(
+              type: MaterialType.transparency,
+              child: ExcludeFocus(
+                // Pointer/semantics activation must not take focus from the IME.
+                child: TerminalFontZoom.enabled
+                    ? ValueListenableBuilder<double>(
+                        valueListenable: TerminalFontZoom.scaleFor(
+                          widget.terminal,
+                        ),
+                        builder: (context, _, _) =>
+                            LayoutBuilder(builder: _buildRows),
+                      )
+                    : LayoutBuilder(builder: _buildRows),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

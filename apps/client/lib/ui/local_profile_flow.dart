@@ -6074,7 +6074,9 @@ _showMessage(
           ? IosColors.of(context).groupedBackground
           : null,
       body: LayoutBuilder(
-        builder: (context, body) => SafeArea(
+        builder: (context, body) => WallpaperStatusBar(
+          terminalBackground: _tabBarTerminalBackground(context),
+          child: SafeArea(
           top: !iosPhone,
           bottom: !iosPhone,
           left: !iosPhone,
@@ -6259,6 +6261,7 @@ _showMessage(
           ),
           ),
         ),
+        ),
       ),
     );
     final searchTarget = toolsSession ?? _sessions.where((s) => s.connection != null && !s._closed).lastOrNull;
@@ -6301,6 +6304,11 @@ _showMessage(
       child: TerminalKeybar(
       key: const ValueKey('local_shared_terminal_keybar'),
       terminal: session.terminal,
+      terminalBackground: terminalColorThemeOf(
+        context,
+        _savedTerminalThemeChoice,
+        usesWallpaper: true,
+      ).background,
       // Reserve the same layout on the first frame of a tab switch, before
       // the new terminal view can supply its focus node.
       focusNode: view?.terminalFocus,
@@ -6438,55 +6446,54 @@ _showMessage(
     final termius = _termiusTransferAction();
     return AmbientCanvas(
       child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            HomeSidebar(
-              layout: homeSidebarLayoutFor(constraints.maxWidth),
-              selected: _homeDestinationFor(_workspace),
-              onSelect: _selectHomeDestination,
-              destinations: [
-                HomeDestination.hosts,
-                HomeDestination.groups,
-                HomeDestination.logs,
-                if (_forwardingPageBuilder != null) HomeDestination.forwarding,
-                HomeDestination.snippets,
-                HomeDestination.keychain,
-                HomeDestination.settings,
-              ],
-              footerActions: [
-                HomeSidebarAction(
-                  id: 'local_archive_import',
-                  label: context.l10n.importLocalEncryptedArchive,
-                  icon: Icons.upload_file_outlined,
-                  onSelected: _importLocalArchive,
-                  enabled: !_busy,
-                ),
-                HomeSidebarAction(
-                  id: 'local_archive_export',
-                  label: context.l10n.exportLocalEncryptedArchive,
-                  icon: Icons.download_outlined,
-                  onSelected: _exportLocalArchive,
-                  enabled: !_busy,
-                ),
-                ?termius,
-              ],
-            ),
-            Expanded(
-              child: Column(
-                children: [
-                  // Installed copies: a new version waits for a restart.
-                  if (AppUpdateController.instance case final appUpdate?
-                      when _workspace == _LocalWorkspace.hosts)
-                    AppUpdateBanner(
-                      controller: appUpdate,
-                      openSessions: _openSessionCount,
-                    ),
-                  Expanded(child: body),
-                ],
+        builder: (context, constraints) => HomeSidebarFrame(
+          layout: homeSidebarLayoutFor(constraints.maxWidth),
+          selected: _workspace,
+          sidebarBuilder: (context, layout, onToggle, onNavigate) => HomeSidebar(
+            layout: layout,
+            onToggle: onToggle,
+            onNavigate: onNavigate,
+            selected: _homeDestinationFor(_workspace),
+            onSelect: _selectHomeDestination,
+            destinations: [
+              HomeDestination.hosts,
+              HomeDestination.groups,
+              HomeDestination.logs,
+              if (_forwardingPageBuilder != null) HomeDestination.forwarding,
+              HomeDestination.snippets,
+              HomeDestination.keychain,
+              HomeDestination.settings,
+            ],
+            footerActions: [
+              HomeSidebarAction(
+                id: 'local_archive_import',
+                label: context.l10n.importLocalEncryptedArchive,
+                icon: Icons.upload_file_outlined,
+                onSelected: _importLocalArchive,
+                enabled: !_busy,
               ),
-            ),
-          ],
+              HomeSidebarAction(
+                id: 'local_archive_export',
+                label: context.l10n.exportLocalEncryptedArchive,
+                icon: Icons.download_outlined,
+                onSelected: _exportLocalArchive,
+                enabled: !_busy,
+              ),
+              ?termius,
+            ],
+          ),
+          child: Column(
+            children: [
+              // Installed copies: a new version waits for a restart.
+              if (AppUpdateController.instance case final appUpdate?
+                  when _workspace == _LocalWorkspace.hosts)
+                AppUpdateBanner(
+                  controller: appUpdate,
+                  openSessions: _openSessionCount,
+                ),
+              Expanded(child: body),
+            ],
+          ),
         ),
       ),
     );

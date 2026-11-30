@@ -328,6 +328,10 @@ async fn resolve_ticket_target<R: RelayResolver>(
     .await
 }
 
+pub(crate) async fn resolve_cloud_ssh_target(host: &str, port: u16) -> Result<IpAddr, ApiError> {
+    resolve_ticket_target(host, port, &SystemRelayResolver, &RELAY_DNS_LOOKUP_SLOTS, RELAY_DNS_LOOKUP_TIMEOUT).await
+}
+
 async fn create_ticket_with_resolver<R: RelayResolver>(
     state: &AppState,
     headers: &HeaderMap,

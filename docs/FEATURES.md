@@ -17,6 +17,17 @@
 | Temporary guest SSH/RDP / 临时访客访问 | Open its URL in a supported browser / 在支持的浏览器打开链接 | Separate account-free trusted-gateway flow / 独立免账户受信网关流程 |
 | External MCP / 外部 MCP | Opt-in listener on desktop, Android and iOS. iOS revokes the token on backgrounding. / 桌面、Android 和 iOS 可显式启用监听。iOS 进入后台时撤销令牌。 | No OS listener / 不监听系统端口 |
 
+
+## Cloud SSH windows / 云端 SSH 窗口
+
+Enable `ATERMIUS_CLOUD_SSH_ENABLED=true` with `ATERMIUS_PUBLIC_ORIGIN` on a SQLite server. Saved SSH hosts offer device or cloud initiation. The home page groups running cloud windows by server; select a window to share its live terminal across devices signed into the same account and Vault. Password and private-key login are supported, with the existing explicit SSH host-key approval. Jump hosts, SSH certificates, interactive MFA, port forwarding and SFTP are not part of cloud terminal windows.
+
+SQLite 服务端配置 `ATERMIUS_CLOUD_SSH_ENABLED=true` 与 `ATERMIUS_PUBLIC_ORIGIN` 后，已保存 SSH 主机可选择从设备或云端发起连接。主页的“云端正在运行的服务器”按服务器列出窗口；同一账户在相同 Vault 中可从多个设备进入同一窗口，实时同步输入、输出和终端尺寸。每个窗口是独立 SSH PTY，支持密码、私钥及现有主机指纹确认；暂不支持跳板机、SSH 证书、交互式 MFA、端口转发和 SFTP。
+
+Closing a cloud tab offers **Keep running in cloud** or **End session**. Closing the app, losing connectivity, locking or signing out only detaches the device. Explicit ending closes that PTY on all attached devices. Cloud credentials are used transiently over HTTPS and are not saved by this feature; the server processes terminal contents and retains a bounded screen in memory. A server process restart, remote SSH termination, or loss of the owning account's Vault access ends the session. This is client-disconnect resilience, not persistence across cloud server restarts. Limits: 32 windows per account, 128 per instance and 8 simultaneous attachments per window. Rejoining restores the current screen; it does not restore all historical scrollback.
+
+关闭云端标签时可选“云端保持运行”或“结束会话”。退出应用、意外断网、锁定或退出登录只会使设备离开窗口；明确结束会话才会关闭各端共享的 SSH PTY。服务端会处理终端内容，登录凭据通过 HTTPS 临时使用，本功能不保存凭据；终端当前画面在内存中保留。服务端进程重启、远程 SSH 结束或账户失去 Vault 访问权限会结束会话。每账户最多 32 个窗口、每实例 128 个窗口，每窗口最多 8 个同时连接的终端。重新进入恢复当前画面，不恢复完整历史滚屏。
+
 ## Dialogs stay in their pane / 弹窗只盖住所在窗格
 
 Dialogs, side sheets (the Host editor, Host properties), confirmations and prompts open over the pane they belong to, not over the whole window. In a split, the Host editor of one pane fills only that pane, and the tab row and the other panes stay usable. On Home a dialog covers the Home area below the tab row. A dialog that belongs to a tab stays with it: selecting another tab hides it with everything typed so far, and it is back when the tab is selected again. Closing the tab cancels it. Dialogs opened from the tab row or the ☰ menu use the pane that is selected (or Home). Android Back closes the dialog on screen first. On iPhone, sheets and alerts keep the full-screen system style.

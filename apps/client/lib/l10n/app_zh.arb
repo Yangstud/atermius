@@ -5456,5 +5456,19 @@
   "recordCompareNo": "否",
   "recordCompareAttachmentCount": "{count} 个附件",
   "recordCompareSet": "已设置",
-  "chooseAtLeastTwoConnectedHosts": "请至少选择 2 台已连接的主机。"
+  "chooseAtLeastTwoConnectedHosts": "请至少选择 2 台已连接的主机。",
+  "cloudSshRunning": "云端正在运行的服务器",
+  "cloudSshEmpty": "暂无正在运行的云端窗口",
+  "cloudSshConnectTitle": "连接服务器",
+  "cloudSshDirect": "从本设备连接",
+  "cloudSshStart": "从云端发起连接",
+  "cloudSshTrustNotice": "云端服务器会使用 SSH 登录凭据并处理终端内容。断开连接或退出应用后，窗口仍会保持运行。",
+  "cloudSshCloseTitle": "关闭云端窗口？",
+  "cloudSshCloseNotice": "保留运行后可从任意设备重新进入。结束会话会关闭所有设备上的这个窗口。",
+  "cloudSshKeepRunning": "云端保持运行",
+  "cloudSshEnd": "结束会话",
+  "cloudSshChooseWindow": "选择云端窗口",
+  "cloudSshNewWindow": "新建云端窗口",
+  "cloudSshUnsupported": "云端 SSH 需要服务端启用，并使用不带跳板机或端口转发的已保存 SSH 主机。",
+  "cloudSshSyncHint": "共享终端 · 输入和输出在各设备实时同步"
 }

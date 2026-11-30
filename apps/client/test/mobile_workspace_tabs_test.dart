@@ -338,7 +338,7 @@ void main() {
     expect(find.byKey(const ValueKey('workspace-tab-a')), findsOneWidget);
   });
 
-  testWidgets('Windows moves overflowing tabs into the right-hand menu', (
+  testWidgets('Windows scrolls overflowing tabs with a right-hand menu', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(640, 720));
@@ -367,17 +367,18 @@ void main() {
     final files = find.byKey(const ValueKey('workspace-tab-files'));
     expect(home, findsOneWidget);
     expect(alpha, findsOneWidget);
-    expect(beta, findsNothing);
+    expect(beta, findsOneWidget);
     expect(files, findsOneWidget);
     expect(tester.getRect(more).left, greaterThan(tester.getRect(files).right));
 
     await tester.tap(more);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Beta'));
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Beta'));
     await tester.pumpAndSettle();
     expect(selected, 'b');
     expect(beta, findsOneWidget);
-    expect(files, findsNothing);
+    expect(files, findsOneWidget);
+    expect(tester.getRect(beta).right, lessThan(tester.getRect(more).left));
 
     await tester.binding.setSurfaceSize(const Size(1000, 720));
     await tester.pumpAndSettle();

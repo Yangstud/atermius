@@ -159,3 +159,9 @@ cargo +1.94.1 test --locked --manifest-path server/Cargo.toml --jobs 2 -- --test
 ```
 
 The source CI uses Rust 1.94.1. Full native client/platform acceptance and public production deployment are separate from these checks.
+
+## Cloud-owned SSH sessions
+
+Set `ATERMIUS_CLOUD_SSH_ENABLED=true` and the client's exact `ATERMIUS_PUBLIC_ORIGIN` in `deploy/.env` (HTTPS outside local development), then rebuild/restart the API and Web images. The instance advertises `cloud_ssh`; clients offer cloud initiation and a running-window section on Home. No guacd, tmux or system SSH binary is required. Cloud SSH uses Relay's destination-address restrictions independently of the Relay enable flag.
+
+Device exits leave cloud windows running; a server process restart ends them. This SQLite-only feature lets the server use SSH credentials and process terminal contents; see [feature boundaries](../FEATURES.md#cloud-ssh-windows--云端-ssh-窗口). Existing reverse proxies must forward `/cloud-ssh/` with WebSocket Upgrade; the repository nginx configuration includes it.

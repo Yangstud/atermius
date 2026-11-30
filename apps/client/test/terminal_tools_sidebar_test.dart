@@ -2,12 +2,15 @@ import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/terminal/terminal_tools.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/terminal_tools_sidebar.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import 'support/l10n_fixture.dart';
+
 import 'package:aterm_client/l10n/l10n.dart';
 
 void main() {
@@ -46,6 +49,75 @@ void main() {
       ['one'],
     );
   });
+
+  testWidgets('search shortcut selects Search from the other tools', (
+    tester,
+  ) async {
+    final tools = TerminalToolsWorkspace();
+    final terminalFocus = FocusNode();
+    addTearDown(tools.dispose);
+    addTearDown(terminalFocus.dispose);
+
+    for (final section in [
+      TerminalToolsSection.commands,
+      TerminalToolsSection.history,
+    ]) {
+      tools.show(section);
+      tools.toggleQuery(terminalFocus);
+      await tester.pump();
+      expect(tools.open, isTrue);
+      expect(tools.section, TerminalToolsSection.search);
+      expect(tools.showQuery, isTrue);
+    }
+
+    tools.toggleQuery(terminalFocus);
+    expect(tools.open, isTrue);
+    expect(tools.showQuery, isFalse);
+  });
+
+  testWidgets(
+    'the section track lines up with Search and Quick Commands has no field',
+    (tester) async {
+      final harness = _ResizeHarness(tester);
+      final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+      if (isIos) {
+        harness.size = const Size(390, 650);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = harness.size;
+        addTearDown(tester.view.reset);
+      }
+      try {
+        await harness.pump();
+        final track = find.byKey(
+          const ValueKey('terminal-tools-section-track'),
+        );
+        final search = find.byKey(
+          ValueKey(
+            isIos ? 'terminal-tools-query-surface' : 'terminal-sidebar-query',
+          ),
+        );
+        final trackBounds = tester.getRect(track);
+        final searchBounds = tester.getRect(search);
+        expect(trackBounds.left, searchBounds.left);
+        expect(trackBounds.height, closeTo(searchBounds.height, 1));
+        expect(searchBounds.top - trackBounds.bottom, 8);
+
+        await tester.tap(
+          find.byKey(const ValueKey('terminal-tools-section-commands')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(EditableText), findsNothing);
+        expect(tester.getRect(track), trackBounds);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await harness.dispose();
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets(
     'right sidebar remembers searches, filters history and fills without Enter',
@@ -114,8 +186,20 @@ void main() {
       try {
         await pump();
         final mountedTerminal = terminalKey.currentState;
-        final sidebarBounds = tester.getRect(find.byKey(const ValueKey('terminal-tools-sidebar')));
-        final emptyHint = tester.getRect(find.text(currentL10n.searchTermsAreRecordedWhenYou));
+        final queryField = find.byKey(const ValueKey('terminal-sidebar-query'));
+        final track = tester.getRect(
+          find.byKey(const ValueKey('terminal-tools-section-track')),
+        );
+        final field = tester.getRect(queryField);
+        expect(track.left, field.left);
+        expect(track.height, field.height);
+        expect(field.top - track.bottom, 8);
+        final sidebarBounds = tester.getRect(
+          find.byKey(const ValueKey('terminal-tools-sidebar')),
+        );
+        final emptyHint = tester.getRect(
+          find.text(currentL10n.searchTermsAreRecordedWhenYou),
+        );
         expect(emptyHint.left - sidebarBounds.left, greaterThanOrEqualTo(24));
         expect(sidebarBounds.right - emptyHint.right, greaterThanOrEqualTo(24));
         await tester.enterText(
@@ -153,6 +237,8 @@ void main() {
         );
         await tester.tap(find.byTooltip(currentL10n.quickCommands));
         await tester.pumpAndSettle();
+        expect(queryField, findsNothing);
+        expect(find.byType(TextField), findsNothing);
         expect(
           tester.getSemantics(
             find.byKey(const ValueKey('terminal-tools-section-commands')),
@@ -222,13 +308,21 @@ void main() {
             TerminalToolsSection.history => find.text('echo previous'),
           };
           if (item.evaluate().isEmpty) {
-            await tester.drag(find.byKey(const ValueKey('terminal-tools-scroll')), const Offset(0, -160));
+            await tester.drag(
+              find.byKey(const ValueKey('terminal-tools-scroll')),
+              const Offset(0, -160),
+            );
             await tester.pumpAndSettle();
           }
           await tester.ensureVisible(item);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(find.byKey(const ValueKey('terminal-sidebar-query')).hitTestable(), findsOneWidget);
+          expect(
+            queryField.hitTestable(),
+            value == TerminalToolsSection.search
+                ? findsOneWidget
+                : findsNothing,
+          );
           expect(terminalKey.currentState, same(mountedTerminal));
         }
         size = const Size(320, 650);

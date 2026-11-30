@@ -28,7 +28,7 @@ paths:
   /instance:
     get:
       summary: Instance identity and enabled capabilities
-      description: Returns persistent instance/server-space IDs, generation, current Ed25519 signing public key, ordered old-key-signed transition chain, and effective record restore window. `restore_retention_days` is the tombstone restore window (default 30, configured with ATERMIUS_RECORD_RESTORE_RETENTION_DAYS); `capabilities` and `limits` describe server support only and never substitute for signed per-device reports. The first key is trust-on-first-use; clients must verify the complete transition chain from a pinned key when the key changes. notifications is present only if ATERMIUS_PUBLIC_ORIGIN is configured; terminal_collaboration is present only when ATERMIUS_TERMINAL_COLLABORATION_ENABLED=true and ATERMIUS_PUBLIC_ORIGIN is configured; the origin is not returned.
+      description: Returns persistent instance/server-space IDs, generation, current Ed25519 signing public key, ordered old-key-signed transition chain, and effective record restore window. `restore_retention_days` is the tombstone restore window (default 30, configured with ATERMIUS_RECORD_RESTORE_RETENTION_DAYS); `capabilities` and `limits` describe server support only and never substitute for signed per-device reports. The first key is trust-on-first-use; clients must verify the complete transition chain from a pinned key when the key changes. notifications is present only if ATERMIUS_PUBLIC_ORIGIN is configured; terminal_collaboration is present only when ATERMIUS_TERMINAL_COLLABORATION_ENABLED=true and ATERMIUS_PUBLIC_ORIGIN is configured; cloud_ssh is present only when ATERMIUS_CLOUD_SSH_ENABLED=true on SQLite and ATERMIUS_PUBLIC_ORIGIN is configured; the origin is not returned.
       security: []
       responses:
         '200':
@@ -3466,6 +3466,98 @@ paths:
       - url: /
         description: Health endpoints are mounted outside the /api/v1 API prefix.
     get: {summary: Readiness, security: [], responses: {'200': {description: Ready}}}
+  /vaults/{vault_id}/cloud-ssh:
+    parameters:
+      - {name: vault_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: List this account's running cloud SSH windows in a Vault
+      description: SQLite only. Requires cloud_ssh capability and write access. Other accounts' windows are never returned.
+      responses:
+        '200': {description: Object with sessions array of session_id, host_id, host_name, window_name, created_at, columns, rows, state and attached_devices}
+        '503': {description: Cloud SSH disabled or public origin missing}
+    post:
+      summary: Start an SSH PTY owned by the cloud server
+      description: >-
+        Opt-in ATERMIUS_CLOUD_SSH_ENABLED=true plus PUBLIC_ORIGIN. Credentials are
+        used transiently, never persisted by this feature. The server verifies the
+        supplied SHA256 fingerprint before authentication. Requires a current saved
+        host record and Vault write access. Max 32 windows per account, 128 per node.
+        Device exits/disconnects do not end the PTY. Server restarts do.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [session_id, host_id, host_name, window_name, target_host, target_port, username, fingerprint, columns, rows]
+              properties:
+                session_id: {type: string, format: uuid}
+                host_id: {type: string, format: uuid}
+                host_name: {type: string, maxLength: 256}
+                window_name: {type: string, maxLength: 128}
+                target_host: {type: string}
+                target_port: {type: integer, minimum: 1, maximum: 65535}
+                username: {type: string, minLength: 1, maxLength: 256}
+                fingerprint: {type: string, description: Previously approved SSH SHA256 fingerprint}
+                password: {type: [string, 'null'], writeOnly: true}
+                private_key: {type: [string, 'null'], writeOnly: true}
+                passphrase: {type: [string, 'null'], writeOnly: true}
+                columns: {type: integer, minimum: 1, maximum: 300}
+                rows: {type: integer, minimum: 1, maximum: 200}
+      responses:
+        '200': {description: Running window descriptor}
+        '409': {description: Requested window ID already exists}
+        '429': {description: Instance or account session capacity full}
+        '502': {description: SSH host-key verification, authentication or PTY startup failed}
+  /vaults/{vault_id}/cloud-ssh/probe:
+    parameters:
+      - {name: vault_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Probe a cloud SSH host key without authenticating to SSH
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target_host, target_port]
+              properties:
+                target_host: {type: string}
+                target_port: {type: integer, minimum: 1, maximum: 65535}
+      responses:
+        '200': {description: Public algorithm and SHA256 fingerprint for explicit client approval}
+        '403': {description: Destination rejected by the Relay address floor}
+  /vaults/{vault_id}/cloud-ssh/{session_id}:
+    parameters:
+      - {name: vault_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+    delete:
+      summary: End an owned cloud SSH PTY and notify every attachment
+      responses:
+        '200': {description: End requested; all attachments receive ended}
+        '404': {description: Unknown window or owned by a different account}
+  /vaults/{vault_id}/cloud-ssh/{session_id}/ticket:
+    parameters:
+      - {name: vault_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Issue a single-use 30-second cloud SSH attachment ticket
+      description: >-
+        Send the ticket as the first text frame on /cloud-ssh/v1/connect, never
+        in the URL. The socket starts with a snapshot (sequence, columns, rows,
+        base64 data), followed by ordered output/resize frames or ended. Clients
+        send input (base64 data, optional automatic flag for emulator replies)
+        and resize frames. At most eight attachments per window. Only one
+        emulator's automatic replies are forwarded. Slow consumers reconnect to
+        a fresh atomic screen snapshot. Closing the socket only detaches it.
+        Tickets and frames are scoped to the current account, login, device and
+        Vault access; login refresh does not invalidate an admitted socket.
+      responses:
+        '200': {description: Object with one-use ticket string}
+        '404': {description: Unknown window or owned by a different account}
+        '429': {description: Outstanding ticket capacity full}
 components:
   schemas:
     WorkspaceAdminName:
