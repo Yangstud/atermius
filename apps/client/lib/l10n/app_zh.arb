@@ -4667,6 +4667,7 @@
   "mcpPasswordExportRequestTitle": "MCP 请求导出密码",
   "mcpPasswordExportRequestBody": "要把 {host}（{address}）的密码保存为本机明文文件吗？",
   "mcpPasswordExportChooseFile": "选择保存位置",
+  "mcpPasswordExportNotSaved": "密码没有导出，未保存任何文件。",
   "mcpConfirmReadWriteDefaultTitle": "允许在所有机器上读写？",
   "mcpConfirmReadWriteDefaultBody": "持有连接令牌的任何 AI 都可以在所有未单独设置的机器（包括之后添加的机器）上连接、输入、执行命令和修改文件。主机密钥和登录提示仍会照常出现。",
   "mcpConfirmReadWriteDefaultConfirm": "允许读写",

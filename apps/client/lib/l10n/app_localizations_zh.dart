@@ -15726,6 +15726,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mcpPasswordExportChooseFile => '选择保存位置';
 
   @override
+  String get mcpPasswordExportNotSaved => '密码没有导出，未保存任何文件。';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle => '允许在所有机器上读写？';
 
   @override

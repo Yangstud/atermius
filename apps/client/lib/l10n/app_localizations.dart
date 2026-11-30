@@ -27820,6 +27820,12 @@ abstract class AppLocalizations {
   /// **'Choose where to save'**
   String get mcpPasswordExportChooseFile;
 
+  /// No description provided for @mcpPasswordExportNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The password was not exported. No file was saved.'**
+  String get mcpPasswordExportNotSaved;
+
   /// Settings › AI / MCP machine access (external AI permission UI).
   ///
   /// In en, this message translates to:

@@ -14506,6 +14506,8 @@
   "@mcpPasswordExportRequestBody": {"placeholders": {"host": {"type": "String"}, "address": {"type": "String"}}},
   "mcpPasswordExportChooseFile": "Choose where to save",
   "@mcpPasswordExportChooseFile": {},
+  "mcpPasswordExportNotSaved": "The password was not exported. No file was saved.",
+  "@mcpPasswordExportNotSaved": {},
   "mcpConfirmReadWriteDefaultTitle": "Allow read & write on all machines?",
   "@mcpConfirmReadWriteDefaultTitle": {
     "description": "Settings › AI / MCP machine access (external AI permission UI)."

@@ -98,6 +98,80 @@ void main() {
     },
   );
 
+  testWidgets(
+    'an approved export that ends without a file says so in the window',
+    (tester) async {
+      if (!supportsProtectedExport) return;
+      final root = Directory.systemTemp.createTempSync('mcp-password-export-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final destination = File('${root.path}/password.json');
+      final previous = FilePicker.platform;
+      final picker = _SavePicker(destination.path);
+      FilePicker.platform = picker;
+      addTearDown(() => FilePicker.platform = previous);
+      const host = HostRecord(
+        id: 'a',
+        name: 'Fixture',
+        address: 'example.test',
+      );
+      late BuildContext window;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizationSetup.delegates,
+          supportedLocales: AppLocalizationSetup.locales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                window = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      // The host has no saved password: found out after the file was chosen.
+      final export = mcpPasswordExport(
+        () => window,
+        currentHost: (_) => host,
+        credentialFor: (_) => null,
+      )!;
+      Object? error;
+      final pending = export(
+        host,
+        McpCallContext(() {}),
+      ).then<void>((_) {}, onError: (Object e) => error = e);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('mcp_password_export_request_accept')),
+      );
+      await tester.pumpAndSettle();
+      await pending;
+      expect(
+        error,
+        isA<McpToolException>().having(
+          (e) => e.code,
+          'code',
+          'password_unavailable',
+        ),
+      );
+      expect(picker.picks, 1);
+      expect(destination.existsSync(), isFalse);
+      expect(root.listSync(), isEmpty);
+      expect(
+        find.text('The password was not exported. No file was saved.'),
+        findsOneWidget,
+      );
+
+      // A later request is not blocked by this one.
+      final again = export(host, McpCallContext(() {}));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await again, isFalse);
+    },
+  );
+
   test(
     'local export checks authorization before committing the file',
     () async {

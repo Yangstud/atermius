@@ -163,13 +163,16 @@ class McpService extends ChangeNotifier {
       final scope = _policyScope;
       if (_disposed || scope == null || _liveScope != scope) return;
       final epoch = _policyEpoch;
+      // Also while MCP is off here: what another window narrowed (password
+      // export off, a host denied) must not come back from this window's
+      // older copy with its next change.
+      await _refreshPersistedPolicy(scope, epoch);
+      if (_disposed || epoch != _policyEpoch) return;
       final listener = _listener;
       if (!saved.enabled) {
         if (listener is SharedDesktopMcpListener) await stop();
         return;
       }
-      await _refreshPersistedPolicy(scope, epoch);
-      if (_disposed || epoch != _policyEpoch) return;
       final token = await _tokens.read(scope).timeout(_tokenStoreTimeout);
       if (_disposed || epoch != _policyEpoch) return;
       if (listener is SharedDesktopMcpListener &&
@@ -810,6 +813,14 @@ class McpService extends ChangeNotifier {
     _syncScope();
     final scope = _policyScope;
     final epoch = _policyEpoch;
+    if (_desktopFocus != null && scope != null && _pending.isEmpty) {
+      // The windows of a user share the stored policy: a change is made to
+      // what is stored now, not to what this window read a moment ago.
+      await _refreshPersistedPolicy(scope, epoch);
+      if (_disposed || epoch != _policyEpoch || scope != _policyScope) {
+        throw const McpPermissionsUnavailable();
+      }
+    }
     final base = _requested;
     if (scope == null || base == null || _policyError) {
       throw const McpPermissionsUnavailable();

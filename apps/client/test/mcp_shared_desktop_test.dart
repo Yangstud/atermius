@@ -172,6 +172,72 @@ void main() {
     },
   );
 
+  test('a window that does not answer is not taken for a missing session', () async {
+    final first = await join('a');
+    // Another window of the same workspace whose process hangs: its record
+    // is fresh and its port accepts, but nothing ever answers.
+    final record = directory
+        .listSync()
+        .whereType<File>()
+        .firstWhere((file) => file.uri.pathSegments.last.startsWith('window-'));
+    final self = jsonDecode(record.readAsStringSync()) as Map<String, dynamic>;
+    final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final held = <Socket>[];
+    silent.listen(held.add);
+    addTearDown(() async {
+      for (final socket in held) {
+        socket.destroy();
+      }
+      await silent.close();
+    });
+    File('${directory.path}/window-00000000000000ff.json').writeAsStringSync(
+      jsonEncode({
+        ...self,
+        'id': '00000000000000ff',
+        'port': silent.port,
+        'key': _nextToken,
+      }),
+    );
+
+    // Not "no such session": it may be in the window that did not answer.
+    final elsewhere = await call(
+      first.endpoint,
+      'terminal_read',
+      arguments: {'session_id': 'somewhere-else'},
+    );
+    expect(elsewhere.status, 503);
+    expect(elsewhere.output, isNull);
+    // What this window has itself is still served.
+    final own = await call(
+      first.endpoint,
+      'terminal_read',
+      arguments: {'session_id': 'a'},
+    );
+    expect(own.status, 200);
+    expect(own.output?['window'], 'a');
+    final listing = await call(first.endpoint, 'sessions_list');
+    expect(listing.output?['total'], 1);
+  });
+
+  test('a port saved elsewhere first is still moved to', () async {
+    final first = await join('a');
+    final previous = first.endpoint;
+    final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = probe.port;
+    await probe.close();
+    // The saved settings reach every window within a second, before the
+    // listener was asked to move.
+    first.rememberConfiguration(
+      port: port,
+      bind: const McpBind.loopback(),
+      token: null,
+    );
+    expect(first.endpoint, previous);
+    await first.reconfigure(port: port, bind: const McpBind.loopback());
+    expect(first.endpoint.port, port);
+    expect((await call(first.endpoint, 'workspace_status')).status, 200);
+  });
+
   test('a second window moves the shared listener to a new port', () async {
     final first = await join('a');
     final second = await join('b');

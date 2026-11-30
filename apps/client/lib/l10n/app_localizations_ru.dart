@@ -17657,6 +17657,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mcpPasswordExportChooseFile => 'Выбрать место для файла';
 
   @override
+  String get mcpPasswordExportNotSaved =>
+      'Пароль не экспортирован. Файл не сохранён.';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle =>
       'Разрешить чтение и запись на всех машинах?';
 

@@ -4667,6 +4667,7 @@
   "mcpPasswordExportRequestTitle": "MCP запрашивает экспорт пароля",
   "mcpPasswordExportRequestBody": "Сохранить пароль для {host} ({address}) в открытом виде на этом устройстве?",
   "mcpPasswordExportChooseFile": "Выбрать место для файла",
+  "mcpPasswordExportNotSaved": "Пароль не экспортирован. Файл не сохранён.",
   "mcpConfirmReadWriteDefaultTitle": "Разрешить чтение и запись на всех машинах?",
   "mcpConfirmReadWriteDefaultBody": "Любой ИИ с токеном подключения сможет подключаться, вводить текст, выполнять команды и изменять файлы на всех машинах без собственной настройки, включая добавленные позже. Запросы ключа хоста и входа по-прежнему появляются.",
   "mcpConfirmReadWriteDefaultConfirm": "Разрешить чтение и запись",

@@ -10,6 +10,7 @@ import '../l10n/l10n.dart';
 import '../mcp/mcp_ui.dart';
 import '../mcp/mcp_workspace.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 import 'mcp_ui_protected.dart';
 
 bool _exportPending = false;
@@ -97,40 +98,61 @@ McpPasswordExport? mcpPasswordExport(
         },
       );
       if (approved != true) return false;
-      await verifyHost();
-      return await saveProtectedExport(
-        fileName: 'atermius-password.json',
-        check: verifyHost,
-        loadBytes: () async {
-          await verifyHost();
-          final credential = host.protocol == HostProtocol.telnet
-              ? null
-              : await credentialFor(host);
-          await verifyHost();
-          final password = credential?.secret;
-          if (credential?.kind != AuthKind.password ||
-              password == null ||
-              password.isEmpty) {
-            throw const McpToolException(
-              'password_unavailable',
-              'The selected host has no saved password available to export.',
-            );
-          }
-          final username = credential!.username;
-          return Uint8List.fromList(
-            utf8.encode(
-              const JsonEncoder.withIndent('  ').convert({
-                'host': host.address,
-                'port': host.port,
-                'username': username.isEmpty ? host.username : username,
-                'password': password,
-              }),
-            ),
+      try {
+        await verifyHost();
+        return await _save(host, verifyHost, credentialFor);
+      } on Object {
+        // The person agreed and may have chosen a file. When the request
+        // is no longer valid by then (it timed out or was revoked while the
+        // system's file dialog was open, the host changed, it has no saved
+        // password), nothing is written: say so here, the dialog is gone.
+        if (context.mounted) {
+          AppNotices.maybeOf(context)?.show(
+            context.l10n.mcpPasswordExportNotSaved,
+            tone: AppNoticeTone.warning,
+            duration: const Duration(seconds: 8),
           );
-        },
-      );
+        }
+        rethrow;
+      }
     } finally {
       _exportPending = false;
     }
   };
 }
+
+Future<bool> _save(
+  HostRecord host,
+  Future<void> Function() verifyHost,
+  FutureOr<CredentialRecord?> Function(HostRecord) credentialFor,
+) => saveProtectedExport(
+  fileName: 'atermius-password.json',
+  check: verifyHost,
+  loadBytes: () async {
+    await verifyHost();
+    final credential = host.protocol == HostProtocol.telnet
+        ? null
+        : await credentialFor(host);
+    await verifyHost();
+    final password = credential?.secret;
+    if (credential?.kind != AuthKind.password ||
+        password == null ||
+        password.isEmpty) {
+      throw const McpToolException(
+        'password_unavailable',
+        'The selected host has no saved password available to export.',
+      );
+    }
+    final username = credential!.username;
+    return Uint8List.fromList(
+      utf8.encode(
+        const JsonEncoder.withIndent('  ').convert({
+          'host': host.address,
+          'port': host.port,
+          'username': username.isEmpty ? host.username : username,
+          'password': password,
+        }),
+      ),
+    );
+  },
+);

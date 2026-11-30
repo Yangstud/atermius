@@ -582,7 +582,9 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   }
 
   Future<void> _setPasswordExport(bool enabled) async {
-    if (_passwordExportPending || McpUiGuard.active) return;
+    // Only turning it on is kept from an AI's ui_* action; turning it off
+    // must never be swallowed by the guard that follows such an action.
+    if (_passwordExportPending || (enabled && McpUiGuard.active)) return;
     setState(() {
       _passwordExportPending = true;
       _accessError = null;

@@ -4667,6 +4667,7 @@
   "mcpPasswordExportRequestTitle": "MCP がパスワードの書き出しを要求しています",
   "mcpPasswordExportRequestBody": "{host}（{address}）のパスワードをこの端末に平文で保存しますか？",
   "mcpPasswordExportChooseFile": "保存先を選択",
+  "mcpPasswordExportNotSaved": "パスワードはエクスポートされませんでした。ファイルは保存されていません。",
   "mcpConfirmReadWriteDefaultTitle": "すべてのマシンで読み書きを許可しますか？",
   "mcpConfirmReadWriteDefaultBody": "接続トークンを持つ AI は、個別に設定していないすべてのマシン（後から追加したマシンを含む）に接続し、入力し、コマンドを実行し、ファイルを変更できます。ホストキーとサインインの確認は引き続き表示されます。",
   "mcpConfirmReadWriteDefaultConfirm": "読み書きを許可",

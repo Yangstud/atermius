@@ -16579,6 +16579,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mcpPasswordExportChooseFile => '保存先を選択';
 
   @override
+  String get mcpPasswordExportNotSaved =>
+      'パスワードはエクスポートされませんでした。ファイルは保存されていません。';
+
+  @override
   String get mcpConfirmReadWriteDefaultTitle => 'すべてのマシンで読み書きを許可しますか？';
 
   @override

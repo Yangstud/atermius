@@ -7,6 +7,7 @@ import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/mcp/mcp_bind.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
+import 'package:aterm_client/mcp/mcp_ui.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/mcp_settings_panel.dart';
 import 'package:aterm_client/ui/responsive_layout.dart';
@@ -918,6 +919,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.passwordExportChanges, [true, false]);
     expect(warning, findsNothing);
+  });
+
+  testWidgets('right after an AI ui action password export can still be '
+      'turned off, but not on', (tester) async {
+    final service = _FakeMcpService()
+      ..passwordExportSupported = true
+      ..passwordExportEnabled = true;
+    await _pump(tester, service, size: const Size(1080, 800), platform: TargetPlatform.windows);
+    addTearDown(McpUiGuard.reset);
+    final toggle = find.byKey(const ValueKey('mcp_password_export_toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    // The guard lingers for half a second after every ui_* action.
+    McpUiGuard.run(() {});
+    expect(McpUiGuard.active, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(service.passwordExportChanges, [false]);
+
+    McpUiGuard.run(() {});
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(service.passwordExportChanges, [false]);
+    expect(
+      find.byKey(const ValueKey('mcp_password_export_warning')),
+      findsNothing,
+    );
   });
 
   testWidgets('while settings load or are unavailable nothing can be changed '

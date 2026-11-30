@@ -137,9 +137,19 @@ class _Member implements SharedDesktopMcpListener {
       .substring(0, 16);
   final _done = Completer<void>();
   final _received = <String, DateTime>{};
-  final _client = HttpClient()..connectionTimeout = _probeTimeout;
+  // Window to window on loopback: never through the system's HTTP proxy
+  // (http_proxy without a no_proxy for 127.0.0.1 would send the calls, and
+  // each window's bearer, to the proxy).
+  final _client = HttpClient()
+    ..connectionTimeout = _probeTimeout
+    ..findProxy = (_) => 'DIRECT';
   Timer? _timer;
   McpListener? _private, _public;
+
+  /// What [_public] was bound with. [_port] and [_bind] are the saved
+  /// settings a takeover would use, and can be ahead of it.
+  int? _boundPort;
+  McpBind? _boundBind;
   RandomAccessFile? _lock;
   _Peer? _owner;
   int _port;
@@ -276,6 +286,8 @@ class _Member implements SharedDesktopMcpListener {
       handler: _route,
     );
     _public = listener;
+    _boundPort = port == 0 ? listener.endpoint.port : port;
+    _boundBind = bind;
     _owner = _self;
     final urls = listener is McpAddressedListener
         ? listener.endpoints
@@ -417,6 +429,15 @@ class _Member implements SharedDesktopMcpListener {
       return null;
     }
   }
+
+  /// Asks [peer] something that changes nothing. A window that is busy for
+  /// a moment gets a second chance before it counts as not answering.
+  Future<Map<String, dynamic>?> _ask(
+    _Peer peer,
+    Map<String, Object?> body,
+  ) async =>
+      await _rpc(peer, body, _probeTimeout) ??
+      await _rpc(peer, body, _probeTimeout);
 
   Future<McpReply> _handlePrivate(
     Object? value, {
@@ -620,11 +641,7 @@ class _Member implements SharedDesktopMcpListener {
     int? focusedPeer;
     final remote = await Future.wait([
       for (final peer in peers)
-        _rpc(peer, {
-          'op': 'targets',
-          'scope': peer.scope,
-          'run_id': ?run,
-        }, _probeTimeout),
+        _ask(peer, {'op': 'targets', 'scope': peer.scope, 'run_id': ?run}),
     ]);
     for (var i = 0; i < peers.length; i++) {
       if (remote[i]?['focus'] case final int value when value > focus) {
@@ -671,6 +688,16 @@ class _Member implements SharedDesktopMcpListener {
         if (localMatch || match != null) return _windowUnavailable(body);
         match = peers[i];
       }
+      if (!localMatch && match == null) {
+        // The session may be in a window that did not answer. Saying
+        // "no such session" would be wrong, and would invite the client
+        // to connect a second time.
+        for (var i = 0; i < peers.length; i++) {
+          if (peers[i].scope == activeScope && remote[i] == null) {
+            return _windowUnavailable(body);
+          }
+        }
+      }
       destination = localMatch ? null : match ?? destination;
     }
     final McpReply reply;
@@ -715,11 +742,11 @@ class _Member implements SharedDesktopMcpListener {
       if (scope == activeScope) listSessions(hostId),
       for (final peer in peers)
         if (peer.scope == activeScope)
-          _rpc(peer, {
+          _ask(peer, {
             'op': 'sessions',
             'scope': peer.scope,
             'host_id': hostId,
-          }, _probeTimeout).then((value) => value?['items']),
+          }).then((value) => value?['items']),
     ]);
     final sessions = <String, Map>{};
     for (final page in pages) {
@@ -814,7 +841,15 @@ class _Member implements SharedDesktopMcpListener {
 
   Future<void> _rebind(int port, McpBind bind) async {
     if (_closed) throw StateError('MCP stopped.');
-    if (port == _port && bind == _bind) return;
+    // Compared with what is bound: a port saved from a window that was not
+    // listening is already in [_port] here, and the listener still has to
+    // move to it.
+    final boundPort = _boundPort, boundBind = _boundBind;
+    if (_public != null && port == boundPort && bind == boundBind) {
+      _port = port;
+      _bind = bind;
+      return;
+    }
     final old = _public;
     _public = null;
     await old?.close();
@@ -825,7 +860,10 @@ class _Member implements SharedDesktopMcpListener {
     } catch (_) {
       if (!_closed) {
         try {
-          await _bindPublic(old?.endpoint.port ?? _port, _bind);
+          await _bindPublic(
+            boundPort ?? old?.endpoint.port ?? _port,
+            boundBind ?? _bind,
+          );
         } catch (_) {
           await _release();
         }
