@@ -3710,6 +3710,7 @@
   "password2": "密码",
   "theActionDidntCompleteTryAgain": "操作未完成，请重试。",
   "more": "更多功能",
+  "moreWorkspaceTabs": "更多窗口",
   "directConnection2": "直接连接",
   "connectionProperties": "连接属性",
   "viaJumpHost": "通过跳板主机",

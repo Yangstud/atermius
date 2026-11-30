@@ -14349,6 +14349,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get more => 'More';
 
   @override
+  String get moreWorkspaceTabs => 'More tabs';
+
+  @override
   String get directConnection2 => 'Direct connection';
 
   @override

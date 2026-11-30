@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'app_menu.dart';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -257,6 +258,63 @@ class WorkspaceTabBar extends StatelessWidget {
       : tab.members.any((member) => member.id == groupSelections[tab.id])
       ? groupSelections[tab.id]!
       : tab.id;
+
+  bool _isSelected(WorkspaceTab tab) =>
+      tab.id == selectedId ||
+      tab.members.any((member) => member.id == selectedId);
+
+  Widget _moreTabsButton(
+    BuildContext context,
+    WindowBarMetrics bar,
+    List<WorkspaceTab> hiddenTabs,
+  ) {
+    final palette = context.palette;
+    return SizedBox(
+      width: bar.actionWidth,
+      height: bar.height,
+      child: PopupMenuButton<String>(
+        key: const ValueKey('workspace-more-tabs-button'),
+        tooltip: context.l10n.moreWorkspaceTabs,
+        // Only the trigger follows the bar; the menu keeps the app theme.
+        icon: Icon(
+          Icons.expand_more,
+          color: _BarChrome.of(context).theme.colorScheme.onSurfaceVariant,
+        ),
+        padding: EdgeInsets.zero,
+        position: PopupMenuPosition.under,
+        shape: workspaceMenuBorder(context),
+        clipBehavior: Clip.antiAlias,
+        popUpAnimationStyle: AppMotion.menuStyle(context),
+        onSelected: (id) {
+          if (tabs.any((tab) => tab.id == id)) onSelect(id);
+        },
+        itemBuilder: (context) => [
+          for (final tab in hiddenTabs)
+            appMenuItem(
+              context,
+              value: _selectionFor(tab),
+              child: Row(
+                children: [
+                  _TabIcon(
+                    tab: tab,
+                    size: appMenuIconSize(context),
+                    color: tab.isConnected ? palette.accentText : palette.muted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      tab.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   void _closeTab(WorkspaceTab tab) {
     if (tab.members.isEmpty) {
@@ -581,9 +639,7 @@ class WorkspaceTabBar extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final palette = context.palette;
     final chrome = _BarChrome.of(context);
-    final selected =
-        tab.id == selectedId ||
-        tab.members.any((member) => member.id == selectedId);
+    final selected = _isSelected(tab);
     // Touch platforms: a finger moves the tab at once (see
     // [_WorkspaceTabTouchDraggable]) and a stationary long-press opens the
     // secondary-click menu. Desktop mouse handling is unchanged.
@@ -944,49 +1000,100 @@ class WorkspaceTabBar extends StatelessWidget {
                             ),
                           );
                         }
+                        final windows =
+                            !kIsWeb && platform == TargetPlatform.windows;
+                        final homeTabs = visibleTabs.where((tab) => tab.isHome);
+                        final sessionTabs = visibleTabs
+                            .where((tab) => !tab.isHome)
+                            .toList();
+                        final homePadding = homeMenuActions.isEmpty
+                            ? 10.0
+                            : 4.0;
+                        final minHomeWidth = windows && !bar.dense
+                            ? 45.0
+                            : 44.0;
+                        final switcherSpace = windows && sessionTabs.isNotEmpty
+                            ? bar.actionWidth
+                            : 0.0;
+                        final minHomeSlot = homeTabs.isEmpty
+                            ? 0.0
+                            : minHomeWidth + homePadding;
+                        if (windows &&
+                            tabConstraints.maxWidth <
+                                minHomeSlot + switcherSpace) {
+                          return Align(
+                            alignment: Alignment.centerRight,
+                            child: _moreTabsButton(context, bar, visibleTabs),
+                          );
+                        }
                         return Row(
                           children: [
-                            for (final tab in visibleTabs.where(
-                              (tab) => tab.isHome,
-                            ))
+                            for (final tab in homeTabs)
                               _tab(
                                 context,
                                 tab,
                                 bar,
-                                // 首页标签左右外边距：前面有菜单按钮时共 4px，否则 10px。
-                                // Windows 窄窗口中标题栏按钮占去大部分宽度时按实际可用
-                                // 标签区收窄（标题省略），菜单、首页和窗口按钮仍在一行。
                                 homeWidth:
                                     (tabConstraints.maxWidth -
-                                            (homeMenuActions.isEmpty ? 10 : 4))
-                                        .clamp(44.0, homeWidth)
-                                        .toDouble(),
+                                            homePadding -
+                                            switcherSpace)
+                                        .clamp(minHomeWidth, homeWidth),
                               ),
                             Expanded(
                               child: LayoutBuilder(
                                 builder: (context, constraints) {
-                                  final sessionTabs = visibleTabs
-                                      .where((tab) => !tab.isHome)
-                                      .toList();
                                   final maxTabWidth = bar.dense ? 192.0 : 196.0;
                                   final minTabWidth = bar.dense ? 128.0 : 148.0;
-                                  final sessionWidth = sessionTabs.isEmpty
+                                  const tabPadding = 4.0, minGap = 32.0;
+                                  final minTabSlot = minTabWidth + tabPadding;
+                                  final overflow =
+                                      windows &&
+                                      sessionTabs.isNotEmpty &&
+                                      sessionTabs.length * minTabSlot + minGap >
+                                          constraints.maxWidth;
+                                  final stripWidth =
+                                      constraints.maxWidth -
+                                      (overflow ? bar.actionWidth : 0.0);
+                                  final shownTabs = overflow
+                                      ? sessionTabs
+                                            .take(
+                                              ((stripWidth - minGap) /
+                                                      minTabSlot)
+                                                  .floor()
+                                                  .clamp(0, sessionTabs.length),
+                                            )
+                                            .toList()
+                                      : sessionTabs;
+                                  // Promote the selected tab without changing the saved order.
+                                  if (overflow && shownTabs.isNotEmpty) {
+                                    final selected = sessionTabs
+                                        .skip(shownTabs.length)
+                                        .where(_isSelected)
+                                        .firstOrNull;
+                                    if (selected != null) {
+                                      shownTabs[shownTabs.length - 1] =
+                                          selected;
+                                    }
+                                  }
+                                  final sessionWidth = shownTabs.isEmpty
                                       ? maxTabWidth
-                                      : ((constraints.maxWidth - 44.0) /
-                                                    sessionTabs.length -
-                                                4.0)
+                                      : ((stripWidth - 44.0) /
+                                                    shownTabs.length -
+                                                tabPadding)
                                             .clamp(minTabWidth, maxTabWidth);
                                   final usedWidth =
-                                      sessionTabs.length * (sessionWidth + 4.0);
-                                  final gapWidth =
-                                      (constraints.maxWidth - usedWidth).clamp(
-                                        32.0,
-                                        double.infinity,
-                                      );
-                                  return _HorizontalTabStrip(
+                                      shownTabs.length *
+                                      (sessionWidth + tabPadding);
+                                  final gapWidth = overflow
+                                      ? stripWidth - usedWidth
+                                      : (stripWidth - usedWidth).clamp(
+                                          minGap,
+                                          double.infinity,
+                                        );
+                                  final strip = _HorizontalTabStrip(
                                     child: Row(
                                       children: [
-                                        for (final tab in sessionTabs)
+                                        for (final tab in shownTabs)
                                           _TabEntrance(
                                             key: ValueKey(
                                               'workspace-tab-motion-${tab.id}',
@@ -1036,6 +1143,16 @@ class WorkspaceTabBar extends StatelessWidget {
                                         ),
                                       ],
                                     ),
+                                  );
+                                  if (!overflow) return strip;
+                                  return Row(
+                                    children: [
+                                      Expanded(child: strip),
+                                      _moreTabsButton(context, bar, [
+                                        for (final tab in sessionTabs)
+                                          if (!shownTabs.contains(tab)) tab,
+                                      ]),
+                                    ],
                                   );
                                 },
                               ),
@@ -1224,13 +1341,7 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
     final bar = widget.bar;
     final tabs = bar._displayTabs;
     final home = tabs.where((tab) => tab.isHome).firstOrNull;
-    final selected = tabs
-        .where(
-          (tab) =>
-              tab.id == bar.selectedId ||
-              tab.members.any((member) => member.id == bar.selectedId),
-        )
-        .firstOrNull;
+    final selected = tabs.where(bar._isSelected).firstOrNull;
     // The list below the bar is a page of its own in the app theme; the
     // row in the bar follows the bar's chrome theme.
     final colors = Theme.of(context).colorScheme;

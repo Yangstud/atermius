@@ -3710,6 +3710,7 @@
   "password2": "パスワード",
   "theActionDidntCompleteTryAgain": "操作が完了しませんでした。もう一度お試しください。",
   "more": "その他の機能",
+  "moreWorkspaceTabs": "その他のタブ",
   "directConnection2": "直接接続",
   "connectionProperties": "接続のプロパティ",
   "viaJumpHost": "踏み台ホスト経由",

@@ -338,6 +338,55 @@ void main() {
     expect(find.byKey(const ValueKey('workspace-tab-a')), findsOneWidget);
   });
 
+  testWidgets('Windows moves overflowing tabs into the right-hand menu', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(640, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var selected = 'files';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.windows),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => WorkspaceTabBar(
+              tabs: _tabs,
+              selectedId: selected,
+              onSelect: (id) => setState(() => selected = id),
+              onClose: (_) {},
+              onSearch: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final more = find.byTooltip('More tabs');
+    final home = find.byKey(const ValueKey('workspace-tab-home'));
+    final alpha = find.byKey(const ValueKey('workspace-tab-a'));
+    final beta = find.byKey(const ValueKey('workspace-tab-b'));
+    final files = find.byKey(const ValueKey('workspace-tab-files'));
+    expect(home, findsOneWidget);
+    expect(alpha, findsOneWidget);
+    expect(beta, findsNothing);
+    expect(files, findsOneWidget);
+    expect(tester.getRect(more).left, greaterThan(tester.getRect(files).right));
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Beta'));
+    await tester.pumpAndSettle();
+    expect(selected, 'b');
+    expect(beta, findsOneWidget);
+    expect(files, findsNothing);
+
+    await tester.binding.setSurfaceSize(const Size(1000, 720));
+    await tester.pumpAndSettle();
+    expect(more, findsNothing);
+    expect(files, findsOneWidget);
+    expect(tester.getRect(beta).right, lessThan(tester.getRect(files).left));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('group selection and close apply to the grouped members', (
     tester,
   ) async {

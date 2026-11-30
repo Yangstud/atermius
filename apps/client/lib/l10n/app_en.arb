@@ -10483,6 +10483,8 @@
   "@theActionDidntCompleteTryAgain": {},
   "more": "More",
   "@more": {},
+  "moreWorkspaceTabs": "More tabs",
+  "@moreWorkspaceTabs": {},
   "directConnection2": "Direct connection",
   "@directConnection2": {},
   "connectionProperties": "Connection properties",

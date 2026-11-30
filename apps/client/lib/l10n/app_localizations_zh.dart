@@ -12695,6 +12695,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get more => '更多功能';
 
   @override
+  String get moreWorkspaceTabs => '更多窗口';
+
+  @override
   String get directConnection2 => '直接连接';
 
   @override

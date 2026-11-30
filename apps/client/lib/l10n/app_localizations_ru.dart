@@ -14362,6 +14362,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get more => 'Ещё';
 
   @override
+  String get moreWorkspaceTabs => 'Другие вкладки';
+
+  @override
   String get directConnection2 => 'Прямое подключение';
 
   @override

@@ -83,15 +83,28 @@ void main() {
         final home = tester.getRect(
           find.byKey(const ValueKey('workspace-tab-hosts')),
         );
-        final session = tester.getRect(
-          find.byKey(const ValueKey('workspace-tab-ssh')),
-        );
         expect(home.height, 31 - 2 * 4);
-        expect(home.height, session.height);
-        expect(home.top, session.top);
         final search = tester.getRect(
           find.byKey(const ValueKey('workspace_host_search_button')),
         );
+        final more = find.byKey(const ValueKey('workspace-more-tabs-button'));
+        if (width == 390.0) {
+          // No room for a session tab: it is in the menu at the right of
+          // the tab area, still in the one row.
+          expect(find.byKey(const ValueKey('workspace-tab-ssh')), findsNothing);
+          final button = tester.getRect(more);
+          expect(button.left, greaterThanOrEqualTo(home.right));
+          expect(button.right, lessThanOrEqualTo(search.left));
+          expect(button.top, bar.top);
+          expect(button.height, bar.height);
+        } else {
+          expect(more, findsNothing);
+          final session = tester.getRect(
+            find.byKey(const ValueKey('workspace-tab-ssh')),
+          );
+          expect(home.height, session.height);
+          expect(home.top, session.top);
+        }
         final controls = tester.getRect(
           find.byKey(const ValueKey('window_caption_minimize')),
         );

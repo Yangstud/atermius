@@ -3710,6 +3710,7 @@
   "password2": "Пароль",
   "theActionDidntCompleteTryAgain": "Действие не завершено. Повторите попытку.",
   "more": "Ещё",
+  "moreWorkspaceTabs": "Другие вкладки",
   "directConnection2": "Прямое подключение",
   "connectionProperties": "Свойства подключения",
   "viaJumpHost": "Через промежуточный хост",

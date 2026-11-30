@@ -23,6 +23,12 @@ Dialogs, side sheets (the Host editor, Host properties), confirmations and promp
 
 弹窗、侧边面板（主机编辑、主机属性）、确认框和提示都只盖住所属的窗格，不再覆盖整个窗口。分屏时，某个窗格的主机编辑器只占这个窗格，顶部标签栏和其他窗格照常可用；在 Home 上，弹窗只盖住标签栏下方的 Home 区域。属于某个标签的弹窗跟着这个标签：切到别的标签时它连同已输入的内容一起隐藏，切回来时还在；关闭标签则取消这个弹窗。从标签栏或 ☰ 菜单打开的弹窗出现在当前选中的窗格（或 Home）。Android 返回键先关闭屏幕上的弹窗。iPhone 上的表单和提示仍是系统的全屏样式。
 
+## Tabs that do not fit / 放不下的标签
+
+On Windows, when the session tabs no longer fit the title row, the ones that do not fit move into a **More tabs** menu (⌄) at the right end of the tab area instead of scrolling out of sight. Choosing a tab there selects it and gives it the last visible place; the saved order of the tabs does not change, and widening the window brings the tabs back. On Android the compact tab switcher does the same job on narrow screens.
+
+在 Windows 上，会话标签在标题栏一行里放不下时，放不下的那些收进标签区右端的「**更多窗口**」菜单（⌄），不再滚到看不见的地方。在菜单里选一个标签会选中它，并让它占据最后一个可见位置；标签保存的顺序不变，窗口拉宽后标签自动回到标签栏。Android 窄屏上由紧凑标签切换器承担同样的作用。
+
 ## Duplicate tab / 复制标签
 
 Duplicate tab (in a tab's right-click or long-press menu, a pane's menu or duplicate button, and the compact tab switcher on narrow screens) only adds the copy to the tab bar: the tab or page you are on, Home included, stays in front. This applies to SSH, Telnet, RDP/VNC, Console (local shell and serial) and SFTP/SCP file tabs, in the account workspace and the local profile. Right-clicking a tab selects it before its menu opens, so duplicating a background tab from its own menu brings that tab to the front, not the copy. Turn on Settings → Workspace → Tabs → **Switch to a duplicated tab** (off by default) to select the copy instead. The choice is stored on this device only; it is not synced or exported.

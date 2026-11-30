@@ -22557,6 +22557,12 @@ abstract class AppLocalizations {
   /// **'More'**
   String get more;
 
+  /// No description provided for @moreWorkspaceTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'More tabs'**
+  String get moreWorkspaceTabs;
+
   /// No description provided for @directConnection2.
   ///
   /// In en, this message translates to:

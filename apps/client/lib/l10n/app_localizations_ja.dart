@@ -13471,6 +13471,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get more => 'その他の機能';
 
   @override
+  String get moreWorkspaceTabs => 'その他のタブ';
+
+  @override
   String get directConnection2 => '直接接続';
 
   @override
