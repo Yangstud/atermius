@@ -19,6 +19,7 @@ import 'package:aterm_client/ui/wallpaper.dart';
 import 'package:aterm_client/ui/window_caption.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -798,7 +799,8 @@ void main() {
   // Native iOS lays the app out under its status bar as Android does. In the
   // shared shell (iPad, an unfolded iPhone Duo, an iPhone signed in to a
   // server) the inset continues the tab bar's surface, and the status text is
-  // set through statusBarBrightness, the only field iOS reads.
+  // set through statusBarBrightness, the only field iOS reads. These are the
+  // native paths: a browser on an iPhone takes neither (skipped on the web).
   const iosDevices = <(String, Size, double)>[
     ('iPad', Size(1024, 768), 24),
     ('iPhone', Size(420, 912), 59),
@@ -922,6 +924,7 @@ void main() {
           await tester.runAsync(() => wallpaper.debugIdle);
         },
         variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+        skip: kIsWeb,
       );
     }
   }
@@ -964,6 +967,7 @@ void main() {
       await tester.runAsync(() => wallpaper.debugIdle);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    skip: kIsWeb,
   );
 
   testWidgets(
@@ -1001,6 +1005,7 @@ void main() {
       }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    skip: kIsWeb,
   );
 
   for (final brightness in Brightness.values) {
@@ -1058,6 +1063,7 @@ void main() {
         }
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      skip: kIsWeb,
     );
   }
 
@@ -1169,6 +1175,7 @@ void main() {
         await tester.runAsync(() => wallpaper.debugIdle);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      skip: kIsWeb,
     );
   }
 
