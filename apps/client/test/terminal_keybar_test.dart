@@ -15,10 +15,11 @@ const _android = TargetPlatformVariant({
   TargetPlatform.android,
   TargetPlatform.iOS,
 });
-const _platforms = TargetPlatformVariant({
-  TargetPlatform.linux,
-  TargetPlatform.android,
-});
+// Linux was in this set while its native build had a keybar. No desktop has
+// one now, so in the VM only touch platforms are left; a keybar with
+// tap-to-type (a touch browser) is covered under Chromium by
+// browser_workspace_chrome_test.dart.
+const _platforms = TargetPlatformVariant({TargetPlatform.android});
 
 const _expandedLabels = [
   'Esc',
@@ -67,7 +68,8 @@ void main() {
   tearDown(() => TerminalKeybarPreferences.debugInstance = null);
 
   testWidgets(
-    'Windows and macOS hide the keybar without intercepting physical input',
+    'Windows, macOS and Linux hide the keybar without intercepting physical '
+    'input',
     (tester) async {
       final output = <String>[];
       final terminal = Terminal()..onOutput = output.add;
@@ -95,6 +97,7 @@ void main() {
     variant: const TargetPlatformVariant({
       TargetPlatform.windows,
       TargetPlatform.macOS,
+      TargetPlatform.linux,
     }),
   );
 

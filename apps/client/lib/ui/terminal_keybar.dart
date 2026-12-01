@@ -19,6 +19,7 @@ import 'surfaces.dart';
 import 'ios_native/ios_native.dart';
 import 'paste_safety_dialog.dart';
 import 'clipboard_paste.dart';
+import 'visual_platform.dart';
 import 'wallpaper.dart';
 
 /// Soft Ctrl/Alt/Shift state reported by [TerminalKeybar.onModifiersChanged].
@@ -191,8 +192,9 @@ enum _Latch { off, armed, locked }
 /// Arming never waits for a possible second tap, so a single tap applies
 /// immediately. Modifier-only and lock key presses, IME composition, Unicode
 /// text that has no terminal key and clipboard paste neither use nor release
-/// an armed modifier. The bar is hidden on Windows, where physical keyboards
-/// are used directly and the terminal's input handler is left untouched.
+/// an armed modifier. The bar is hidden on every desktop (Windows, macOS and
+/// Linux, native or in a browser), where physical keyboards are used directly
+/// and the terminal's input handler is left untouched.
 ///
 /// Where [terminalTouchKeyboardOnDemand] applies, a keyboard button beside
 /// More shows the software keyboard (or hides it while it is shown), and the
@@ -243,10 +245,9 @@ class _TerminalKeybarState extends State<TerminalKeybar>
 
   _ModifierInputHandler? _handler;
   TerminalKeybarPreferences? _preferences;
-  bool get _visible =>
-      kIsWeb ||
-      (defaultTargetPlatform != TargetPlatform.windows &&
-          defaultTargetPlatform != TargetPlatform.macOS);
+  // Touch devices only, native or in a browser. The device decides, not the
+  // look: the bar stands in for keys a touch keyboard lacks.
+  bool get _visible => !isDesktopClassPlatform(defaultTargetPlatform);
   _Latch _ctrl = _Latch.off;
   _Latch _alt = _Latch.off;
   _Latch _shift = _Latch.off;
