@@ -1629,9 +1629,41 @@ class _BarSurface {
   }
 }
 
-/// Extends the workspace bar's wallpaper overlay behind Android's status bar.
+/// Brightness of the system status icons that read on the surface a top bar
+/// shows: the terminal's wallpaper overlay while [terminalBackground] is set
+/// and the bar is tinted ([wallpaperTerminalBarTinted]), the opaque
+/// [backgroundColor] of a covering page, else the window's canvas with its
+/// whole-window wallpaper, if any.
+Brightness wallpaperBarIconBrightness(
+  BuildContext context, {
+  required Color? terminalBackground,
+  required Color? backgroundColor,
+}) {
+  final bar = _BarSurface.of(
+    context,
+    backgroundColor: backgroundColor,
+    terminalBackground: terminalBackground,
+  );
+  Color surface(double luminance) => bar.over(_grayOfLuminance(luminance));
+
+  // Compare the worst contrast for either icon color. This also follows a
+  // manually reduced overlay over a bright image, rather than assuming
+  // that the terminal's surface is always dark.
+  final luminance =
+      _WallpaperVisibility.of(context)?.luminance ?? WallpaperLuminance.unknown;
+  final lightContrast = _contrast(Colors.white, surface(luminance.max));
+  final darkContrast = _contrast(Colors.black, surface(luminance.min));
+  return lightContrast >= darkContrast ? Brightness.light : Brightness.dark;
+}
+
+/// Extends the workspace bar's wallpaper overlay behind the system status bar
+/// of Android and iOS and sets the status icons to read on it.
 /// Place inside the scaffold body, outside its [SafeArea], so only the inset
 /// is painted and the workspace keeps its size and session states.
+///
+/// The strip is painted above [child]. A shell whose own bar runs under the
+/// status bar (the iPhone shell) passes null for both colors and keeps the
+/// widget, so the tree has the same shape as in the shared shell.
 class WallpaperStatusBar extends StatelessWidget {
   const WallpaperStatusBar({
     required this.terminalBackground,
@@ -1649,29 +1681,26 @@ class WallpaperStatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb || Theme.of(context).platform != TargetPlatform.android) {
+    // Native Android and iOS lay the app out under the system status bar.
+    final platform = Theme.of(context).platform;
+    if (kIsWeb ||
+        (platform != TargetPlatform.android &&
+            platform != TargetPlatform.iOS)) {
       return child;
     }
-    final visibility = _WallpaperVisibility.of(context);
-    final bar = _BarSurface.of(
+    final icons = wallpaperBarIconBrightness(
       context,
-      backgroundColor: backgroundColor,
       terminalBackground: terminalBackground,
+      backgroundColor: backgroundColor,
     );
-    Color surface(double luminance) => bar.over(_grayOfLuminance(luminance));
-
-    // Compare the worst contrast for either icon color. This also follows a
-    // manually reduced overlay over a bright image, rather than assuming
-    // that the terminal's surface is always dark.
-    final luminance = visibility?.luminance ?? WallpaperLuminance.unknown;
-    final lightContrast = _contrast(Colors.white, surface(luminance.max));
-    final darkContrast = _contrast(Colors.black, surface(luminance.min));
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
-        statusBarIconBrightness: lightContrast >= darkContrast
-            ? Brightness.light
-            : Brightness.dark,
+        statusBarIconBrightness: icons,
+        // iOS reads the brightness of the bar itself, not that of its icons.
+        statusBarBrightness: icons == Brightness.light
+            ? Brightness.dark
+            : Brightness.light,
         systemStatusBarContrastEnforced: false,
       ),
       child: Stack(

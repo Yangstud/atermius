@@ -795,6 +795,315 @@ void main() {
     }
   });
 
+  // Native iOS lays the app out under its status bar as Android does. In the
+  // shared shell (iPad, an unfolded iPhone Duo, an iPhone signed in to a
+  // server) the inset continues the tab bar's surface, and the status text is
+  // set through statusBarBrightness, the only field iOS reads.
+  const iosDevices = <(String, Size, double)>[
+    ('iPad', Size(1024, 768), 24),
+    ('iPhone', Size(420, 912), 59),
+  ];
+
+  void iosView(WidgetTester tester, Size size, double top) {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = FakeViewPadding(top: top, bottom: 20);
+    addTearDown(tester.view.reset);
+  }
+
+  /// The style [WallpaperStatusBar] publishes, read from the tree: the last
+  /// style sent to the platform outlives a test.
+  SystemUiOverlayStyle statusRegion(WidgetTester tester) => tester
+      .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+        find
+            .descendant(
+              of: find.byType(WallpaperStatusBar),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is AnnotatedRegion<SystemUiOverlayStyle>,
+              ),
+            )
+            .first,
+      )
+      .value;
+
+  /// The ink iOS draws its status text in for [style].
+  Color iosStatusInk(SystemUiOverlayStyle style) {
+    expect(
+      style.statusBarBrightness,
+      style.statusBarIconBrightness == Brightness.light
+          ? Brightness.dark
+          : Brightness.light,
+    );
+    return style.statusBarBrightness == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+  }
+
+  for (final (device, size, top) in iosDevices) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'iOS status bar follows the terminal overlay and restores Home '
+        '($device, ${brightness.name})',
+        (tester) async {
+          iosView(tester, size, top);
+          final wallpaper = await _wallpaper(
+            tester,
+            mode: WallpaperLayoutMode.window,
+          );
+          final chrome = WindowChromeController(supported: false);
+          addTearDown(chrome.dispose);
+          Widget window(Color? terminal) => _window(
+            wallpaper: wallpaper,
+            chrome: chrome,
+            brightness: brightness,
+            tabs: true,
+            platform: TargetPlatform.iOS,
+            terminal: terminal,
+          );
+          final x = size.width * .8;
+          final inset = Offset(x, top / 2);
+
+          await tester.pumpWidget(window(null));
+          await tester.pumpAndSettle();
+          final home = (await _raster(tester))(inset);
+          final homeStyle = statusRegion(tester);
+          expect(SystemChrome.latestStyle!.statusBarBrightness,
+              homeStyle.statusBarBrightness);
+          expect(
+            _contrast(iosStatusInk(homeStyle), home),
+            greaterThanOrEqualTo(4.5),
+          );
+          await tester.pumpWidget(window(_terminalBackground));
+          await tester.pumpAndSettle();
+          final pageElement = tester.element(find.byType(_TerminalPage));
+
+          for (final overlay in [null, .3, 0.0, 1.0]) {
+            wallpaper.setOverlay(overlay, persist: false);
+            await tester.pumpAndSettle();
+            final bar = tester.getRect(navBar);
+            expect(bar.top, top);
+            final at = await _raster(tester);
+            final status = at(inset);
+            expect(status, isNot(home), reason: '$overlay');
+            expect(status, at(Offset(x, top - 1)), reason: '$overlay');
+            expect(status, at(Offset(x, bar.top + 1)), reason: '$overlay');
+            expect(status, at(Offset(x, bar.bottom + 60)), reason: '$overlay');
+            final style = statusRegion(tester);
+            expect(_contrast(iosStatusInk(style), status),
+                greaterThanOrEqualTo(4.5));
+            final sent = SystemChrome.latestStyle!;
+            expect(sent.statusBarBrightness, style.statusBarBrightness);
+            expect(sent.statusBarIconBrightness, style.statusBarIconBrightness);
+            expect(
+              tester.element(find.byType(_TerminalPage)),
+              same(pageElement),
+            );
+          }
+
+          // The inset changes on rotation and in Split View.
+          for (final inset in [0.0, 36.0, top]) {
+            tester.view.padding = FakeViewPadding(top: inset, bottom: 20);
+            await tester.pumpAndSettle();
+            expect(tester.getRect(navBar).top, inset);
+            expect(
+              tester.element(find.byType(_TerminalPage)),
+              same(pageElement),
+            );
+          }
+
+          wallpaper.setOverlay(null, persist: false);
+          await tester.pumpWidget(window(null));
+          await tester.pumpAndSettle();
+          expect((await _raster(tester))(inset), home);
+          expect(
+            SystemChrome.latestStyle!.statusBarBrightness,
+            homeStyle.statusBarBrightness,
+          );
+          await tester.runAsync(() => wallpaper.debugIdle);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      );
+    }
+  }
+
+  testWidgets(
+    'iOS status text follows a bright wallpaper at zero overlay',
+    (tester) async {
+      iosView(tester, const Size(1024, 768), 24);
+      final wallpaper = await _wallpaper(
+        tester,
+        mode: WallpaperLayoutMode.window,
+        imageColor: Colors.white,
+      );
+      final chrome = WindowChromeController(supported: false);
+      addTearDown(chrome.dispose);
+      await tester.pumpWidget(
+        _window(
+          wallpaper: wallpaper,
+          chrome: chrome,
+          brightness: Brightness.light,
+          tabs: true,
+          platform: TargetPlatform.iOS,
+          terminal: _terminalBackground,
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Light text: the bar itself is dark.
+      expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
+      wallpaper.setOverlay(0, persist: false);
+      await tester.pumpAndSettle();
+      expect((await _raster(tester))(const Offset(800, 12)), Colors.white);
+      expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.light);
+      wallpaper.setOverlay(1, persist: false);
+      await tester.pumpAndSettle();
+      expect(
+        (await _raster(tester))(const Offset(800, 12)),
+        _terminalBackground,
+      );
+      expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
+      await tester.runAsync(() => wallpaper.debugIdle);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'iOS status bar uses the canvas without a window wallpaper',
+    (tester) async {
+      iosView(tester, const Size(1024, 768), 24);
+      for (final brightness in Brightness.values) {
+        for (final mode in [null, WallpaperLayoutMode.panes]) {
+          final wallpaper = await _wallpaper(tester, mode: mode);
+          final chrome = WindowChromeController(supported: false);
+          addTearDown(chrome.dispose);
+          await tester.pumpWidget(
+            _window(
+              wallpaper: wallpaper,
+              chrome: chrome,
+              brightness: brightness,
+              tabs: true,
+              platform: TargetPlatform.iOS,
+              terminal: _terminalBackground,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final palette = AppPalette.of(tester.element(navBar));
+          final at = await _raster(tester);
+          expect(at(const Offset(800, 12)), palette.background);
+          expect(
+            at(Offset(800, tester.getRect(navBar).center.dy)),
+            palette.background,
+          );
+          // Dark text on the light canvas, light text on the dark one.
+          expect(statusRegion(tester).statusBarBrightness, brightness);
+          expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
+          await tester.runAsync(() => wallpaper.debugIdle);
+        }
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'iOS status bar takes the connection panel\'s surface '
+      '(${brightness.name})',
+      (tester) async {
+        iosView(tester, const Size(1024, 768), 24);
+        for (final mode in [
+          null,
+          WallpaperLayoutMode.window,
+          WallpaperLayoutMode.panes,
+        ]) {
+          final wallpaper = await _wallpaper(tester, mode: mode);
+          final chrome = WindowChromeController(supported: false);
+          addTearDown(chrome.dispose);
+          final progress = ConnectProgress();
+          addTearDown(progress.dispose);
+          progress.begin();
+          await tester.pumpWidget(
+            _window(
+              wallpaper: wallpaper,
+              chrome: chrome,
+              brightness: brightness,
+              platform: TargetPlatform.iOS,
+              tabs: true,
+              terminal: _terminalBackground,
+              progress: progress,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+          final panel = tester
+              .widget<Material>(
+                find.byKey(const ValueKey('connect_progress_pane')),
+              )
+              .color!;
+          final bar = tester.getRect(navBar);
+          expect(bar.top, 24);
+          final at = await _raster(tester);
+          for (final y in [1.0, 12.0, 23.0, bar.center.dy, bar.bottom + 20]) {
+            expect(at(Offset(800, y)), panel, reason: '$mode y=$y');
+          }
+          final style = statusRegion(tester);
+          expect(
+            _contrast(iosStatusInk(style), panel),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(
+            SystemChrome.latestStyle!.statusBarBrightness,
+            style.statusBarBrightness,
+          );
+          progress.cancel();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.runAsync(() => wallpaper.debugIdle);
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
+
+  testWidgets(
+    'the status-bar strip stays off on desktop platforms',
+    (tester) async {
+      view(tester);
+      tester.view.padding = const FakeViewPadding(top: 24);
+      final wallpaper = await _wallpaper(
+        tester,
+        mode: WallpaperLayoutMode.window,
+      );
+      for (final platform in [
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+      ]) {
+        final chrome = WindowChromeController(supported: false);
+        addTearDown(chrome.dispose);
+        await tester.pumpWidget(
+          _window(
+            wallpaper: wallpaper,
+            chrome: chrome,
+            brightness: Brightness.light,
+            tabs: true,
+            platform: platform,
+            terminal: _terminalBackground,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(WallpaperStatusBar),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is AnnotatedRegion<SystemUiOverlayStyle>,
+            ),
+          ),
+          findsNothing,
+          reason: '$platform',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      await tester.runAsync(() => wallpaper.debugIdle);
+    },
+  );
+
   for (final brightness in Brightness.values) {
     testWidgets('above a terminal the tab bar takes the terminal\'s color '
         'overlay and the dark palette (${brightness.name})', (tester) async {

@@ -6082,8 +6082,12 @@ _showMessage(
           : null,
       body: LayoutBuilder(
         builder: (context, body) => WallpaperStatusBar(
-          backgroundColor: chromeSurface.backgroundColor,
-          terminalBackground: chromeSurface.terminalBackground,
+          // The iPhone shell's own bar runs under the status bar: no strip
+          // above it, and the widget stays for a foldable's shell switch.
+          backgroundColor: iosPhone ? null : chromeSurface.backgroundColor,
+          terminalBackground: iosPhone
+              ? null
+              : chromeSurface.terminalBackground,
           child: SafeArea(
           top: !iosPhone,
           bottom: !iosPhone,
