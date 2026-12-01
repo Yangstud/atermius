@@ -304,10 +304,12 @@ class IosLargeTitlePage extends StatelessWidget {
     // No hairline under the bar (the Cupertino default): content scrolling
     // under the frosted bar is told apart by the blur alone, as in iOS 26.
     const Border? border = null;
-    // Over a page that continues the wallpaper the status text follows that
-    // surface, by the contrast rule of the Android status icons. Null: the
-    // bar's own fill decides, as without a wallpaper.
-    final barBrightness = !wallpaperWindowActive(context)
+    // Over a page that continues the wallpaper the bar is clear until content
+    // scrolls under it, and until then the status text follows that surface,
+    // by the contrast rule of the Android status icons. Null: the bar's own
+    // fill decides, as without a wallpaper and once the frosted fill is back.
+    final clearBar = wallpaperWindowActive(context) && !scrolledUnder;
+    final barBrightness = !clearBar
         ? null
         : wallpaperBarIconBrightness(
                 context,
@@ -317,10 +319,9 @@ class IosLargeTitlePage extends StatelessWidget {
               Brightness.light
         ? Brightness.dark
         : Brightness.light;
-    // There the bar is clear until content scrolls under it, so until then
-    // it must not blur the wallpaper behind it either: the page would show a
-    // soft band under the bar and a sharp image below it.
-    final barBlur = barBrightness == null || scrolledUnder;
+    // A clear bar must not blur the wallpaper behind it either: the page
+    // would show a soft band under the bar and a sharp image below it.
+    final barBlur = !clearBar;
     final titleText = Text(title);
     final bottom = iosScrollBottomPadding(context);
 

@@ -844,7 +844,17 @@ void main() {
         await settle(tester);
         expect(barFilter().enabled, isTrue);
         expect((await raster(tester))(edges.first), isNot(overlay));
+        // The status text reads on what is under it: the frosted fill while
+        // content is under the bar, the wallpaper while the bar is clear.
+        // With no overlay over the mid-blue image the two differ in the
+        // light theme.
+        wallpaper.setOverlay(0, persist: false);
+        await settle(tester);
+        expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
         scrollable.position.jumpTo(0);
+        await settle(tester);
+        expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
+        wallpaper.setOverlay(null, persist: false);
         await settle(tester);
         expect(barFilter().enabled, isFalse);
         tester.view.physicalSize = device.size;
