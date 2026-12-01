@@ -8,11 +8,14 @@
 // must come out of the real web renderer.
 import 'dart:ui' as ui;
 
+import 'package:aterm_client/platform/window_chrome.dart';
 import 'package:aterm_client/storage/wallpaper_store.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/visual_platform.dart';
 import 'package:aterm_client/ui/wallpaper.dart';
+import 'package:aterm_client/ui/window_caption.dart';
 import 'package:aterm_client/ui/workspace_chrome_surface.dart';
+import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -212,6 +215,89 @@ Widget _window({
   ),
 );
 
+/// The real workspace tab bar under the shell's reporter, in the window
+/// chrome main.dart puts around every page. The reporter restates the bar's
+/// tint rule, so the colors it reports are checked against this bar's own
+/// pixels: a change to when or how the tab bar is tinted shows up here.
+Widget _tabBarWindow({
+  required WallpaperController wallpaper,
+  required WindowChromeController chrome,
+  required Brightness brightness,
+  required _Page page,
+}) => RepaintBoundary(
+  key: _boundary,
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: buildAppTheme(brightness: brightness),
+    builder: (context, child) => WallpaperWindowHost(
+      controller: wallpaper,
+      child: WindowsWindowChrome(
+        controller: chrome,
+        navigationEmbedded: () => true,
+        child: WallpaperTopSurface(child: child!),
+      ),
+    ),
+    home: Builder(
+      builder: (context) {
+        final surface = WorkspaceChromeSurface.forPanes(
+          context,
+          selectedId: 'ssh',
+          panes: {
+            'ssh': switch (page) {
+              _Page.home => WorkspacePaneSurface.page,
+              _Page.terminal => WorkspacePaneSurface.terminal,
+              _Page.connecting => WorkspacePaneSurface.connection,
+            },
+          },
+          terminalBackground: _terminalBackground,
+        );
+        return WallpaperTopSurface(
+          backgroundColor: surface.backgroundColor,
+          terminalBackground: surface.terminalBackground,
+          child: Scaffold(
+            body: WallpaperStatusBar(
+              backgroundColor: surface.backgroundColor,
+              terminalBackground: surface.terminalBackground,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    WorkspaceTabBar(
+                      backgroundColor: surface.backgroundColor,
+                      terminalBackground: surface.terminalBackground,
+                      tabs: const [
+                        WorkspaceTab(id: 'hosts', title: 'Home', isHome: true),
+                        WorkspaceTab(
+                          id: 'ssh',
+                          title: 'prod',
+                          isConnected: true,
+                        ),
+                      ],
+                      selectedId: 'ssh',
+                      onSelect: (_) {},
+                      onClose: (_) {},
+                      onSearch: () {},
+                    ),
+                    Expanded(
+                      child: switch (page) {
+                        _Page.home => const SizedBox.expand(),
+                        _Page.terminal => const _TerminalPage(),
+                        _Page.connecting => ColoredBox(
+                          color: surface.backgroundColor!,
+                          child: const SizedBox.expand(),
+                        ),
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  ),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -292,6 +378,62 @@ void main() {
       expect(reported.last, home);
       expect(reported.last, _near((await _raster(tester))(inBar)));
       await _step(tester, () => wallpaper.debugIdle);
+    }, variant: TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}));
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the reported color is the color of the real tab bar '
+        '(${brightness.name})', (tester) async {
+      view(tester);
+      final chrome = WindowChromeController(supported: false);
+      addTearDown(chrome.dispose);
+      for (final mode in [null, WallpaperLayoutMode.window]) {
+        final wallpaper = await _wallpaper(tester, mode: mode);
+        for (final overlay in mode == null ? [null] : [null, .3, 0.0]) {
+          await _step(
+            tester,
+            () async => wallpaper.setOverlay(overlay, persist: false),
+          );
+          for (final page in _Page.values) {
+            await tester.pumpWidget(
+              _tabBarWindow(
+                wallpaper: wallpaper,
+                chrome: chrome,
+                brightness: brightness,
+                page: page,
+              ),
+            );
+            await tester.pumpAndSettle();
+            final bar = tester.getRect(
+              find.byKey(const ValueKey('workspace_navigation_bar')),
+            );
+            expect(bar.top, 0);
+            // Clear of the tabs and of the actions at the end of the bar.
+            final tabs = tester.getRect(
+              find.byKey(const ValueKey('workspace-tab-ssh')),
+            );
+            final gap = Offset(tabs.right + 120, bar.top + 2);
+            expect(gap.dx, lessThan(bar.width - 200));
+            final pixel = (await _raster(tester))(gap);
+            final palette = AppPalette.of(
+              tester.element(find.byType(Scaffold)),
+            );
+            final reason = '$mode $overlay $page';
+            if (reported.last == null) {
+              // The page shell keeps the theme background it started with.
+              expect(pixel, palette.background, reason: reason);
+            } else {
+              expect(reported.last, _near(pixel), reason: reason);
+            }
+            expect(
+              reported.last == null,
+              mode == null && page != _Page.connecting,
+              reason: reason,
+            );
+          }
+        }
+        await _step(tester, () => wallpaper.debugIdle);
+      }
     }, variant: TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}));
   }
 
