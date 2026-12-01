@@ -1120,7 +1120,9 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            Expanded(child: child),
+            // This Scaffold already paints the window's overlay over a
+            // whole-window wallpaper; the page's own must not add a second.
+            Expanded(child: WallpaperFramedPage(child: child)),
           ],
         ),
       ),

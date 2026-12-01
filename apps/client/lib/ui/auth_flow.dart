@@ -17,6 +17,7 @@ import 'app_density.dart';
 import 'insecure_server_widgets.dart';
 import 'password_field.dart';
 import 'credential_visibility/credential_visibility_widgets.dart';
+import 'wallpaper.dart' show wallpaperWindowActive;
 
 class _RecoveryInput {
   const _RecoveryInput({
@@ -210,7 +211,14 @@ class _AuthFlowState extends State<AuthFlow> {
               Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    gradient: RadialGradient(
+                    // The glow ends in the opaque canvas color, which would
+                    // hide a whole-window wallpaper everywhere but in the
+                    // row above this page. Like the canvas glow, it is left
+                    // out there: the page shows the wallpaper under the
+                    // window's one overlay.
+                    gradient: wallpaperWindowActive(context)
+                        ? null
+                        : RadialGradient(
                       center: const Alignment(-0.72, -0.7),
                       radius: 1.1,
                       colors: [

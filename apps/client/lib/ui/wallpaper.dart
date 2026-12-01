@@ -1258,6 +1258,26 @@ class WallpaperPaneBackdrop extends StatelessWidget {
   }
 }
 
+/// A page shown inside a frame whose own [Scaffold] already paints the
+/// window's color overlay, such as the lock and sign-in pages under the row
+/// with the workspace-mode menu. A Scaffold of the page would paint that
+/// translucent overlay a second time, leaving the frame's row lighter than
+/// the page below it; under this widget it stays clear while the whole-window
+/// wallpaper is shown, so the overlay is applied once across the window.
+/// The slot structure is fixed, so [child] keeps its State.
+class WallpaperFramedPage extends StatelessWidget {
+  const WallpaperFramedPage({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _WallpaperThemeOverride(
+    scaffoldBackground: wallpaperWindowActive(context)
+        ? (_) => Colors.transparent
+        : null,
+    child: child,
+  );
+}
+
 /// Publishes the size and origin of the wallpaper's cover fit. A terminal
 /// can repaint the same portion of the image with its own scrim.
 class _WallpaperViewport extends StatefulWidget {
