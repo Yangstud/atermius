@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'app_menu.dart';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -986,7 +985,10 @@ class WorkspaceTabBar extends StatelessWidget {
                         final homeSlot = barConstraints.maxWidth < 380
                             ? 110.0
                             : 128.0;
-                        final platform = Theme.of(context).platform;
+                        // The look, not the device: a browser on an iPhone
+                        // or iPad shows the Android switcher, a browser on a
+                        // Mac or on Linux the Windows strip.
+                        final platform = visualPlatformOf(context);
                         final compact =
                             tabConstraints.maxWidth + menuWidth <
                             homeSlot + 3 * 152;
@@ -1012,8 +1014,7 @@ class WorkspaceTabBar extends StatelessWidget {
                             ),
                           );
                         }
-                        final windows =
-                            !kIsWeb && platform == TargetPlatform.windows;
+                        final windows = platform == TargetPlatform.windows;
                         final homeTabs = visibleTabs.where((tab) => tab.isHome);
                         final sessionTabs = visibleTabs
                             .where((tab) => !tab.isHome)

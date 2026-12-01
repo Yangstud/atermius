@@ -189,6 +189,27 @@ void main() {
     expect(find.byKey(const ValueKey('workspace-tab-a')), findsOneWidget);
   });
 
+  testWidgets('a browser on iOS shows the Android switcher without a strip '
+      'mode', (tester) async {
+    debugVisualPlatformWeb = true;
+    addTearDown(() => debugVisualPlatformWeb = null);
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _mount(tester, TargetPlatform.iOS);
+
+    await tester.tap(_button);
+    await tester.pumpAndSettle();
+    expect(_panel, findsOneWidget);
+    expect(find.byKey(const ValueKey('workspace-show-tab-strip')), findsNothing);
+    expect(find.byKey(const ValueKey('workspace-tab-a')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.binding.setSurfaceSize(const Size(1000, 720));
+    await tester.pumpAndSettle();
+    expect(_button, findsNothing);
+    expect(find.byKey(const ValueKey('workspace-tab-a')), findsOneWidget);
+  });
+
   testWidgets(
     'fullscreen list stays open while browsing and releases the peek afterward',
     (tester) async {

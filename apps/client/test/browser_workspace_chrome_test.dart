@@ -8,13 +8,67 @@
 import 'package:aterm_client/storage/terminal_keybar_store.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/terminal_keybar.dart';
+import 'package:aterm_client/ui/visual_platform.dart';
 import 'package:aterm_client/ui/workspace_status_bar.dart';
+import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm/xterm.dart';
 
+const _desktops = [
+  TargetPlatform.windows,
+  TargetPlatform.macOS,
+  TargetPlatform.linux,
+];
+const _touch = [TargetPlatform.android, TargetPlatform.iOS];
+
+/// Native: pinned off, also in a real browser. Browser: the debug flag in
+/// the VM, the real `kIsWeb` under Chromium.
+void _pin({required bool web}) =>
+    debugVisualPlatformWeb = web ? (kIsWeb ? null : true) : false;
+
+String _where(TargetPlatform platform, {required bool web}) =>
+    '${web ? 'a browser on' : 'native'} ${platform.name}';
+
+List<WorkspaceTab> _tabs(int sessions) => [
+  const WorkspaceTab(id: 'home', title: 'Hosts', isHome: true),
+  for (var i = 0; i < sessions; i++)
+    WorkspaceTab(id: 'session-$i', title: 'Session $i'),
+];
+
+Future<void> _pumpTabBar(
+  WidgetTester tester,
+  TargetPlatform platform,
+  Size size, {
+  int sessions = 10,
+}) async {
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(platform: platform),
+      home: Scaffold(
+        body: Column(
+          children: [
+            WorkspaceTabBar(
+              tabs: _tabs(sessions),
+              selectedId: 'session-0',
+              onSelect: (_) {},
+              onClose: (_) {},
+            ),
+            const Expanded(child: SizedBox.expand()),
+          ],
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  tearDown(() => debugVisualPlatformWeb = null);
+
   // The status bar and the keybar follow the device, so the platform is the
   // default target platform in these two groups: in the VM that is a native
   // build, under Chromium a browser on that system.
@@ -168,5 +222,86 @@ void main() {
         TargetPlatform.iOS,
       }),
     );
+  });
+
+  group('overflowing tab strip', () {
+    final more = find.byKey(const ValueKey('workspace-more-tabs-button'));
+    final scrollbar = find.byKey(const ValueKey('workspace-tab-scrollbar'));
+
+    for (final web in [false, true]) {
+      for (final platform in _desktops) {
+        // Native macOS and Linux keep their own strip.
+        final slim = web || platform == TargetPlatform.windows;
+        testWidgets('${_where(platform, web: web)} '
+            '${slim ? 'shows' : 'has no'} slim scrollbar under the tabs', (
+          tester,
+        ) async {
+          _pin(web: web);
+          await _pumpTabBar(tester, platform, const Size(640, 600));
+          expect(more, findsOneWidget);
+          expect(scrollbar, slim ? findsOneWidget : findsNothing);
+          expect(tester.takeException(), isNull);
+
+          // Room for every tab: neither the menu nor the scrollbar.
+          await tester.binding.setSurfaceSize(const Size(2400, 600));
+          await tester.pumpAndSettle();
+          expect(more, findsNothing);
+          expect(scrollbar, findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  });
+
+  group('compact tab switcher', () {
+    final button = find.byKey(const ValueKey('workspace-tab-list-button'));
+    final panel = find.byKey(const ValueKey('workspace-tab-list'));
+    final stripMode = find.byKey(const ValueKey('workspace-show-tab-strip'));
+
+    for (final web in [false, true]) {
+      for (final platform in _touch) {
+        // Only the native iOS build offers its horizontal strip mode.
+        final strip = !web && platform == TargetPlatform.iOS;
+        testWidgets('${_where(platform, web: web)} '
+            '${strip ? 'offers the horizontal strip' : 'shows the Android '
+                      'switcher'} when four tabs do not fit', (tester) async {
+          _pin(web: web);
+          await _pumpTabBar(
+            tester,
+            platform,
+            const Size(360, 720),
+            sessions: 3,
+          );
+          expect(button, findsOneWidget);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(panel, findsOneWidget);
+          expect(stripMode, strip ? findsOneWidget : findsNothing);
+          expect(
+            find.descendant(of: panel, matching: find.text('Session 2')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        });
+      }
+      for (final platform in _desktops) {
+        testWidgets('${_where(platform, web: web)} keeps the tab strip in a '
+            'narrow window', (tester) async {
+          _pin(web: web);
+          await _pumpTabBar(
+            tester,
+            platform,
+            const Size(360, 720),
+            sessions: 3,
+          );
+          expect(button, findsNothing);
+          expect(
+            find.byKey(const ValueKey('workspace-more-tabs-button')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
   });
 }
