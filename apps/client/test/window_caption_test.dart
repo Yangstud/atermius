@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:aterm_client/platform/window_chrome.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
+import 'package:aterm_client/ui/visual_platform.dart';
 import 'package:aterm_client/ui/window_caption.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:aterm_client/ui/app_density.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -210,6 +212,182 @@ void main() {
     expect(find.text('Draft'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  // Every desktop marks the selected pane of a split like the Windows build,
+  // native or in a browser. Touch devices dim the unselected panes instead.
+  group('split pane selection', () {
+    tearDown(() => debugVisualPlatformWeb = null);
+
+    Future<SessionWorkspaceController> pumpSplit(
+      WidgetTester tester,
+      ThemeData theme,
+      WindowChromeController chrome,
+    ) async {
+      final workspace = SessionWorkspaceController()..activate('a');
+      workspace.split('b', 'a', SessionSplitEdge.right);
+      addTearDown(chrome.dispose);
+      addTearDown(workspace.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: (_, child) =>
+              WindowsWindowChrome(controller: chrome, child: child!),
+          home: Scaffold(
+            body: SessionWorkspaceView(
+              controller: workspace,
+              terminalBuilder: (_, id) =>
+                  Center(child: TextField(key: ValueKey('input-$id'))),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return workspace;
+    }
+
+    BoxDecoration foregroundOf(WidgetTester tester, String id) =>
+        tester
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: find.byKey(ValueKey('session-pane-$id')),
+                    matching: find.byWidgetPredicate(
+                      (widget) =>
+                          widget is DecoratedBox &&
+                          widget.position == DecorationPosition.foreground,
+                    ),
+                  ),
+                )
+                .decoration
+            as BoxDecoration;
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.linux]) {
+      testWidgets(
+        'native ${platform.name} split panes show the Windows focus border '
+        'without a dimmer',
+        (tester) async {
+          debugVisualPlatformWeb = false;
+          final theme = buildAppTheme(platform: platform);
+          final border = Border.all(color: theme.colorScheme.primary, width: 2);
+          await pumpSplit(tester, theme, WindowChromeController(supported: true));
+          // These runners keep the system title bar.
+          final systemFrame = {...state(), 'customFrame': false};
+          await native(MethodCall('stateChanged', systemFrame));
+          await tester.pump();
+          void expectPane(String id, {required bool focused}) {
+            final decoration = foregroundOf(tester, id);
+            expect(decoration.color, isNull);
+            expect(decoration.border, focused ? border : isNull);
+          }
+
+          expectPane('a', focused: false);
+          expectPane('b', focused: true);
+          await tester.tap(find.byKey(const ValueKey('input-a')));
+          await tester.pump();
+          expectPane('a', focused: true);
+          expectPane('b', focused: false);
+
+          await native(
+            MethodCall('stateChanged', {...systemFrame, 'focused': false}),
+          );
+          await tester.pump();
+          expectPane('a', focused: false);
+          expectPane('b', focused: false);
+          await native(MethodCall('stateChanged', systemFrame));
+          await tester.pump();
+          expectPane('a', focused: true);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
+    for (final platform in [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    ]) {
+      testWidgets(
+        'a browser on ${platform.name} shows the focus border without a '
+        'dimmer',
+        (tester) async {
+          debugVisualPlatformWeb = true;
+          final theme = buildAppTheme(
+            platform: platform,
+            brightness: Brightness.light,
+          );
+          final border = Border.all(color: theme.colorScheme.primary, width: 2);
+          // A page has no window chrome: nothing reports focus, and the
+          // selected pane keeps its border.
+          final workspace = await pumpSplit(
+            tester,
+            theme,
+            WindowChromeController(supported: false),
+          );
+          void expectPane(String id, {required bool focused}) {
+            final decoration = foregroundOf(tester, id);
+            expect(decoration.color, isNull);
+            expect(decoration.border, focused ? border : isNull);
+          }
+
+          expectPane('a', focused: false);
+          expectPane('b', focused: true);
+          await tester.tap(find.byKey(const ValueKey('input-a')));
+          await tester.pump();
+          expectPane('a', focused: true);
+          expectPane('b', focused: false);
+          expect(
+            find.byKey(const ValueKey('windows_window_caption')),
+            findsNothing,
+          );
+          expect(calls, isEmpty);
+
+          workspace.remove('b');
+          await tester.pump();
+          expectPane('a', focused: false);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      for (final web in [false, true]) {
+        testWidgets(
+          '${web ? 'a browser on' : 'native'} ${platform.name} dims the '
+          'unselected panes and draws no border',
+          (tester) async {
+            debugVisualPlatformWeb = web;
+            for (final brightness in Brightness.values) {
+              final theme = buildAppTheme(
+                platform: platform,
+                brightness: brightness,
+              );
+              final veil = theme.extension<AppPalette>()!.background
+                  .withValues(alpha: brightness == Brightness.dark ? .3 : .26);
+              await pumpSplit(
+                tester,
+                theme,
+                WindowChromeController(supported: false),
+              );
+              void expectPane(String id, {required bool selected}) {
+                final decoration = foregroundOf(tester, id);
+                expect(decoration.border, isNull);
+                expect(
+                  decoration.color,
+                  selected ? veil.withValues(alpha: 0) : veil,
+                );
+              }
+
+              expectPane('a', selected: false);
+              expectPane('b', selected: true);
+              await tester.tap(find.byKey(const ValueKey('input-a')));
+              await tester.pumpAndSettle();
+              expectPane('a', selected: true);
+              expectPane('b', selected: false);
+              await tester.pumpWidget(const SizedBox.shrink());
+            }
+          },
+        );
+      }
+    }
+  });
   testWidgets(
     'Linux window outline follows window activation',
     (tester) async {
@@ -235,6 +413,8 @@ void main() {
       expect(calls, isEmpty);
     },
     variant: const TargetPlatformVariant({TargetPlatform.linux}),
+    // The GTK window's outline: a page in a browser on Linux has none.
+    skip: kIsWeb,
   );
   testWidgets('caption above Navigator supports drag and rounded window menu', (
     tester,

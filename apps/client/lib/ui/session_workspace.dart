@@ -3,7 +3,6 @@ import 'app_menu.dart';
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +16,7 @@ import '../l10n/l10n.dart';
 import '../platform/fullscreen.dart';
 import 'fullscreen_menu.dart';
 import 'fullscreen_tabs_peek.dart';
+import 'visual_platform.dart';
 import 'window_caption.dart';
 
 @immutable
@@ -1221,7 +1221,11 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
 
   Widget _decoratePane(Widget child) {
     final theme = Theme.of(context);
-    if (!kIsWeb && theme.platform == TargetPlatform.windows) {
+    // Every desktop, native or in a browser, marks the selected pane of a
+    // split with a border and leaves the other panes as they are; touch
+    // devices dim the unselected panes instead. A browser has no window
+    // chrome to report focus, so there the border is always shown.
+    if (isDesktopClassPlatform(theme.platform)) {
       final chrome = WindowChromeScope.of(context);
       return ListenableBuilder(
         listenable: chrome,
