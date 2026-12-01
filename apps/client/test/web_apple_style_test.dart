@@ -46,6 +46,7 @@ final _sections = [
 typedef _Look = ({
   bool apple,
   Type blockShape,
+  IconData more,
   double titleLeft,
   double switchTrackHeight,
   int switchTrackColor,
@@ -110,6 +111,7 @@ Future<_Look> _look(WidgetTester tester, ThemeData theme) async {
   final look = (
     apple: isAppleContext(inner),
     blockShape: appBlockShape(inner, 16).runtimeType,
+    more: appMoreIcon(inner),
     titleLeft: tester.getTopLeft(find.text('Title')).dx,
     switchTrackHeight: trackHeight!,
     switchTrackColor: trackColor!,
@@ -198,6 +200,7 @@ void main() {
         final look = await _look(tester, theme);
         expect(look.apple, isFalse);
         expect(look.blockShape, RoundedRectangleBorder);
+        expect(look.more, Icons.more_vert);
         expect(look.settingsLeading, Icon);
         expect(look.searchWell, isFalse);
         expect(look.cupertinoPageTransitions, 0);

@@ -288,6 +288,7 @@ void main() {
         late bool apple;
         late OutlinedBorder block;
         late OutlinedBorder menu;
+        late IconData more;
         late ScrollPhysics physics;
         await tester.pumpWidget(
           _app(
@@ -297,6 +298,7 @@ void main() {
                 apple = isAppleContext(context);
                 block = appBlockShape(context, 16);
                 menu = workspaceMenuBorder(context);
+                more = appMoreIcon(context);
                 physics = ScrollConfiguration.of(context)
                     .getScrollPhysics(context);
                 return const SizedBox.shrink();
@@ -311,6 +313,7 @@ void main() {
             : isA<RoundedSuperellipseBorder>();
         expect(block, shape);
         expect(menu, shape);
+        expect(more, browser ? Icons.more_vert : Icons.more_horiz);
         // How a list scrolls is behavior: it bounces on an Apple system in a
         // browser too.
         expect(physics, isA<BouncingScrollPhysics>());

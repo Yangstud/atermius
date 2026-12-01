@@ -4,6 +4,7 @@ import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/remote_file_workspace.dart';
+import 'package:aterm_client/ui/visual_platform.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -122,6 +123,49 @@ void main() {
       }
     },
   );
+
+  testWidgets('the menu button has the dots of the look it is drawn in', (
+    tester,
+  ) async {
+    // Flutter's own default icon follows the operating system, which would
+    // give a browser on a Mac or an iPhone the horizontal Apple dots.
+    addTearDown(() => debugVisualPlatformWeb = null);
+    for (final (platform, browser, dots) in const [
+      (TargetPlatform.windows, false, Icons.more_vert),
+      (TargetPlatform.android, false, Icons.more_vert),
+      (TargetPlatform.macOS, false, Icons.more_horiz),
+      (TargetPlatform.macOS, true, Icons.more_vert),
+      (TargetPlatform.iOS, true, Icons.more_vert),
+    ]) {
+      debugVisualPlatformWeb = browser;
+      final model = FileWorkspaceController(
+        connection: SshConnection(client: _Client(), session: _Session()),
+        protocol: SshTransferProtocol.sftp,
+        initialPath: '/srv',
+        transportFactory: (_) async => _Transport(),
+      );
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey((platform, browser)),
+            theme: buildAppTheme(platform: platform),
+            home: Scaffold(body: RemoteFileWorkspace(controller: model)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final icon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byTooltip('File actions'),
+            matching: find.byType(Icon),
+          ),
+        );
+        expect(icon.icon, dots, reason: '$platform browser=$browser');
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        model.dispose();
+      }
+    }
+  });
 }
 
 class _Client extends Fake implements SSHClient {}

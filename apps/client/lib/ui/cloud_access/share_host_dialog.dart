@@ -384,6 +384,7 @@ class _LinkTile extends StatelessWidget {
         ),
         trailing: PopupMenuButton<String>(
           tooltip: l10n.cloudAccessMore,
+          icon: Icon(appMoreIcon(context)),
           onSelected: (value) => switch (value) {
             'pause' => onPause(),
             'rotate' => onRotate(),

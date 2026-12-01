@@ -886,6 +886,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
               popUpAnimationStyle: AppMotion.menuStyle(context),
               enabled: !disabled,
               tooltip: context.l10n.filenameActions(item.filename),
+              icon: Icon(appMoreIcon(context)),
               onOpened: () => model.select(item),
               onSelected: (action) => _perform(action, item),
               itemBuilder: (_) => _entryMenuItems(item),
@@ -1081,6 +1082,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
                 popUpAnimationStyle: AppMotion.menuStyle(context),
                 enabled: !disabled,
                 tooltip: context.l10n.fileActions,
+                icon: Icon(appMoreIcon(context)),
                 style: IconButton.styleFrom(
                   minimumSize: const Size(36, 36),
                   maximumSize: const Size(36, 36),

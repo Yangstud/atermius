@@ -608,6 +608,7 @@ class _OrganizationDetailPageState extends State<OrganizationDetailPage> {
                             if (manager && member['user_id'] != myId)
                               PopupMenuButton<String>(
                                 tooltip: l10n.cloudAccessRole,
+                                icon: Icon(appMoreIcon(context)),
                                 onSelected: (role) => _run(
                                   () => service.api.setMemberRole(
                                     widget.orgId,

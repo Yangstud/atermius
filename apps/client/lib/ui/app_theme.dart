@@ -1012,6 +1012,15 @@ class _AppleSwitchThumbColor implements WidgetStateProperty<Color?> {
   int get hashCode => Object.hash(runtimeType, dark);
 }
 
+/// The "more" glyph of a menu button: horizontal dots in the Apple style
+/// (the native iOS and macOS builds), vertical dots everywhere else.
+///
+/// Give it to a [PopupMenuButton] that has no icon of its own. Flutter's
+/// default there, `Icons.adaptive.more`, follows the operating system, so a
+/// browser on a Mac or an iPhone would draw the Apple glyph.
+IconData appMoreIcon(BuildContext context) =>
+    isAppleContext(context) ? Icons.more_horiz : Icons.more_vert;
+
 /// A switch row whose switch has the shape of its surroundings: Cupertino in
 /// the Apple style (the native iOS and macOS builds), Material everywhere
 /// else, browsers on Apple devices included. Its track has the app's switch
