@@ -99,6 +99,23 @@ void main() {
       'canvas of another scheme': rose,
     });
   });
+
+  // An iPhone or iPad home-screen app cannot be told at run time which color
+  // its status text has. `default` keeps the page below the status bar and
+  // lets the system choose text that is readable on the bar; with
+  // `black-translucent` the text is always white, over the near-white canvas
+  // of the light theme too. The Flutter web engine reports no safe-area
+  // insets, so the page cannot draw that strip itself.
+  test('the home-screen web app keeps a readable status bar', () {
+    final html = File('web/index.html').readAsStringSync();
+    expect(
+      html,
+      contains(
+        '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+      ),
+    );
+    expect(html, isNot(contains('viewport-fit')));
+  });
 }
 
 /// Runs startup-theme.js (argv[1]) against the few page objects it uses and
