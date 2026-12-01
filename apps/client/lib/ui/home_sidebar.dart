@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
-import 'app_theme.dart';
 import 'app_density.dart';
+import 'app_motion.dart';
+import 'app_theme.dart';
 import 'apple_hig.dart';
 import 'surfaces.dart';
 
@@ -76,8 +77,19 @@ class HomeSidebarFrame extends StatefulWidget {
   State<HomeSidebarFrame> createState() => _HomeSidebarFrameState();
 }
 
-class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
+class _HomeSidebarFrameState extends State<HomeSidebarFrame>
+    with SingleTickerProviderStateMixin {
   bool _expanded = false;
+  late final _expansion =
+      AnimationController(
+        vsync: this,
+        duration: MotionDurations.sheet,
+        reverseDuration: MotionDurations.standard,
+      )..addStatusListener((status) {
+        // Keep the labelled layout intact until the last sliver has retracted.
+        if (status == AnimationStatus.dismissed) setState(() {});
+      });
+  late final _progress = _expansion.drive(CurveTween(curve: MotionCurves.move));
   final _dismissFocus = FocusNode(
     debugLabel: 'Home sidebar dismissal',
     skipTraversal: true,
@@ -85,20 +97,43 @@ class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
   FocusNode? _previousFocus;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppMotion.reduced(context)) _expansion.value = _expanded ? 1 : 0;
+  }
+
+  @override
   void didUpdateWidget(HomeSidebarFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.layout != widget.layout ||
-        oldWidget.selected != widget.selected ||
-        !widget.visible) {
+        (oldWidget.visible && !widget.visible)) {
       _expanded = false;
+      _expansion.value = 0;
       _restoreFocus();
+    } else if (oldWidget.selected != widget.selected) {
+      _collapse();
     }
   }
 
-  void _collapse() {
-    if (!_expanded) return;
-    setState(() => _expanded = false);
-    _restoreFocus();
+  void _collapse() => _setExpanded(false);
+  void _toggle() => _setExpanded(!_expanded);
+
+  void _setExpanded(bool expanded) {
+    if (_expanded == expanded) return;
+    setState(() => _expanded = expanded);
+    if (AppMotion.reduced(context)) {
+      _expansion.value = expanded ? 1 : 0;
+    } else if (expanded) {
+      _expansion.forward();
+    } else {
+      _expansion.reverse();
+    }
+    if (expanded) {
+      _previousFocus = FocusManager.instance.primaryFocus;
+      _dismissFocus.requestFocus();
+    } else {
+      _restoreFocus();
+    }
   }
 
   void _restoreFocus() {
@@ -114,18 +149,9 @@ class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
     }
   }
 
-  void _toggle() {
-    if (_expanded) {
-      _collapse();
-    } else {
-      _previousFocus = FocusManager.instance.primaryFocus;
-      setState(() => _expanded = true);
-      _dismissFocus.requestFocus();
-    }
-  }
-
   @override
   void dispose() {
+    _expansion.dispose();
     _dismissFocus.dispose();
     super.dispose();
   }
@@ -134,6 +160,16 @@ class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
   Widget build(BuildContext context) {
     final compact = widget.layout != HomeSidebarLayout.labelled;
     final expanded = compact && _expanded && widget.visible;
+    final motion = AppMotion.levelOf(context);
+    final railWidth = HomeSidebar.widthFor(widget.layout);
+    final reveal =
+        compact &&
+        motion == MotionLevel.full &&
+        (expanded || !_expansion.isDismissed);
+    final panelLayout = expanded || reveal
+        ? HomeSidebarLayout.labelled
+        : widget.layout;
+    final panelWidth = HomeSidebar.widthFor(panelLayout);
     return Focus(
       focusNode: _dismissFocus,
       includeSemantics: false,
@@ -152,7 +188,7 @@ class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
           PositionedDirectional(
             top: 0,
             bottom: 0,
-            start: widget.visible ? HomeSidebar.widthFor(widget.layout) : 0,
+            start: widget.visible ? railWidth : 0,
             end: 0,
             child: widget.child,
           ),
@@ -161,18 +197,33 @@ class _HomeSidebarFrameState extends State<HomeSidebarFrame> {
               top: 0,
               bottom: 0,
               start: 0,
-              width: HomeSidebar.widthFor(
-                expanded ? HomeSidebarLayout.labelled : widget.layout,
-              ),
               child: TapRegion(
                 // Wait for release so a footer popup can run its selected
                 // action before the sidebar changes its menu anchor's layout.
                 onTapUpOutside: expanded ? (_) => _collapse() : null,
-                child: widget.sidebarBuilder(
-                  context,
-                  expanded ? HomeSidebarLayout.labelled : widget.layout,
-                  compact ? _toggle : null,
-                  _collapse,
+                child: SizeTransition(
+                  axis: Axis.horizontal,
+                  alignment: AlignmentDirectional.centerStart,
+                  sizeFactor: reveal
+                      ? _progress.drive(
+                          Tween(begin: railWidth / panelWidth, end: 1.0),
+                        )
+                      : kAlwaysCompleteAnimation,
+                  child: FadeTransition(
+                    opacity: motion == MotionLevel.fadeOnly && compact
+                        ? (expanded ? _progress : ReverseAnimation(_progress))
+                        : kAlwaysCompleteAnimation,
+                    alwaysIncludeSemantics: true,
+                    child: SizedBox(
+                      width: panelWidth,
+                      child: widget.sidebarBuilder(
+                        context,
+                        panelLayout,
+                        compact ? _toggle : null,
+                        _collapse,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -202,20 +253,24 @@ class HomeSidebarToggle extends StatelessWidget {
     final label = expanded
         ? material.closeButtonTooltip
         : material.openAppDrawerTooltip;
-    return Semantics(
-      button: true,
-      expanded: expanded,
-      label: label,
-      onTap: onPressed,
-      child: Tooltip(
-        message: label,
-        excludeFromSemantics: true,
-        child: InkWell(
-          key: const ValueKey('home_nav_toggle'),
-          onTap: onPressed,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: child,
+    // Keep the page's text field focused through pointer-down so the frame
+    // can save it on activation and restore it when Escape closes the panel.
+    return TextFieldTapRegion(
+      child: Semantics(
+        button: true,
+        expanded: expanded,
+        label: label,
+        onTap: onPressed,
+        child: Tooltip(
+          message: label,
+          excludeFromSemantics: true,
+          child: InkWell(
+            key: const ValueKey('home_nav_toggle'),
+            onTap: onPressed,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: child,
+            ),
           ),
         ),
       ),

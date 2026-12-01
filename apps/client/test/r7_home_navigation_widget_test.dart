@@ -1,6 +1,7 @@
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/terminal/session_log.dart';
+import 'package:aterm_client/ui/app_motion.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/home_sidebar.dart';
 import 'package:aterm_client/ui/keychain_page.dart';
@@ -90,6 +91,17 @@ void main() {
         final bodyElement = tester.element(body);
 
         await tester.tap(toggle);
+        await tester.pump();
+        await tester.pump(MotionDurations.sheet ~/ 2);
+        final reveal = find.ancestor(
+          of: sidebar,
+          matching: find.byType(SizeTransition),
+        );
+        expect(
+          tester.getSize(reveal).width,
+          inExclusiveRange(compactWidth, 200),
+        );
+        expect(tester.getRect(body), bodyRect);
         await tester.pumpAndSettle();
         expect(tester.getSize(sidebar).width, 200);
         expect(find.text('Keychain'), findsOneWidget);
@@ -97,6 +109,13 @@ void main() {
         expect(tester.element(body), same(bodyElement));
 
         await tester.tap(find.byKey(const ValueKey('home_nav_logs')));
+        await tester.pump();
+        await tester.pump(MotionDurations.standard ~/ 2);
+        expect(
+          tester.getSize(reveal).width,
+          inExclusiveRange(compactWidth, 200),
+        );
+        expect(tester.getRect(body), bodyRect);
         await tester.pumpAndSettle();
         expect(picked, HomeDestination.logs);
         expect(tester.getSize(sidebar).width, compactWidth);
@@ -111,6 +130,67 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('a second tap reverses the sidebar from its visible width', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(_homeWithSidebar(360, (_) {})));
+      final toggle = find.byKey(const ValueKey('home_nav_toggle'));
+      final reveal = find.ancestor(
+        of: toggle,
+        matching: find.byType(SizeTransition),
+      );
+      final point = tester.getCenter(toggle);
+      await tester.tapAt(point);
+      await tester.pump();
+      await tester.pump(MotionDurations.sheet ~/ 2);
+      final halfway = tester.getSize(reveal).width;
+      await tester.tapAt(point);
+      await tester.pump();
+      expect(tester.getSize(reveal).width, closeTo(halfway, 0.01));
+      await tester.pump(MotionDurations.standard ~/ 4);
+      expect(tester.getSize(reveal).width, inExclusiveRange(52, halfway));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(reveal).width, 52);
+    });
+
+    testWidgets('accessibility settings support fading or instant disclosure', (
+      tester,
+    ) async {
+      final accessibility = tester.binding.platformDispatcher;
+      addTearDown(accessibility.clearAccessibilityFeaturesTestValue);
+      for (final disable in [false, true]) {
+        accessibility.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(
+              accessibleNavigation: true,
+              disableAnimations: disable,
+            );
+        await tester.pumpWidget(_app(_homeWithSidebar(360, (_) {})));
+        final toggle = find.byKey(const ValueKey('home_nav_toggle'));
+        final reveal = find.ancestor(
+          of: toggle,
+          matching: find.byType(SizeTransition),
+        );
+        double opacity() => tester
+            .widget<FadeTransition>(
+              find
+                  .descendant(of: reveal, matching: find.byType(FadeTransition))
+                  .first,
+            )
+            .opacity
+            .value;
+        await tester.tap(toggle);
+        await tester.pump();
+        expect(tester.getSize(reveal).width, 200);
+        await tester.pump(MotionDurations.sheet ~/ 2);
+        expect(opacity(), disable ? 1.0 : inExclusiveRange(0.0, 1.0));
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        await tester.pump();
+        expect(tester.getSize(reveal).width, 52);
+        await tester.pumpAndSettle();
+      }
+    });
 
     testWidgets('toggle, Escape and resizing dismiss the temporary sidebar', (
       tester,
@@ -216,7 +296,10 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       focus.dispose();
       text.dispose();
-    });
+    }, variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }));
 
     testWidgets('always a LEFT column: labelled, rail and phone rail', (
       tester,
