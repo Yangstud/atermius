@@ -217,6 +217,26 @@ class IosColors {
         );
 }
 
+final _lightVariants = Expando<ThemeData>();
+
+/// The app theme around [context] in [brightness], in the same color scheme
+/// (that theme itself when it already has that brightness). For what the
+/// iPhone shell draws on a surface whose brightness is not the app theme's,
+/// such as the session bar on a terminal's background: [IosColors.of] and the
+/// glass controls follow the theme they are built under. Built once per app
+/// theme.
+ThemeData iosThemeOfBrightness(BuildContext context, Brightness brightness) {
+  if (brightness == Brightness.dark) return darkAppThemeOf(context);
+  final theme = Theme.of(context);
+  if (theme.brightness == Brightness.light) return theme;
+  return _lightVariants[theme] ??= buildAppTheme(
+    locale: Localizations.maybeLocaleOf(context),
+    platform: theme.platform,
+    brightness: Brightness.light,
+    accent: AppPalette.of(context).scheme,
+  );
+}
+
 /// iOS 几何 Token（单位 pt）。
 abstract final class IosMetrics {
   /// Inset Grouped 容器圆角（iOS 26/27 放大圆角，连续曲率）。

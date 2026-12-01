@@ -381,16 +381,41 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     required Widget home,
     required Widget terminalChild,
     required Color? loadingBackground,
+    required Color? terminalBackground,
   }) {
+    // The palette the terminal itself is drawn in: under a wallpaper a light
+    // palette is drawn in its dark variant.
     final terminalPalette = terminalColorThemeOf(
       context,
       _savedTerminalThemeChoice,
+      usesWallpaper: true,
     );
     final isFileTab = _files.find(_selectedTabId) != null;
+    // Over a whole-window wallpaper the bar and the status-bar inset take the
+    // terminal's overlay, as the workspace tab bar and the Android status bar
+    // do. [terminalBackground] is set while the page is a terminal.
+    final overlayBackground =
+        loadingBackground == null &&
+            !isFileTab &&
+            terminalBackground != null &&
+            wallpaperTerminalBarTinted(context)
+        ? terminalBackground
+        : null;
     final detailBrightness = loadingBackground != null
         ? ThemeData.estimateBrightnessForColor(loadingBackground)
         : isFileTab
         ? Theme.of(context).brightness
+        : overlayBackground != null
+        // The overlay follows the image and the user's opacity: status text
+        // by the same contrast rule as the Android status icons.
+        ? (wallpaperBarIconBrightness(
+                    context,
+                    terminalBackground: overlayBackground,
+                    backgroundColor: null,
+                  ) ==
+                  Brightness.light
+              ? Brightness.dark
+              : Brightness.light)
         : ThemeData.estimateBrightnessForColor(terminalPalette.background);
     final detailStatusBar = detailBrightness == Brightness.dark
         ? SystemUiOverlayStyle.light
@@ -415,6 +440,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
         isFileTab: isFileTab,
         terminalChild: terminalChild,
         loadingBackground: loadingBackground,
+        overlayBackground: overlayBackground,
       ),
     );
   }
@@ -428,6 +454,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     required bool isFileTab,
     required Widget terminalChild,
     required Color? loadingBackground,
+    required Color? overlayBackground,
   }) {
     final media = MediaQuery.of(context);
     final keyboardBottom = media.viewInsets.bottom;
@@ -445,12 +472,17 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
           : media.padding,
     );
 
-    return ColoredBox(
-      color:
-          loadingBackground ??
-          (isFileTab
-              ? IosColors.of(context).groupedBackground
-              : terminalPalette.background),
+    // One surface from the status bar to the home indicator: the terminal's
+    // wallpaper overlay when it is shown, else the page's opaque color. The
+    // slot structure is the same either way, so the sessions keep their State.
+    return WallpaperTerminalBar(
+      terminalBackground: overlayBackground,
+      backgroundColor: overlayBackground != null
+          ? null
+          : loadingBackground ??
+                (isFileTab
+                    ? IosColors.of(context).groupedBackground
+                    : terminalPalette.background),
       child: AnimatedPadding(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
@@ -490,6 +522,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
                   backgroundColor:
                       loadingBackground ??
                       (isFileTab ? null : terminalPalette.background),
+                  onTerminalOverlay: overlayBackground != null,
                   sessionSubtitles: _iosSessionSubtitles(barContext),
                   onNewConnection: () {
                     _selectTerminalTab('hosts');

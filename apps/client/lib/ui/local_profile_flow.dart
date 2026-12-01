@@ -6220,6 +6220,7 @@ _showMessage(
                         home: homeSurface,
                         terminalChild: terminalSurface,
                         loadingBackground: chromeSurface.backgroundColor,
+                        terminalBackground: chromeSurface.terminalBackground,
                       )
                     : IndexedStack(
                         index: _selectedTabId == 'hosts' ? 0 : 1,

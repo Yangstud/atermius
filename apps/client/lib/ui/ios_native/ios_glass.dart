@@ -205,6 +205,7 @@ class IosGlassBar extends StatelessWidget {
     required this.child,
     this.sigma = 20,
     this.fill,
+    this.plain = false,
     this.bottomSeparator = false,
     this.topSeparator = false,
     this.separatorColor,
@@ -213,6 +214,12 @@ class IosGlassBar extends StatelessWidget {
   final Widget child;
   final double sigma;
   final Color? fill;
+
+  /// Neither fill nor backdrop filter: the bar shows the surface painted
+  /// behind it unchanged (the glass filter also raises saturation, which
+  /// would recolor it). The tree keeps its shape, so [child] keeps its State
+  /// when this changes.
+  final bool plain;
   final bool bottomSeparator;
   final bool topSeparator;
   final Color? separatorColor;
@@ -234,7 +241,11 @@ class IosGlassBar extends StatelessWidget {
         ),
       ),
       child: ColoredBox(
-        color: glass ? (fill ?? c.barFill) : (fill ?? c.barFill).withValues(alpha: 1),
+        color: plain
+            ? const Color(0x00000000)
+            : glass
+            ? (fill ?? c.barFill)
+            : (fill ?? c.barFill).withValues(alpha: 1),
         child: child,
       ),
     );
@@ -242,6 +253,7 @@ class IosGlassBar extends StatelessWidget {
     return ClipRect(
       child: BackdropFilter.grouped(
         filter: iosGlassFilter(sigma: sigma),
+        enabled: !plain,
         child: decorated,
       ),
     );

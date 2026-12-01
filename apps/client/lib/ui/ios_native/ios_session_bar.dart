@@ -40,6 +40,7 @@ class IosSessionBar extends StatelessWidget {
     this.transferProgress,
     this.transferActive = false,
     this.backgroundColor,
+    this.onTerminalOverlay = false,
     this.backLabel,
     this.onNewConnection,
     this.sessionSubtitles = const {},
@@ -67,6 +68,12 @@ class IosSessionBar extends StatelessWidget {
 
   /// 终端主题背景色（默认按亮度取 `#000000` / `#F9F9F9`）。
   final Color? backgroundColor;
+
+  /// The bar sits on the terminal's wallpaper overlay, painted behind it by
+  /// the shell (`WallpaperTerminalBar`): it has no fill and no blur of its
+  /// own, and since that surface is dark in both themes it draws in the dark
+  /// palette, as the workspace tab bar does above a terminal.
+  final bool onTerminalOverlay;
 
   final String? backLabel;
   final VoidCallback? onNewConnection;
@@ -180,6 +187,22 @@ class IosSessionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Title and buttons follow the brightness of the bar's own surface, not
+    // the app theme: a dark terminal under a light app, or the reverse.
+    final surface = onTerminalOverlay
+        ? Brightness.dark
+        : backgroundColor == null
+        ? Theme.of(context).brightness
+        : ThemeData.estimateBrightnessForColor(backgroundColor!);
+    return Theme(
+      data: iosThemeOfBrightness(context, surface),
+      child: Builder(builder: (barContext) => _buildBar(context, barContext)),
+    );
+  }
+
+  /// [appContext] is in the app theme: menus and sheets opened from the bar
+  /// stay in it. [context] is in the theme of the bar's surface.
+  Widget _buildBar(BuildContext appContext, BuildContext context) {
     final c = IosColors.of(context);
     final l10n = context.l10n;
     final pad = MediaQuery.paddingOf(context);
@@ -213,7 +236,7 @@ class IosSessionBar extends StatelessWidget {
             key: const ValueKey('ios_session_bar_more'),
             icon: IosIcons.more,
             onPressed: (anchor) => unawaited(
-              _openMoreMenu(context, anchor, current, live),
+              _openMoreMenu(appContext, anchor, current, live),
             ),
           ),
         ],
@@ -224,7 +247,7 @@ class IosSessionBar extends StatelessWidget {
           key: const ValueKey('ios_session_bar_more'),
           icon: IosIcons.more,
           onPressed: () => unawaited(
-            _openMoreMenu(context, iosWidgetRect(btnContext), current, live),
+            _openMoreMenu(appContext, iosWidgetRect(btnContext), current, live),
           ),
         ),
       );
@@ -233,6 +256,7 @@ class IosSessionBar extends StatelessWidget {
     return IosGlassBar(
       key: const ValueKey('ios_session_bar'),
       sigma: 20,
+      plain: onTerminalOverlay,
       // No separator line under the bar: the frosted fill sets it apart.
       fill: barFill,
       child: Padding(
@@ -258,7 +282,7 @@ class IosSessionBar extends StatelessWidget {
               onOpenSwitcher: live.isEmpty
                   ? null
                   : () => showIosSessionSwitcher(
-                      context,
+                      appContext,
                       sessions: live,
                       selectedId: selectedId,
                       onSelect: onSelect,
