@@ -83,6 +83,17 @@ final _sections = [
   ),
 ];
 
+/// Matches the track a switch paints: [height] is 32 in the Material shape
+/// and 31 in the Cupertino one.
+PaintPattern _paintsTrack({required double height, required Color color}) =>
+    paints..something((method, arguments) {
+      if (method != #drawRRect) return false;
+      final track = arguments[0] as RRect;
+      final paint = arguments[1] as Paint;
+      return track.height == height &&
+          paint.color.toARGB32() == color.toARGB32();
+    });
+
 void main() {
   tearDown(() => debugVisualPlatformWeb = null);
 
@@ -546,6 +557,68 @@ void main() {
           );
         },
       );
+
+      testWidgets('$where: switch rows have the '
+          '${browser ? 'Material' : 'Cupertino'} shape in the app accent', (
+        tester,
+      ) async {
+        await _desktopWindow(tester);
+        Widget rows(TargetPlatform platform, {required bool browser}) => _app(
+          platform,
+          Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  appSwitchListTile(
+                    context,
+                    key: const ValueKey('on'),
+                    value: true,
+                    onChanged: (_) {},
+                    title: const Text('On'),
+                  ),
+                  appSwitchListTile(
+                    context,
+                    key: const ValueKey('off'),
+                    value: false,
+                    onChanged: (_) {},
+                    title: const Text('Off'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          browser: browser,
+        );
+        Finder switchOf(String key) => find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(Switch),
+        );
+
+        await tester.pumpWidget(rows(platform, browser: browser));
+        final palette = tester.element(find.byType(Column)).palette;
+        final height = browser ? 32.0 : 31.0;
+        expect(
+          switchOf('on'),
+          _paintsTrack(height: height, color: palette.accent),
+        );
+        expect(
+          switchOf('off'),
+          _paintsTrack(height: height, color: palette.surfaceSoft),
+        );
+
+        // The reference build paints the Material shape in the same colors.
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: const ValueKey('reference'),
+            child: rows(_reference[platform]!, browser: false),
+          ),
+        );
+        expect(switchOf('on'), _paintsTrack(height: 32, color: palette.accent));
+        expect(
+          switchOf('off'),
+          _paintsTrack(height: 32, color: palette.surfaceSoft),
+        );
+      });
 
       testWidgets('$where: AppBar title is '
           '${browser ? 'at the start' : 'centered'}', (tester) async {

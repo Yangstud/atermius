@@ -635,7 +635,8 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                         if (_protocol != HostProtocol.telnet)
                           _jumpHostField(eligibleJumpHosts),
                         if (_protocol == HostProtocol.ssh)
-                          SwitchListTile.adaptive(
+                          appSwitchListTile(
+                            context,
                             key: ValueKey('${widget.keyPrefix}_legacy_ssh'),
                             contentPadding: EdgeInsets.zero,
                             title: Text(context.l10n.legacySshCompatibility),

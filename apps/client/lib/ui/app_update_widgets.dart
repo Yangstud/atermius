@@ -378,7 +378,8 @@ class AppUpdateSettingsCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                SwitchListTile.adaptive(
+                appSwitchListTile(
+                  context,
                   key: const ValueKey('app_update_automatic'),
                   contentPadding: EdgeInsets.zero,
                   value: controller.automatic,

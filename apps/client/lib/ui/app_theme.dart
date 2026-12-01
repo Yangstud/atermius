@@ -1012,6 +1012,51 @@ class _AppleSwitchThumbColor implements WidgetStateProperty<Color?> {
   int get hashCode => Object.hash(runtimeType, dark);
 }
 
+/// A switch row whose switch has the shape of its surroundings: Cupertino in
+/// the Apple style (the native iOS and macOS builds), Material everywhere
+/// else, browsers on Apple devices included. Its track has the app's switch
+/// colors in both shapes.
+///
+/// Use it instead of `SwitchListTile.adaptive`: that one picks the Cupertino
+/// shape by `ThemeData.platform`, so also in a browser on a Mac or an iPhone,
+/// and drops the switch theme with it, which leaves the track system green.
+SwitchListTile appSwitchListTile(
+  BuildContext context, {
+  Key? key,
+  required bool value,
+  required ValueChanged<bool>? onChanged,
+  Widget? title,
+  Widget? subtitle,
+  Widget? secondary,
+  EdgeInsetsGeometry? contentPadding,
+}) {
+  if (!isAppleContext(context)) {
+    return SwitchListTile(
+      key: key,
+      value: value,
+      onChanged: onChanged,
+      title: title,
+      subtitle: subtitle,
+      secondary: secondary,
+      contentPadding: contentPadding,
+    );
+  }
+  // The Cupertino shape dims a disabled switch as a whole, so it takes the
+  // enabled track colors in every state.
+  final track = SwitchTheme.of(context).trackColor;
+  return SwitchListTile.adaptive(
+    key: key,
+    value: value,
+    onChanged: onChanged,
+    activeTrackColor: track?.resolve(const {WidgetState.selected}),
+    inactiveTrackColor: track?.resolve(const {}),
+    title: title,
+    subtitle: subtitle,
+    secondary: secondary,
+    contentPadding: contentPadding,
+  );
+}
+
 @immutable
 class _PopupMenuLabelTextStyle implements WidgetStateProperty<TextStyle?> {
   const _PopupMenuLabelTextStyle({

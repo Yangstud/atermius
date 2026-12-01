@@ -47,6 +47,8 @@ typedef _Look = ({
   bool apple,
   Type blockShape,
   double titleLeft,
+  double switchTrackHeight,
+  int switchTrackColor,
   Type settingsLeading,
   bool searchWell,
   int cupertinoPageTransitions,
@@ -72,6 +74,12 @@ Future<_Look> _look(WidgetTester tester, ThemeData theme) async {
             inner = context;
             return Column(
               children: [
+                appSwitchListTile(
+                  context,
+                  value: true,
+                  onChanged: (_) {},
+                  title: const Text('switch'),
+                ),
                 HostSearchField(
                   fieldKey: const ValueKey('search'),
                   controller: controller,
@@ -88,10 +96,23 @@ Future<_Look> _look(WidgetTester tester, ThemeData theme) async {
   );
   await tester.pump();
 
+  double? trackHeight;
+  int? trackColor;
+  expect(
+    find.byType(Switch),
+    paints..something((method, arguments) {
+      if (method != #drawRRect) return false;
+      trackHeight = (arguments[0] as RRect).height;
+      trackColor = (arguments[1] as Paint).color.toARGB32();
+      return true;
+    }),
+  );
   final look = (
     apple: isAppleContext(inner),
     blockShape: appBlockShape(inner, 16).runtimeType,
     titleLeft: tester.getTopLeft(find.text('Title')).dx,
+    switchTrackHeight: trackHeight!,
+    switchTrackColor: trackColor!,
     settingsLeading: tester
         .widget<ListTile>(find.byKey(const ValueKey('settings_category_one')))
         .leading
@@ -180,6 +201,13 @@ void main() {
         expect(look.settingsLeading, Icon);
         expect(look.searchWell, isFalse);
         expect(look.cupertinoPageTransitions, 0);
+        // The Material switch shape (the Cupertino one is 31 high), in the
+        // app accent.
+        expect(look.switchTrackHeight, 32);
+        expect(
+          look.switchTrackColor,
+          theme.extension<AppPalette>()!.accent.toARGB32(),
+        );
 
         // The browser of the reference system builds the same page.
         debugDefaultTargetPlatformOverride = visual;

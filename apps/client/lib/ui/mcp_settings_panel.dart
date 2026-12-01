@@ -1929,7 +1929,8 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
             ),
           ),
           if (service.passwordExportSupported)
-            SwitchListTile.adaptive(
+            appSwitchListTile(
+              context,
               key: const ValueKey('mcp_password_export_toggle'),
               contentPadding: EdgeInsets.zero,
               secondary: Icon(

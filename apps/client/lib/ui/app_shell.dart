@@ -13376,7 +13376,8 @@ return DesktopView(
                               : context.l10n.thisIsOptInAndBash,
                         ),
                         const SizedBox(height: 12),
-                        SwitchListTile.adaptive(
+                        appSwitchListTile(
+                          context,
                           key: const ValueKey('shell-history-vault-sync'),
                           contentPadding: EdgeInsets.zero,
                           value: syncEnabled,
@@ -19017,7 +19018,8 @@ class _MobilePushSettingsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SwitchListTile.adaptive(
+            appSwitchListTile(
+              context,
               key: const ValueKey('mobile_push_enabled'),
               contentPadding: EdgeInsets.zero,
               value: app.mobilePushEnabled,
@@ -20535,7 +20537,8 @@ class _InstanceAdminBackupScheduleCardState
                   style: TextStyle(color: context.palette.muted, fontSize: 12),
                 ),
               ],
-              SwitchListTile.adaptive(
+              appSwitchListTile(
+                context,
                 key: const ValueKey('admin-backup-schedule-enabled'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(context.l10n.enableScheduledBackups),
