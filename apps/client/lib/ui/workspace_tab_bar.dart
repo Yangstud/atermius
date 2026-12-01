@@ -1073,7 +1073,10 @@ class WorkspaceTabBar extends StatelessWidget {
                         final minHomeWidth = windows && !bar.dense
                             ? 45.0
                             : 44.0;
-                        final switcherSpace = visibleTabs.isNotEmpty
+                        // The tab switcher (and its previews) is there while
+                        // a session tab is open; Home alone has nothing to
+                        // switch to.
+                        final switcherSpace = sessionTabs.isNotEmpty
                             ? bar.actionWidth
                             : 0.0;
                         final minHomeSlot = homeTabs.isEmpty
@@ -1184,7 +1187,7 @@ class WorkspaceTabBar extends StatelessWidget {
                                       ],
                                     ),
                                   );
-                                  if (visibleTabs.isEmpty) return strip;
+                                  if (sessionTabs.isEmpty) return strip;
                                   return Row(
                                     children: [
                                       Expanded(child: strip),
@@ -1362,9 +1365,12 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
     }
   }
 
+  // Sized like the row's close button next to it.
   Widget _tabActions(WorkspaceTab tab) => Builder(
     builder: (context) => IconButton(
       tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+      visualDensity: VisualDensity.compact,
+      iconSize: 18,
       icon: const Icon(Icons.more_horiz),
       onPressed: () {
         final box = context.findRenderObject()! as RenderBox;

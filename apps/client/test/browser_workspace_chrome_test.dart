@@ -254,6 +254,36 @@ void main() {
     }
   });
 
+  group('tab switcher', () {
+    final more = find.byKey(const ValueKey('workspace-more-tabs-button'));
+    final list = find.byKey(const ValueKey('workspace-tab-list-button'));
+
+    for (final web in [false, true]) {
+      for (final platform in _desktops) {
+        testWidgets('${_where(platform, web: web)} shows the tab switcher '
+            'while a session tab is open, not for Home alone', (tester) async {
+          _pin(web: web);
+          await _pumpTabBar(
+            tester,
+            platform,
+            const Size(1100, 600),
+            sessions: 0,
+          );
+          expect(more, findsNothing);
+          await _pumpTabBar(
+            tester,
+            platform,
+            const Size(1100, 600),
+            sessions: 1,
+          );
+          expect(more, findsOneWidget);
+          expect(list, findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  });
+
   group('compact tab switcher', () {
     final button = find.byKey(const ValueKey('workspace-tab-list-button'));
     final panel = find.byKey(const ValueKey('workspace-tab-list'));

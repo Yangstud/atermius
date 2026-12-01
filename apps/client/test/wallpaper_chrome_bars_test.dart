@@ -20,7 +20,7 @@ import 'package:aterm_client/ui/window_caption.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1410,8 +1410,13 @@ void main() {
         dark.surfaceSoft,
       );
       // Buttons too: the search button takes its color from the theme it
-      // is drawn in, the menu button from the bar's palette.
-      for (final icon in [Icons.search_rounded, Icons.menu_rounded]) {
+      // is drawn in, the menu and tab switcher buttons from the bar's
+      // palette.
+      for (final icon in [
+        Icons.search_rounded,
+        Icons.menu_rounded,
+        Icons.filter_none,
+      ]) {
         final found = find.byIcon(icon);
         final color =
             tester.widget<Icon>(found).color ??
@@ -1439,6 +1444,28 @@ void main() {
       expect(Theme.of(tester.element(item.first)).brightness, brightness);
       await tester.tapAt(const Offset(5, 395));
       await tester.pumpAndSettle();
+
+      // So do the tab switcher and the preview of a row in it, and the bar
+      // keeps the surface of the page that stays under it meanwhile.
+      await tester.tap(
+        find.byKey(const ValueKey('workspace-more-tabs-button')),
+      );
+      await tester.pumpAndSettle();
+      final row = find.byKey(
+        const ValueKey('workspace-tab-preview-target-idle'),
+      );
+      expect(Theme.of(tester.element(row)).brightness, brightness);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(row));
+      await tester.pump(const Duration(milliseconds: 300));
+      final card = find.byKey(const ValueKey('workspace-tab-window-preview'));
+      expect(card, findsOneWidget);
+      expect(Theme.of(tester.element(card)).brightness, brightness);
+      expect((await _raster(tester))(gap), page);
+      await mouse.removePointer();
+      await tester.tapAt(const Offset(5, 395));
+      await tester.pumpAndSettle();
+      expect(card, findsNothing);
 
       // Back on a page that is not a terminal: the window's overlay again.
       await tester.pumpWidget(window(null));
