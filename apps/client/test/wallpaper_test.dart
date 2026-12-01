@@ -11,12 +11,14 @@ import 'package:aterm_client/storage/wallpaper_store.dart';
 import 'package:aterm_client/storage/wallpaper_store_native.dart'
     show FileWallpaperStore;
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/ios_native/ios_mode.dart' show IosNativeScope;
 import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/ui/terminal_color_theme.dart';
 import 'package:aterm_client/ui/terminal_palette.dart';
 import 'package:aterm_client/ui/wallpaper.dart';
 import 'package:aterm_client/ui/wallpaper_settings.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart' show CupertinoButton, CupertinoSlider;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -1194,6 +1196,101 @@ void main() {
       await tester.runAsync(() => controller.debugIdle);
       expect(controller.active, isFalse);
       expect(tester.takeException(), isNull);
+      controller.dispose();
+    });
+  }
+
+  // The iPhone shell has its own settings card. A value synced from another
+  // device could be neither seen nor changed there.
+  for (final locale in AppLocalizationSetup.locales) {
+    testWidgets('iPhone wallpaper settings set the color overlay and fit '
+        '390 px (${locale.languageCode})', (tester) async {
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = (await tester.runAsync(() async {
+        final created = WallpaperController();
+        await created.load(MemoryWallpaperStore());
+        expect(
+          await created.setImageBytes(await _png(300, 200, Colors.orange)),
+          isNull,
+        );
+        return created;
+      }))!;
+      await tester.pumpWidget(
+        _app(
+          controller: controller,
+          locale: locale,
+          child: IosNativeScope(
+            enabled: true,
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: WallpaperSettings(controller: controller),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final l10n = appLocalizationsFor(locale);
+      CupertinoSlider slider() => tester.widget<CupertinoSlider>(
+        find.byKey(const ValueKey('wallpaper_overlay')),
+      );
+      CupertinoButton automaticButton() => tester.widget<CupertinoButton>(
+        find.byKey(const ValueKey('wallpaper_overlay_auto')),
+      );
+      String shown() => tester
+          .widget<Text>(find.byKey(const ValueKey('wallpaper_overlay_value')))
+          .data!;
+
+      // Automatic until the slider moves.
+      expect(controller.overlay, isNull);
+      expect(automaticButton().onPressed, isNull);
+      expect((slider().min, slider().max, slider().divisions), (0, 100, 100));
+      expect(slider().value, inInclusiveRange(30, 100));
+      expect(
+        shown(),
+        l10n.wallpaperOverlayAutoValue('${slider().value.round()}'),
+      );
+      expect(find.text(l10n.wallpaperOverlayHint), findsOneWidget);
+
+      slider().onChanged!(0);
+      await tester.pump();
+      expect(controller.overlay, 0);
+      expect(shown(), l10n.wallpaperOverlayValue('0'));
+      slider().onChanged!(100);
+      slider().onChangeEnd!(100);
+      await tester.pump();
+      expect(controller.overlay, 1);
+      expect(slider().value, 100);
+      expect(shown(), l10n.wallpaperOverlayValue('100'));
+
+      // "Automatic" hands the value back.
+      await tester.tap(find.byKey(const ValueKey('wallpaper_overlay_auto')));
+      await tester.pump();
+      expect(controller.overlay, isNull);
+      expect(automaticButton().onPressed, isNull);
+      expect(
+        shown(),
+        l10n.wallpaperOverlayAutoValue('${slider().value.round()}'),
+      );
+      // The layout mode changes the automatic value, as in the shared card.
+      final window = slider().value;
+      await tester.tap(find.byKey(const ValueKey('wallpaper_mode_panes')));
+      await tester.pump();
+      expect(controller.mode, WallpaperLayoutMode.panes);
+      expect(slider().value, lessThanOrEqualTo(window));
+      expect(tester.takeException(), isNull);
+      // Writes queued from the test zone finish while frames are pumped.
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.runAsync(
+        () => controller.debugIdle.timeout(const Duration(seconds: 10)),
+      );
       controller.dispose();
     });
   }

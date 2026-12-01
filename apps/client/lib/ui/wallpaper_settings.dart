@@ -121,10 +121,24 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
     }
   }
 
+  /// The color overlay opacity in percent: the user's value, or the automatic
+  /// one, which depends on the theme, the image and the layout.
+  int _overlayPercent(BuildContext context, WallpaperController wallpapers) =>
+      (wallpaperOverlayAlpha(
+                wallpaperDarkPaletteOf(context),
+                wallpapers.luminance,
+                pane: wallpapers.mode == WallpaperLayoutMode.panes,
+                overlay: wallpapers.overlay,
+              ) *
+              100)
+          .round()
+          .clamp(0, 100);
+
   Widget _buildIos(BuildContext context, WallpaperController wallpapers) {
     final l10n = context.l10n;
     final colors = IosColors.of(context);
     final hairline = IosMetrics.hairline(context);
+    final overlayPercent = _overlayPercent(context, wallpapers);
     final busy = _picking || wallpapers.busy;
     final error = _pickError ?? wallpapers.lastError;
     final missing =
@@ -310,6 +324,63 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
                   onChangeEnd: (value) => wallpapers.setBlur(value),
                 ),
               ),
+              const SizedBox(height: 6),
+              // Color overlay: the same value, automatic choice and range as
+              // the shared settings card. It also sets the terminal's
+              // background opacity.
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      wallpapers.overlay == null
+                          ? l10n.wallpaperOverlayAutoValue('$overlayPercent')
+                          : l10n.wallpaperOverlayValue('$overlayPercent'),
+                      key: const ValueKey('wallpaper_overlay_value'),
+                      style: IosType.subheadline.copyWith(
+                        color: colors.label,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  CupertinoButton(
+                    key: const ValueKey('wallpaper_overlay_auto'),
+                    padding: const EdgeInsetsDirectional.only(start: 12),
+                    minimumSize: const Size(44, 36),
+                    onPressed: wallpapers.overlay == null
+                        ? null
+                        : () {
+                            AppleHaptics.selection(context);
+                            wallpapers.setOverlay(null);
+                          },
+                    child: Text(
+                      l10n.wallpaperOverlayAuto,
+                      style: IosType.subheadline.copyWith(
+                        color: wallpapers.overlay == null
+                            ? colors.tertiaryLabel
+                            : colors.tint,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(
+                width: double.infinity,
+                child: CupertinoSlider(
+                  key: const ValueKey('wallpaper_overlay'),
+                  value: overlayPercent.toDouble(),
+                  max: 100,
+                  divisions: 100,
+                  activeColor: colors.tint,
+                  onChanged: (value) =>
+                      wallpapers.setOverlay(value / 100, persist: false),
+                  onChangeEnd: (value) => wallpapers.setOverlay(value / 100),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                l10n.wallpaperOverlayHint,
+                style: IosType.footnote.copyWith(color: colors.secondaryLabel),
+              ),
               if (wallpapers.writeFailed) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -343,17 +414,7 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
         final missing =
             wallpapers.status == WallpaperStatus.missing ||
             wallpapers.status == WallpaperStatus.failed;
-        // The automatic value depends on the theme, the image and the layout.
-        final overlayPercent =
-            (wallpaperOverlayAlpha(
-                      wallpaperDarkPaletteOf(context),
-                      wallpapers.luminance,
-                      pane: wallpapers.mode == WallpaperLayoutMode.panes,
-                      overlay: wallpapers.overlay,
-                    ) *
-                    100)
-                .round()
-                .clamp(0, 100);
+        final overlayPercent = _overlayPercent(context, wallpapers);
         return Column(
           key: const ValueKey('wallpaper_settings'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
