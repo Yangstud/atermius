@@ -4,6 +4,7 @@ import 'package:aterm_client/desktop/desktop_keyboard_mode.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/storage/terminal_keybar_store.dart';
 import 'package:aterm_client/ui/terminal_keybar.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -17,9 +18,13 @@ const _android = TargetPlatformVariant({
 });
 // Linux was in this set while its native build had a keybar. No desktop has
 // one now, so in the VM only touch platforms are left; a keybar with
-// tap-to-type (a touch browser) is covered under Chromium by
-// browser_workspace_chrome_test.dart.
+// tap-to-type (a touch browser) is covered when this file runs under
+// `flutter test --platform chrome`, and by browser_workspace_chrome_test.dart.
 const _platforms = TargetPlatformVariant({TargetPlatform.android});
+
+/// The keyboard button and tap-only-focuses belong to the native Android and
+/// iOS builds ([terminalTouchKeyboardOnDemand]); a browser keeps tap-to-type.
+const _nativeOnDemandOnly = kIsWeb;
 
 const _expandedLabels = [
   'Esc',
@@ -1241,6 +1246,7 @@ void main() {
       semantics.dispose();
     },
     variant: const TargetPlatformVariant({TargetPlatform.android}),
+    skip: _nativeOnDemandOnly,
   );
 
   testWidgets(
@@ -1373,6 +1379,7 @@ void main() {
       semantics.dispose();
     },
     variant: _android,
+    skip: _nativeOnDemandOnly,
   );
 
   testWidgets(
@@ -1414,6 +1421,7 @@ void main() {
       focus.dispose();
     },
     variant: _android,
+    skip: _nativeOnDemandOnly,
   );
 
   testWidgets(
