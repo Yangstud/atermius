@@ -3,7 +3,8 @@ import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:aterm_client/ui/fullscreen_tabs_peek.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/platform/fullscreen.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:aterm_client/ui/visual_platform.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,12 +65,15 @@ void main() {
           expect(rect.height, menu.height);
         }
         if (kIsWeb) {
-          expect(menu.height, 32);
+          // A desktop browser draws the dense Windows bar, a touch browser
+          // the Android one.
+          final desktop = isDesktopClassPlatform(defaultTargetPlatform);
+          expect(menu.height, desktop ? 24 : 32);
           expect(
             tester
                 .getSize(find.byKey(const ValueKey('workspace_navigation_bar')))
                 .height,
-            48,
+            desktop ? 32 : 48,
           );
         }
       }

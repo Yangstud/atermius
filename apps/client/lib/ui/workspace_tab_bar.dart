@@ -14,6 +14,7 @@ import 'session_workspace.dart';
 import 'tab_throw.dart';
 import 'remote_file_workspace.dart' show FileTabDropTarget;
 import '../ssh/file_workspace_controller.dart' show FileWorkspaceController;
+import 'visual_platform.dart';
 import 'window_caption.dart';
 import 'workspace_controls.dart';
 import 'workspace_menu.dart';
@@ -894,13 +895,16 @@ class WorkspaceTabBar extends StatelessWidget {
                 (chrome.state.enabled &&
                     Theme.of(context).platform == TargetPlatform.macOS)));
     final bar = WindowBarMetrics.of(context, chrome);
+    // A desktop browser draws the Windows bar, only without the window
+    // buttons and the drag area: a page has no window of its own.
+    final windowsBar = customCaption || (isBrowserVisual && bar.dense);
     // Dense native-height bar: Windows custom-caption buttons stay flush with
     // caption controls; macOS unified titlebar uses rounded toolbar buttons.
     Widget sized(Widget row) => !bar.dense
         ? row
         : IconButtonTheme(
             data: IconButtonThemeData(
-              style: customCaption
+              style: windowsBar
                   ? IconButton.styleFrom(
                       padding: EdgeInsets.zero,
                       iconSize: 18,
@@ -1213,7 +1217,7 @@ class WorkspaceTabBar extends StatelessWidget {
                       height: bar.height,
                     ),
                   ),
-                  if (!customCaption) SizedBox(width: bar.dense ? 8 : 4),
+                  if (!windowsBar) SizedBox(width: bar.dense ? 8 : 4),
                 ],
               ),
             );

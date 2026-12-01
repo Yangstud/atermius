@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../platform/window_chrome.dart';
 import 'terminal_palette.dart';
+import 'visual_platform.dart';
 import 'workspace_controls.dart';
 import '../l10n/l10n.dart';
 
@@ -182,8 +183,11 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
 /// native caption metric ([WindowChromeState.captionHeight]); it follows DPI,
 /// non-client metric and theme changes through `stateChanged`. It only grows
 /// beyond the metric when the user's text scale would otherwise clip the tab
-/// label. Elsewhere (Android/iOS/web/macOS/Linux, or Windows with the system
-/// frame) the existing 48 px touch-sized bar is kept unchanged.
+/// label. A desktop browser has no caption to merge with, but draws the same
+/// dense row at [fallbackCaptionHeight], so the page reads like the Windows
+/// window. macOS has its own unified title-bar metrics. Elsewhere (Android,
+/// iOS and browsers there, native Linux, or Windows with the system frame)
+/// the 48 px touch-sized bar is kept.
 @immutable
 class WindowBarMetrics {
   const WindowBarMetrics._({
@@ -218,13 +222,20 @@ class WindowBarMetrics {
     BuildContext context,
     WindowChromeController controller,
   ) {
-    if (kIsWeb) return touch;
     final scaler = MediaQuery.textScalerOf(context);
     if (controller.supported && controller.state.customFrame) {
       return WindowBarMetrics.native(
         controller.state.captionHeight ?? fallbackCaptionHeight,
         scaler,
       );
+    }
+    if (isBrowserVisual) {
+      // A page has no window frame to report a metric (the controller is
+      // unsupported there): a desktop browser gets the Windows bar at its
+      // documented fallback height, a touch browser the Android bar.
+      return isDesktopClassContext(context)
+          ? WindowBarMetrics.native(fallbackCaptionHeight, scaler)
+          : touch;
     }
     if ((controller.supported && controller.state.leadingInset > 0) ||
         Theme.of(context).platform == TargetPlatform.macOS) {

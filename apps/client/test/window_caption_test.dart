@@ -550,6 +550,145 @@ void main() {
       controller.dispose();
     },
   );
+  // A desktop browser draws the dense bar of the Windows window, without the
+  // parts that belong to a window; a touch browser keeps the Android bar.
+  group('bar metrics', () {
+    tearDown(() => debugVisualPlatformWeb = null);
+
+    Future<void> pumpBar(
+      WidgetTester tester,
+      TargetPlatform platform,
+      WindowChromeController chrome,
+    ) async {
+      addTearDown(chrome.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(platform: platform),
+          builder: (context, child) =>
+              WindowsWindowChrome(controller: chrome, child: child!),
+          home: Scaffold(
+            body: Column(
+              children: [
+                WorkspaceTabBar(
+                  tabs: const [
+                    WorkspaceTab(id: 'home', title: 'Hosts', isHome: true),
+                    WorkspaceTab(id: 'a', title: 'Alpha', isConnected: true),
+                  ],
+                  selectedId: 'a',
+                  onSelect: (_) {},
+                  onClose: (_) {},
+                  onSearch: () {},
+                  actions: [
+                    IconButton(
+                      key: const ValueKey('bar_action'),
+                      onPressed: () {},
+                      icon: const Icon(Icons.more_horiz),
+                    ),
+                  ],
+                ),
+                const Expanded(child: SizedBox.expand()),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final nav = find.byKey(const ValueKey('workspace_navigation_bar'));
+    final tab = find.byKey(const ValueKey('workspace-tab-a'));
+    final action = find.byKey(const ValueKey('bar_action'));
+    final search = find.byKey(const ValueKey('workspace_host_search_button'));
+
+    void expectNoWindowParts() {
+      expect(
+        find.byKey(const ValueKey('windows_window_caption')),
+        findsNothing,
+      );
+      for (final id in ['minimize', 'maximize', 'close']) {
+        expect(find.byKey(ValueKey('window_caption_$id')), findsNothing);
+      }
+      expect(
+        find.byKey(const ValueKey('window_caption_drag_area')),
+        findsNothing,
+      );
+    }
+
+    for (final platform in [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    ]) {
+      testWidgets(
+        'a browser on ${platform.name} draws the dense Windows bar without '
+        'window buttons',
+        (tester) async {
+          debugVisualPlatformWeb = true;
+          await pumpBar(
+            tester,
+            platform,
+            WindowChromeController(supported: false),
+          );
+          const height = WindowBarMetrics.fallbackCaptionHeight;
+          expect(tester.getSize(nav).height, height);
+          // The bar is the first row of the page: no strip above it.
+          expect(tester.getRect(nav).top, 0);
+          expect(tester.getSize(tab).height, height - 8);
+          // Square buttons as tall as the bar, the last one on the edge.
+          expect(tester.getSize(action), const Size(42, height));
+          expect(tester.getSize(search), const Size(42, height));
+          expect(tester.getRect(search).right, tester.getRect(nav).right);
+          expectNoWindowParts();
+          expect(calls, isEmpty);
+
+          // Large text grows the bar instead of clipping the label.
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(nav).height, greaterThan(height));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+        'a browser on ${platform.name} keeps the 48 px touch bar',
+        (tester) async {
+          debugVisualPlatformWeb = true;
+          await pumpBar(
+            tester,
+            platform,
+            WindowChromeController(supported: false),
+          );
+          expect(tester.getSize(nav).height, 48);
+          expect(tester.getSize(tab).height, 32);
+          expectNoWindowParts();
+        },
+      );
+    }
+
+    testWidgets('native windows keep their own bar metrics', (tester) async {
+      debugVisualPlatformWeb = false;
+      // macOS: the unified title bar. Linux, and Windows with the system
+      // frame: the title bar is the system's, the bar below is touch-sized.
+      for (final (platform, height) in [
+        (TargetPlatform.macOS, WindowBarMetrics.macosCaptionHeight),
+        (TargetPlatform.linux, 48.0),
+        (TargetPlatform.windows, 48.0),
+        (TargetPlatform.android, 48.0),
+        (TargetPlatform.iOS, 48.0),
+      ]) {
+        await pumpBar(
+          tester,
+          platform,
+          WindowChromeController(supported: false),
+        );
+        expect(tester.getSize(nav).height, height, reason: platform.name);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+  });
   test('close guard handshakes, deduplicates requests and preserves a hidden engine', () async {
     final controller = WindowChromeController(supported: true);
     final entered = Completer<void>();
