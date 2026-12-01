@@ -62,17 +62,22 @@ TargetPlatform visualPlatformFor(TargetPlatform platform, {bool? web}) {
 TargetPlatform visualPlatformOf(BuildContext context) =>
     visualPlatformFor(Theme.of(context).platform);
 
+/// Whether [platform] is a desktop operating system, whatever device reports
+/// it. For what the UI does with that, ask [isDesktopClassPlatform].
+bool isDesktopOs(TargetPlatform platform) => switch (platform) {
+  TargetPlatform.windows ||
+  TargetPlatform.macOS ||
+  TargetPlatform.linux => true,
+  _ => false,
+};
+
 /// Whether [platform] is a desktop (Windows, macOS, Linux), in a browser or
 /// native. Desktops share the Windows workspace chrome; see
 /// [visualPlatformFor]. A touch-first browser is never a desktop, whatever
 /// system it reports ([isTouchFirstBrowser]). The real and the visual
 /// platform give the same answer.
-bool isDesktopClassPlatform(TargetPlatform platform) => switch (platform) {
-  TargetPlatform.windows ||
-  TargetPlatform.macOS ||
-  TargetPlatform.linux => !isTouchFirstBrowser,
-  _ => false,
-};
+bool isDesktopClassPlatform(TargetPlatform platform) =>
+    isDesktopOs(platform) && !isTouchFirstBrowser;
 
 /// [isDesktopClassPlatform] for the ambient theme's platform.
 bool isDesktopClassContext(BuildContext context) =>

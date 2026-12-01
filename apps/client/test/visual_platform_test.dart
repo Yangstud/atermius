@@ -1,3 +1,5 @@
+import 'package:aterm_client/ui/app_density.dart';
+import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/visual_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +66,51 @@ void main() {
     debugTouchFirstBrowser = false;
     expect(visualPlatformFor(TargetPlatform.linux), TargetPlatform.windows);
     expect(isDesktopClassPlatform(TargetPlatform.macOS), isTrue);
+  });
+
+  test('a touch-first browser takes the touch proportions', () {
+    AppDensityProfile profile(ThemeData theme) =>
+        theme.extension<AppDensity>()!.profile;
+
+    // Native builds and desktop browsers: as before.
+    debugVisualPlatformWeb = false;
+    expect(
+      profile(buildAppTheme(platform: TargetPlatform.windows)),
+      AppDensityProfile.windows,
+    );
+    expect(
+      profile(buildAppTheme(platform: TargetPlatform.linux)),
+      AppDensityProfile.compact,
+    );
+    expect(
+      profile(buildAppTheme(platform: TargetPlatform.android)),
+      AppDensityProfile.touch,
+    );
+    debugVisualPlatformWeb = true;
+    debugTouchFirstBrowser = false;
+    for (final platform in const [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    ]) {
+      expect(
+        profile(buildAppTheme(platform: platform)),
+        AppDensityProfile.compact,
+        reason: '$platform',
+      );
+    }
+    expect(
+      profile(buildAppTheme(platform: TargetPlatform.iOS)),
+      AppDensityProfile.touch,
+    );
+
+    // A tablet that asks for the desktop site reports Linux.
+    debugTouchFirstBrowser = true;
+    final tablet = buildAppTheme(platform: TargetPlatform.linux);
+    expect(profile(tablet), AppDensityProfile.touch);
+    expect(tablet.visualDensity, VisualDensity.standard);
+    // The real platform is kept for behavior.
+    expect(tablet.platform, TargetPlatform.linux);
   });
 
   testWidgets('the debug flag stands in for a browser', (tester) async {

@@ -180,10 +180,8 @@ void main() {
       }
     });
 
-    test('Windows, Android and Linux themes are the same in a browser and '
-        'native', () {
+    test('Android and Linux themes are the same in a browser and native', () {
       for (final platform in const [
-        TargetPlatform.windows,
         TargetPlatform.android,
         TargetPlatform.linux,
       ]) {
@@ -202,6 +200,36 @@ void main() {
             native.pageTransitionsTheme.builders[platform],
           );
         }
+      }
+    });
+
+    test('a Windows browser keeps the compact proportions of every desktop '
+        'browser', () {
+      // Native Windows is one point larger (AppDensity.windows); a browser on
+      // Windows has always used the shared desktop set, and browsers on macOS
+      // and Linux are drawn like it.
+      for (final brightness in Brightness.values) {
+        final native = _nativeTheme(
+          TargetPlatform.windows,
+          brightness: brightness,
+        );
+        final browser = _browserTheme(
+          TargetPlatform.windows,
+          brightness: brightness,
+        );
+        expect(
+          native.extension<AppDensity>()!.profile,
+          AppDensityProfile.windows,
+        );
+        expect(
+          browser.extension<AppDensity>()!.profile,
+          AppDensityProfile.compact,
+        );
+        expect(
+          browser.copyWith(platform: TargetPlatform.linux),
+          _browserTheme(TargetPlatform.linux, brightness: brightness),
+          reason: '$brightness',
+        );
       }
     });
 

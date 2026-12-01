@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'visual_platform.dart';
 
 /// Which proportion set the UI chrome uses.
 ///
@@ -147,7 +148,7 @@ class AppDensity extends ThemeExtension<AppDensity> {
     TargetPlatform.android ||
     TargetPlatform.iOS ||
     TargetPlatform.fuchsia => touch,
-    TargetPlatform.windows => kIsWeb ? compact : windows,
+    TargetPlatform.windows => isBrowserVisual ? compact : windows,
     TargetPlatform.linux || TargetPlatform.macOS => compact,
   };
 

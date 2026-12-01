@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
 import 'apple_hig.dart';
+import 'visual_platform.dart';
 
 abstract final class AppColors {
   static const background = Color(0xFF0B0F10);
@@ -513,8 +514,12 @@ ThemeData buildAppTheme({
       : ThemeData.light(useMaterial3: true);
   final fallback = appFontFallback(locale);
   // R7 density: shared compact (desktop) / touch proportions. Sizes only;
-  // never a transform or a text-scale override.
-  final density = AppDensity.forPlatform(effectivePlatform);
+  // never a transform or a text-scale override. A touch-first browser that
+  // reports a desktop system (a tablet asking for the desktop site) takes
+  // the touch proportions with the rest of the Android look.
+  final density = AppDensity.forPlatform(
+    visualPlatformFor(effectivePlatform),
+  );
   final textTheme = density.applyTextSizes(base.textTheme);
   final radiusMd = BorderRadius.circular(density.radiusMd);
   final radiusLg = BorderRadius.circular(density.radiusLg);
@@ -531,6 +536,11 @@ ThemeData buildAppTheme({
   );
   return base.copyWith(
     platform: effectivePlatform,
+    // Material's own density follows the device the app runs on, which for
+    // that tablet is a desktop.
+    visualDensity: isTouchFirstBrowser && isDesktopOs(effectivePlatform)
+        ? VisualDensity.standard
+        : null,
     splashFactory: apple ? NoSplash.splashFactory : null,
     splashColor: apple ? Colors.transparent : null,
     highlightColor: apple ? p.text.withValues(alpha: dark ? 0.07 : 0.05) : null,
