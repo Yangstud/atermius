@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  tearDown(() => debugVisualPlatformWeb = null);
+  tearDown(() {
+    debugVisualPlatformWeb = null;
+    debugTouchFirstBrowser = null;
+  });
 
   test('a native build looks like its own platform', () {
     for (final platform in TargetPlatform.values) {
@@ -32,6 +35,35 @@ void main() {
         reason: '$platform',
       );
     }
+  });
+
+  test('a touch-first browser is drawn as Android whatever it reports', () {
+    // Chrome on a large Android tablet asks for the desktop site by default
+    // and then reports Linux; a Chromebook in tablet mode does the same.
+    debugVisualPlatformWeb = true;
+    debugTouchFirstBrowser = true;
+    for (final platform in const [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    ]) {
+      expect(visualPlatformFor(platform), TargetPlatform.android);
+      expect(isDesktopClassPlatform(platform), isFalse, reason: '$platform');
+    }
+
+    // A native build never asks the browser.
+    debugVisualPlatformWeb = false;
+    expect(isTouchFirstBrowser, isFalse);
+    expect(visualPlatformFor(TargetPlatform.linux), TargetPlatform.linux);
+    expect(isDesktopClassPlatform(TargetPlatform.linux), isTrue);
+
+    // A desktop browser with a mouse keeps the Windows look.
+    debugVisualPlatformWeb = true;
+    debugTouchFirstBrowser = false;
+    expect(visualPlatformFor(TargetPlatform.linux), TargetPlatform.windows);
+    expect(isDesktopClassPlatform(TargetPlatform.macOS), isTrue);
   });
 
   testWidgets('the debug flag stands in for a browser', (tester) async {
