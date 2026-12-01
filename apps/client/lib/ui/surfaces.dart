@@ -320,6 +320,10 @@ List<BoxShadow> appFloatingShadow(AppPalette palette) => [
 /// Faint accent glows painted on the window canvas so glass above it has
 /// color to refract even without a wallpaper. A wallpaper, when shown, is
 /// left exactly as the person chose it.
+///
+/// The slot structure is fixed: the glow layer is emptied, never removed, so
+/// setting or removing the wallpaper (or a contrast change) keeps the State
+/// of everything under [child].
 class AmbientCanvas extends StatelessWidget {
   const AmbientCanvas({super.key, required this.child});
 
@@ -328,7 +332,13 @@ class AmbientCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!shouldUseGlass(context) || wallpaperWindowActive(context)) {
-      return child;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          const IgnorePointer(child: SizedBox.expand()),
+          child,
+        ],
+      );
     }
     final palette = context.palette;
     final dark = palette.isDark;
