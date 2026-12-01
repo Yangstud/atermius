@@ -562,18 +562,32 @@ class _TerminalKeybarState extends State<TerminalKeybar>
       final c = IosColors.of(context);
       final mq = MediaQuery.of(context);
       final bottomSafePad = _iosBottomSafePad(context);
-      return IosGlassBar(
-        sigma: 20,
-        fill: c.isDark ? const Color(0xB31C1C1E) : const Color(0xCCD1D3D9),
-        child: ExcludeFocus(
-          // Pointer/semantics activation must not take focus from the IME.
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: mq.padding.left,
-              right: mq.padding.right,
-              bottom: bottomSafePad,
+      // Over a whole-window wallpaper the bar is the terminal's overlay down
+      // to the home indicator, with its keys in the dark palette, as below
+      // for the other touch devices. Otherwise it stays the keyboard
+      // accessory glass of the app theme. The key rows keep their slot.
+      final onOverlay =
+          widget.terminalBackground != null &&
+          wallpaperTerminalBarTinted(context);
+      return Theme(
+        data: onOverlay ? darkAppThemeOf(context) : Theme.of(context),
+        child: WallpaperTerminalBar(
+          terminalBackground: widget.terminalBackground,
+          child: IosGlassBar(
+            sigma: 20,
+            plain: onOverlay,
+            fill: c.isDark ? const Color(0xB31C1C1E) : const Color(0xCCD1D3D9),
+            child: ExcludeFocus(
+              // Pointer/semantics activation must not take focus from the IME.
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: mq.padding.left,
+                  right: mq.padding.right,
+                  bottom: bottomSafePad,
+                ),
+                child: LayoutBuilder(builder: _buildRows),
+              ),
             ),
-            child: LayoutBuilder(builder: _buildRows),
           ),
         ),
       );

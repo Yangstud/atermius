@@ -1061,6 +1061,117 @@ void main() {
     );
   }
 
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'iPhone input keybar matches the terminal overlay and keeps its '
+      'expanded keys (${brightness.name})',
+      (tester) async {
+        iosView(tester, const Size(420, 912), 59);
+        final preferences = TerminalKeybarPreferences(
+          storeFactory: () => MemoryTerminalKeybarStore(),
+        );
+        TerminalKeybarPreferences.debugInstance = preferences;
+        addTearDown(() {
+          TerminalKeybarPreferences.debugInstance = null;
+          preferences.dispose();
+        });
+        final wallpaper = await _wallpaper(
+          tester,
+          mode: WallpaperLayoutMode.window,
+        );
+        final chrome = WindowChromeController(supported: false);
+        addTearDown(chrome.dispose);
+        final terminal = Terminal();
+        Widget window(Color background) => _window(
+          wallpaper: wallpaper,
+          chrome: chrome,
+          brightness: brightness,
+          tabs: true,
+          platform: TargetPlatform.iOS,
+          terminal: background,
+          keybarTerminal: terminal,
+        );
+        final keybar = find.byType(TerminalKeybar);
+        final escape = find.descendant(of: keybar, matching: find.text('Esc'));
+        // The bar's own backdrop filter: the glass blur also raises
+        // saturation and would recolor the overlay.
+        BackdropFilter glass() => tester.widget<BackdropFilter>(
+          find
+              .descendant(of: keybar, matching: find.byType(BackdropFilter))
+              .first,
+        );
+        Future<void> expectSameSurface() async {
+          final at = await _raster(tester);
+          final keys = tester.getRect(keybar);
+          final color = at(tester.getRect(find.byType(_TerminalPage)).center);
+          // Above and below the keycaps, and between two of them.
+          expect(at(Offset(keys.right - 1, keys.top + 1)), color);
+          expect(at(Offset(keys.right - 1, keys.bottom - 1)), color);
+          expect(at(Offset(keys.left + 1, keys.top + 1)), color);
+          expect(at(const Offset(336, 30)), color);
+          expect(at(Offset(336, tester.getRect(navBar).top + 1)), color);
+        }
+
+        await tester.pumpWidget(window(_terminalBackground));
+        await tester.pumpAndSettle();
+        await expectSameSurface();
+        expect(glass().enabled, isFalse);
+        expect(Theme.of(tester.element(escape)).brightness, Brightness.dark);
+        final page = (await _raster(tester))(
+          tester.getRect(find.byType(_TerminalPage)).center,
+        );
+        expect(
+          _contrast(
+            DefaultTextStyle.of(tester.element(escape)).style.color!,
+            page,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ctrl'));
+        await tester.pump();
+        await tester.tap(find.text('Ctrl'));
+        await tester.pumpAndSettle();
+        final state = tester.state(keybar);
+        final height = tester.getSize(keybar).height;
+        final escapeElement = tester.element(escape);
+
+        for (final overlay in [null, .3, 0.0, 1.0]) {
+          wallpaper.setOverlay(overlay, persist: false);
+          await tester.pumpAndSettle();
+          await expectSameSurface();
+          expect(tester.state(keybar), same(state));
+          expect(tester.getSize(keybar).height, height);
+          expect(find.text('F12'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('terminal-keybar-lock-ctrl')),
+            findsOneWidget,
+          );
+        }
+
+        // Leaving the window wallpaper restores the keyboard-accessory glass
+        // of the app theme in the same slot.
+        await tester.runAsync(() async {
+          wallpaper.setMode(WallpaperLayoutMode.panes);
+          await wallpaper.debugIdle.timeout(const Duration(seconds: 10));
+        });
+        await tester.pumpAndSettle();
+        expect(glass().enabled, isTrue);
+        expect(Theme.of(tester.element(escape)).brightness, brightness);
+        expect(tester.state(keybar), same(state));
+        expect(tester.element(escape), same(escapeElement));
+        expect(find.text('F12'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('terminal-keybar-lock-ctrl')),
+          findsOneWidget,
+        );
+        await tester.runAsync(() => wallpaper.debugIdle);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
+
   testWidgets(
     'the status-bar strip stays off on desktop platforms',
     (tester) async {

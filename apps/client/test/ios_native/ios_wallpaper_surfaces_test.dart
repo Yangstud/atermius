@@ -28,6 +28,7 @@ import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/ios_native/ios_native.dart';
 import 'package:aterm_client/ui/ios_native/ios_unlock_view.dart';
 import 'package:aterm_client/ui/local_profile_flow.dart';
+import 'package:aterm_client/ui/terminal_keybar.dart';
 import 'package:aterm_client/ui/terminal_palette.dart';
 import 'package:aterm_client/ui/wallpaper.dart';
 import 'package:aterm_client/ui/window_caption.dart';
@@ -622,6 +623,61 @@ void main() {
     });
   }
 
+  for (final brightness in Brightness.values) {
+    testWidgets('iPhone keybar and home-indicator strip continue the '
+        'terminal\'s wallpaper overlay (${brightness.name})', (tester) async {
+      await onDevice(tester, _iPhone, () async {
+        const device = _iPhone;
+        final wallpaper = await pumpFlow(
+          tester,
+          device,
+          brightness,
+          WallpaperLayoutMode.window,
+        );
+        await openTerminal(tester);
+        final keybar = find.byType(TerminalKeybar);
+        final escape = find.descendant(of: keybar, matching: find.text('Esc'));
+        final keys = tester.getRect(keybar);
+        // The bar reaches the bottom edge: it pads itself by the inset.
+        expect(keys.bottom, device.size.height);
+        expect(keys.top, tester.getRect(terminalView).bottom);
+        final strip = Offset(
+          device.size.width * .75,
+          device.size.height - device.bottom / 2,
+        );
+        final at = await raster(tester);
+        expect(at(terminalPoint(tester)), _terminalOverlay);
+        for (final point in [
+          Offset(keys.right - 1, keys.top + 1),
+          Offset(keys.left + 1, keys.top + 1),
+          strip,
+          Offset(4, device.size.height - 3),
+        ]) {
+          expect(at(point), _terminalOverlay, reason: '$point');
+        }
+        expect(Theme.of(tester.element(escape)).brightness, Brightness.dark);
+        expect(
+          _contrast(
+            DefaultTextStyle.of(tester.element(escape)).style.color!,
+            _terminalOverlay,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        // With a wallpaper per pane it is the keyboard-accessory glass of
+        // the app theme again.
+        await tester.runAsync(() async {
+          wallpaper.setMode(WallpaperLayoutMode.panes);
+          await wallpaper.debugIdle.timeout(const Duration(seconds: 10));
+        });
+        await settle(tester);
+        expect(Theme.of(tester.element(escape)).brightness, brightness);
+        expect((await raster(tester))(strip), isNot(_terminalOverlay));
+        await tester.runAsync(() => wallpaper.debugIdle);
+      });
+    });
+  }
+
   // The bar is filled with the terminal's color, so its title and buttons
   // follow that color, not the app theme (1.15:1 and 1.04:1 before).
   for (final (brightness, palette) in [
@@ -728,6 +784,8 @@ void main() {
             _terminalOverlay,
           );
           expect(at(terminalPoint(tester)), _terminalOverlay);
+          final keys = tester.getRect(find.byType(TerminalKeybar));
+          expect(at(Offset(keys.right - 2, keys.top + 1)), _terminalOverlay);
           final style = SystemChrome.latestStyle!;
           if (device.platform == TargetPlatform.iOS) {
             expect(style.statusBarBrightness, Brightness.dark);
