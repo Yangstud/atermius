@@ -12714,9 +12714,12 @@ return DesktopView(
     });
   }
 
+  /// [padding] is the text inset of the pane: the native views' 12 px, or
+  /// their 10 px in a live split pane.
   Widget _webTerminalInputSurface(
     TerminalTabSession tab, {
     bool autofocus = true,
+    double padding = 12,
   }) {
     final focusNode = _focusNodeFor(tab.id);
     final viewKey = _viewKeyFor(tab.id);
@@ -12738,7 +12741,7 @@ return DesktopView(
         autofocus: autofocus,
         hardwareKeyboardOnly: false,
         onKeyEvent: (_, event) => _handleTerminalKeyEvent(tab.id, event),
-        padding: TerminalToolsInset.padding(context, 14),
+        padding: TerminalToolsInset.padding(context, padding),
         backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
         textStyle: TerminalStyle(
           fontSize: app.terminalFontSize.toDouble() * fontScale,
@@ -12832,6 +12835,7 @@ return DesktopView(
       inputSurface = _webTerminalInputSurface(
         tab,
         autofocus: tab.id == app.activeTerminalTabId,
+        padding: 10,
       );
     } else {
       inputSurface = MergeSemantics(
