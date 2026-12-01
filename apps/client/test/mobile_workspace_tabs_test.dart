@@ -158,6 +158,10 @@ void main() {
   testWidgets('iOS narrow tabs can switch back to the draggable strip', (
     tester,
   ) async {
+    // The native iOS build, also under Chromium: a browser on iOS has no
+    // strip mode (see the next test).
+    debugVisualPlatformWeb = false;
+    addTearDown(() => debugVisualPlatformWeb = null);
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _mount(tester, TargetPlatform.iOS);
@@ -366,6 +370,11 @@ void main() {
   testWidgets('Windows scrolls overflowing tabs with a right-hand menu', (
     tester,
   ) async {
+    // The native build, also under Chromium: a browser on Windows draws the
+    // dense bar, where these tabs fit (browser_workspace_chrome_test covers
+    // its overflow).
+    debugVisualPlatformWeb = false;
+    addTearDown(() => debugVisualPlatformWeb = null);
     await tester.binding.setSurfaceSize(const Size(640, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     var selected = 'files';
