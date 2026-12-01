@@ -601,7 +601,6 @@ import UIKit
       NotificationCenter.default.removeObserver(observer)
     }
     endSshBackgroundTask()
-    endMcpBackgroundTask()
     for leaseId in Array(transferTasks.keys) {
       releaseTransferLease(leaseId)
     }
