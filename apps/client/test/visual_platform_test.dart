@@ -80,11 +80,14 @@ void main() {
       ),
     );
 
+    // Explicit, so the test reads the same in the VM and in a real browser.
+    debugVisualPlatformWeb = false;
     await tester.pumpWidget(app());
     expect(visual, TargetPlatform.macOS);
     expect(desktop, isTrue);
 
     debugVisualPlatformWeb = true;
+    debugTouchFirstBrowser = false;
     await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: app()));
     expect(isBrowserVisual, isTrue);
     expect(visual, TargetPlatform.windows);

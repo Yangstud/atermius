@@ -67,6 +67,16 @@ jobs:
       - name: Selection overlays in Chromium
         run: flutter test --platform chrome test/selection_overlay_scope_test.dart
         working-directory: apps/client
+      # A browser is drawn as Windows (desktop) or Android (touch) whatever
+      # system it runs on (lib/ui/visual_platform.dart). kIsWeb is false in the
+      # VM, so the first step pins the rules there through the debug flags and
+      # the second runs the same widgets where kIsWeb is really true.
+      - name: Browser look (visual platform, workspace chrome, top surface)
+        run: flutter test --concurrency=2 test/visual_platform_test.dart test/apple_style_browser_test.dart test/browser_workspace_chrome_test.dart test/browser_top_surface_test.dart test/ambient_canvas_test.dart test/framed_page_overlay_test.dart test/window_caption_test.dart test/wallpaper_chrome_bars_test.dart test/web_startup_palette_test.dart
+        working-directory: apps/client
+      - name: Browser look in Chromium
+        run: flutter test --platform chrome test/visual_platform_test.dart test/web_apple_style_test.dart test/window_caption_test.dart test/browser_workspace_chrome_test.dart test/mobile_workspace_tabs_test.dart test/terminal_keybar_test.dart test/browser_top_surface_test.dart test/browser_top_surface_web_test.dart test/ios_native/ios_browser_test.dart
+        working-directory: apps/client
       # The release `flutter build web` runs in the quota-limited daily workflow
       # (.github/workflows/daily-web.yml), which also runs this check on the
       # built bundle. Here the deployment nginx config (headers, CSP, API proxy,
