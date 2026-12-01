@@ -1,8 +1,13 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart'
+    show RenderSliverPersistentHeader, RenderViewport;
 
+import '../wallpaper.dart'
+    show wallpaperBarIconBrightness, wallpaperWindowActive;
 import 'ios_glass.dart';
 import 'ios_icons.dart';
+import 'ios_list.dart' show IosGroupedBackground;
 import 'ios_tab_scaffold.dart' show IosChromeInsets;
 import 'ios_tokens.dart';
 
@@ -285,7 +290,9 @@ class IosLargeTitlePage extends StatelessWidget {
   final bool transitionBetweenRoutes;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _ScrolledUnder(builder: _buildPage);
+
+  Widget _buildPage(BuildContext context, bool scrolledUnder) {
     final c = IosColors.of(context);
     final media = MediaQuery.of(context);
     final compact = media.size.height < 500;
@@ -297,6 +304,23 @@ class IosLargeTitlePage extends StatelessWidget {
     // No hairline under the bar (the Cupertino default): content scrolling
     // under the frosted bar is told apart by the blur alone, as in iOS 26.
     const Border? border = null;
+    // Over a page that continues the wallpaper the status text follows that
+    // surface, by the contrast rule of the Android status icons. Null: the
+    // bar's own fill decides, as without a wallpaper.
+    final barBrightness = !wallpaperWindowActive(context)
+        ? null
+        : wallpaperBarIconBrightness(
+                context,
+                terminalBackground: null,
+                backgroundColor: null,
+              ) ==
+              Brightness.light
+        ? Brightness.dark
+        : Brightness.light;
+    // There the bar is clear until content scrolls under it, so until then
+    // it must not blur the wallpaper behind it either: the page would show a
+    // soft band under the bar and a sharp image below it.
+    final barBlur = barBrightness == null || scrolledUnder;
     final titleText = Text(title);
     final bottom = iosScrollBottomPadding(context);
 
@@ -316,6 +340,8 @@ class IosLargeTitlePage extends StatelessWidget {
               leading: effectiveLeading,
               trailing: trailing,
               backgroundColor: c.barFill,
+              brightness: barBrightness,
+              enableBackgroundFilterBlur: barBlur,
               border: border,
               heroTag: heroTag!,
               transitionBetweenRoutes: false,
@@ -328,6 +354,8 @@ class IosLargeTitlePage extends StatelessWidget {
               leading: effectiveLeading,
               trailing: trailing,
               backgroundColor: c.barFill,
+              brightness: barBrightness,
+              enableBackgroundFilterBlur: barBlur,
               border: border,
               transitionBetweenRoutes: transitionBetweenRoutes,
               padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
@@ -381,6 +409,8 @@ class IosLargeTitlePage extends StatelessWidget {
               leading: effectiveLeading,
               trailing: trailing,
               backgroundColor: c.barFill,
+              brightness: barBrightness,
+              enableBackgroundFilterBlur: barBlur,
               border: border,
               transitionBetweenRoutes: transitionBetweenRoutes,
               padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
@@ -394,6 +424,8 @@ class IosLargeTitlePage extends StatelessWidget {
               leading: effectiveLeading,
               trailing: trailing,
               backgroundColor: c.barFill,
+              brightness: barBrightness,
+              enableBackgroundFilterBlur: barBlur,
               border: border,
               heroTag: heroTag!,
               transitionBetweenRoutes: transitionBetweenRoutes,
@@ -409,6 +441,8 @@ class IosLargeTitlePage extends StatelessWidget {
               leading: effectiveLeading,
               trailing: trailing,
               backgroundColor: c.barFill,
+              brightness: barBrightness,
+              enableBackgroundFilterBlur: barBlur,
               border: border,
               transitionBetweenRoutes: transitionBetweenRoutes,
               padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
@@ -421,6 +455,8 @@ class IosLargeTitlePage extends StatelessWidget {
               leading: effectiveLeading,
               trailing: trailing,
               backgroundColor: c.barFill,
+              brightness: barBrightness,
+              enableBackgroundFilterBlur: barBlur,
               border: border,
               heroTag: heroTag!,
               transitionBetweenRoutes: transitionBetweenRoutes,
@@ -449,6 +485,66 @@ class IosLargeTitlePage extends StatelessWidget {
   }
 }
 
+/// Tells a page whether its content has scrolled under the navigation bar.
+/// Rebuilds only when that changes.
+class _ScrolledUnder extends StatefulWidget {
+  const _ScrolledUnder({required this.builder});
+
+  final Widget Function(BuildContext context, bool scrolledUnder) builder;
+
+  @override
+  State<_ScrolledUnder> createState() => _ScrolledUnderState();
+}
+
+class _ScrolledUnderState extends State<_ScrolledUnder> {
+  bool _scrolledUnder = false;
+
+  /// How far the page scrolls before content is under its bar. A large-title
+  /// bar is the first sliver and pinned: it first shrinks to its pinned
+  /// height, and Cupertino starts to fade its fill in exactly then. A fixed
+  /// bar is over the content from the start.
+  static double _clearance(BuildContext? scrollable) {
+    var node = scrollable?.findRenderObject();
+    // Down the single-child chain from the scrollable to its viewport.
+    while (node != null && node is! RenderViewport) {
+      RenderObject? child;
+      node.visitChildren((object) => child ??= object);
+      node = child;
+    }
+    final first = node is RenderViewport ? node.firstChild : null;
+    return first is RenderSliverPersistentHeader
+        ? first.maxExtent - first.minExtent
+        : 0;
+  }
+
+  bool _onNotification(Notification notification) {
+    // The page's own scroll view only: not a list or a field inside it.
+    final (metrics, scrollable) = switch (notification) {
+      ScrollNotification(depth: 0, :final metrics, :final context) => (
+        metrics,
+        context,
+      ),
+      ScrollMetricsNotification(depth: 0, :final metrics, :final context) => (
+        metrics,
+        context,
+      ),
+      _ => (null, null),
+    };
+    if (metrics == null || metrics.axis != Axis.vertical) return false;
+    final scrolledUnder = metrics.extentBefore > _clearance(scrollable);
+    if (scrolledUnder != _scrolledUnder) {
+      setState(() => _scrolledUnder = scrolledUnder);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<Notification>(
+    onNotification: _onNotification,
+    child: widget.builder(context, _scrolledUnder),
+  );
+}
+
 /// 页面末尾统一留白：`paddingOf.bottom + accessory + 16`（键盘升起时取 viewInsets）。
 double iosScrollBottomPadding(BuildContext context) {
   final media = MediaQuery.of(context);
@@ -467,12 +563,22 @@ class IosGroupedPageBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = IosColors.of(context);
-    return Material(
-      type: MaterialType.canvas,
-      color: c.groupedBackground,
-      child: DefaultTextStyle.merge(
-        style: IosType.body.copyWith(color: c.label),
-        child: child,
+    return IosGroupedBackground(
+      // What a navigation bar on the page shows until content scrolls under
+      // it: its own fill, which is the page color, or nothing over a page
+      // that continues the wallpaper. Always present, so the page keeps its
+      // State when the wallpaper changes.
+      child: CupertinoPageScaffoldBackgroundColor(
+        color: wallpaperWindowActive(context)
+            ? c.barFill.withValues(alpha: 0)
+            : c.barFill,
+        child: Material(
+          type: MaterialType.transparency,
+          child: DefaultTextStyle.merge(
+            style: IosType.body.copyWith(color: c.label),
+            child: child,
+          ),
+        ),
       ),
     );
   }

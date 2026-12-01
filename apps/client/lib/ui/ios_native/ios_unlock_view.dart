@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../apple_hig.dart' show AppleHaptics;
 import 'ios_glass.dart';
 import 'ios_icons.dart';
+import 'ios_list.dart' show IosGroupedBackground;
 import 'ios_tokens.dart';
 
 /// [IosUnlockView] 底部的次级轻量操作项（切换配置库、同步、退出登录等）。
@@ -116,8 +117,7 @@ class _IosUnlockViewState extends State<IosUnlockView> {
     final mq = MediaQuery.of(context);
     final viewBottom = mq.viewInsets.bottom;
 
-    final body = ColoredBox(
-      color: c.groupedBackground,
+    final body = IosGroupedBackground(
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(

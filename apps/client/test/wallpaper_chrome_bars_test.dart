@@ -1172,6 +1172,126 @@ void main() {
     );
   }
 
+  // A shell whose pages are opaque (the iPhone shell: its routes slide over
+  // each other) continues the whole-window wallpaper with a copy per page.
+  for (final brightness in Brightness.values) {
+    testWidgets('an opaque page shows the wallpaper exactly as the translucent '
+        'scaffold around it (${brightness.name})', (tester) async {
+      view(tester);
+      // Left half red, right half blue: the boundary is at the window's
+      // center, wherever the page is.
+      final wallpaper = (await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder)
+          ..drawRect(
+            const Rect.fromLTWH(0, 0, 50, 40),
+            Paint()..color = const Color(0xFFCC3322),
+          )
+          ..drawRect(
+            const Rect.fromLTWH(50, 0, 50, 40),
+            Paint()..color = const Color(0xFF2233CC),
+          );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(100, 40);
+        picture.dispose();
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        final created = WallpaperController();
+        await created.load(MemoryWallpaperStore());
+        created.setBlur(0);
+        created.setMode(WallpaperLayoutMode.window);
+        expect(
+          await created.setImageBytes(data!.buffer.asUint8List()),
+          isNull,
+        );
+        return created;
+      }))!;
+      addTearDown(wallpaper.dispose);
+      const behind = Color(0xFF00FF00);
+      const fill = Color(0xFF808080);
+      Widget app({Color? color = fill, double dx = 0}) => RepaintBoundary(
+        key: _boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildAppTheme(brightness: brightness),
+          builder: (context, child) =>
+              WallpaperWindowHost(controller: wallpaper, child: child!),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 300 + dx,
+                  top: 100,
+                  width: 400,
+                  height: 200,
+                  child: ColoredBox(
+                    color: behind,
+                    child: WallpaperPageBackdrop(
+                      color: color,
+                      child: const SizedBox.expand(key: ValueKey('page')),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      const inPage = [Offset(450, 200), Offset(550, 200), Offset(699, 299)];
+      Future<void> expectContinues({bool imageVisible = true}) async {
+        final at = await _raster(tester);
+        // The same pixel as the scaffold above the page, on both halves of
+        // the image and at the page's corner.
+        expect(at(inPage[0]), at(const Offset(450, 50)));
+        expect(at(inPage[1]), at(const Offset(550, 50)));
+        expect(at(inPage[2]), at(const Offset(699, 50)));
+        if (imageVisible) expect(at(inPage[0]), isNot(at(inPage[1])));
+        for (final point in inPage) {
+          expect(at(point), isNot(behind));
+        }
+      }
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await expectContinues();
+      final child = tester.element(find.byKey(const ValueKey('page')));
+      for (final overlay in [.3, 0.0, 1.0, null]) {
+        wallpaper.setOverlay(overlay, persist: false);
+        await tester.pumpAndSettle();
+        await expectContinues(imageVisible: overlay != 1.0);
+      }
+      // A page that slides keeps the image where the window has it.
+      await tester.pumpWidget(app(dx: 37));
+      await tester.pumpAndSettle();
+      await expectContinues();
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+
+      // No color: the page is covered by another surface, nothing is painted.
+      await tester.pumpWidget(app(color: null));
+      await tester.pumpAndSettle();
+      expect((await _raster(tester))(inPage[0]), behind);
+      expect(tester.element(find.byKey(const ValueKey('page'))), same(child));
+
+      // Only the whole-window wallpaper runs behind pages.
+      await tester.pumpWidget(app());
+      await tester.runAsync(() async {
+        wallpaper.setMode(WallpaperLayoutMode.panes);
+        await wallpaper.debugIdle.timeout(const Duration(seconds: 10));
+      });
+      await tester.pumpAndSettle();
+      expect((await _raster(tester))(inPage[0]), fill);
+      expect((await _raster(tester))(inPage[1]), fill);
+      await tester.runAsync(
+        () => wallpaper.reset().timeout(const Duration(seconds: 10)),
+      );
+      await tester.pumpAndSettle();
+      expect((await _raster(tester))(inPage[0]), fill);
+      expect(tester.element(find.byKey(const ValueKey('page'))), same(child));
+      await tester.runAsync(() => wallpaper.debugIdle);
+    });
+  }
+
   testWidgets(
     'the status-bar strip stays off on desktop platforms',
     (tester) async {

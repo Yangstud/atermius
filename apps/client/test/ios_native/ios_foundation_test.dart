@@ -560,4 +560,128 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('IosSessionBar draws in the palette of its own surface and is '
+      'clear on a surface painted behind it', (tester) async {
+    _iphoneAir(tester);
+    const sessions = [
+      WorkspaceTab(id: 'hosts', title: 'Home', isHome: true),
+      WorkspaceTab(id: 'ssh', title: 'node-01', isConnected: true),
+    ];
+    Widget bar(
+      Brightness app, {
+      Color? background,
+      bool onTerminalOverlay = false,
+      bool onWallpaperPage = false,
+    }) => _app(
+      Column(
+        children: [
+          IosSessionBar(
+            sessions: sessions,
+            selectedId: 'ssh',
+            onBack: () {},
+            onSelect: (_) {},
+            onClose: (_) {},
+            onDisconnect: (_) {},
+            onSftp: (_) {},
+            backgroundColor: background,
+            onTerminalOverlay: onTerminalOverlay,
+            onWallpaperPage: onWallpaperPage,
+          ),
+        ],
+      ),
+      brightness: app,
+    );
+    final title = find.byKey(const ValueKey('ios_session_bar_title'));
+    Brightness palette() => Theme.of(tester.element(title)).brightness;
+    Color ink() => tester
+        .widget<Text>(find.descendant(of: title, matching: find.byType(Text)))
+        .style!
+        .color!;
+    // The bar's own backdrop filter (its glass buttons have theirs).
+    bool blurs() => tester
+        .widget<BackdropFilter>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('ios_session_bar')),
+                matching: find.byType(BackdropFilter),
+              )
+              .first,
+        )
+        .enabled;
+    double contrast(Color a, Color b) {
+      final la = a.computeLuminance(), lb = b.computeLuminance();
+      return ((la > lb ? la : lb) + .05) / ((la > lb ? lb : la) + .05);
+    }
+
+    // A dark terminal under the light app theme, and the reverse. (The app
+    // theme animates: settle after each change.)
+    const darkTerminal = Color(0xFF0F1425);
+    const lightTerminal = Color(0xFFFAFAFA);
+    await tester.pumpWidget(bar(Brightness.light, background: darkTerminal));
+    await tester.pumpAndSettle();
+    expect(palette(), Brightness.dark);
+    expect(contrast(ink(), darkTerminal), greaterThanOrEqualTo(4.5));
+    expect(blurs(), isTrue);
+    final titleState = tester.state(
+      find.ancestor(
+        of: title,
+        matching: find.byWidgetPredicate(
+          (widget) => '${widget.runtimeType}' == '_SessionTitleSwitcher',
+        ),
+      ),
+    );
+    await tester.pumpWidget(bar(Brightness.dark, background: lightTerminal));
+    await tester.pumpAndSettle();
+    expect(palette(), Brightness.light);
+    expect(contrast(ink(), lightTerminal), greaterThanOrEqualTo(4.5));
+
+    // No fill of its own: the app theme, as before.
+    for (final app in Brightness.values) {
+      await tester.pumpWidget(bar(app));
+      await tester.pumpAndSettle();
+      expect(palette(), app);
+      expect(blurs(), isTrue);
+    }
+
+    // On the terminal's wallpaper overlay: clear, and dark in both themes.
+    for (final app in Brightness.values) {
+      await tester.pumpWidget(
+        bar(app, background: darkTerminal, onTerminalOverlay: true),
+      );
+      await tester.pumpAndSettle();
+      expect(palette(), Brightness.dark);
+      expect(blurs(), isFalse);
+    }
+    // On a page that continues the wallpaper: clear, in the app theme.
+    for (final app in Brightness.values) {
+      await tester.pumpWidget(bar(app, onWallpaperPage: true));
+      await tester.pumpAndSettle();
+      expect(palette(), app);
+      expect(blurs(), isFalse);
+    }
+
+    // The bar itself was never rebuilt from scratch for any of it.
+    await tester.pumpWidget(bar(Brightness.light, background: darkTerminal));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state(
+        find.ancestor(
+          of: title,
+          matching: find.byWidgetPredicate(
+            (widget) => '${widget.runtimeType}' == '_SessionTitleSwitcher',
+          ),
+        ),
+      ),
+      same(titleState),
+    );
+
+    // A menu opened from a dark bar stays in the app theme.
+    await tester.tap(find.byKey(const ValueKey('ios_session_bar_more')));
+    await tester.pumpAndSettle();
+    final close = find.byKey(const ValueKey('ios_menu_ios_session_close'));
+    expect(close, findsOneWidget);
+    expect(Theme.of(tester.element(close)).brightness, Brightness.light);
+    expect(tester.takeException(), isNull);
+  });
 }

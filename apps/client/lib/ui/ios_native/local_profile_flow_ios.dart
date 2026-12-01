@@ -401,28 +401,38 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
             wallpaperTerminalBarTinted(context)
         ? terminalBackground
         : null;
-    final detailBrightness = loadingBackground != null
-        ? ThemeData.estimateBrightnessForColor(loadingBackground)
-        : isFileTab
-        ? Theme.of(context).brightness
-        : overlayBackground != null
-        // The overlay follows the image and the user's opacity: status text
-        // by the same contrast rule as the Android status icons.
-        ? (wallpaperBarIconBrightness(
-                    context,
-                    terminalBackground: overlayBackground,
-                    backgroundColor: null,
-                  ) ==
-                  Brightness.light
-              ? Brightness.dark
-              : Brightness.light)
-        : ThemeData.estimateBrightnessForColor(terminalPalette.background);
-    final detailStatusBar = detailBrightness == Brightness.dark
+    // A surface that shows the wallpaper follows the image and the user's
+    // opacity: status text by the contrast rule of the Android status icons.
+    SystemUiOverlayStyle overWallpaper(Color? terminalBackground) =>
+        wallpaperBarIconBrightness(
+              context,
+              terminalBackground: terminalBackground,
+              backgroundColor: null,
+            ) ==
+            Brightness.light
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
+    SystemUiOverlayStyle onColor(Brightness surface) =>
+        surface == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    // Pages of Home and a file page continue a whole-window wallpaper.
+    final pageStatusBar = wallpaperWindowActive(context)
+        ? overWallpaper(null)
+        : null;
+    final detailStatusBar = loadingBackground != null
+        ? onColor(ThemeData.estimateBrightnessForColor(loadingBackground))
+        : isFileTab
+        ? pageStatusBar ?? onColor(Theme.of(context).brightness)
+        : overlayBackground != null
+        ? overWallpaper(overlayBackground)
+        : onColor(
+            ThemeData.estimateBrightnessForColor(terminalPalette.background),
+          );
 
     return IosPushStack(
       showDetail: _selectedTabId != 'hosts',
+      homeStatusBarStyle: pageStatusBar,
       detailStatusBarStyle: detailStatusBar,
       onPopGesture: () => _selectTerminalTab('hosts'),
       onShown: () {
@@ -472,17 +482,20 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
           : media.padding,
     );
 
+    // A file page is a page like those of Home: it continues a whole-window
+    // wallpaper under the window's overlay, with a clear bar above it.
+    final filePage = isFileTab && loadingBackground == null;
     // One surface from the status bar to the home indicator: the terminal's
-    // wallpaper overlay when it is shown, else the page's opaque color. The
-    // slot structure is the same either way, so the sessions keep their State.
-    return WallpaperTerminalBar(
+    // wallpaper overlay when it is shown, a file page's backdrop, else the
+    // page's opaque color. The slot structure is the same in every case, so
+    // the sessions keep their State.
+    return WallpaperPageBackdrop(
+      color: filePage ? IosColors.of(context).groupedBackground : null,
+      child: WallpaperTerminalBar(
       terminalBackground: overlayBackground,
-      backgroundColor: overlayBackground != null
+      backgroundColor: overlayBackground != null || filePage
           ? null
-          : loadingBackground ??
-                (isFileTab
-                    ? IosColors.of(context).groupedBackground
-                    : terminalPalette.background),
+          : loadingBackground ?? terminalPalette.background,
       child: AnimatedPadding(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
@@ -523,6 +536,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
                       loadingBackground ??
                       (isFileTab ? null : terminalPalette.background),
                   onTerminalOverlay: overlayBackground != null,
+                  onWallpaperPage: filePage && wallpaperWindowActive(barContext),
                   sessionSubtitles: _iosSessionSubtitles(barContext),
                   onNewConnection: () {
                     _selectTerminalTab('hosts');
@@ -548,6 +562,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -555,8 +570,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
 
   Widget _buildStorageRecoveryPageIos(BuildContext context) {
     final c = IosColors.of(context);
-    return ColoredBox(
-      color: c.groupedBackground,
+    return IosGroupedBackground(
       child: SafeArea(
         child: Center(
           child: Padding(

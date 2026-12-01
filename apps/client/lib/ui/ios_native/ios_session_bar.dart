@@ -41,6 +41,7 @@ class IosSessionBar extends StatelessWidget {
     this.transferActive = false,
     this.backgroundColor,
     this.onTerminalOverlay = false,
+    this.onWallpaperPage = false,
     this.backLabel,
     this.onNewConnection,
     this.sessionSubtitles = const {},
@@ -74,6 +75,11 @@ class IosSessionBar extends StatelessWidget {
   /// own, and since that surface is dark in both themes it draws in the dark
   /// palette, as the workspace tab bar does above a terminal.
   final bool onTerminalOverlay;
+
+  /// The bar sits on a page that continues the whole-window wallpaper, painted
+  /// behind it by the shell (`WallpaperPageBackdrop`): it is clear, like the
+  /// workspace tab bar over the window's overlay, and stays in the app theme.
+  final bool onWallpaperPage;
 
   final String? backLabel;
   final VoidCallback? onNewConnection;
@@ -191,7 +197,7 @@ class IosSessionBar extends StatelessWidget {
     // the app theme: a dark terminal under a light app, or the reverse.
     final surface = onTerminalOverlay
         ? Brightness.dark
-        : backgroundColor == null
+        : onWallpaperPage || backgroundColor == null
         ? Theme.of(context).brightness
         : ThemeData.estimateBrightnessForColor(backgroundColor!);
     return Theme(
@@ -256,7 +262,7 @@ class IosSessionBar extends StatelessWidget {
     return IosGlassBar(
       key: const ValueKey('ios_session_bar'),
       sigma: 20,
-      plain: onTerminalOverlay,
+      plain: onTerminalOverlay || onWallpaperPage,
       // No separator line under the bar: the frosted fill sets it apart.
       fill: barFill,
       child: Padding(

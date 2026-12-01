@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../wallpaper.dart' show WallpaperPageBackdrop;
 import 'ios_icons.dart';
 import 'ios_tokens.dart';
 
@@ -463,12 +464,19 @@ class IosListActionRow extends StatelessWidget {
 }
 
 /// iOS 页面底色容器（暗 `#000` / 亮 `#F2F2F7`）。
+///
+/// With a whole-window wallpaper the page continues it under the window's
+/// color overlay, as every page does on Android. The page stays opaque
+/// (pages slide over each other), and the grouped blocks on it keep their
+/// own fill.
 class IosGroupedBackground extends StatelessWidget {
   const IosGroupedBackground({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      ColoredBox(color: IosColors.of(context).groupedBackground, child: child);
+  Widget build(BuildContext context) => WallpaperPageBackdrop(
+    color: IosColors.of(context).groupedBackground,
+    child: child,
+  );
 }

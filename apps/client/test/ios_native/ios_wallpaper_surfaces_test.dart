@@ -45,6 +45,7 @@ import 'package:sodium/sodium_sumo.dart';
 import 'package:uuid/uuid.dart';
 
 import '../support/l10n_fixture.dart';
+import '../support/settings_navigation.dart';
 
 const _password = 'correct horse battery staple';
 const _fingerprint = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -55,6 +56,12 @@ const _imageColor = Color(0xFF3366CC);
 /// the Android reference shows behind its status bar, its tab bar, its
 /// terminal and its keybar (asserted on Android below).
 const _terminalOverlay = Color(0xFF121A31);
+
+/// The window's overlay over [_imageColor] at the automatic opacity: what the
+/// Android reference shows behind every other page (asserted below too).
+Color _windowOverlay(Brightness brightness) => brightness == Brightness.dark
+    ? const Color(0xFF1C3360)
+    : const Color(0xFFD0DAEE);
 
 typedef _Device = ({
   String name,
@@ -752,6 +759,158 @@ void main() {
     });
   }
 
+  // On Android the scaffold is the translucent window overlay, so a
+  // whole-window wallpaper shows on every page. The iPhone shell's pages are
+  // opaque (they slide over each other): each continues the wallpaper under
+  // the same overlay, and its grouped blocks keep their own fill.
+  for (final brightness in Brightness.values) {
+    testWidgets('iPhone pages continue the whole-window wallpaper under the '
+        'window\'s overlay (${brightness.name})', (tester) async {
+      await onDevice(tester, _iPhone, () async {
+        const device = _iPhone;
+        final wallpaper = await pumpFlow(
+          tester,
+          device,
+          brightness,
+          WallpaperLayoutMode.window,
+        );
+        final overlay = _windowOverlay(brightness);
+        final w = device.size.width, h = device.size.height;
+        final edges = [
+          Offset(w * .75, device.top / 2),
+          const Offset(3, 2),
+          Offset(w - 3, 100),
+          Offset(3, device.top + 44 + 60),
+          Offset(w - 3, 300),
+          const Offset(3, 600),
+          Offset(w - 3, h - 3),
+        ];
+        Future<void> expectPage(Color color, String page) async {
+          final at = await raster(tester);
+          for (final point in edges) {
+            expect(at(point), color, reason: '$page at $point');
+          }
+        }
+
+        // The unlock page.
+        expect(find.byType(IosUnlockView), findsOneWidget);
+        await expectPage(overlay, 'unlock');
+        await unlock(tester);
+
+        // Home: a large-title page. Its navigation bar is clear until
+        // content scrolls under it, and does not blur the wallpaper.
+        expect(find.byKey(const ValueKey('ios_glass_tab_bar')), findsOneWidget);
+        await expectPage(overlay, 'hosts');
+        final colors = IosColors.of(tester.element(find.byType(IosHomeShell)));
+        final hostRow = tester.getRect(find.byKey(ValueKey('local_host_$hostId')));
+        expect(
+          (await raster(tester))(Offset(hostRow.right - 4, hostRow.center.dy)),
+          colors.cell,
+        );
+        expect(_contrast(colors.label, overlay), greaterThanOrEqualTo(4.5));
+        // Status text reads on the page, by the reference's contrast rule.
+        expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
+        expect(pushStack(tester).homeStatusBarStyle!.statusBarBrightness, brightness);
+
+        // Settings: scrolled content gets the frosted bar back.
+        await tester.tap(find.byKey(const ValueKey('ios_tab_settings')));
+        await settle(tester);
+        await expectPage(overlay, 'settings');
+        BackdropFilter barFilter() => tester.widget<BackdropFilter>(
+          find
+              .descendant(
+                of: find.byType(CupertinoSliverNavigationBar),
+                matching: find.byType(BackdropFilter),
+              )
+              .first,
+        );
+        expect(barFilter().enabled, isFalse);
+        final list = find.byKey(const ValueKey('ios_settings_category_list'));
+        final scrollable = tester.state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        );
+        final pageElement = tester.element(list);
+        // A shorter screen, so that the list scrolls under the bar.
+        tester.view.physicalSize = Size(w, 560);
+        await settle(tester);
+        expect(scrollable.position.maxScrollExtent, greaterThan(200));
+        // The large title collapses first: nothing is under the bar yet.
+        scrollable.position.jumpTo(30);
+        await tester.pump();
+        await tester.pump();
+        expect(barFilter().enabled, isFalse);
+        expect((await raster(tester))(edges.first), overlay);
+        scrollable.position.jumpTo(200);
+        await settle(tester);
+        expect(barFilter().enabled, isTrue);
+        expect((await raster(tester))(edges.first), isNot(overlay));
+        scrollable.position.jumpTo(0);
+        await settle(tester);
+        expect(barFilter().enabled, isFalse);
+        tester.view.physicalSize = device.size;
+        await settle(tester);
+        await expectPage(overlay, 'settings, back at the top');
+
+        // A pushed page slides over the list: both stay opaque.
+        await openSettingsCategory(tester, 'terminal');
+        await settle(tester);
+        expect(
+          find.byKey(const ValueKey('local_terminal_font_size_dropdown')),
+          findsOneWidget,
+        );
+        expect((await raster(tester))(const Offset(3, 2)), overlay);
+        expect((await raster(tester))(Offset(w - 3, h - 3)), overlay);
+        await tester.tap(find.byKey(const ValueKey('ios_settings_back_button')));
+        await settle(tester);
+
+        // Without the whole-window wallpaper the pages are the grouped color
+        // again, in the same slots.
+        await tester.runAsync(() async {
+          wallpaper.setMode(WallpaperLayoutMode.panes);
+          await wallpaper.debugIdle.timeout(const Duration(seconds: 10));
+        });
+        await settle(tester);
+        expect(tester.element(list), same(pageElement));
+        expect(barFilter().enabled, isTrue);
+        final at = await raster(tester);
+        expect(at(Offset(w - 3, 300)), colors.groupedBackground);
+        expect(at(Offset(w - 3, h - 3)), colors.groupedBackground);
+        await tester.runAsync(() => wallpaper.debugIdle);
+      });
+    });
+
+    testWidgets('iPhone pages keep the grouped color and the bar fill without '
+        'a wallpaper (${brightness.name})', (tester) async {
+      await onDevice(tester, _iPhone, () async {
+        const device = _iPhone;
+        await pumpFlow(tester, device, brightness, null);
+        final grouped = brightness == Brightness.dark
+            ? const Color(0xFF000000)
+            : const Color(0xFFF2F2F7);
+        final status = Offset(device.size.width * .75, device.top / 2);
+        final edge = Offset(device.size.width - 3, device.size.height * .5);
+        var at = await raster(tester);
+        expect(at(status), grouped);
+        expect(at(edge), grouped);
+        await unlock(tester);
+        at = await raster(tester);
+        expect(at(edge), grouped);
+        // The navigation bar's own fill over the page, as before.
+        expect(
+          at(status),
+          brightness == Brightness.dark
+              ? const Color(0xFF000000)
+              : const Color(0xFFF7F7F8),
+        );
+        expect(
+          find.byKey(const ValueKey('wallpaper_page_backdrop')),
+          findsNothing,
+        );
+        expect(pushStack(tester).homeStatusBarStyle, isNull);
+      });
+    });
+  }
+
   // The shared shell in the real flow: an iPad continues the tab bar's
   // surface behind the status bar, as the Android reference does.
   for (final device in [_iPad, _androidPhone]) {
@@ -768,9 +927,10 @@ void main() {
             WallpaperLayoutMode.window,
           );
           final status = Offset(device.size.width * .75, device.top / 2);
+          // Every page but a terminal is under the window's overlay.
+          expect((await raster(tester))(status), _windowOverlay(brightness));
           await unlock(tester);
-          final homeStatus = (await raster(tester))(status);
-          expect(homeStatus, isNot(_terminalOverlay));
+          expect((await raster(tester))(status), _windowOverlay(brightness));
           expect(find.byType(WorkspaceTabBar), findsOneWidget);
           await startConnecting(tester);
           await finishConnecting(tester);

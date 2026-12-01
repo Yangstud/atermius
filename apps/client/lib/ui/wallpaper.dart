@@ -1488,6 +1488,86 @@ class WallpaperTerminalBackdrop extends StatelessWidget {
   }
 }
 
+/// An opaque page in a window that shows the whole-window wallpaper: the same
+/// part of the image under the window's color overlay (the theme's canvas
+/// color), which is what a translucent scaffold shows there. For a shell
+/// whose pages must cover what is under them, such as routes that slide over
+/// each other, where a translucent fill would let the page below through.
+///
+/// Without a whole-window wallpaper the page is filled with [color]. A null
+/// [color] paints nothing: the page is covered by another surface for now.
+/// The slot structure is fixed, so [child] keeps its State.
+class WallpaperPageBackdrop extends StatelessWidget {
+  const WallpaperPageBackdrop({
+    required this.color,
+    required this.child,
+    super.key,
+  });
+
+  final Color? color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = this.color;
+    final visibility = _WallpaperVisibility.of(context);
+    final viewport = _WallpaperViewportScope.of(context);
+    final palette = AppPalette.of(context);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: color == null
+              ? const SizedBox.shrink()
+              : visibility?.windowActive != true ||
+                    viewport == null ||
+                    viewport.pane
+              ? ColoredBox(color: color)
+              : IgnorePointer(
+                  key: const ValueKey('wallpaper_page_backdrop'),
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: viewport.size.width,
+                      maxWidth: viewport.size.width,
+                      minHeight: viewport.size.height,
+                      maxHeight: viewport.size.height,
+                      child: CompositedTransformFollower(
+                        link: viewport.link,
+                        showWhenUnlinked: false,
+                        // Opaque also behind transparent image pixels.
+                        child: ColoredBox(
+                          color: palette.background,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              WallpaperImageLayer(
+                                controller: viewport.controller,
+                              ),
+                              ColoredBox(
+                                color: palette.background.withValues(
+                                  alpha: wallpaperOverlayAlpha(
+                                    palette,
+                                    visibility!.luminance,
+                                    pane: false,
+                                    overlay: visibility.overlay,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
 /// A bar that sits right above a terminal page: the workspace tab bar while
 /// a terminal tab is selected, the header of a terminal window.
 ///
