@@ -27,7 +27,7 @@ ScrollableState _strip(WidgetTester tester) => tester.state<ScrollableState>(
 
 void main() {
   testWidgets(
-    'switcher follows actual overflow rather than tab count',
+    'switcher stays available as the tab strip starts and stops overflowing',
     variant: _desktopPlatforms,
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(2400, 900));
@@ -52,7 +52,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(_more, findsNothing);
+      expect(_more, findsOneWidget);
       expect(_scrollbar, findsNothing);
       expect(_strip(tester).position.maxScrollExtent, 0);
 
@@ -66,19 +66,19 @@ void main() {
       );
       await tester.tap(_more);
       await tester.pumpAndSettle();
-      expect(find.byType(PopupMenuItem<String>), findsNWidgets(10));
+      expect(find.byType(PopupMenuItem<String>), findsNWidgets(11));
       await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Session 0'));
       await tester.pumpAndSettle();
 
-      // Three tabs still overflow at this width; two fit without a menu.
-      await tester.binding.setSurfaceSize(const Size(500, 900));
+      // Three tabs still overflow at this width; two fit without scrolling.
+      await tester.binding.setSurfaceSize(const Size(548, 900));
       update(() => tabs = _tabs(3));
       await tester.pumpAndSettle();
       expect(_more, findsOneWidget);
       expect(_strip(tester).position.maxScrollExtent, greaterThan(0));
       update(() => tabs = _tabs(2));
       await tester.pumpAndSettle();
-      expect(_more, findsNothing);
+      expect(_more, findsOneWidget);
       expect(_scrollbar, findsNothing);
       expect(_strip(tester).position.maxScrollExtent, 0);
       expect(tester.takeException(), isNull);
@@ -126,7 +126,7 @@ void main() {
       for (final width in [800.0, 160.0, 2400.0]) {
         await tester.binding.setSurfaceSize(Size(width, 900));
         await tester.pumpAndSettle();
-        expect(_more, width == 2400 ? findsNothing : findsOneWidget);
+        expect(_more, findsOneWidget);
         if (width == 800) {
           expect(
             tester.getRect(last).right,
@@ -186,7 +186,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(2400, 900));
     await tester.pumpAndSettle();
     expect(_scrollbar, findsNothing);
-    expect(_more, findsNothing);
+    expect(_more, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

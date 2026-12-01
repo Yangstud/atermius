@@ -416,7 +416,7 @@ void main() {
 
     await tester.binding.setSurfaceSize(const Size(1000, 720));
     await tester.pumpAndSettle();
-    expect(more, findsNothing);
+    expect(more, findsOneWidget);
     expect(files, findsOneWidget);
     expect(tester.getRect(beta).right, lessThan(tester.getRect(files).left));
     expect(tester.takeException(), isNull);

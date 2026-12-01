@@ -284,6 +284,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
                     onShowSwitcher: () => showIosSessionSwitcher(
                       context,
                       sessions: liveTabs,
+                      previewBuilder: _tabPreview,
                       selectedId: currentId,
                       onSelect: _selectTerminalTab,
                       onClose: _closeTerminalTab,
@@ -507,6 +508,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
               ListenableBuilder(
                 listenable: _iosSessionListenable(),
                 builder: (barContext, _) => IosSessionBar(
+                  previewBuilder: _tabPreview,
                   sessions: _buildIosLiveWorkspaceTabs(barContext),
                   selectedId: _selectedTabId,
                   onBack: () => _selectTerminalTab('hosts'),

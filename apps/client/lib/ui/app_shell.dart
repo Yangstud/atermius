@@ -129,6 +129,7 @@ import 'session_logs_page.dart';
 import 'terminal_keybar.dart';
 import 'workspace_mode_settings.dart';
 import 'workspace_tab_bar.dart';
+import 'workspace_tab_preview.dart';
 import 'session_workspace.dart';
 import 'workspace_controls.dart';
 import 'workspace_status_bar.dart';
@@ -332,6 +333,25 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   final _terminalPageKey = GlobalKey<_TerminalPageState>();
   late final McpWorkspace _mcpWorkspace;
   AppController get app => widget.controller;
+  final _tabPreviews = GlobalKey<WorkspacePreviewViewportState>();
+
+  Widget? _tabPreview(BuildContext context, String id) =>
+      _tabPreviews.currentState?.preview(id, () {
+        final session = app.visibleTerminalTabs
+            .where((tab) => tab.id == id)
+            .firstOrNull;
+        return unpaintedTabPreview(
+          files: _fileTabs.find(id)?.controller,
+          desktop: session?.desktop?.display,
+          terminal: session?.terminal,
+          theme: terminalColorThemeOf(
+            context,
+            app.terminalTheme,
+            usesWallpaper: true,
+          ),
+        );
+      });
+
   final _sessionWorkspace = SessionWorkspaceController();
   final _fileTabs = FileWorkspaceTabs();
   final _tabOrder = WorkspaceTabOrder();
@@ -2330,6 +2350,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       final chromeSurface = adminSite
           ? WorkspaceChromeSurface.page
           : _workspaceChromeSurface(context);
+      final selectedTabId = _selectedFileId ??
+          (app.page == WorkspacePage.terminal
+              ? app.activeTerminalTabId ?? 'hosts'
+              : 'hosts');
       final scaffold = Scaffold(
         // Faint accent glows on the canvas give the glass bars something
         // to refract (skipped under a wallpaper).
@@ -2344,6 +2368,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
             children: [
               if (!(adminSite && serverHostedClient))
               WorkspaceTabBar(
+                previewBuilder: _tabPreview,
                 backgroundColor: chromeSurface.backgroundColor,
                 terminalBackground: chromeSurface.terminalBackground,
                 onDisconnect: (id) => unawaited(app.disconnectTerminalTab(id)),
@@ -2600,11 +2625,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                       ),
                   ], (tab) => tab.id),
                 ],
-                selectedId:
-                    _selectedFileId ??
-                    (app.page == WorkspacePage.terminal
-                        ? app.activeTerminalTabId ?? 'hosts'
-                        : 'hosts'),
+                selectedId: selectedTabId,
                 onSelect: _selectWorkspaceTab,
                 onDuplicate: (id) => unawaited(_duplicateWorkspaceTab(id)),
                 onClose: (id) => unawaited(_closeWorkspaceTab(id)),
@@ -2670,7 +2691,17 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
               Expanded(
                 // Home (each page) and the admin site are frames; on the
                 // session area every pane is one (SessionWorkspaceView).
-                child: DialogFrame(
+                child: WorkspacePreviewViewport(
+                  key: _tabPreviews,
+                  scope: _currentFilesScope,
+                  selectedId: selectedTabId,
+                  tabIds: {
+                    'hosts',
+                    for (final tab in app.visibleTerminalTabs) tab.id,
+                    for (final file in _fileTabs.entries) file.id,
+                  },
+                  groups: _sessionWorkspace.groupedSessionIds,
+                  child: DialogFrame(
                 id: _homeDialogFrame,
                 child: adminSite
                     ? AdminPanel(
@@ -2764,6 +2795,7 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                           ),
                         ],
                       ),
+                ),
                 ),
                 ),
               ),

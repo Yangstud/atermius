@@ -1,0 +1,353 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:xterm/xterm.dart';
+
+import '../desktop/desktop_display.dart';
+import '../ssh/file_workspace_controller.dart';
+
+typedef WorkspacePreviewBuilder = Widget? Function(BuildContext, String);
+
+/// Keeps a small, in-memory image of the last painted page as it leaves the
+/// viewport. Previewing a tab never mounts a session view or changes focus.
+class WorkspacePreviewViewport extends StatefulWidget {
+  const WorkspacePreviewViewport({
+    super.key,
+    required this.scope,
+    required this.selectedId,
+    required this.tabIds,
+    required this.groups,
+    required this.child,
+  });
+
+  final String? scope;
+  final String selectedId;
+  final Set<String> tabIds;
+  final List<List<String>> groups;
+  final Widget child;
+
+  String windowFor(String id) {
+    for (final group in groups) {
+      if (group.contains(id)) return group.join('\u0000');
+    }
+    return id;
+  }
+
+  @override
+  State<WorkspacePreviewViewport> createState() =>
+      WorkspacePreviewViewportState();
+}
+
+class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
+  final _images = <String, ui.Image>{};
+  final _revision = ValueNotifier(0);
+
+  // A popup or a sheet can outlive the tab (or unlocked workspace) it shows.
+  void _refreshOpenPreview() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _revision.value++;
+      });
+
+  void _remember(String window) {
+    final boundary = context.findRenderObject() as _WindowPreviewBoundary?;
+    final image = boundary?.thumbnail();
+    if (image == null) return;
+    _images.remove(window)?.dispose();
+    _images[window] = image;
+    if (_images.length > 24) _images.remove(_images.keys.first)?.dispose();
+  }
+
+  @override
+  void didUpdateWidget(WorkspacePreviewViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scope == null || widget.scope != oldWidget.scope) {
+      _clear();
+      if (widget.scope != oldWidget.scope) _refreshOpenPreview();
+      return;
+    }
+    final previous = oldWidget.windowFor(oldWidget.selectedId);
+    final current = widget.windowFor(widget.selectedId);
+    if (previous != current &&
+        widget.tabIds.contains(oldWidget.selectedId) &&
+        widget.windowFor(oldWidget.selectedId) == previous) {
+      _remember(previous);
+    }
+    final cachedCount = _images.length;
+    _images.removeWhere((window, image) {
+      final id = window.split('\u0000').first;
+      if (widget.tabIds.contains(id) && widget.windowFor(id) == window) {
+        return false;
+      }
+      image.dispose();
+      return true;
+    });
+    if (cachedCount != _images.length ||
+        !setEquals(widget.tabIds, oldWidget.tabIds)) {
+      _refreshOpenPreview();
+    }
+  }
+
+  Widget? preview(String id, Widget? Function() fallback) {
+    if (widget.scope == null || !widget.tabIds.contains(id)) return null;
+    final window = widget.windowFor(id);
+    if (window == widget.windowFor(widget.selectedId)) _remember(window);
+    final scope = widget.scope;
+    final image = _images[window];
+    final content = image == null
+        ? fallback()
+        : RawImage(image: image, fit: BoxFit.contain);
+    if (content == null) return null;
+    return ValueListenableBuilder<int>(
+      valueListenable: _revision,
+      child: content,
+      builder: (_, _, child) =>
+          mounted &&
+              scope == widget.scope &&
+              widget.tabIds.contains(id) &&
+              window == widget.windowFor(id) &&
+              (image == null || identical(image, _images[window]))
+          ? child!
+          : const SizedBox.shrink(),
+    );
+  }
+
+  void _clear() {
+    for (final image in _images.values) {
+      image.dispose();
+    }
+    _images.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    final revision = _revision;
+    scheduleMicrotask(() {
+      revision.value++;
+      revision.dispose();
+    });
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _PreviewBoundaryWidget(child: widget.child);
+}
+
+class _PreviewBoundaryWidget extends SingleChildRenderObjectWidget {
+  const _PreviewBoundaryWidget({required super.child});
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _WindowPreviewBoundary();
+}
+
+class _WindowPreviewBoundary extends RenderRepaintBoundary {
+  ui.Image? thumbnail() {
+    final retained = layer;
+    if (!hasSize || size.isEmpty || retained is! OffsetLayer) return null;
+    // The outgoing page can already be dirty. Its retained layer still
+    // contains the last completed paint until the next frame is painted.
+    return retained.toImageSync(
+      Offset.zero & size,
+      pixelRatio: math.min(1.0, 480 / size.longestSide),
+    );
+  }
+}
+
+/// Background duplicates can receive output before they have ever been painted.
+Widget? unpaintedTabPreview({
+  Terminal? terminal,
+  TerminalTheme? theme,
+  DesktopDisplay? desktop,
+  FileWorkspaceController? files,
+}) {
+  if (files != null && !files.isClosed) {
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: Text(
+        [
+          files.path,
+          for (final entry in files.entries.take(7)) entry.filename,
+        ].join('\n'),
+        style: const TextStyle(fontSize: 12, height: 1.4),
+        overflow: TextOverflow.clip,
+      ),
+    );
+  }
+  if (desktop != null && !desktop.closed && desktop.layers.containsKey(0)) {
+    return FittedBox(
+      child: CustomPaint(
+        size: desktop.size,
+        painter: _DesktopPreviewPainter(desktop),
+      ),
+    );
+  }
+  if (terminal == null || theme == null) return null;
+  final buffer = terminal.buffer;
+  final text = [
+    for (var i = buffer.scrollBack; i < buffer.height; i++)
+      buffer.lines[i].getText().trimRight(),
+  ].join('\n').trimRight();
+  if (text.isEmpty) return null;
+  return ColoredBox(
+    color: theme.background,
+    child: Padding(
+      padding: const EdgeInsets.all(6),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topLeft,
+        child: Text(
+          text,
+          softWrap: false,
+          style: TextStyle(
+            color: theme.foreground,
+            fontFamily: 'monospace',
+            fontSize: 11,
+            height: 1.2,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DesktopPreviewPainter extends CustomPainter {
+  _DesktopPreviewPainter(this.display);
+  final DesktopDisplay display;
+  @override
+  void paint(Canvas canvas, Size size) => display.paint(canvas);
+  @override
+  bool shouldRepaint(_DesktopPreviewPainter old) => old.display != display;
+}
+
+/// A transient, input-transparent preview anchored to a switcher row.
+class WorkspaceTabPreviewTarget extends StatefulWidget {
+  const WorkspaceTabPreviewTarget({
+    super.key,
+    required this.title,
+    required this.preview,
+    required this.child,
+  });
+  final String title;
+  final WidgetBuilder preview;
+  final Widget child;
+
+  @override
+  State<WorkspaceTabPreviewTarget> createState() =>
+      _WorkspaceTabPreviewTargetState();
+}
+
+class _WorkspaceTabPreviewTargetState extends State<WorkspaceTabPreviewTarget> {
+  final _portal = OverlayPortalController();
+  Timer? _dwell;
+  Widget? _content;
+
+  void _show() {
+    if (_portal.isShowing || ModalRoute.isCurrentOf(context) == false) return;
+    _content = widget.preview(context);
+    _portal.show();
+  }
+
+  void _hide() {
+    _dwell?.cancel();
+    if (_portal.isShowing) _portal.hide();
+    _content = null;
+  }
+
+  @override
+  void dispose() {
+    _dwell?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal.overlayChildLayoutBuilder(
+    controller: _portal,
+    overlayChildBuilder: (context, info) {
+      final row = MatrixUtils.transformRect(
+        info.childPaintTransform,
+        Offset.zero & info.childSize,
+      );
+      final safe = MediaQuery.paddingOf(context);
+      final area = EdgeInsets.fromLTRB(
+        safe.left + 6,
+        safe.top + 6,
+        safe.right + 6,
+        safe.bottom + 6,
+      ).deflateRect(Offset.zero & info.overlaySize);
+      if (area.isEmpty) return const SizedBox.shrink();
+      final width = math.min(300.0, area.width);
+      final height = math.min(192.0, area.height);
+      const gap = 6.0;
+      final fitsLeft = row.left - gap - width >= area.left;
+      final fitsRight = row.right + gap + width <= area.right;
+      final x = fitsLeft
+          ? row.left - gap - width
+          : fitsRight
+          ? row.right + gap
+          : row.center.dx - width / 2;
+      final y = fitsLeft || fitsRight
+          ? row.top
+          : area.bottom - row.bottom >= height + gap ||
+                row.top - area.top < height + gap
+          ? row.bottom + gap
+          : row.top - gap - height;
+      return Positioned(
+        left: x.clamp(area.left, area.right - width),
+        top: y.clamp(area.top, area.bottom - height),
+        width: width,
+        height: height,
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: Material(
+              key: const ValueKey('workspace-tab-window-preview'),
+              elevation: 8,
+              borderRadius: BorderRadius.circular(10),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _content ?? const SizedBox.shrink()),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    child: MouseRegion(
+      onEnter: (_) {
+        _dwell?.cancel();
+        _dwell = Timer(const Duration(milliseconds: 250), _show);
+      },
+      onExit: (_) => _hide(),
+      child: GestureDetector(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+        },
+        onLongPressStart: (_) => _show(),
+        onLongPressEnd: (_) => _hide(),
+        onLongPressCancel: _hide,
+        child: widget.child,
+      ),
+    ),
+  );
+}

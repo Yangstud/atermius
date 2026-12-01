@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../l10n/l10n.dart';
+import '../workspace_tab_preview.dart';
+import '../mcp_ui_scope.dart';
 import '../workspace_tab_bar.dart' show WorkspaceTab;
 import 'ios_icons.dart';
 import 'ios_list.dart';
@@ -14,6 +16,7 @@ Future<void> showIosSessionSwitcher(
   BuildContext context, {
   required List<WorkspaceTab> sessions,
   String? selectedId,
+  WorkspacePreviewBuilder? previewBuilder,
   required ValueChanged<String> onSelect,
   required ValueChanged<String> onClose,
   VoidCallback? onNewConnection,
@@ -27,6 +30,7 @@ Future<void> showIosSessionSwitcher(
     builder: (sheetContext, scrollController) => IosSessionSwitcherSheet(
       sessions: live,
       selectedId: selectedId,
+      previewBuilder: previewBuilder,
       onSelect: onSelect,
       onClose: onClose,
       onNewConnection: onNewConnection,
@@ -42,6 +46,7 @@ class IosSessionSwitcherSheet extends StatefulWidget {
     super.key,
     required this.sessions,
     this.selectedId,
+    this.previewBuilder,
     required this.onSelect,
     required this.onClose,
     this.onNewConnection,
@@ -51,6 +56,7 @@ class IosSessionSwitcherSheet extends StatefulWidget {
 
   final List<WorkspaceTab> sessions;
   final String? selectedId;
+  final WorkspacePreviewBuilder? previewBuilder;
   final ValueChanged<String> onSelect;
   final ValueChanged<String> onClose;
   final VoidCallback? onNewConnection;
@@ -145,38 +151,52 @@ class _IosSessionSwitcherSheetState extends State<IosSessionSwitcherSheet> {
                               onTap: () => _closeTab(tab),
                             ),
                           ],
-                          child: IosListRow(
-                            key: ValueKey('ios_switcher_item_${tab.id}'),
-                            minHeight: IosMetrics.hostRowHeight,
-                            leading: IosIconTile(
-                              size: IosMetrics.hostIconTile,
-                              radius: IosMetrics.hostIconTileRadius,
-                              color: c.fill,
-                              glyphColor: tab.isFile ? c.blue : c.tint,
-                              icon:
-                                  tab.icon ??
-                                  (tab.isFile
-                                      ? IosIcons.folder
-                                      : IosIcons.terminal),
+                          child: McpUiScope.frame(
+                            tab.id,
+                            child: WorkspaceTabPreviewTarget(
+                              title: tab.title,
+                              preview: (context) =>
+                                  widget.previewBuilder?.call(
+                                    context,
+                                    tab.id,
+                                  ) ??
+                                  Center(child: Text(_subtitleFor(tab, l10n))),
+                              child: IosListRow(
+                                key: ValueKey('ios_switcher_item_${tab.id}'),
+                                minHeight: IosMetrics.hostRowHeight,
+                                leading: IosIconTile(
+                                  size: IosMetrics.hostIconTile,
+                                  radius: IosMetrics.hostIconTileRadius,
+                                  color: c.fill,
+                                  glyphColor: tab.isFile ? c.blue : c.tint,
+                                  icon:
+                                      tab.icon ??
+                                      (tab.isFile
+                                          ? IosIcons.folder
+                                          : IosIcons.terminal),
+                                ),
+                                title: Text(tab.title),
+                                subtitle: Text(_subtitleFor(tab, l10n)),
+                                monoSubtitle: widget.subtitles.containsKey(
+                                  tab.id,
+                                ),
+                                trailing: IosStatusDot(
+                                  color: tab.isConnected
+                                      ? c.online
+                                      : c.tertiaryLabel,
+                                ),
+                                accessory: tab.id == widget.selectedId
+                                    ? IosRowAccessory.checkmark
+                                    : IosRowAccessory.none,
+                                onTap: () {
+                                  HapticFeedback.selectionClick().catchError(
+                                    (Object _) {},
+                                  );
+                                  Navigator.of(context).pop();
+                                  widget.onSelect(tab.id);
+                                },
+                              ),
                             ),
-                            title: Text(tab.title),
-                            subtitle: Text(_subtitleFor(tab, l10n)),
-                            monoSubtitle: widget.subtitles.containsKey(tab.id),
-                            trailing: IosStatusDot(
-                              color: tab.isConnected
-                                  ? c.online
-                                  : c.tertiaryLabel,
-                            ),
-                            accessory: tab.id == widget.selectedId
-                                ? IosRowAccessory.checkmark
-                                : IosRowAccessory.none,
-                            onTap: () {
-                              HapticFeedback.selectionClick().catchError(
-                                (Object _) {},
-                              );
-                              Navigator.of(context).pop();
-                              widget.onSelect(tab.id);
-                            },
                           ),
                         ),
                     ],

@@ -99,7 +99,7 @@ void main() {
           expect(button.top, bar.top);
           expect(button.height, bar.height);
         } else {
-          expect(more, findsNothing);
+          expect(more, findsOneWidget);
           final session = tester.getRect(
             find.byKey(const ValueKey('workspace-tab-ssh')),
           );

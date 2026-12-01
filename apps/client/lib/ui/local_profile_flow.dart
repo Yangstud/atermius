@@ -137,6 +137,7 @@ import 'terminal_shortcut_editor.dart';
 import 'terminal_keybar.dart';
 import 'workspace_mode_settings.dart';
 import 'workspace_tab_bar.dart';
+import 'workspace_tab_preview.dart';
 import 'new_window.dart';
 import '../l10n/l10n.dart';
 import 'app_language_settings.dart';
@@ -433,6 +434,25 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   final _tabOrder = WorkspaceTabOrder();
   bool _filesLaunchScheduled = false;
   bool _filesLaunchConsumed = false;
+  final _tabPreviews = GlobalKey<WorkspacePreviewViewportState>();
+
+  Widget? _tabPreview(BuildContext context, String id) =>
+      _tabPreviews.currentState?.preview(id, () {
+        final session = _visibleSessions
+            .where((tab) => tab.id == id)
+            .firstOrNull;
+        return unpaintedTabPreview(
+          files: _files.find(id)?.controller,
+          desktop: session?.desktop?.display,
+          terminal: session?.terminal,
+          theme: terminalColorThemeOf(
+            context,
+            _savedTerminalThemeChoice,
+            usesWallpaper: true,
+          ),
+        );
+      });
+
   final _layout = SessionWorkspaceController();
   final _windowOwner = Object();
   final _dragScope = const Uuid().v4();
@@ -6099,6 +6119,7 @@ _showMessage(
             children: [
               if (!iosPhone)
                 WorkspaceTabBar(
+                  previewBuilder: _tabPreview,
                   backgroundColor: chromeSurface.backgroundColor,
                   terminalBackground: chromeSurface.terminalBackground,
                   onDisconnect: (id) =>
@@ -6211,21 +6232,32 @@ _showMessage(
                   onNewWindow: _newWindow,
                 ),
               Expanded(
-                child: iosPhone
-                    ? _iosPushStack(
-                        context,
-                        homeActions: homeActions,
-                        activeSession: activeSession,
-                        workspaceHeight: body.maxHeight,
-                        home: homeSurface,
-                        terminalChild: terminalSurface,
-                        loadingBackground: chromeSurface.backgroundColor,
-                        terminalBackground: chromeSurface.terminalBackground,
-                      )
-                    : IndexedStack(
-                        index: _selectedTabId == 'hosts' ? 0 : 1,
-                        children: [homeSurface, terminalSurface],
-                      ),
+                child: WorkspacePreviewViewport(
+                  key: _tabPreviews,
+                  scope: active?.record.profileId,
+                  selectedId: _selectedTabId,
+                  tabIds: {
+                    'hosts',
+                    for (final tab in _visibleSessions) tab.id,
+                    for (final file in _files.entries) file.id,
+                  },
+                  groups: _layout.groupedSessionIds,
+                  child: iosPhone
+                      ? _iosPushStack(
+                          context,
+                          homeActions: homeActions,
+                          activeSession: activeSession,
+                          workspaceHeight: body.maxHeight,
+                          home: homeSurface,
+                          terminalChild: terminalSurface,
+                          loadingBackground: chromeSurface.backgroundColor,
+                          terminalBackground: chromeSurface.terminalBackground,
+                        )
+                      : IndexedStack(
+                          index: _selectedTabId == 'hosts' ? 0 : 1,
+                          children: [homeSurface, terminalSurface],
+                        ),
+                ),
               ),
               if (!iosPhone && !terminalTouchKeyboardOnDemand)
                 _sharedTerminalKeybar(activeSession, body.maxHeight),

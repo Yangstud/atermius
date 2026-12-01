@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../../l10n/l10n.dart';
 import '../../ssh/ssh_connection_health.dart';
 import '../workspace_controls.dart' show WorkspaceAction;
+import '../workspace_tab_preview.dart';
 import '../workspace_tab_bar.dart'
     show WorkspaceTab, workspaceTabAttentionColor;
 import 'ios_glass.dart';
@@ -45,6 +46,7 @@ class IosSessionBar extends StatelessWidget {
     this.backLabel,
     this.onNewConnection,
     this.sessionSubtitles = const {},
+    this.previewBuilder,
     this.activeHealth,
     this.onProbeHealth,
   });
@@ -84,6 +86,7 @@ class IosSessionBar extends StatelessWidget {
   final String? backLabel;
   final VoidCallback? onNewConnection;
   final Map<String, String> sessionSubtitles;
+  final WorkspacePreviewBuilder? previewBuilder;
 
   /// 当前活跃 SSH 会话的链路健康状态（用于实时显示绿/琥珀/红状态点与延迟微标）。
   final SshConnectionHealth? activeHealth;
@@ -140,6 +143,7 @@ class IosSessionBar extends StatelessWidget {
             onClose: onClose,
             onNewConnection: onNewConnection,
             subtitles: sessionSubtitles,
+            previewBuilder: previewBuilder,
           ),
         ),
     ];
@@ -295,6 +299,7 @@ class IosSessionBar extends StatelessWidget {
                       onClose: onClose,
                       onNewConnection: onNewConnection,
                       subtitles: sessionSubtitles,
+                      previewBuilder: previewBuilder,
                     ),
             ),
             trailing: trailing,
@@ -383,7 +388,6 @@ class _SessionTitleSwitcherState extends State<_SessionTitleSwitcher> {
                   ? _buildTitleRow(
                       c: c,
                       current: current,
-                      canSwipe: canSwipe,
                       health: null,
                       maxWidth: constraints.maxWidth,
                     )
@@ -392,7 +396,6 @@ class _SessionTitleSwitcherState extends State<_SessionTitleSwitcher> {
                       builder: (_, _) => _buildTitleRow(
                         c: c,
                         current: current,
-                        canSwipe: canSwipe,
                         health: widget.health,
                         maxWidth: constraints.maxWidth,
                       ),
@@ -406,7 +409,6 @@ class _SessionTitleSwitcherState extends State<_SessionTitleSwitcher> {
   Widget _buildTitleRow({
     required IosColors c,
     required WorkspaceTab current,
-    required bool canSwipe,
     required SshConnectionHealth? health,
     required double maxWidth,
   }) {
@@ -453,11 +455,11 @@ class _SessionTitleSwitcherState extends State<_SessionTitleSwitcher> {
             ),
           ),
         ],
-        if (canSwipe) ...[
+        if (widget.onOpenSwitcher != null) ...[
           const SizedBox(width: 4),
-          IosChevron(
-            direction: IosChevronDirection.down,
-            size: 10,
+          Icon(
+            Icons.filter_none,
+            size: 15,
             color: c.secondaryLabel,
           ),
         ],

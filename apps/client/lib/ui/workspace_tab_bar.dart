@@ -16,6 +16,7 @@ import '../ssh/file_workspace_controller.dart' show FileWorkspaceController;
 import 'visual_platform.dart';
 import 'window_caption.dart';
 import 'workspace_controls.dart';
+import 'workspace_tab_preview.dart';
 import 'workspace_menu.dart';
 import 'fullscreen_menu.dart';
 import 'fullscreen_tabs_peek.dart';
@@ -146,6 +147,7 @@ class WorkspaceTabBar extends StatelessWidget {
     required this.selectedId,
     required this.onSelect,
     required this.onClose,
+    this.previewBuilder,
     this.onNewWindow,
     this.supportsNewWindow = false,
     this.onReorder,
@@ -173,6 +175,7 @@ class WorkspaceTabBar extends StatelessWidget {
     this.terminalBackground,
     this.backgroundColor,
   });
+  final WorkspacePreviewBuilder? previewBuilder;
   final List<WorkspaceTab> tabs;
   final List<List<String>> groups;
   final Map<String, String> groupSelections;
@@ -296,31 +299,76 @@ class WorkspaceTabBar extends StatelessWidget {
         },
         itemBuilder: (context) => [
           for (final tab in menuTabs)
-            appMenuItem(
-              context,
+            PopupMenuItem<String>(
               value: _selectionFor(tab),
-              child: Row(
-                children: [
-                  _TabIcon(
-                    tab: tab,
-                    size: appMenuIconSize(context),
-                    color: tab.isConnected ? palette.accentText : palette.muted,
+              padding: EdgeInsets.zero,
+              height: appMenuItemHeight(context),
+              child: _previewTarget(
+                tab,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: appMenuItemHeight(context),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      tab.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        _TabIcon(
+                          tab: tab,
+                          size: appMenuIconSize(context),
+                          color: tab.isConnected
+                              ? palette.accentText
+                              : palette.muted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            tab.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (_isSelected(tab)) const Icon(Icons.check, size: 16),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
         ],
       ),
     );
   }
+
+  Widget _previewTarget(WorkspaceTab tab, {required Widget child}) => _mcpUiTab(
+    tab,
+    WorkspaceTabPreviewTarget(
+      key: ValueKey('workspace-tab-preview-target-${tab.id}'),
+      title: tab.title,
+      preview: (context) =>
+          previewBuilder?.call(context, _selectionFor(tab)) ??
+          Center(
+            child: AppMenuLabel(
+              tab.icon ??
+                  (tab.isHome
+                      ? Icons.home_outlined
+                      : tab.isFile
+                      ? Icons.folder_outlined
+                      : Icons.terminal),
+              tab.status ??
+                  (tab.isHome
+                      ? tab.title
+                      : tab.isConnected
+                      ? context.l10n.connected
+                      : context.l10n.notConnected),
+            ),
+          ),
+      child: child,
+    ),
+  );
 
   void _closeTab(WorkspaceTab tab) {
     if (tab.members.isEmpty) {
@@ -1025,7 +1073,7 @@ class WorkspaceTabBar extends StatelessWidget {
                         final minHomeWidth = windows && !bar.dense
                             ? 45.0
                             : 44.0;
-                        final switcherSpace = sessionTabs.isNotEmpty
+                        final switcherSpace = visibleTabs.isNotEmpty
                             ? bar.actionWidth
                             : 0.0;
                         final minHomeSlot = homeTabs.isEmpty
@@ -1058,16 +1106,13 @@ class WorkspaceTabBar extends StatelessWidget {
                                   final minTabWidth = bar.dense ? 128.0 : 148.0;
                                   const tabPadding = 4.0, minGap = 32.0;
                                   final minTabSlot = minTabWidth + tabPadding;
-                                  // All tabs stay in the strip. The menu appears
-                                  // precisely when their minimum widths need
-                                  // horizontal scrolling in the available space.
+                                  final stripWidth = (constraints.maxWidth -
+                                          switcherSpace)
+                                      .clamp(0.0, double.infinity);
                                   final overflow =
                                       sessionTabs.isNotEmpty &&
                                       sessionTabs.length * minTabSlot + minGap >
-                                          constraints.maxWidth;
-                                  final stripWidth =
-                                      constraints.maxWidth -
-                                      (overflow ? bar.actionWidth : 0.0);
+                                          stripWidth;
                                   final sessionWidth = sessionTabs.isEmpty
                                       ? maxTabWidth
                                       : ((stripWidth - 44.0) /
@@ -1139,14 +1184,14 @@ class WorkspaceTabBar extends StatelessWidget {
                                       ],
                                     ),
                                   );
-                                  if (!overflow) return strip;
+                                  if (visibleTabs.isEmpty) return strip;
                                   return Row(
                                     children: [
                                       Expanded(child: strip),
                                       _moreTabsButton(
                                         context,
                                         bar,
-                                        sessionTabs,
+                                        visibleTabs,
                                       ),
                                     ],
                                   );
@@ -1317,9 +1362,24 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
     }
   }
 
+  Widget _tabActions(WorkspaceTab tab) => Builder(
+    builder: (context) => IconButton(
+      tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+      icon: const Icon(Icons.more_horiz),
+      onPressed: () {
+        final box = context.findRenderObject()! as RenderBox;
+        widget.bar._contextMenu(
+          context,
+          tab,
+          box.localToGlobal(box.size.bottomCenter(Offset.zero)),
+        );
+      },
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    if (widget.strip case final strip? when _showStrip) {
+    if (widget.strip case final strip? when _showStrip && !_open) {
       return Row(
         children: [
           Expanded(child: strip),
@@ -1327,8 +1387,8 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
             child: IconButton(
               key: const ValueKey('workspace-return-to-tab-list'),
               tooltip: context.l10n.listView,
-              icon: const Icon(Icons.view_list_outlined),
-              onPressed: () => setState(() => _showStrip = false),
+              icon: const Icon(Icons.filter_none),
+              onPressed: _toggle,
             ),
           ),
         ],
@@ -1408,41 +1468,37 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                                 padding: const EdgeInsets.only(bottom: 8),
                                 // The row stands for its session(s) for the
                                 // MCP ui_* tools, like the tab in the strip.
-                                child: _mcpUiTab(
+                                child: bar._previewTarget(
                                   tab,
-                                  Semantics(
-                                  selected: active,
-                                  child: GestureDetector(
-                                    onLongPressStart: tab.isHome
-                                        ? null
-                                        : (details) => bar._longPressMenu(
-                                            context,
-                                            tab,
-                                            details.globalPosition,
-                                          ),
-                                    onSecondaryTapDown: tab.isHome
-                                        ? null
-                                        : (details) => bar._contextMenu(
-                                            context,
-                                            tab,
-                                            details.globalPosition,
-                                          ),
-                                    child: _TabSurfaceChip(
-                                      tab: tab,
-                                      bar: widget.metrics,
-                                      palette: palette,
-                                      colors: colors,
-                                      selected: active,
-                                      mobile: true,
-                                      width: double.infinity,
-                                      onTap: () {
-                                        _hide();
-                                        bar.onSelect(bar._selectionFor(tab));
-                                      },
-                                      onClose: () => bar._closeTab(tab),
+                                  child: Semantics(
+                                    selected: active,
+                                    child: GestureDetector(
+                                      onSecondaryTapDown: tab.isHome
+                                          ? null
+                                          : (details) => bar._contextMenu(
+                                              context,
+                                              tab,
+                                              details.globalPosition,
+                                            ),
+                                      child: _TabSurfaceChip(
+                                        tab: tab,
+                                        bar: widget.metrics,
+                                        palette: palette,
+                                        colors: colors,
+                                        selected: active,
+                                        mobile: true,
+                                        width: double.infinity,
+                                        onTap: () {
+                                          _hide();
+                                          bar.onSelect(bar._selectionFor(tab));
+                                        },
+                                        onClose: () => bar._closeTab(tab),
+                                        menuAction: tab.isHome
+                                            ? null
+                                            : _tabActions(tab),
+                                      ),
                                     ),
                                   ),
-                                ),
                                 ),
                               );
                             },
@@ -1545,8 +1601,8 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                                   ),
                                   const SizedBox(width: 8),
                                 ],
-                                Flexible(
-                                  child: ConstrainedBox(
+                                if (constraints.maxWidth >= 64) ...[
+                                  ConstrainedBox(
                                     constraints: const BoxConstraints(
                                       maxWidth: 32,
                                     ),
@@ -1560,14 +1616,16 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                                       ),
                                     ),
                                   ),
-                                ),
-                                if (constraints.maxWidth >= 64)
-                                  Icon(
-                                    _open
-                                        ? Icons.expand_less
-                                        : Icons.expand_more,
-                                    size: 18,
-                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                if (constraints.maxWidth < 64)
+                                  const Flexible(
+                                    child: FittedBox(
+                                      child: Icon(Icons.filter_none, size: 18),
+                                    ),
+                                  )
+                                else
+                                  const Icon(Icons.filter_none, size: 18),
                               ],
                             ),
                           ),
@@ -1746,6 +1804,7 @@ class _TabSurfaceChip extends StatefulWidget {
     required this.width,
     required this.onTap,
     required this.onClose,
+    this.menuAction,
   });
 
   final WorkspaceTab tab;
@@ -1757,6 +1816,7 @@ class _TabSurfaceChip extends StatefulWidget {
   final double width;
   final VoidCallback onTap;
   final VoidCallback onClose;
+  final Widget? menuAction;
 
   @override
   State<_TabSurfaceChip> createState() => _TabSurfaceChipState();
@@ -1848,6 +1908,7 @@ class _TabSurfaceChipState extends State<_TabSurfaceChip> {
                         : null,
                   ),
                 ),
+                ?widget.menuAction,
                 if (!tab.isHome)
                   IconButton(
                     tooltip: tab.members.isEmpty

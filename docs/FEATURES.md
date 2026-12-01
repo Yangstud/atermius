@@ -46,11 +46,11 @@ Short messages of the app ("SSH connected to …", "Copied", an error of an acti
 
 应用的简短提示（「SSH 已连接到…」「已复制」、某个操作的错误）现在是窗口右上角、标签栏正下方的小卡片，不再是横在窗口底部的一条。卡片约四秒后自己消失（AI 客户端发来的警告更久），点一下立即消失，鼠标停在上面时不消失。最多同时显示三条，新的排在下面；已经显示着的同一条消息不会重复出现。带按钮的卡片（例如剪贴板被拒绝时的「设置」、AI 消息上的「查看」）点按钮即执行。卡片以外的地方照常可以点击。iPhone 上原本使用顶部胶囊提示的消息保持不变。
 
-## Tabs that do not fit / 放不下的标签
+## Preview and switch tabs / 预览与切换标签
 
-On Windows, when the session tabs no longer fit the title row, the ones that do not fit move into a **More tabs** menu (⌄) at the right end of the tab area instead of scrolling out of sight. Choosing a tab there selects it and gives it the last visible place; the saved order of the tabs does not change, and widening the window brings the tabs back. On Android the compact tab switcher does the same job on narrow screens.
+Open the stacked-tabs icon in the tab bar and hover over a row to preview its window. Moving the pointer away dismisses the preview. On a touchscreen, press and hold a row to preview, then release to dismiss. Click or tap the row to switch to that tab. The iPhone session switcher supports the same gestures.
 
-在 Windows 上，会话标签在标题栏一行里放不下时，放不下的那些收进标签区右端的「**更多窗口**」菜单（⌄），不再滚到看不见的地方。在菜单里选一个标签会选中它，并让它占据最后一个可见位置；标签保存的顺序不变，窗口拉宽后标签自动回到标签栏。Android 窄屏上由紧凑标签切换器承担同样的作用。
+点开标签栏的重叠窗口图标，将鼠标停在列表中的标签上即可预览窗口，移开即收起。触屏上长按标签可预览，松手即收起。点击标签才会切换到对应窗口。iPhone 的会话切换列表也支持这些操作。
 
 ## Duplicate tab / 复制标签
 

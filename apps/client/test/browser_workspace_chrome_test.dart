@@ -242,10 +242,11 @@ void main() {
           expect(scrollbar, slim ? findsOneWidget : findsNothing);
           expect(tester.takeException(), isNull);
 
-          // Room for every tab: neither the menu nor the scrollbar.
+          // Room for every tab: no scrollbar. The tab switcher stays, for
+          // previewing the other tabs.
           await tester.binding.setSurfaceSize(const Size(2400, 600));
           await tester.pumpAndSettle();
-          expect(more, findsNothing);
+          expect(more, findsOneWidget);
           expect(scrollbar, findsNothing);
           expect(tester.takeException(), isNull);
         });

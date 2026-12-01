@@ -295,10 +295,9 @@ class IosLiveSessionPill extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 5),
                                         ],
-                                        IosChevron(
-                                          direction: IosChevronDirection.up,
-                                          size: extraCount > 0 ? 11.5 : 12,
-                                          strokeWidth: 2.2,
+                                        Icon(
+                                          Icons.filter_none,
+                                          size: 15,
                                           color: readableAccent,
                                         ),
                                       ],
