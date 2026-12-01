@@ -553,6 +553,23 @@ void main() {
   }, variant: TargetPlatformVariant({TargetPlatform.windows}));
 
   testWidgets(
+    'macOS and Linux have no workspace footer row either',
+    (tester) async {
+      await pumpFlow(tester, flow(onExit: () {}));
+      expect(find.byKey(const ValueKey('workspace_status_bar')), findsNothing);
+      // The slot stays, empty: nothing is drawn under the workspace.
+      expect(find.byType(WorkspaceStatusBar), findsOneWidget);
+      expect(tester.getSize(find.byType(WorkspaceStatusBar)).height, 0);
+      expect(find.byTooltip(currentL10n.hostMenuClickToOpen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
     'creates local profile, rejects a bad password, persists encrypted Host CRUD, locks and exits',
     (tester) async {
       var didExit = false;

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../platform/fullscreen.dart';
@@ -9,7 +9,14 @@ import 'app_density.dart';
 import 'app_motion.dart';
 import 'app_theme.dart';
 import 'apple_hig.dart';
+import 'visual_platform.dart';
 
+/// The row under the workspace on touch devices: connection state, the
+/// session's address, link health, transfers and the session count.
+///
+/// No desktop shows it, native or in a browser: the terminal runs to the
+/// bottom edge of the window, as in the Windows build. The widget stays in
+/// the tree there and takes no space.
 class WorkspaceStatusBar extends StatelessWidget {
   const WorkspaceStatusBar({
     required this.status,
@@ -50,7 +57,7 @@ class WorkspaceStatusBar extends StatelessWidget {
         FullscreenController.instance.enabled) {
       return const SizedBox.shrink();
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+    if (isDesktopClassPlatform(defaultTargetPlatform)) {
       return const SizedBox.shrink();
     }
     // The bar grows with the user's text scale instead of clipping glyphs;
