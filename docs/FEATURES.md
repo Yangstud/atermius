@@ -48,9 +48,9 @@ Short messages of the app ("SSH connected to …", "Copied", an error of an acti
 
 ## Preview and switch tabs / 预览与切换标签
 
-Open the stacked-tabs icon in the tab bar and hover over a row to preview its window. Moving the pointer away dismisses the preview. On a touchscreen, press and hold a row to preview, then release to dismiss. Click or tap the row to switch to that tab. The iPhone session switcher supports the same gestures.
+While a session tab is open, the tab bar shows a stacked-tabs icon. Open it and hover over a row to preview that tab's window in a small card next to the list; the current tab stays on screen and keeps the keyboard. Moving the pointer away dismisses the preview. A tab shows what it looked like when you left it, or what its terminal or remote desktop shows now if that changed since. On a touchscreen, press and hold a row to preview, then release to dismiss; the tab's menu is behind the ⋯ button of its row. Click or tap the row to switch to that tab. The iPhone session switcher supports the same gestures.
 
-点开标签栏的重叠窗口图标，将鼠标停在列表中的标签上即可预览窗口，移开即收起。触屏上长按标签可预览，松手即收起。点击标签才会切换到对应窗口。iPhone 的会话切换列表也支持这些操作。
+打开会话标签后，标签栏显示重叠窗口图标。点开它，将鼠标停在列表中的标签上，列表旁的小卡片即预览该标签的窗口；当前标签仍留在屏幕上、键盘输入仍归它，移开即收起。预览是离开该标签时的样子；之后终端或远程桌面有了变化，则显示它现在的内容。触屏上长按标签可预览，松手即收起；标签菜单在该行的 ⋯ 按钮里。点击标签才会切换到对应窗口。iPhone 的会话切换列表也支持这些操作。
 
 ## Duplicate tab / 复制标签
 

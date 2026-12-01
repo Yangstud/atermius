@@ -436,6 +436,14 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   bool _filesLaunchConsumed = false;
   final _tabPreviews = GlobalKey<WorkspacePreviewViewportState>();
 
+  Object? _tabPreviewState(String id) {
+    final session = _visibleSessions.where((tab) => tab.id == id).firstOrNull;
+    return workspaceTabPreviewState(
+      terminal: session?.terminal,
+      desktop: session?.desktop?.display,
+    );
+  }
+
   Widget? _tabPreview(BuildContext context, String id) =>
       _tabPreviews.currentState?.preview(id, () {
         final session = _visibleSessions
@@ -6234,6 +6242,7 @@ _showMessage(
               Expanded(
                 child: WorkspacePreviewViewport(
                   key: _tabPreviews,
+                  contentState: _tabPreviewState,
                   scope: active?.record.profileId,
                   selectedId: _selectedTabId,
                   tabIds: {

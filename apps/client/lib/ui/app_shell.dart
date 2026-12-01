@@ -335,6 +335,16 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   AppController get app => widget.controller;
   final _tabPreviews = GlobalKey<WorkspacePreviewViewportState>();
 
+  Object? _tabPreviewState(String id) {
+    final session = app.visibleTerminalTabs
+        .where((tab) => tab.id == id)
+        .firstOrNull;
+    return workspaceTabPreviewState(
+      terminal: session?.terminal,
+      desktop: session?.desktop?.display,
+    );
+  }
+
   Widget? _tabPreview(BuildContext context, String id) =>
       _tabPreviews.currentState?.preview(id, () {
         final session = app.visibleTerminalTabs
@@ -2693,6 +2703,7 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                 // session area every pane is one (SessionWorkspaceView).
                 child: WorkspacePreviewViewport(
                   key: _tabPreviews,
+                  contentState: _tabPreviewState,
                   scope: _currentFilesScope,
                   selectedId: selectedTabId,
                   tabIds: {

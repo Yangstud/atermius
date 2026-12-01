@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -23,6 +23,7 @@ class WorkspacePreviewViewport extends StatefulWidget {
     required this.tabIds,
     required this.groups,
     required this.child,
+    this.contentState,
   });
 
   final String? scope;
@@ -30,6 +31,13 @@ class WorkspacePreviewViewport extends StatefulWidget {
   final Set<String> tabIds;
   final List<List<String>> groups;
   final Widget child;
+
+  /// What a tab shows that can change while it is in the background (see
+  /// [workspaceTabPreviewState]). A picture taken when the tab was left is
+  /// shown only while this still compares equal; after that the preview is
+  /// the tab's live content (the `fallback` of
+  /// [WorkspacePreviewViewportState.preview]).
+  final Object? Function(String id)? contentState;
 
   String windowFor(String id) {
     for (final group in groups) {
@@ -45,21 +53,61 @@ class WorkspacePreviewViewport extends StatefulWidget {
 
 class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
   final _images = <String, ui.Image>{};
+  final _states = <String, List<Object?>>{};
   final _revision = ValueNotifier(0);
 
+  // Pictures replaced or dropped while a preview may still be painting them.
+  // The preview lets go of them on the next revision; they are disposed once
+  // the frame after it is drawn, never while on screen.
+  final _retired = <ui.Image>[];
+  bool _refreshScheduled = false;
+
   // A popup or a sheet can outlive the tab (or unlocked workspace) it shows.
-  void _refreshOpenPreview() =>
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _revision.value++;
-      });
+  void _refreshOpenPreview() {
+    if (_refreshScheduled) return;
+    _refreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshScheduled = false;
+      if (mounted) _revision.value++;
+      _disposeAfterNextFrame(_retired);
+    });
+  }
+
+  static void _disposeAfterNextFrame(List<ui.Image> images) {
+    if (images.isEmpty) return;
+    final pending = [...images];
+    images.clear();
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        for (final image in pending) {
+          image.dispose();
+        }
+      })
+      ..scheduleFrame();
+  }
+
+  void _retire(ui.Image? image) {
+    if (image == null) return;
+    _retired.add(image);
+    _refreshOpenPreview();
+  }
+
+  List<Object?> _stateOf(String window) => [
+    for (final id in window.split('\u0000')) widget.contentState?.call(id),
+  ];
 
   void _remember(String window) {
     final boundary = context.findRenderObject() as _WindowPreviewBoundary?;
     final image = boundary?.thumbnail();
     if (image == null) return;
-    _images.remove(window)?.dispose();
+    _retire(_images.remove(window));
     _images[window] = image;
-    if (_images.length > 24) _images.remove(_images.keys.first)?.dispose();
+    _states[window] = _stateOf(window);
+    if (_images.length > 24) {
+      final oldest = _images.keys.first;
+      _states.remove(oldest);
+      _retire(_images.remove(oldest));
+    }
   }
 
   @override
@@ -83,7 +131,8 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
       if (widget.tabIds.contains(id) && widget.windowFor(id) == window) {
         return false;
       }
-      image.dispose();
+      _states.remove(window);
+      _retire(image);
       return true;
     });
     if (cachedCount != _images.length ||
@@ -97,10 +146,16 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
     final window = widget.windowFor(id);
     if (window == widget.windowFor(widget.selectedId)) _remember(window);
     final scope = widget.scope;
-    final image = _images[window];
-    final content = image == null
-        ? fallback()
-        : RawImage(image: image, fit: BoxFit.contain);
+    final picture = _images[window];
+    // A background tab that changed since its picture was taken (a command
+    // finished, the connection came up) shows what it has now.
+    final fresh =
+        picture != null && listEquals(_states[window], _stateOf(window));
+    final live = fresh ? null : fallback();
+    final image = live == null ? picture : null;
+    final content =
+        live ??
+        (image == null ? null : RawImage(image: image, fit: BoxFit.contain));
     if (content == null) return null;
     return ValueListenableBuilder<int>(
       valueListenable: _revision,
@@ -117,19 +172,21 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
   }
 
   void _clear() {
-    for (final image in _images.values) {
-      image.dispose();
-    }
+    _images.values.forEach(_retire);
     _images.clear();
+    _states.clear();
   }
 
   @override
   void dispose() {
-    _clear();
+    final images = [..._images.values, ..._retired];
+    _images.clear();
+    _retired.clear();
     final revision = _revision;
     scheduleMicrotask(() {
       revision.value++;
       revision.dispose();
+      _disposeAfterNextFrame(images);
     });
     super.dispose();
   }
@@ -157,6 +214,29 @@ class _WindowPreviewBoundary extends RenderRepaintBoundary {
       pixelRatio: math.min(1.0, 480 / size.longestSide),
     );
   }
+}
+
+/// What [unpaintedTabPreview] shows of a terminal, as a value that compares
+/// equal while it stays the same: the screen's text and cursor. A remote
+/// desktop never compares equal, its live picture is always the newer one.
+/// Pass it as [WorkspacePreviewViewport.contentState].
+Object? workspaceTabPreviewState({
+  Terminal? terminal,
+  DesktopDisplay? desktop,
+}) {
+  if (desktop != null && !desktop.closed) return Object();
+  if (terminal == null) return null;
+  final buffer = terminal.buffer;
+  return (
+    buffer,
+    buffer.height,
+    buffer.cursorX,
+    buffer.cursorY,
+    Object.hashAll([
+      for (var i = buffer.scrollBack; i < buffer.height; i++)
+        buffer.lines[i].getText(),
+    ]),
+  );
 }
 
 /// Background duplicates can receive output before they have ever been painted.
