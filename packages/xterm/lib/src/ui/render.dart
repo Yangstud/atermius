@@ -334,7 +334,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     final fromBoundary = _terminal.buffer.getWordBoundary(fromOffset);
     if (to == null) {
       if (fromBoundary == null) return;
-      _setSnappedSelection(fromBoundary.begin, fromBoundary.end);
+      selectCellRange(fromBoundary.begin, fromBoundary.end);
       return;
     }
     final toOffset = getCellOffset(to);
@@ -342,7 +342,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     final range = (fromBoundary ?? BufferRangeLine.collapsed(fromOffset))
         .merge(toBoundary ?? BufferRangeLine.collapsed(toOffset));
     if (range.isCollapsed) return;
-    _setSnappedSelection(range.begin, range.end);
+    selectCellRange(range.begin, range.end);
   }
 
   /// Selects characters in the terminal that starts from [from] to [to]. At
@@ -365,11 +365,11 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     if (_controller.selectionMode == SelectionMode.block) {
       final end = cell.x >= from.x ? CellOffset(cell.x + 1, cell.y) : cell;
       final range = BufferRangeLine(from, end).normalized;
-      _setSnappedSelection(range.begin, range.end, mode: null);
+      selectCellRange(range.begin, range.end, mode: null);
       return;
     }
     final range = BufferRangeLine(from, cell).normalized;
-    _setSnappedSelection(
+    selectCellRange(
       range.begin,
       CellOffset(range.end.x + 1, range.end.y),
       mode: null,
@@ -379,7 +379,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   /// Sets a selection from [begin] to the exclusive [end], widening either
   /// edge that would split a double-width (CJK, emoji) character so the
   /// highlighted cells and the copied text always agree.
-  void _setSnappedSelection(
+  void selectCellRange(
     CellOffset begin,
     CellOffset end, {
     SelectionMode? mode = SelectionMode.line,

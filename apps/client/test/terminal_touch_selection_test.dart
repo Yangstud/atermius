@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +16,7 @@ void main() {
   final android = TargetPlatformVariant.only(TargetPlatform.android);
 
   testWidgets(
-    'long-press drag drives the native magnifier and live context preview, '
+    'long-press drag drives the bounded magnifier and live context preview, '
     'release shows Copy/Paste and Copy keeps the selection while pressed',
     variant: android,
     (tester) async {
@@ -27,8 +30,8 @@ void main() {
 
       expect(h.selectedText, 'beta');
       expect(h.chrome.isDragging, isTrue);
-      expect(find.byType(TextMagnifier), findsOneWidget);
       expect(find.byType(RawMagnifier), findsOneWidget);
+      expect(tester.getSize(find.byType(RawMagnifier)), const Size(112, 56));
       expect(
         h.chrome.magnifierInfo.globalGesturePosition,
         h.cellCenter(7, row),
@@ -59,7 +62,7 @@ void main() {
 
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(find.byType(TextMagnifier), findsNothing);
+      expect(find.byType(RawMagnifier), findsNothing);
       expect(find.byKey(_previewKey), findsNothing);
       expect(find.byKey(_toolbarKey), findsOneWidget);
       expect(find.text('Copy'), findsOneWidget);
@@ -80,6 +83,243 @@ void main() {
       expect(h.controller.selection, isNull);
       expect(find.byKey(_toolbarKey), findsNothing);
       expect(h.output, isEmpty, reason: 'selection must not reach the remote');
+    },
+  );
+
+  testWidgets(
+    'touch lens stays clipped to its enlarged box and leaves the screen '
+    'outside the selection chrome unchanged',
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+    }),
+    (tester) async {
+      final h = await _Harness.pump(
+        tester,
+        extra: const ColoredBox(
+          color: Color(0xff123456),
+          child: SizedBox(height: 80, width: double.infinity),
+        ),
+      );
+      h.terminal.write('${'\r\n' * 12}alpha beta gamma delta epsilon');
+      await tester.pump();
+      final row = h.rowOf('alpha');
+      final before = await _screenPixels(tester);
+      final gesture = await tester.startGesture(h.cellCenter(7, row));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+
+      final lens = tester.getRect(find.byType(RawMagnifier));
+      expect(lens.size, const Size(112, 56));
+      expect(
+        _contains(tester.getRect(find.byType(TerminalView)), lens),
+        isTrue,
+      );
+      final clip = tester.renderObject<RenderClipRRect>(
+        find
+            .ancestor(
+              of: find.byType(RawMagnifier),
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(clip.size, lens.size);
+      final preview = tester.getRect(find.byKey(_previewKey));
+      final selected = Rect.fromPoints(
+        h.cellRect(6, row).topLeft,
+        h.cellRect(10, row).bottomLeft,
+      );
+      final changedAreas = [
+        lens,
+        preview,
+        selected,
+      ].map((rect) => rect.inflate(8)).toList();
+      final during = await _screenPixels(tester);
+      var outsideChanges = 0;
+      for (var y = 0; y < 844; y++) {
+        for (var x = 0; x < 390; x++) {
+          if (changedAreas.any(
+            (rect) => rect.contains(Offset(x + .5, y + .5)),
+          )) {
+            continue;
+          }
+          final pixel = (y * 390 + x) * 4;
+          for (var channel = 0; channel < 4; channel++) {
+            if (before.getUint8(pixel + channel) !=
+                during.getUint8(pixel + channel)) {
+              outsideChanges++;
+              break;
+            }
+          }
+        }
+      }
+      expect(
+        outsideChanges,
+        0,
+        reason: 'a long press must not tint the screen',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(_previewTextKey)).style!.fontSize,
+        16,
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(RawMagnifier), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'both touch handles have large targets and adjust individual endpoints '
+    'without sending terminal input',
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+    }),
+    (tester) async {
+      final h = await _Harness.pump(tester);
+      h.terminal.write(
+        '\x1b[?1000h${'\r\n' * 12}alpha beta gamma delta epsilon',
+      );
+      await tester.pump();
+      final row = h.rowOf('alpha');
+      await h.longPress(h.cellCenter(7, row));
+      expect(h.selectedText, 'beta');
+      for (final key in [_startHandleKey, _endHandleKey]) {
+        expect(tester.getSize(find.byKey(key)), const Size(48, 48));
+      }
+
+      final start = await tester.startGesture(
+        tester.getCenter(find.byKey(_startHandleKey)),
+      );
+      await start.moveBy(Offset(-h.view.renderTerminal.cellSize.width * 6, 0));
+      await tester.pump();
+      expect(h.chrome.isDragging, isTrue);
+      expect(h.selectedText, 'alpha beta');
+      expect(find.byKey(_toolbarKey), findsNothing);
+      expect(find.byType(RawMagnifier), findsOneWidget);
+      await start.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_toolbarKey), findsOneWidget);
+
+      final end = await tester.startGesture(
+        tester.getCenter(find.byKey(_endHandleKey)),
+      );
+      await end.moveBy(Offset(h.view.renderTerminal.cellSize.width * 3, 0));
+      await tester.pump();
+      expect(h.selectedText, 'alpha beta ga');
+      await end.up();
+      await tester.pumpAndSettle();
+      expect(h.output, isEmpty);
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(h.clipboard, 'alpha beta ga');
+      expect(find.byKey(_startHandleKey), findsNothing);
+      expect(find.byKey(_endHandleKey), findsNothing);
+    },
+  );
+
+  for (final bottom in [false, true]) {
+    testWidgets(
+      'a one-character selection at the ${bottom ? 'bottom' : 'top'} edge '
+      'keeps the lens, preview and both handles usable',
+      variant: android,
+      (tester) async {
+        final h = await _Harness.pump(tester);
+        final prefix = bottom ? '\r\n' * (h.terminal.viewHeight - 1) : '';
+        h.terminal.write('${prefix}a bc');
+        await tester.pump();
+        final row = h.rowOf('a bc');
+        final press = await tester.startGesture(h.cellCenter(0, row));
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+        final lens = tester.getRect(find.byType(RawMagnifier));
+        final preview = tester.getRect(find.byKey(_previewKey));
+        expect(lens.overlaps(preview), isFalse);
+        await press.up();
+        await tester.pumpAndSettle();
+        final first = tester.getRect(find.byKey(_startHandleKey));
+        final last = tester.getRect(find.byKey(_endHandleKey));
+        expect(first.contains(last.center), isFalse);
+        expect(last.contains(first.center), isFalse);
+        final copy = tester.getRect(find.text('Copy'));
+        expect(first.overlaps(copy), isFalse);
+        expect(last.overlaps(copy), isFalse);
+
+        final start = await tester.startGesture(first.center);
+        await start.moveBy(const Offset(30, 0));
+        await tester.pump();
+        expect(h.chrome.isDragging, isTrue);
+        expect(
+          h.selectedText,
+          'a',
+          reason: 'handles cannot collapse the range',
+        );
+        await start.up();
+        await tester.pumpAndSettle();
+
+        final end = await tester.startGesture(
+          tester.getCenter(find.byKey(_endHandleKey)),
+        );
+        await end.moveBy(Offset(h.view.renderTerminal.cellSize.width * 2, 0));
+        await tester.pump();
+        expect(h.selectedText, 'a b');
+        await end.up();
+        await tester.pumpAndSettle();
+        expect(h.output, isEmpty);
+      },
+    );
+  }
+
+  testWidgets(
+    'handle adjustment snaps whole CJK cells, supports multiple rows, and '
+    'cleans up when cancelled or the session changes',
+    variant: android,
+    (tester) async {
+      final h = await _Harness.pump(tester);
+      h.terminal.write('${'\r\n' * 12}ls 你好世界 done\r\nnext line');
+      await tester.pump();
+      final row = h.rowOf('ls');
+      await h.longPress(h.cellCenter(4, row));
+      final width = h.view.renderTerminal.cellSize.width;
+      final start = await tester.startGesture(
+        tester.getCenter(find.byKey(_startHandleKey)),
+      );
+      // Move into the trailing cell of 好; the leading edge must include 好.
+      await start.moveBy(Offset(width * 3, 0));
+      await tester.pump();
+      expect(h.selectedText, '好世界');
+      await start.up();
+      await tester.pumpAndSettle();
+
+      final end = await tester.startGesture(
+        tester.getCenter(find.byKey(_endHandleKey)),
+      );
+      await end.moveBy(Offset(-width * 5, h.view.renderTerminal.lineHeight));
+      await tester.pump();
+      expect(h.selectedText, '好世界 done\nnext l');
+      await end.cancel();
+      await tester.pumpAndSettle();
+      expect(find.byType(RawMagnifier), findsNothing);
+      expect(find.byKey(_startHandleKey), findsNothing);
+      expect(find.byKey(_endHandleKey), findsNothing);
+      expect(find.byKey(_toolbarKey), findsNothing);
+      expect(h.output, isEmpty);
+
+      await h.longPress(h.cellCenter(4, row));
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byKey(_endHandleKey)),
+      );
+      await drag.moveBy(Offset(width * 2, 0));
+      await tester.pump();
+      expect(find.byType(RawMagnifier), findsOneWidget);
+      await h.rebuild(terminal: Terminal());
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(RawMagnifier), findsNothing);
+      expect(find.byKey(_startHandleKey), findsNothing);
+      expect(find.byKey(_endHandleKey), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -134,6 +374,8 @@ void main() {
       expect(h.controller.selection, isNull);
       expect(find.text('Copy'), findsNothing);
       expect(find.text('Paste'), findsOneWidget);
+      expect(find.byKey(_startHandleKey), findsNothing);
+      expect(find.byKey(_endHandleKey), findsNothing);
       await tester.tap(find.text('Paste'));
       await tester.pumpAndSettle();
       expect(h.output, ['echo ok']);
@@ -198,7 +440,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.output, hasLength(2));
       expect(find.byKey(_toolbarKey), findsNothing);
-      expect(find.byType(TextMagnifier), findsNothing);
+      expect(find.byType(RawMagnifier), findsNothing);
     },
   );
 
@@ -222,6 +464,8 @@ void main() {
       expect(h.selectedText, 'select');
       expect(find.byKey(_toolbarKey), findsNothing);
       expect(find.byKey(_previewKey), findsNothing);
+      expect(find.byKey(_startHandleKey), findsNothing);
+      expect(find.byKey(_endHandleKey), findsNothing);
       expect(h.chrome.isToolbarVisible, isFalse);
     },
   );
@@ -340,10 +584,10 @@ void main() {
       // Disposal mid-drag removes the magnifier and the preview.
       final gesture = await tester.startGesture(h.cellCenter(1, row));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-      expect(find.byType(TextMagnifier), findsOneWidget);
+      expect(find.byType(RawMagnifier), findsOneWidget);
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       await tester.pumpAndSettle();
-      expect(find.byType(TextMagnifier), findsNothing);
+      expect(find.byType(RawMagnifier), findsNothing);
       expect(find.byKey(_previewKey), findsNothing);
       await gesture.up();
       await tester.pumpAndSettle();
@@ -396,10 +640,14 @@ void main() {
       h.scrollController.jumpTo(h.scrollController.position.maxScrollExtent);
       await tester.pumpAndSettle();
       expect(find.byKey(_toolbarKey), findsNothing);
+      expect(find.byKey(_startHandleKey), findsNothing);
+      expect(find.byKey(_endHandleKey), findsNothing);
       expect(h.selectedText, 'line3');
       h.scrollController.jumpTo(0);
       await tester.pumpAndSettle();
       expect(find.byKey(_toolbarKey), findsOneWidget);
+      expect(find.byKey(_startHandleKey), findsOneWidget);
+      expect(find.byKey(_endHandleKey), findsOneWidget);
     },
   );
 
@@ -431,6 +679,10 @@ void main() {
 
       final preview = tester.getRect(find.byKey(_previewKey));
       expect(_contains(pane, preview), isTrue, reason: '$preview in $pane');
+      expect(
+        _contains(pane, tester.getRect(find.byType(RawMagnifier))),
+        isTrue,
+      );
       expect(preview.width, lessThanOrEqualTo(390));
       expect(preview.bottom, lessThanOrEqualTo(844 - 300));
       final text = tester.widget<Text>(find.byKey(_previewTextKey));
@@ -448,6 +700,9 @@ void main() {
       expect(find.text('粘贴'), findsOneWidget);
       final toolbar = tester.getRect(find.text('复制'));
       expect(toolbar.bottom, lessThanOrEqualTo(844 - 300 + 0.5));
+      for (final key in [_startHandleKey, _endHandleKey]) {
+        expect(_contains(pane, tester.getRect(find.byKey(key))), isTrue);
+      }
     },
   );
 
@@ -512,11 +767,11 @@ void main() {
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
       await gesture.moveTo(h.cellCenter(8, row));
       await tester.pump();
-      expect(find.byType(TextMagnifier), findsOneWidget);
+      expect(find.byType(RawMagnifier), findsOneWidget);
       expect(find.byKey(_previewKey), findsOneWidget);
       await gesture.cancel();
       await tester.pumpAndSettle();
-      expect(find.byType(TextMagnifier), findsNothing);
+      expect(find.byType(RawMagnifier), findsNothing);
       expect(find.byKey(_previewKey), findsNothing);
       expect(find.byKey(_toolbarKey), findsNothing);
       expect(h.chrome.isDragging, isFalse);
@@ -646,6 +901,23 @@ void main() {
 const _toolbarKey = ValueKey('terminal-touch-selection-toolbar');
 const _previewKey = ValueKey('terminal-touch-selection-preview');
 const _previewTextKey = ValueKey('terminal-touch-selection-preview-text');
+const _startHandleKey = ValueKey('terminal-touch-selection-start-handle');
+const _endHandleKey = ValueKey('terminal-touch-selection-end-handle');
+const _screenKey = ValueKey('screen');
+
+Future<ByteData> _screenPixels(WidgetTester tester) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(_screenKey),
+  );
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      return (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    } finally {
+      image.dispose();
+    }
+  }))!;
+}
 
 bool _contains(Rect outer, Rect inner) =>
     inner.left >= outer.left - 0.5 &&
@@ -735,10 +1007,13 @@ class _Harness {
         locale: locale,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [Locale('en'), Locale('zh')],
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+        builder: (context, child) => RepaintBoundary(
+          key: _screenKey,
+          child: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
         ),
         home: Scaffold(
           body: Column(

@@ -46,11 +46,18 @@ changes here. The application selects this package through the path override in
   cache pressure. See `docs/MEMORY-PERFORMANCE.md` in the repository root.
 
 - Touch selection (`lib/src/ui/touch_selection.dart`): a touch/stylus long press
-  selects a word and shows Flutter's platform magnifier
-  (`TextMagnifier.adaptiveMagnifierConfiguration`: Android/iOS only) plus a compact
-  preview of the bounded surrounding text while dragging. Releasing shows
+  selects a word and shows a 112×56, 1.5× `RawMagnifier` inside a tightly sized,
+  explicitly clipped lens, without the platform magnifier's translucent film.
+  This keeps the backdrop effect local instead of washing out the whole screen.
+  The lens stays inside the visible terminal pane, above the keyboard. A compact
+  preview of the bounded surrounding text uses 16px text and larger padding.
+  Releasing shows outlined selection handles with 48×48 touch targets and
   `AdaptiveTextSelectionToolbar` with localized Copy, plus Paste only when the view
-  is writable. A long press on blank cells offers Paste alone. Paste uses
+  is writable. Desktop touch also uses a compact horizontal toolbar so it does
+  not cover the handles. Each handle adjusts one endpoint at character boundaries,
+  snapping CJK/emoji to whole cells; handle drags also show the lens and preview.
+  Cancellation removes drag chrome without reopening the toolbar. A long press
+  on blank cells offers Paste alone. Paste uses
   `Terminal.paste` (bracketed paste aware) and is re-checked after the async
   clipboard read against disposal, terminal replacement and `readOnly`. The chrome is
   dismissed by a tap on the terminal, a tap outside, focus loss, terminal/controller

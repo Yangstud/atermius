@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/src/core/buffer/buffer.dart';
 import 'package:xterm/src/core/buffer/cell_offset.dart';
+import 'package:xterm/src/core/buffer/line.dart';
 import 'package:xterm/src/core/buffer/range.dart';
 import 'package:xterm/src/core/buffer/range_line.dart';
 import 'package:xterm/src/terminal.dart';
@@ -204,7 +206,7 @@ class TerminalSelectionContext {
   }
 }
 
-/// Touch selection chrome for [TerminalView]: the platform magnifier and a
+/// Touch selection chrome for [TerminalView]: a bounded magnifier and a
 /// compact context preview while a long-press selection is dragged, and the
 /// platform-adaptive Copy/Paste toolbar after the finger is released.
 ///
@@ -278,17 +280,26 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
 
   var _hadFocus = false;
 
+  bool? _draggingStartHandle;
+  CellAnchor? _handleAnchor;
+  Buffer? _handleBuffer;
+  Offset _handleDragOffset = Offset.zero;
+
+  static const _magnifierSize = Size(112, 56);
+  static const _magnifierGap = 24.0;
+  static const _magnification = 1.5;
+
   /// True while the long-press selection is being dragged.
   bool get isDragging => _phase == _TouchSelectionPhase.dragging;
 
   /// True while the Copy/Paste toolbar is requested.
   bool get isToolbarVisible => _phase == _TouchSelectionPhase.toolbar;
 
-  /// The platform magnifier geometry most recently published during a drag.
+  /// The magnifier geometry most recently published during a drag.
   @visibleForTesting
   MagnifierInfo get magnifierInfo => _magnifierInfo.value;
 
-  /// True while the platform magnifier is inserted in the overlay.
+  /// True while the magnifier is inserted in the overlay.
   @visibleForTesting
   bool get isMagnifierShown => _magnifierShown;
 
@@ -339,6 +350,7 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   @override
   void dispose() {
     _detach(widget);
+    _releaseHandleAnchor();
     // Without an animation controller this removes the entry synchronously.
     _magnifierController.hide();
     _magnifierInfo.dispose();
@@ -365,6 +377,7 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   /// A touch long press started at [globalPosition]; the selection has
   /// already been updated by the caller.
   void beginDrag(Offset globalPosition) {
+    _releaseHandleAnchor();
     _phase = _TouchSelectionPhase.dragging;
     _dragGlobal = globalPosition;
     _pasteCell = null;
@@ -387,6 +400,7 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   void endDrag([Offset? globalPosition]) {
     if (!isDragging) return;
     final position = globalPosition ?? _dragGlobal;
+    _releaseHandleAnchor();
     _hideMagnifier();
     _dragGlobal = null;
     if (widget.controller.selection != null) {
@@ -433,6 +447,7 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   }
 
   void _dismiss({bool syncPortalNow = true}) {
+    _releaseHandleAnchor();
     _hideMagnifier();
     final wasIdle = _phase == _TouchSelectionPhase.idle;
     _phase = _TouchSelectionPhase.idle;
@@ -471,6 +486,10 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   }
 
   void _onControllerChanged() {
+    if (_handleAnchor != null && widget.controller.selection == null) {
+      _dismiss();
+      return;
+    }
     if (isToolbarVisible &&
         (widget.controller.selection != null) != _toolbarForSelection) {
       // The selection was cleared (tap, copy, keyboard, scrolled out of the
@@ -489,6 +508,12 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _refreshScheduled = false;
       if (!mounted || _phase == _TouchSelectionPhase.idle) return;
+      if (_handleAnchor != null &&
+          (!_handleAnchor!.attached ||
+              !identical(_handleBuffer, widget.terminal.buffer))) {
+        _dismiss();
+        return;
+      }
       final drag = _dragGlobal;
       if (isDragging && drag != null) _updateMagnifier(drag);
       _markNeedsBuild();
@@ -498,7 +523,7 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
 
   void _onFocusChanged() {
     final hasFocus = widget.focusNode.hasFocus;
-    if (_hadFocus && !hasFocus && isToolbarVisible) {
+    if (_hadFocus && !hasFocus && _phase != _TouchSelectionPhase.idle) {
       _dismiss();
     }
     _hadFocus = hasFocus;
@@ -514,12 +539,14 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   MagnifierInfo? _magnifierInfoFor(Offset globalPosition) {
     final render = _render();
     if (render == null) return null;
+    final visible = _visibleRect(render);
+    if (visible == null) return null;
     final origin = render.localToGlobal(Offset.zero);
     final cell = render.getCellOffset(render.globalToLocal(globalPosition));
     return MagnifierInfo(
       globalGesturePosition: globalPosition,
       caretRect: render.cellRect(cell).shift(origin),
-      fieldBounds: origin & render.size,
+      fieldBounds: visible,
       currentLineBoundaries: render.rowRect(cell.y).shift(origin),
     );
   }
@@ -530,13 +557,79 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
     _magnifierInfo.value = info;
     if (!show || _magnifierShown) return;
     if (Overlay.maybeOf(context, rootOverlay: true) == null) return;
-    final magnifier = TextMagnifier.adaptiveMagnifierConfiguration
-        .magnifierBuilder(context, _magnifierController, _magnifierInfo);
-    if (magnifier == null) return;
     _magnifierShown = true;
     _magnifierController.show(
       context: context,
-      builder: (_) => magnifier,
+      builder: _buildMagnifier,
+    );
+  }
+
+  Rect _magnifierRect(MagnifierInfo info) {
+    final bounds = info.fieldBounds;
+    final size = Size(
+      math.min(_magnifierSize.width, bounds.width),
+      math.min(_magnifierSize.height, bounds.height),
+    );
+    return MagnifierController.shiftWithinBounds(
+      bounds: bounds,
+      rect: Rect.fromLTWH(
+        info.globalGesturePosition.dx - size.width / 2,
+        info.caretRect.center.dy - _magnifierGap - size.height,
+        size.width,
+        size.height,
+      ),
+    );
+  }
+
+  Widget _buildMagnifier(BuildContext context) {
+    return IgnorePointer(
+      child: ValueListenableBuilder<MagnifierInfo>(
+        valueListenable: _magnifierInfo,
+        builder: (context, info, _) {
+          final rect = _magnifierRect(info);
+          final bounds = info.fieldBounds;
+          final halfWidth = rect.width / (2 * _magnification);
+          final halfHeight = rect.height / (2 * _magnification);
+          final focalPoint = Offset(
+            info.globalGesturePosition.dx.clamp(
+              bounds.left + halfWidth,
+              bounds.right - halfWidth,
+            ),
+            info.caretRect.center.dy.clamp(
+              bounds.top + halfHeight,
+              bounds.bottom - halfHeight,
+            ),
+          );
+          // Overlay entries receive screen-sized constraints. Give the lens
+          // its own tight box and clip the backdrop filter explicitly, so its
+          // sampling/tint can never cover the terminal or the whole screen.
+          return Stack(
+            children: [
+              Positioned.fromRect(
+                rect: rect.shift(-_overlayOrigin()),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: RawMagnifier(
+                    key: const ValueKey('terminal-touch-selection-magnifier'),
+                    size: rect.size,
+                    magnificationScale: _magnification,
+                    focalPointOffset: focalPoint - rect.center,
+                    decoration: MagnifierDecoration(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -544,6 +637,163 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
     if (!_magnifierShown) return;
     _magnifierShown = false;
     _magnifierController.hide();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Selection handles
+
+  void _releaseHandleAnchor() {
+    _handleAnchor?.dispose();
+    _handleAnchor = null;
+    _handleBuffer = null;
+    _draggingStartHandle = null;
+  }
+
+  void _startHandleDrag(bool start, DragStartDetails details) {
+    final render = _render();
+    final selection = widget.controller.selection?.normalized;
+    if (render == null || selection == null) return;
+    _releaseHandleAnchor();
+    _handleBuffer = widget.terminal.buffer;
+    _handleAnchor = widget.terminal.buffer.createAnchorFromOffset(
+      start ? selection.end : selection.begin,
+    );
+    _draggingStartHandle = start;
+    final cell = start ? selection.begin : selection.end;
+    final rect = render.cellRect(cell).shift(render.localToGlobal(Offset.zero));
+    final position = Offset(rect.left, rect.center.dy);
+    // Preserve where the finger grabbed the large touch target: starting a
+    // drag must not jump the endpoint to the centre of the handle's knob.
+    _handleDragOffset = details.globalPosition - position;
+    _phase = _TouchSelectionPhase.dragging;
+    _dragGlobal = position;
+    _updateMagnifier(position, show: true);
+    _markNeedsBuild();
+  }
+
+  void _updateHandleDrag(DragUpdateDetails details) {
+    final anchor = _handleAnchor;
+    final start = _draggingStartHandle;
+    final render = _render();
+    if (anchor == null || start == null || render == null) return;
+    if (!anchor.attached || !identical(_handleBuffer, widget.terminal.buffer)) {
+      _dismiss();
+      return;
+    }
+    final position = details.globalPosition - _handleDragOffset;
+    final local = render.globalToLocal(position);
+    final cell = render.getCellOffset(local);
+    final boundary = CellOffset(
+      ((local.dx - render.contentRect.left) / render.cellSize.width)
+          .round()
+          .clamp(0, widget.terminal.viewWidth),
+      cell.y,
+    );
+    final fixed = anchor.offset;
+    // Keep at least one character selected and keep each handle on its side.
+    if (start ? boundary.isBefore(fixed) : boundary.isAfter(fixed)) {
+      render.selectCellRange(
+        start ? boundary : fixed,
+        start ? fixed : boundary,
+      );
+    }
+    _dragGlobal = position;
+    _updateMagnifier(position);
+    _markNeedsBuild();
+  }
+
+  Map<bool, Rect> _handleTargets(RenderTerminal render, Rect visible) {
+    final selection = widget.controller.selection?.normalized;
+    if (selection == null || selection.isCollapsed) return const {};
+    final origin = render.localToGlobal(Offset.zero);
+    final targets = <bool, Rect>{};
+    for (final start in [true, false]) {
+      final cell = start ? selection.begin : selection.end;
+      final row = render.cellRect(cell).shift(origin);
+      if (row.bottom <= visible.top || row.top >= visible.bottom) continue;
+      final edge = Offset(row.left, start ? row.top : row.bottom);
+      targets[start] = MagnifierController.shiftWithinBounds(
+        bounds: visible,
+        rect: Rect.fromCenter(
+          center: edge + Offset(0, start ? -10 : 10),
+          width: math.min(48, visible.width),
+          height: math.min(48, visible.height),
+        ),
+      );
+    }
+    final first = targets[true];
+    final last = targets[false];
+    if (first != null &&
+        last != null &&
+        (first.contains(last.center) || last.contains(first.center))) {
+      // A short selection at the top/bottom edge must still leave both knobs
+      // independently reachable after their touch targets have been clamped.
+      if (first.bottom + last.height <= visible.bottom) {
+        targets[false] = last.shift(Offset(0, first.bottom - last.top));
+      } else if (last.top - first.height >= visible.top) {
+        targets[true] = first.shift(Offset(0, last.top - first.bottom));
+      }
+    }
+    return targets;
+  }
+
+  List<Widget> _buildHandles(RenderTerminal render) {
+    final selection = widget.controller.selection?.normalized;
+    final visible = _visibleRect(render);
+    if (selection == null || visible == null) return const [];
+    final origin = render.localToGlobal(Offset.zero);
+    final overlayOrigin = _overlayOrigin();
+    final color = TextSelectionTheme.of(context).selectionHandleColor ??
+        Theme.of(context).colorScheme.primary;
+    final handles = <Widget>[];
+    for (final entry in _handleTargets(render, visible).entries) {
+      final start = entry.key;
+      final target = entry.value;
+      final row = render
+          .cellRect(start ? selection.begin : selection.end)
+          .shift(origin);
+      handles.add(
+        Positioned.fromRect(
+          key: ValueKey(
+              'terminal-selection-${start ? 'start' : 'end'}-position'),
+          rect: target.shift(-overlayOrigin),
+          child: TapRegion(
+            groupId: this,
+            child: Listener(
+              // Flutter reports cancellation of an accepted pan as onPanEnd.
+              // Observe the raw cancel first so it cannot reopen the toolbar.
+              onPointerCancel: (_) {
+                if (_draggingStartHandle != null) cancelDrag();
+              },
+              child: GestureDetector(
+                key: ValueKey(
+                    'terminal-touch-selection-${start ? 'start' : 'end'}-handle'),
+                behavior: HitTestBehavior.opaque,
+                dragStartBehavior: DragStartBehavior.down,
+                supportedDevices: const {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.stylus,
+                  PointerDeviceKind.invertedStylus,
+                },
+                onPanStart: (details) => _startHandleDrag(start, details),
+                onPanUpdate: _updateHandleDrag,
+                onPanEnd: (_) => endDrag(),
+                onPanCancel: cancelDrag,
+                child: CustomPaint(
+                  painter: _SelectionHandlePainter(
+                    color: color,
+                    row: row.shift(-target.topLeft),
+                    bounds: visible.shift(-target.topLeft),
+                    start: start,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return handles;
   }
 
   // ---------------------------------------------------------------------------
@@ -636,9 +886,17 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
         x = visible.center.dx;
       }
       x = x.clamp(visible.left, visible.right);
+      final targets = _handleTargets(render, visible);
       return TextSelectionToolbarAnchors(
-        primaryAnchor: Offset(x, math.max(top.top, visible.top)),
-        secondaryAnchor: Offset(x, math.min(bottom.bottom, visible.bottom)),
+        primaryAnchor: Offset(
+          x,
+          math.max(visible.top, targets[true]?.top ?? top.top - 24),
+        ),
+        secondaryAnchor: Offset(
+          x,
+          math.min(
+              visible.bottom, targets[false]?.bottom ?? bottom.bottom + 24),
+        ),
       );
     }
     final cell = _pasteCell;
@@ -672,14 +930,17 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
   Widget _buildOverlay(BuildContext context) {
     final render = _render();
     if (render == null) return const SizedBox.shrink();
-    switch (_phase) {
-      case _TouchSelectionPhase.idle:
-        return const SizedBox.shrink();
-      case _TouchSelectionPhase.dragging:
-        return _buildPreview(context, render) ?? const SizedBox.shrink();
-      case _TouchSelectionPhase.toolbar:
-        return _buildToolbar(context, render) ?? const SizedBox.shrink();
-    }
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        if (isDragging)
+          _buildPreview(context, render) ?? const SizedBox.shrink(),
+        if (isToolbarVisible || _draggingStartHandle != null)
+          ..._buildHandles(render),
+        if (isToolbarVisible)
+          _buildToolbar(context, render) ?? const SizedBox.shrink(),
+      ],
+    );
   }
 
   Widget? _buildToolbar(BuildContext context, RenderTerminal render) {
@@ -698,13 +959,24 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
     if (items.isEmpty) return null;
     final anchors = _toolbarAnchors(render);
     if (anchors == null) return null;
+    Widget toolbar = AdaptiveTextSelectionToolbar.buttonItems(
+      key: const ValueKey('terminal-touch-selection-toolbar'),
+      anchors: anchors,
+      buttonItems: items,
+    );
+    final theme = Theme.of(context);
+    if (theme.platform != TargetPlatform.android &&
+        theme.platform != TargetPlatform.iOS) {
+      // Touch selections on desktop also need a compact toolbar. Desktop's
+      // vertical context menu grows down over the selection and its handles.
+      toolbar = Theme(
+        data: theme.copyWith(platform: TargetPlatform.android),
+        child: toolbar,
+      );
+    }
     return TapRegion(
       groupId: this,
-      child: AdaptiveTextSelectionToolbar.buttonItems(
-        key: const ValueKey('terminal-touch-selection-toolbar'),
-        anchors: anchors,
-        buttonItems: items,
-      ),
+      child: toolbar,
     );
   }
 
@@ -724,17 +996,13 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
     final row = render.rowRect(cell.y).shift(origin);
     final overlayOrigin = _overlayOrigin();
 
-    // Keep clear of the platform magnifier, which floats just above the
+    // Keep clear of the magnifier, which floats just above the
     // dragged row, and of the finger below it.
-    final aboveGap = _magnifierShown
-        ? math.max(
-            8.0,
-            Magnifier.kDefaultMagnifierSize.height +
-                Magnifier.kStandardVerticalFocalPointShift +
-                8 -
-                row.height / 2,
-          )
-        : 24.0;
+    final lens = _magnifierShown ? _magnifierRect(_magnifierInfo.value) : null;
+    final aboveGap =
+        lens == null ? 24.0 : math.max(8.0, row.top - lens.top + 8);
+    final belowGap =
+        lens == null ? 40.0 : math.max(40.0, lens.bottom - row.bottom + 8);
 
     return IgnorePointer(
       child: CustomSingleChildLayout(
@@ -743,7 +1011,7 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
           visible: visible.shift(-overlayOrigin),
           focusX: drag.dx - overlayOrigin.dx,
           aboveGap: aboveGap,
-          belowGap: 40,
+          belowGap: belowGap,
         ),
         child: _SelectionPreview(
           key: const ValueKey('terminal-touch-selection-preview'),
@@ -753,6 +1021,68 @@ class TerminalTouchSelectionState extends State<TerminalTouchSelection> {
       ),
     );
   }
+}
+
+class _SelectionHandlePainter extends CustomPainter {
+  const _SelectionHandlePainter({
+    required this.color,
+    required this.row,
+    required this.bounds,
+    required this.start,
+  });
+
+  final Color color;
+  final Rect row;
+  final Rect bounds;
+  final bool start;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(bounds);
+    final center = size.center(Offset.zero);
+    final edge = start ? row.topLeft : row.bottomLeft;
+    final stem = Path()
+      ..moveTo(row.left, row.top)
+      ..lineTo(row.left, row.bottom)
+      ..moveTo(edge.dx, edge.dy)
+      ..lineTo(center.dx, center.dy);
+    canvas.drawPath(
+      stem,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawPath(
+      stem,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+    final knob = Path()..addOval(Rect.fromCircle(center: center, radius: 9));
+    canvas.drawShadow(knob, const Color(0x99000000), 2, true);
+    canvas.drawCircle(center, 9, Paint()..color = color);
+    canvas.drawCircle(
+      center,
+      9,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SelectionHandlePainter oldDelegate) =>
+      color != oldDelegate.color ||
+      row != oldDelegate.row ||
+      bounds != oldDelegate.bounds ||
+      start != oldDelegate.start;
 }
 
 class _PreviewLayoutDelegate extends SingleChildLayoutDelegate {
@@ -854,7 +1184,7 @@ class _SelectionPreview extends StatelessWidget {
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Text.rich(
               TextSpan(
                 children: [
@@ -891,7 +1221,7 @@ class _SelectionPreview extends StatelessWidget {
                 color: scheme.onSurface,
                 fontFamily: textStyle.fontFamily,
                 fontFamilyFallback: textStyle.fontFamilyFallback,
-                fontSize: 13,
+                fontSize: 16,
                 height: 1.25,
               ),
             ),
