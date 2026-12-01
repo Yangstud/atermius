@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'app_density.dart';
 import 'app_theme.dart';
+import 'apple_hig.dart' show isAppleStyled;
 import 'surfaces.dart';
 import 'dialog_frames.dart';
 import 'ios_native/ios_native.dart';
@@ -695,15 +696,16 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// Page transitions for [buildAppTheme]. iOS and macOS keep Cupertino so the
-/// edge back-swipe gesture and platform convention stay intact.
-const appPageTransitionsTheme = PageTransitionsTheme(
+/// Page transitions for [buildAppTheme]. The native iOS and macOS builds keep
+/// Cupertino so the edge back-swipe gesture and platform convention stay
+/// intact. A browser on those systems is drawn as Android or Windows and
+/// moves its pages like them. The route looks its builder up by the real
+/// platform, so the map has an entry for every platform.
+PageTransitionsTheme get appPageTransitionsTheme => PageTransitionsTheme(
   builders: {
-    TargetPlatform.android: AppPageTransitionsBuilder(),
-    TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
-    TargetPlatform.linux: AppPageTransitionsBuilder(),
-    TargetPlatform.windows: AppPageTransitionsBuilder(),
-    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+    for (final platform in TargetPlatform.values)
+      platform: isAppleStyled(platform)
+          ? const CupertinoPageTransitionsBuilder()
+          : const AppPageTransitionsBuilder(),
   },
 );

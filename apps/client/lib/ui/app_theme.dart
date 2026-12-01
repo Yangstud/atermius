@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import 'app_density.dart';
@@ -503,9 +503,11 @@ ThemeData buildAppTheme({
   final dark = brightness == Brightness.dark;
   final p = AppPalette.resolve(accent, brightness);
   final effectivePlatform = platform ?? defaultTargetPlatform;
-  final apple = isApplePlatform(effectivePlatform);
-  // Browser controls share the Windows colors, including on Apple devices.
-  final nativeAppleColors = apple && !kIsWeb;
+  // Apple styling (no ripple, squircles, quiet switch) is for the native iOS
+  // and macOS builds. A browser on an Apple device is drawn as Windows or
+  // Android, while ThemeData.platform stays the real platform: shortcuts,
+  // text editing and scrolling follow that.
+  final apple = isAppleStyled(effectivePlatform);
   final base = dark
       ? ThemeData.dark(useMaterial3: true)
       : ThemeData.light(useMaterial3: true);
@@ -530,9 +532,9 @@ ThemeData buildAppTheme({
   return base.copyWith(
     platform: effectivePlatform,
     splashFactory: apple ? NoSplash.splashFactory : null,
-    splashColor: nativeAppleColors ? Colors.transparent : null,
-    highlightColor: nativeAppleColors ? p.text.withValues(alpha: dark ? 0.07 : 0.05) : null,
-    hoverColor: nativeAppleColors ? p.text.withValues(alpha: dark ? 0.04 : 0.03) : null,
+    splashColor: apple ? Colors.transparent : null,
+    highlightColor: apple ? p.text.withValues(alpha: dark ? 0.07 : 0.05) : null,
+    hoverColor: apple ? p.text.withValues(alpha: dark ? 0.04 : 0.03) : null,
     extensions: <ThemeExtension<dynamic>>[density, p],
     pageTransitionsTheme: appPageTransitionsTheme,
     scaffoldBackgroundColor: p.background,
@@ -693,10 +695,10 @@ ThemeData buildAppTheme({
         surfaceSoft: p.surfaceSoft,
       ),
       thumbColor: _AppleSwitchThumbColor(dark: dark),
-      overlayColor: nativeAppleColors
+      overlayColor: apple
           ? const WidgetStatePropertyAll(Colors.transparent)
           : null,
-      splashRadius: nativeAppleColors ? 0 : null,
+      splashRadius: apple ? 0 : null,
     ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: p.accentText,
@@ -835,6 +837,10 @@ ThemeData buildAppTheme({
       surfaceTintColor: Colors.transparent,
       foregroundColor: p.text,
       elevation: 0,
+      // Titles are centered in the Apple style only. Said outright, because
+      // an AppBar decides by ThemeData.platform and would center them in a
+      // browser on a Mac or an iPhone.
+      centerTitle: apple ? null : false,
     ),
     // Tooltips stay dark in both themes, so their text is explicitly white
     // (Material's dark-theme default text would be black on this surface).
