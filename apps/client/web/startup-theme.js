@@ -33,6 +33,8 @@
   // not the plain background: a wallpaper under its overlay, the terminal
   // overlay, a covering page. Browsers tint their own bar above the page with
   // theme-color, and they read this first tag, not the one Flutter appends.
+  // Safari 26 tints its toolbars from the body's background color instead,
+  // so the body takes the same color (--app-top-surface in index.html).
   let topSurface = null;
 
   function apply() {
@@ -50,6 +52,7 @@
     root.style.setProperty('--app-text', text);
     root.style.setProperty('--app-progress', progress);
     root.style.setProperty('--app-warning', warning);
+    root.style.setProperty('--app-top-surface', topSurface || background);
     meta.content = topSurface || background;
   }
 

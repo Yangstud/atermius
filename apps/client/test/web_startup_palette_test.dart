@@ -85,7 +85,17 @@ void main() {
     final light = background(Brightness.light, defaultAppAccent);
     final dark = background(Brightness.dark, defaultAppAccent);
     final rose = background(Brightness.dark, AppAccent.rose);
-    expect(jsonDecode('${node.stdout}'), {
+    final result = jsonDecode('${node.stdout}') as Map<String, dynamic>;
+    // Safari 26 tints its toolbars from the body's background, not from
+    // theme-color: the body takes the same color at every step.
+    expect(result['bodyDiffers'], isEmpty);
+    expect(
+      html,
+      contains(
+        'body { background: var(--app-top-surface, var(--app-background)); }',
+      ),
+    );
+    expect(result['themeColor'], {
       'startup': light,
       'terminal over a wallpaper': '#101424',
       'theme changed under it': '#101424',
@@ -119,13 +129,17 @@ void main() {
 }
 
 /// Runs startup-theme.js (argv[1]) against the few page objects it uses and
-/// prints the theme-color after each step.
+/// prints the theme-color after each step, and the steps after which the
+/// body's color (--app-top-surface) is not that same color.
 const _shellHarness = r"""
 const listeners = {};
 const media = { matches: true, addEventListener: (_, f) => { media.change = f; } };
 const meta = { content: '' };
+const properties = {};
 globalThis.document = {
-  documentElement: { style: { setProperty() {} } },
+  documentElement: {
+    style: { setProperty: (name, value) => { properties[name] = value; } },
+  },
   getElementById: (id) => (id === 'atermius-theme-color' ? meta : null),
 };
 globalThis.localStorage = { getItem: () => 'light' };
@@ -135,10 +149,12 @@ globalThis.window = {
 };
 require(process.argv[1]);
 const seen = {};
+const bodyDiffers = [];
 const step = (name, type, detail) => {
   if (type === 'system') { media.matches = detail; media.change(); }
   else if (type) listeners[type]({ detail });
   seen[name] = meta.content;
+  if (properties['--app-top-surface'] !== meta.content) bodyDiffers.push(name);
 };
 step('startup');
 step('terminal over a wallpaper', 'atermius:top-surface', '#101424');
@@ -153,7 +169,7 @@ step('surface with the system theme', 'atermius:top-surface', '#776697');
 step('system theme turns dark under it', 'system', true);
 listeners['atermius:top-surface']({ detail: null });
 step('canvas of another scheme', 'atermius:app-theme', 'dark:rose');
-process.stdout.write(JSON.stringify(seen));
+process.stdout.write(JSON.stringify({ themeColor: seen, bodyDiffers }));
 """;
 
 List<String> _colorsFor(Brightness brightness, AppAccent accent) {

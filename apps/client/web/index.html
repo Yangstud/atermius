@@ -27,6 +27,11 @@
       --app-warning: #ffb55e;
     }
     html, body { margin: 0; background: var(--app-background); height: 100%; overflow: hidden; }
+    /* Safari 26 ignores theme-color in the browser and tints its toolbars
+       from the body's background instead. Flutter paints over the whole
+       body, so this color shows only there: the surface along the top of
+       the page, as startup-theme.js gives it to theme-color. */
+    body { background: var(--app-top-surface, var(--app-background)); }
     /* `hidden` still lets the browser scroll the page to reveal something
        (find-in-page, a screen reader or an extension reaching an
        accessibility node past the edge), which left the whole app shifted
