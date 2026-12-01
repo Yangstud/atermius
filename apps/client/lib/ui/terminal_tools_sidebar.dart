@@ -1947,6 +1947,7 @@ class _TerminalToolsSidebarState extends State<TerminalToolsSidebar> {
                   ? PopupMenuButton<String>(
                       popUpAnimationStyle: AppMotion.menuStyle(context),
                       tooltip: context.l10n.quickCommandActions,
+                      icon: Icon(appMoreIcon(context)),
                       onSelected: (value) {
                         if (value == 'edit')
                           _action(() => widget.editCommand(item), reload: true);

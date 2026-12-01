@@ -8219,6 +8219,7 @@ class _SnippetCard extends StatelessWidget {
     return PopupMenuButton<_SnippetMenuAction>(
       popUpAnimationStyle: AppMotion.menuStyle(context),
       tooltip: l10n.snippetsMoreActions,
+      icon: Icon(appMoreIcon(context)),
       iconColor: context.palette.muted,
       onSelected: (action) => switch (action) {
         _SnippetMenuAction.copy => _copy(),
@@ -8917,6 +8918,7 @@ class _SavedWorkspaceCard extends StatelessWidget {
         PopupMenuButton<String>(
           popUpAnimationStyle: AppMotion.menuStyle(context),
           tooltip: l10n.workspaceActions,
+          icon: Icon(appMoreIcon(context)),
           iconColor: palette.muted,
           onSelected: (action) =>
               _runWorkspaceAction(context, app, workspace, action),

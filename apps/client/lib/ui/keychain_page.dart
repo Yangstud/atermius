@@ -888,6 +888,7 @@ class _KeychainRow extends StatelessWidget {
           key: ValueKey('keychain_actions_${entry.id}'),
           enabled: enabled,
           tooltip: l10n.credentialActions,
+          icon: Icon(appMoreIcon(context)),
           onSelected: (value) => value == 'edit' ? onEdit() : onDelete(),
           itemBuilder: (_) => [
             appMenuItem(context,value: 'edit', child: Text(l10n.editCredential)),

@@ -4606,6 +4606,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     popUpAnimationStyle: AppMotion.menuStyle(context),
     enabled: !_busy,
     tooltip: context.l10n.groupActionsName(group.name),
+    icon: Icon(appMoreIcon(context)),
     onSelected: (value) {
       switch (value) {
         case 'connect':
@@ -7225,6 +7226,7 @@ _showMessage(
                         popUpAnimationStyle: AppMotion.menuStyle(context),
                         enabled: !_busy,
                         tooltip: context.l10n.snippetActionsTitle(snippet.title),
+                        icon: Icon(appMoreIcon(context)),
                         onSelected: (value) {
                           if (value == 'edit') {
                             unawaited(_editSnippet(snippet));
