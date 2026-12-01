@@ -1028,7 +1028,12 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
           onSwitch: _switchWorkspace,
           busy: _switchingMode,
           child: WorkspaceWindowShortcuts(
-            child: DesktopKeyboardViewport(child: child!),
+            // The window's own surface, for pages without a workspace bar
+            // (lock, sign-in, the workspace chooser); the shells report
+            // their bar's surface from further in.
+            child: DesktopKeyboardViewport(
+              child: WallpaperTopSurface(child: child!),
+            ),
           ),
         ),
       ),

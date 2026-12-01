@@ -6287,7 +6287,11 @@ _showMessage(
           searchTarget.viewKey.currentState!.toggleSearchField();
         }
       },
-      child: iosPhone ? TooltipVisibility(visible: false, child: scaffold) : scaffold,
+      child: WallpaperTopSurface(
+        backgroundColor: chromeSurface.backgroundColor,
+        terminalBackground: chromeSurface.terminalBackground,
+        child: iosPhone ? TooltipVisibility(visible: false, child: scaffold) : scaffold,
+      ),
     );
   }
 

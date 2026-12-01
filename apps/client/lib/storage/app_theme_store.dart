@@ -16,6 +16,15 @@ abstract interface class AppThemeStore {
 
 AppThemeStore createAppThemeStore() => platform.createThemeStore();
 
+/// Tells the page shell (web/startup-theme.js) which color the page shows
+/// along its top edge, as `#rrggbb`; null when that is the theme's own
+/// background. The shell owns the `theme-color` browsers read and keeps it on
+/// this color across theme changes, so the color it starts with and the one
+/// a running app reports go through the same place. Does nothing outside a
+/// browser.
+void publishBrowserTopSurface(String? color) =>
+    platform.publishTopSurface(color);
+
 /// Longest accepted stored value; anything larger is ignored.
 const appThemeStoreMaxLength = 16;
 

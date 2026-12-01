@@ -7,8 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../storage/app_theme_store.dart' show publishBrowserTopSurface;
 import '../storage/wallpaper_store.dart';
 import 'app_theme.dart';
+import 'visual_platform.dart';
 
 // ---------------------------------------------------------------------------
 // Limits. The image is user content from the local device; it is bounded
@@ -390,11 +392,87 @@ Future<ui.Image> bakeWallpaperBlur(ui.Image source, double blur) async {
   }
 }
 
+/// Height of the strip along the top edge of a window that stands for "what
+/// is under the top bar" when the wallpaper there is needed as one color.
+const wallpaperTopStripHeight = 48.0;
+
+/// An image's 16x16 averaged thumbnail: each cell is the mean color of 1/256
+/// of its area. Gives parts of the image as one flat color where it cannot
+/// be painted, such as the browser's own bar above the page.
+@immutable
+class WallpaperSwatch {
+  const WallpaperSwatch._(this.imageSize, this._rgba);
+
+  static const _side = 16;
+
+  /// Size of the measured image, which the thumbnail squeezes into a square.
+  final Size imageSize;
+  final ByteData _rgba;
+
+  /// Mean color of the strip [height] logical pixels high along the top edge
+  /// of a box of [size] covered by the image, cropped and centered the way
+  /// [WallpaperImageLayer] paints it.
+  Color topStrip(Size size, {double height = wallpaperTopStripHeight}) {
+    var strip = Offset.zero & imageSize;
+    if (!size.isEmpty && !imageSize.isEmpty) {
+      final shown = Alignment.center.inscribe(
+        applyBoxFit(BoxFit.cover, imageSize, size).source,
+        strip,
+      );
+      strip = Rect.fromLTWH(
+        shown.left,
+        shown.top,
+        shown.width,
+        shown.height * (height / size.height).clamp(0.0, 1.0),
+      );
+    }
+    final cellWidth = imageSize.width / _side;
+    final cellHeight = imageSize.height / _side;
+    var r = 0.0, g = 0.0, b = 0.0, total = 0.0;
+    for (var y = 0; y < _side; y++) {
+      final rows =
+          math.min((y + 1) * cellHeight, strip.bottom) -
+          math.max(y * cellHeight, strip.top);
+      if (rows <= 0) continue;
+      for (var x = 0; x < _side; x++) {
+        final columns =
+            math.min((x + 1) * cellWidth, strip.right) -
+            math.max(x * cellWidth, strip.left);
+        if (columns <= 0) continue;
+        final weight = rows * columns;
+        final i = (y * _side + x) * 4;
+        r += _rgba.getUint8(i) * weight;
+        g += _rgba.getUint8(i + 1) * weight;
+        b += _rgba.getUint8(i + 2) * weight;
+        total += weight;
+      }
+    }
+    // A strip thinner than rounding can tell: the cell at its corner.
+    if (total <= 0) {
+      final x = (strip.left / cellWidth).floor().clamp(0, _side - 1);
+      final y = (strip.top / cellHeight).floor().clamp(0, _side - 1);
+      final i = (y * _side + x) * 4;
+      return Color.fromARGB(
+        255,
+        _rgba.getUint8(i),
+        _rgba.getUint8(i + 1),
+        _rgba.getUint8(i + 2),
+      );
+    }
+    return Color.fromARGB(
+      255,
+      (r / total).round(),
+      (g / total).round(),
+      (b / total).round(),
+    );
+  }
+}
+
 /// Relative-luminance range (0..1) of an image's 16x16 averaged thumbnail:
 /// its darkest and brightest regions of at least ~1/256 of the area.
 @immutable
 class WallpaperLuminance {
-  const WallpaperLuminance(this.min, this.max);
+  const WallpaperLuminance(this.min, this.max, {this.swatch});
 
   /// Unknown content: assume both extremes (strongest scrim).
   static const unknown = WallpaperLuminance(0, 1);
@@ -402,9 +480,15 @@ class WallpaperLuminance {
   final double min;
   final double max;
 
+  /// The thumbnail the range was measured on, or null when it is unknown.
+  final WallpaperSwatch? swatch;
+
   @override
   bool operator ==(Object other) =>
-      other is WallpaperLuminance && other.min == min && other.max == max;
+      other is WallpaperLuminance &&
+      other.min == min &&
+      other.max == max &&
+      identical(other.swatch, swatch);
 
   @override
   int get hashCode => Object.hash(min, max);
@@ -437,7 +521,15 @@ Future<WallpaperLuminance> measureWallpaperLuminance(ui.Image image) async {
       low = math.min(low, y);
       high = math.max(high, y);
     }
-    return low > high ? WallpaperLuminance.unknown : WallpaperLuminance(low, high);
+    if (low > high) return WallpaperLuminance.unknown;
+    return WallpaperLuminance(
+      low,
+      high,
+      swatch: WallpaperSwatch._(
+        Size(image.width.toDouble(), image.height.toDouble()),
+        data,
+      ),
+    );
   } finally {
     thumbnail.dispose();
   }
@@ -1463,6 +1555,80 @@ class WallpaperTerminalBar extends StatelessWidget {
 bool wallpaperTerminalBarTinted(BuildContext context) =>
     wallpaperWindowActive(context);
 
+/// The surface of a bar that has no fill of its own ([WallpaperTerminalBar]),
+/// as one flat color per color of the wallpaper under it. Android's status
+/// icons are checked against it ([WallpaperStatusBar]) and a browser is told
+/// it as the color above the page ([WallpaperTopSurface]).
+class _BarSurface {
+  const _BarSurface._(
+    this._visibility,
+    this._palette,
+    this._backgroundColor,
+    this._terminal,
+  );
+
+  factory _BarSurface.of(
+    BuildContext context, {
+    required Color? backgroundColor,
+    required Color? terminalBackground,
+  }) {
+    final tinted =
+        backgroundColor == null &&
+        terminalBackground != null &&
+        wallpaperTerminalBarTinted(context);
+    return _BarSurface._(
+      _WallpaperVisibility.of(context),
+      tinted ? wallpaperDarkPaletteOf(context) : AppPalette.of(context),
+      backgroundColor,
+      tinted
+          ? terminalBackground.withValues(
+              alpha:
+                  terminalBackground.a *
+                  wallpaperTerminalBackgroundOpacity(context),
+            )
+          : null,
+    );
+  }
+
+  final _WallpaperVisibility? _visibility;
+
+  /// The dark palette while the bar takes the terminal's overlay.
+  final AppPalette _palette;
+  final Color? _backgroundColor;
+
+  /// The terminal's background at its opacity, while the bar takes it.
+  final Color? _terminal;
+
+  /// Whether the wallpaper shows through the bar. Otherwise the bar is one
+  /// opaque color, which [over] returns whatever it is given.
+  bool get showsWallpaper =>
+      _backgroundColor == null && _visibility?.windowActive == true;
+
+  /// Whether the bar is a covering page's surface or the wallpaper under an
+  /// overlay, and not the plain window canvas.
+  bool get filled => _backgroundColor != null || showsWallpaper;
+
+  /// The bar where the wallpaper under it has the color [wallpaper].
+  Color over(Color wallpaper) {
+    if (_backgroundColor case final color?) return color;
+    final visibility = _visibility;
+    if (visibility == null || !visibility.windowActive) {
+      return _palette.background;
+    }
+    final scrim = _palette.background.withValues(
+      alpha: wallpaperOverlayAlpha(
+        _palette,
+        visibility.luminance,
+        pane: false,
+        overlay: visibility.overlay,
+      ),
+    );
+    final background = Color.alphaBlend(scrim, wallpaper);
+    final terminal = _terminal;
+    return terminal == null ? background : Color.alphaBlend(terminal, background);
+  }
+}
+
 /// Extends the workspace bar's wallpaper overlay behind Android's status bar.
 /// Place inside the scaffold body, outside its [SafeArea], so only the inset
 /// is painted and the workspace keeps its size and session states.
@@ -1487,35 +1653,12 @@ class WallpaperStatusBar extends StatelessWidget {
       return child;
     }
     final visibility = _WallpaperVisibility.of(context);
-    final tinted =
-        backgroundColor == null &&
-        terminalBackground != null && wallpaperTerminalBarTinted(context);
-    final palette = tinted
-        ? wallpaperDarkPaletteOf(context)
-        : AppPalette.of(context);
-    Color surface(double luminance) {
-      if (backgroundColor case final color?) return color;
-      if (visibility?.windowActive != true) return palette.background;
-      final scrim = palette.background.withValues(
-        alpha: wallpaperOverlayAlpha(
-          palette,
-          visibility!.luminance,
-          pane: false,
-          overlay: visibility.overlay,
-        ),
-      );
-      final background = Color.alphaBlend(scrim, _grayOfLuminance(luminance));
-      return tinted
-          ? Color.alphaBlend(
-              terminalBackground!.withValues(
-                alpha:
-                    terminalBackground!.a *
-                    wallpaperTerminalBackgroundOpacity(context),
-              ),
-              background,
-            )
-          : background;
-    }
+    final bar = _BarSurface.of(
+      context,
+      backgroundColor: backgroundColor,
+      terminalBackground: terminalBackground,
+    );
+    Color surface(double luminance) => bar.over(_grayOfLuminance(luminance));
 
     // Compare the worst contrast for either icon color. This also follows a
     // manually reduced overlay over a bright image, rather than assuming
@@ -1551,6 +1694,125 @@ class WallpaperStatusBar extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Tells the browser what the page shows along its top edge.
+///
+/// Native Android continues the workspace bar's surface behind the system
+/// status bar ([WallpaperStatusBar]). A page in a browser has nothing to
+/// paint there: the browser's own bar above it (the toolbar of Safari and of
+/// Chrome on Android, the title bar of an installed web app) is tinted with
+/// the page's theme color. This reports the flat color of the same surface
+/// for that: null for the plain canvas, which is the theme color the page
+/// shell starts with; the wallpaper's top strip under the window's overlay;
+/// with [terminalBackground], the terminal's overlay over that strip; with
+/// [backgroundColor], that covering page.
+///
+/// The innermost one mounted speaks for the page: the app root reports the
+/// window's own surface for the lock and sign-in pages, the workspace shell
+/// its bar's. Outside a browser nothing is reported. The slot structure is
+/// fixed, so [child] keeps its State.
+class WallpaperTopSurface extends StatefulWidget {
+  const WallpaperTopSurface({
+    required this.child,
+    this.terminalBackground,
+    this.backgroundColor,
+    super.key,
+  });
+
+  /// As for [WallpaperTerminalBar].
+  final Color? terminalBackground;
+
+  /// As for [WallpaperTerminalBar].
+  final Color? backgroundColor;
+  final Widget child;
+
+  /// Receives the reported colors in place of the browser, starting with
+  /// the current one.
+  @visibleForTesting
+  static set debugSink(void Function(Color? color)? sink) {
+    _WallpaperTopSurfaceState._sink = sink;
+    _WallpaperTopSurfaceState._reported = false;
+  }
+
+  @override
+  State<WallpaperTopSurface> createState() => _WallpaperTopSurfaceState();
+}
+
+class _WallpaperTopSurfaceState extends State<WallpaperTopSurface> {
+  /// Outermost first.
+  static final _mounted = <_WallpaperTopSurfaceState>[];
+  static void Function(Color? color)? _sink;
+  static bool _reportScheduled = false;
+  static bool _reported = false;
+  static Color? _reportedColor;
+
+  Color? _color;
+
+  static void _scheduleReport() {
+    if (_reportScheduled || !isBrowserVisual) return;
+    _reportScheduled = true;
+    // After the frame: a page that replaces another is mounted before the
+    // old one is disposed, and only what is left then counts.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reportScheduled = false;
+      final color = _mounted.lastOrNull?._color;
+      if (_reported && color == _reportedColor) return;
+      _reported = true;
+      _reportedColor = color;
+      (_sink ?? _publish)(color);
+    });
+  }
+
+  static void _publish(Color? color) => publishBrowserTopSurface(
+    color == null
+        ? null
+        : '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+  );
+
+  Color? _surface(BuildContext context) {
+    final bar = _BarSurface.of(
+      context,
+      backgroundColor: widget.backgroundColor,
+      terminalBackground: widget.terminalBackground,
+    );
+    if (!bar.filled) return null;
+    var wallpaper = const Color(0xFF000000);
+    if (bar.showsWallpaper) {
+      final luminance = bar._visibility!.luminance;
+      final viewport = _WallpaperViewportScope.of(context);
+      wallpaper =
+          luminance.swatch?.topStrip(
+            viewport != null && !viewport.pane
+                ? viewport.size
+                : MediaQuery.sizeOf(context),
+          ) ??
+          _grayOfLuminance((luminance.min + luminance.max) / 2);
+    }
+    return bar.over(wallpaper);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted.add(this);
+  }
+
+  @override
+  void dispose() {
+    _mounted.remove(this);
+    _scheduleReport();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (isBrowserVisual) {
+      _color = _surface(context);
+      _scheduleReport();
+    }
+    return widget.child;
   }
 }
 

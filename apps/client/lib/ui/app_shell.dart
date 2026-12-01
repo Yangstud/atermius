@@ -2790,7 +2790,11 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
             });
           }
         },
-        child: scaffold,
+        child: WallpaperTopSurface(
+          backgroundColor: chromeSurface.backgroundColor,
+          terminalBackground: chromeSurface.terminalBackground,
+          child: scaffold,
+        ),
       );
     },
   );

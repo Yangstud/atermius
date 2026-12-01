@@ -37,3 +37,5 @@ class FileAppThemeStore implements AppThemeStore {
 }
 
 AppThemeStore createThemeStore() => FileAppThemeStore();
+
+void publishTopSurface(String? color) {}

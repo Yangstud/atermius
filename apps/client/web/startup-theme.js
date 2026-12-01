@@ -29,6 +29,11 @@
   } catch (_) {
     // Browser storage can be unavailable in a private or embedded session.
   }
+  // What the running app shows along the top edge of the page when that is
+  // not the plain background: a wallpaper under its overlay, the terminal
+  // overlay, a covering page. Browsers tint their own bar above the page with
+  // theme-color, and they read this first tag, not the one Flutter appends.
+  let topSurface = null;
 
   function apply() {
     const record = preference.length <= 16 ? preference.toLowerCase() : '';
@@ -45,12 +50,20 @@
     root.style.setProperty('--app-text', text);
     root.style.setProperty('--app-progress', progress);
     root.style.setProperty('--app-warning', warning);
-    meta.content = background;
+    meta.content = topSurface || background;
   }
 
   window.addEventListener('atermius:app-theme', (event) => {
     if (typeof event.detail !== 'string') return;
     preference = event.detail;
+    apply();
+  });
+  // Sent by publishTopSurface in lib/storage/app_theme_store_web.dart; null
+  // returns to the theme background.
+  window.addEventListener('atermius:top-surface', (event) => {
+    const color = event.detail;
+    topSurface =
+      typeof color === 'string' && /^#[0-9a-f]{6}$/.test(color) ? color : null;
     apply();
   });
   systemDark.addEventListener('change', apply);

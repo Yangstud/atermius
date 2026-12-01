@@ -33,3 +33,12 @@ class BrowserAppThemeStore implements AppThemeStore {
 }
 
 AppThemeStore createThemeStore() => BrowserAppThemeStore();
+
+void publishTopSurface(String? color) {
+  web.window.dispatchEvent(
+    web.CustomEvent(
+      'atermius:top-surface',
+      web.CustomEventInit(detail: color?.toJS),
+    ),
+  );
+}
