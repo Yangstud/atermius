@@ -73,6 +73,25 @@ class TerminalToolsWorkspace {
   }
 }
 
+/// Width occupied by docked tools on the right edge of this terminal pane.
+class TerminalToolsInset extends InheritedWidget {
+  const TerminalToolsInset({required this.right, required super.child, super.key});
+  final double right;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TerminalToolsInset>()?.right ?? 0;
+
+  /// A pane completely behind the tool card keeps its live PTY dimensions.
+  static double overlap(double start, double end, double toolsLeft) =>
+      start >= toolsLeft ? 0 : math.max(0.0, end - toolsLeft);
+
+  static EdgeInsets padding(BuildContext context, [double base = 0]) =>
+      EdgeInsets.fromLTRB(base, base, base + of(context), base);
+
+  @override
+  bool updateShouldNotify(TerminalToolsInset oldWidget) => right != oldWidget.right;
+}
+
 /// Keep the terminal child mounted across opening/closing and width changes.
 ///
 /// The sidebar is docked beside the terminal from [dockBreakpoint] and overlays
@@ -165,8 +184,10 @@ class _TerminalToolsLayoutState extends State<TerminalToolsLayout> {
         return Stack(
           children: [
             Positioned.fill(
-              right: sidebar != null && docked ? width : 0,
-              child: widget.child,
+              child: TerminalToolsInset(
+                right: sidebar != null && docked ? width : 0,
+                child: widget.child,
+              ),
             ),
             if (sidebar != null)
               Positioned(

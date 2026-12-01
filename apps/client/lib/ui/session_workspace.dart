@@ -1,3 +1,4 @@
+import 'terminal_tools_sidebar.dart' show TerminalToolsInset;
 import 'app_menu.dart';
 
 import 'dart:math' as math;
@@ -378,6 +379,8 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
           dividers.add((split: split, bounds: divider, usable: usable));
         }
 
+        final dock = TerminalToolsInset.of(context);
+        final contentWidth = constraints.maxWidth - dock;
         layout(root, Offset.zero & constraints.biggest);
         final grouped = panes.length > 1;
         // Mobile handle: Close also covers a lone pane (closing its tab) and
@@ -406,7 +409,11 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                 Positioned.fromRect(
                   key: ValueKey('position-${pane.id}'),
                   rect: paneRect(pane),
-                  child: Offstage(
+                  child: TerminalToolsInset(
+                    right: TerminalToolsInset.overlap(
+                      paneRect(pane).left, paneRect(pane).right, contentWidth,
+                    ),
+                    child: Offstage(
                     offstage:
                         immersive && widget.controller.selectedId != pane.id,
                     // Each pane is a frame: its dialogs cover only the pane.
@@ -498,6 +505,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                       child: widget.terminalBuilder(context, pane.id),
                     ),
                     ),
+                  ),
                   ),
                 ),
               if (!immersive)

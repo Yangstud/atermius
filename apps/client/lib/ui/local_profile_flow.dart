@@ -5994,6 +5994,7 @@ _showMessage(
                                   autofocus: _selectedTabId == id,
                                   readOnly: !session.connected.value,
                                   hardwareKeyboardOnly: false,
+                                  padding: TerminalToolsInset.padding(context),
                                   backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
                                   textStyle: TerminalStyle(
                                     fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
@@ -6026,6 +6027,7 @@ _showMessage(
                                   ),
                                   autofocus: _selectedTabId == id,
                                   readOnly: !session.connected.value,
+                                  padding: TerminalToolsInset.padding(context),
                                   backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
                                   textStyle: TerminalStyle(
                                     fontSize: _terminalFontSizeChoice.toDouble() * fontScale,
@@ -9838,7 +9840,7 @@ throw StateError(context.l10n.snippetChanged);
                   showKeyboardOnTap: !terminalTouchKeyboardOnDemand,
                   keyboardAppearance: Theme.of(context).brightness,
                   onKeyEvent: _handleTerminalKeyEvent,
-                  padding: const EdgeInsets.all(12),
+                  padding: TerminalToolsInset.padding(context, 12),
                   backgroundOpacity: wallpaperTerminalBackgroundOpacity(
                     context,
                   ),

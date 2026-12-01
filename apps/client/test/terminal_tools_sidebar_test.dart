@@ -421,7 +421,14 @@ class _ResizeHarness {
                         onConfigureHistory: () async {},
                         onClearHistory: () async {},
                       ),
-                child: _Terminal(key: terminalKey, focusNode: terminalFocus),
+                child: ColoredBox(
+                  key: const ValueKey('terminal-backdrop'),
+                  color: Colors.black,
+                  child: Builder(builder: (context) => Padding(
+                    padding: TerminalToolsInset.padding(context),
+                    child: _Terminal(key: terminalKey, focusNode: terminalFocus),
+                  )),
+                ),
               ),
             ),
           ),
@@ -467,6 +474,7 @@ void resizeTests() {
         await h.pump();
         final mounted = h.terminalKey.currentState;
         expect(h.sidebarWidth, TerminalToolsLayout.defaultWidth);
+        expect(tester.getSize(find.byKey(const ValueKey('terminal-backdrop'))).width, h.size.width);
         expect(h.terminalWidth, 1100 - TerminalToolsLayout.defaultWidth);
         expect(find.text(currentL10n.terminalTools), findsNothing);
 

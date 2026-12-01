@@ -10300,14 +10300,31 @@ class _SplitWorkspaceLayoutPreview extends StatelessWidget {
       // only a few pixels: the gap shrinks with it instead of overflowing.
       var gap = horizontal ? 7.0 : 6.0;
       if (extent.isFinite) gap = math.min(gap, extent / 8);
+      final dock = TerminalToolsInset.of(context);
+      final firstExtent = (extent - gap) * ratioBasisPoints / 10000;
+      final toolsLeft = constraints.maxWidth - dock;
       return Flex(
         key: ValueKey('$keyPrefix-flex-${axis.name}'),
         direction: horizontal ? Axis.horizontal : Axis.vertical,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(flex: ratioBasisPoints, child: firstPane),
+          Expanded(
+            flex: ratioBasisPoints,
+            child: TerminalToolsInset(
+              right: horizontal ? TerminalToolsInset.overlap(0, firstExtent, toolsLeft) : dock,
+              child: firstPane,
+            ),
+          ),
           SizedBox(width: horizontal ? gap : 0, height: horizontal ? 0 : gap),
-          Expanded(flex: 10000 - ratioBasisPoints, child: secondPane),
+          Expanded(
+            flex: 10000 - ratioBasisPoints,
+            child: TerminalToolsInset(
+              right: horizontal
+                  ? TerminalToolsInset.overlap(firstExtent + gap, extent, toolsLeft)
+                  : dock,
+              child: secondPane,
+            ),
+          ),
         ],
       );
     },
@@ -12596,7 +12613,7 @@ return DesktopView(
               keyboardAppearance: Theme.of(context).brightness,
               readOnly: tab.state != 'connected',
               onKeyEvent: (_, event) => _handleTerminalKeyEvent(id, event),
-              padding: const EdgeInsets.all(12),
+              padding: TerminalToolsInset.padding(context, 12),
               backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
               textStyle: TerminalStyle(
                 fontSize: app.terminalFontSize.toDouble() * fontScale,
@@ -12719,7 +12736,7 @@ return DesktopView(
         autofocus: autofocus,
         hardwareKeyboardOnly: false,
         onKeyEvent: (_, event) => _handleTerminalKeyEvent(tab.id, event),
-        padding: const EdgeInsets.all(14),
+        padding: TerminalToolsInset.padding(context, 14),
         backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
         textStyle: TerminalStyle(
           fontSize: app.terminalFontSize.toDouble() * fontScale,
@@ -12843,7 +12860,7 @@ return DesktopView(
               showKeyboardOnTap: !terminalTouchKeyboardOnDemand,
               keyboardAppearance: Theme.of(context).brightness,
               onKeyEvent: (_, event) => _handleTerminalKeyEvent(tab.id, event),
-              padding: const EdgeInsets.all(10),
+              padding: TerminalToolsInset.padding(context, 10),
               backgroundOpacity: wallpaperTerminalBackgroundOpacity(context),
               textStyle: TerminalStyle(
                 fontSize: app.terminalFontSize.toDouble() * fontScale,
