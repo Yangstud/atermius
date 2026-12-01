@@ -1137,18 +1137,6 @@ abstract class AppLocalizations {
   /// **'Not started because the previous Host failed validation or execution.'**
   String get notStartedBecauseThePreviousHost2;
 
-  /// No description provided for @offlineKnownhostApprovalIsLimitedTo.
-  ///
-  /// In en, this message translates to:
-  /// **'Offline KnownHost approval is limited to a first-seen endpoint with no local trust or revocation history.'**
-  String get offlineKnownhostApprovalIsLimitedTo;
-
-  /// No description provided for @offlineKnownhostQueueDidNotMatch.
-  ///
-  /// In en, this message translates to:
-  /// **'Offline KnownHost queue did not match the explicitly reviewed SSH key.'**
-  String get offlineKnownhostQueueDidNotMatch;
-
   /// No description provided for @prometheusScrapeCredentialRevoked.
   ///
   /// In en, this message translates to:
@@ -1284,7 +1272,7 @@ abstract class AppLocalizations {
   /// No description provided for @sshHostKeyTrustWasConfirmed.
   ///
   /// In en, this message translates to:
-  /// **'SSH host key trust was confirmed by sync in the current Vault.'**
+  /// **'SSH host key trust was saved locally in the current Vault. Sync will upload it when available.'**
   String get sshHostKeyTrustWasConfirmed;
 
   /// No description provided for @sshHostKeyTrustWasRevoked.
@@ -1292,12 +1280,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'SSH host key trust was revoked and saved encrypted to the current Vault.'**
   String get sshHostKeyTrustWasRevoked;
-
-  /// No description provided for @theSshHostKeyApprovalWas.
-  ///
-  /// In en, this message translates to:
-  /// **'The SSH host key approval was queued encrypted; the current connection stopped. Connect after the Vault sync confirms it.'**
-  String get theSshHostKeyApprovalWas;
 
   /// No description provided for @theSshHostOrJumpHost.
   ///
@@ -1346,12 +1328,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The SSH credential or host settings changed; reconnect the current workspace pane.'**
   String get theSshCredentialOrHostSettings;
-
-  /// No description provided for @sshStoppedTheFirstHostKey.
-  ///
-  /// In en, this message translates to:
-  /// **'SSH stopped: the first host key approval was queued encrypted. Reconnect after the Vault sync confirms it.'**
-  String get sshStoppedTheFirstHostKey;
 
   /// No description provided for @sshConnectedToEndpoint.
   ///
@@ -1521,12 +1497,6 @@ abstract class AppLocalizations {
   /// **'The enabled Recovery identity has an invalid generation.'**
   String get theEnabledRecoveryIdentityHasAn;
 
-  /// No description provided for @theEncryptedSshHostKeyApproval.
-  ///
-  /// In en, this message translates to:
-  /// **'The encrypted SSH host-key approval was not durably queued.'**
-  String get theEncryptedSshHostKeyApproval;
-
   /// No description provided for @theExistingRecoveryDescriptorDoesNot.
   ///
   /// In en, this message translates to:
@@ -1692,20 +1662,8 @@ abstract class AppLocalizations {
   /// No description provided for @vaultSyncDidNotConfirmThe.
   ///
   /// In en, this message translates to:
-  /// **'Vault sync did not confirm the reviewed SSH host-key approval.'**
+  /// **'SSH host-key trust changed while the approval was being saved. Review the current key again.'**
   String get vaultSyncDidNotConfirmThe;
-
-  /// No description provided for @vaultSyncDidNotConfirmThis.
-  ///
-  /// In en, this message translates to:
-  /// **'Vault sync did not confirm this SSH key approval. The connection was stopped; sync the Vault and review the key again.'**
-  String get vaultSyncDidNotConfirmThis;
-
-  /// No description provided for @vaultSyncIsUnavailableExistingSsh.
-  ///
-  /// In en, this message translates to:
-  /// **'Vault sync is unavailable. Existing SSH host-key history must be checked online before this connection can continue.'**
-  String get vaultSyncIsUnavailableExistingSsh;
 
   /// No description provided for @vaultIdHasConflictingDeviceKeys.
   ///
@@ -9751,7 +9709,7 @@ abstract class AppLocalizations {
   /// No description provided for @afterConfirmationThisFingerprintIsSaved.
   ///
   /// In en, this message translates to:
-  /// **'After confirmation, this fingerprint is saved as an encrypted record in the current Vault and syncs to its devices. The client rejects later connections when the key changes.'**
+  /// **'After confirmation, this fingerprint is saved as an encrypted record in the current Vault and can be used immediately, including offline. It syncs to other devices when available. The client rejects later connections when the key changes.'**
   String get afterConfirmationThisFingerprintIsSaved;
 
   /// No description provided for @algorithmAlgorithm.
@@ -13363,12 +13321,6 @@ abstract class AppLocalizations {
   /// **'QUEUED — NOT TRUSTED'**
   String get queuedNotTrusted;
 
-  /// No description provided for @queueApprovalAndStop.
-  ///
-  /// In en, this message translates to:
-  /// **'Queue approval and stop'**
-  String get queueApprovalAndStop;
-
   /// No description provided for @queued.
   ///
   /// In en, this message translates to:
@@ -16334,12 +16286,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vault states refreshed from the server.'**
   String get vaultStatesRefreshedFromTheServer;
-
-  /// No description provided for @vaultSyncIsUnreachableThisConfirmation.
-  ///
-  /// In en, this message translates to:
-  /// **'Vault sync is unreachable. This confirmation queues the first-seen fingerprint as an encrypted record on this device; the current SSH connection will stop until Vault sync confirms it. Approvals and revocations from other devices cannot be checked while offline.'**
-  String get vaultSyncIsUnreachableThisConfirmation;
 
   /// No description provided for @vaultVaultid.
   ///

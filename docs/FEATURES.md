@@ -18,6 +18,12 @@
 | External MCP / 外部 MCP | Opt-in listener on desktop, Android and iOS. iOS revokes the token on backgrounding. / 桌面、Android 和 iOS 可显式启用监听。iOS 进入后台时撤销令牌。 | No OS listener / 不监听系统端口 |
 
 
+## Offline SSH trust / 离线 SSH 信任
+
+SSH host-key decisions use the unlocked device's authenticated local Vault. An unavailable or older sync server does not block an existing trusted key or a newly confirmed key: approvals are saved encrypted locally, take effect immediately, and synchronize when available. Local revocations, changed fingerprints, conflicting approvals, unreadable records and account/Vault boundaries are still checked. Offline devices learn other devices' trust changes on their next successful sync. Native direct connections can operate without the cloud; browser connections still need their server Relay for the SSH transport.
+
+SSH 主机密钥使用当前设备已解锁、通过完整性验证的本地 Vault 判断信任。同步服务器不可用或版本较旧时，已信任的密钥和新确认的密钥都可立即用于连接；批准记录加密保存在本地，同步可用时再上传。本地撤销、指纹变化、冲突批准、无法验证的记录及账户/Vault 边界仍会检查；其他设备的信任变化在下一次成功同步后生效。原生客户端的直接连接不依赖云端，浏览器的 SSH 传输仍需要服务端 Relay。
+
 ## Cloud SSH windows / 云端 SSH 窗口
 
 Enable `ATERMIUS_CLOUD_SSH_ENABLED=true` with `ATERMIUS_PUBLIC_ORIGIN` on a SQLite server. Saved SSH hosts offer device or cloud initiation. The home page groups running cloud windows by server; select a window to share its live terminal across devices signed into the same account and Vault. Password and private-key login are supported, with the existing explicit SSH host-key approval. Jump hosts, SSH certificates, interactive MFA, port forwarding and SFTP are not part of cloud terminal windows.

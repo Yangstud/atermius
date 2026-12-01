@@ -748,14 +748,6 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не запущено: предыдущий хост не прошёл проверку или выполнение.';
 
   @override
-  String get offlineKnownhostApprovalIsLimitedTo =>
-      'Офлайн-одобрение KnownHost возможно только для впервые встреченной конечной точки без локальной истории доверия или отзыва.';
-
-  @override
-  String get offlineKnownhostQueueDidNotMatch =>
-      'Офлайн-очередь KnownHost не совпала с явно проверенным SSH-ключом.';
-
-  @override
   String get prometheusScrapeCredentialRevoked =>
       'Учётные данные Prometheus для сбора метрик отозваны.';
 
@@ -847,15 +839,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sshHostKeyTrustWasConfirmed =>
-      'Доверие к ключу SSH-хоста подтверждено синхронизацией в текущем сейфе.';
+      'Доверие к ключу SSH-хоста сохранено локально в текущем сейфе. Оно будет загружено при доступности синхронизации.';
 
   @override
   String get sshHostKeyTrustWasRevoked =>
       'Доверие к ключу SSH-хоста отозвано и сохранено в текущем сейфе в зашифрованном виде.';
-
-  @override
-  String get theSshHostKeyApprovalWas =>
-      'Одобрение ключа SSH-хоста поставлено в очередь в зашифрованном виде; текущее подключение остановлено. Подключитесь после подтверждения синхронизацией сейфа.';
 
   @override
   String get theSshHostOrJumpHost =>
@@ -886,10 +874,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get theSshCredentialOrHostSettings =>
       'Учётные данные SSH или настройки хоста изменились; переподключите текущую панель рабочего пространства.';
-
-  @override
-  String get sshStoppedTheFirstHostKey =>
-      'SSH остановлен: первое одобрение ключа хоста поставлено в очередь в зашифрованном виде. Переподключитесь после подтверждения синхронизацией сейфа.';
 
   @override
   String sshConnectedToEndpoint(String endpoint) {
@@ -1002,10 +986,6 @@ class AppLocalizationsRu extends AppLocalizations {
       'Поколение включённой идентичности восстановления недействительно.';
 
   @override
-  String get theEncryptedSshHostKeyApproval =>
-      'Зашифрованное одобрение ключа SSH-хоста не удалось надёжно поставить в очередь.';
-
-  @override
   String get theExistingRecoveryDescriptorDoesNot =>
       'Существующий дескриптор восстановления не соответствует обёрнутой идентичности.';
 
@@ -1115,15 +1095,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get vaultSyncDidNotConfirmThe =>
-      'Синхронизация сейфа не подтвердила проверенное одобрение ключа SSH-хоста.';
-
-  @override
-  String get vaultSyncDidNotConfirmThis =>
-      'Синхронизация сейфа не подтвердила одобрение этого SSH-ключа. Подключение остановлено; синхронизируйте сейф и проверьте ключ снова.';
-
-  @override
-  String get vaultSyncIsUnavailableExistingSsh =>
-      'Синхронизация сейфа недоступна. Чтобы продолжить подключение, историю ключей SSH-хоста нужно проверить онлайн.';
+      'Доверие к ключу SSH-хоста изменилось во время сохранения одобрения. Проверьте текущий ключ ещё раз.';
 
   @override
   String vaultIdHasConflictingDeviceKeys(String id) {
@@ -6466,7 +6438,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get afterConfirmationThisFingerprintIsSaved =>
-      'После подтверждения отпечаток сохраняется как зашифрованная запись в текущем сейфе и синхронизируется на его устройства. Если ключ изменится, клиент отклонит последующие подключения.';
+      'После подтверждения отпечаток сохраняется зашифрованным в текущем сейфе и сразу доступен, в том числе офлайн. При доступности синхронизации он передаётся на другие устройства. Если ключ изменится, клиент отклонит последующие подключения.';
 
   @override
   String algorithmAlgorithm(String algorithm) {
@@ -8632,10 +8604,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get queuedNotTrusted => 'В ОЧЕРЕДИ — НЕ ДОВЕРЕН';
 
   @override
-  String get queueApprovalAndStop =>
-      'Поставить одобрение в очередь и остановить';
-
-  @override
   String get queued => 'В очереди';
 
   @override
@@ -10469,10 +10437,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get vaultStatesRefreshedFromTheServer =>
       'Состояние сейфов обновлено с сервера.';
-
-  @override
-  String get vaultSyncIsUnreachableThisConfirmation =>
-      'Синхронизация сейфа недоступна. Это подтверждение ставит впервые встреченный отпечаток в очередь как зашифрованную запись на этом устройстве; текущее SSH-подключение остановится, пока синхронизация сейфа его не подтвердит. Офлайн нельзя проверить одобрения и отзывы с других устройств.';
 
   @override
   String vaultVaultid(String vaultId) {

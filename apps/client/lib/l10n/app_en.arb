@@ -760,10 +760,6 @@
   "@notStartedBecauseThePreviousHost": {},
   "notStartedBecauseThePreviousHost2": "Not started because the previous Host failed validation or execution.",
   "@notStartedBecauseThePreviousHost2": {},
-  "offlineKnownhostApprovalIsLimitedTo": "Offline KnownHost approval is limited to a first-seen endpoint with no local trust or revocation history.",
-  "@offlineKnownhostApprovalIsLimitedTo": {},
-  "offlineKnownhostQueueDidNotMatch": "Offline KnownHost queue did not match the explicitly reviewed SSH key.",
-  "@offlineKnownhostQueueDidNotMatch": {},
   "prometheusScrapeCredentialRevoked": "Prometheus scrape credential revoked.",
   "@prometheusScrapeCredentialRevoked": {},
   "rdpCertificate": "RDP certificate",
@@ -826,12 +822,10 @@
       }
     }
   },
-  "sshHostKeyTrustWasConfirmed": "SSH host key trust was confirmed by sync in the current Vault.",
+  "sshHostKeyTrustWasConfirmed": "SSH host key trust was saved locally in the current Vault. Sync will upload it when available.",
   "@sshHostKeyTrustWasConfirmed": {},
   "sshHostKeyTrustWasRevoked": "SSH host key trust was revoked and saved encrypted to the current Vault.",
   "@sshHostKeyTrustWasRevoked": {},
-  "theSshHostKeyApprovalWas": "The SSH host key approval was queued encrypted; the current connection stopped. Connect after the Vault sync confirms it.",
-  "@theSshHostKeyApprovalWas": {},
   "theSshHostOrJumpHost": "The SSH host or Jump Host route changed. Reconnect and try again.",
   "@theSshHostOrJumpHost": {},
   "theSshHostSettingsChangedReconnect": "The SSH host settings changed; reconnect the current workspace pane.",
@@ -848,8 +842,6 @@
   "@theSshCredentialChangedReconnectThe": {},
   "theSshCredentialOrHostSettings": "The SSH credential or host settings changed; reconnect the current workspace pane.",
   "@theSshCredentialOrHostSettings": {},
-  "sshStoppedTheFirstHostKey": "SSH stopped: the first host key approval was queued encrypted. Reconnect after the Vault sync confirms it.",
-  "@sshStoppedTheFirstHostKey": {},
   "sshConnectedToEndpoint": "SSH connected to {endpoint}.",
   "@sshConnectedToEndpoint": {
     "placeholders": {
@@ -912,8 +904,6 @@
   "@theEffectiveSshCredentialIsUnavailable": {},
   "theEnabledRecoveryIdentityHasAn": "The enabled Recovery identity has an invalid generation.",
   "@theEnabledRecoveryIdentityHasAn": {},
-  "theEncryptedSshHostKeyApproval": "The encrypted SSH host-key approval was not durably queued.",
-  "@theEncryptedSshHostKeyApproval": {},
   "theExistingRecoveryDescriptorDoesNot": "The existing Recovery descriptor does not match its wrapped identity.",
   "@theExistingRecoveryDescriptorDoesNot": {},
   "theMergedHostRecordIsInvalid": "The merged Host record is invalid.",
@@ -980,12 +970,8 @@
   },
   "vaultReferenceRecordIdentityIsMalformed": "Vault reference record identity is malformed.",
   "@vaultReferenceRecordIdentityIsMalformed": {},
-  "vaultSyncDidNotConfirmThe": "Vault sync did not confirm the reviewed SSH host-key approval.",
+  "vaultSyncDidNotConfirmThe": "SSH host-key trust changed while the approval was being saved. Review the current key again.",
   "@vaultSyncDidNotConfirmThe": {},
-  "vaultSyncDidNotConfirmThis": "Vault sync did not confirm this SSH key approval. The connection was stopped; sync the Vault and review the key again.",
-  "@vaultSyncDidNotConfirmThis": {},
-  "vaultSyncIsUnavailableExistingSsh": "Vault sync is unavailable. Existing SSH host-key history must be checked online before this connection can continue.",
-  "@vaultSyncIsUnavailableExistingSsh": {},
   "vaultIdHasConflictingDeviceKeys": "Vault {id} has conflicting device keys for one key epoch.",
   "@vaultIdHasConflictingDeviceKeys": {
     "placeholders": {
@@ -4468,7 +4454,7 @@
   "@addYourFirstHost": {},
   "adjustTheSearchOrGroupFilter": "Adjust the search or group filter to see more hosts.",
   "@adjustTheSearchOrGroupFilter": {},
-  "afterConfirmationThisFingerprintIsSaved": "After confirmation, this fingerprint is saved as an encrypted record in the current Vault and syncs to its devices. The client rejects later connections when the key changes.",
+  "afterConfirmationThisFingerprintIsSaved": "After confirmation, this fingerprint is saved as an encrypted record in the current Vault and can be used immediately, including offline. It syncs to other devices when available. The client rejects later connections when the key changes.",
   "@afterConfirmationThisFingerprintIsSaved": {},
   "algorithmAlgorithm": "Algorithm: {algorithm}",
   "@algorithmAlgorithm": {
@@ -6096,8 +6082,6 @@
   "@pushProviderHealth": {},
   "queuedNotTrusted": "QUEUED — NOT TRUSTED",
   "@queuedNotTrusted": {},
-  "queueApprovalAndStop": "Queue approval and stop",
-  "@queueApprovalAndStop": {},
   "queued": "Queued",
   "@queued": {},
   "quota": "Quota",
@@ -7662,8 +7646,6 @@
   "@vaultRole": {},
   "vaultStatesRefreshedFromTheServer": "Vault states refreshed from the server.",
   "@vaultStatesRefreshedFromTheServer": {},
-  "vaultSyncIsUnreachableThisConfirmation": "Vault sync is unreachable. This confirmation queues the first-seen fingerprint as an encrypted record on this device; the current SSH connection will stop until Vault sync confirms it. Approvals and revocations from other devices cannot be checked while offline.",
-  "@vaultSyncIsUnreachableThisConfirmation": {},
   "vaultVaultid": "Vault {vaultId}",
   "@vaultVaultid": {
     "placeholders": {

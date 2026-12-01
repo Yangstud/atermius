@@ -648,8 +648,7 @@ void main() {
     }
   });
 
-  test(
-    'controller pulls current Vault trust before deciding host-key status',
+  test('controller uses synchronized local trust without requiring another online check',
     () async {
       final identity = DeviceIdentity.create(sodium);
       final approver = DeviceIdentity.create(sodium);
@@ -717,7 +716,10 @@ void main() {
             ..stage = ClientStage.workspace;
 
       try {
-        expect(
+      await repository.synchronize();
+      await controller.reloadRecords();
+      final readsBeforeDecision = api.changesCalls;
+      expect(
           await controller.knownHostTrustStatus(
             host: 'CONTROLLER-PULL.EXAMPLE.TEST.',
             port: 22,
@@ -728,19 +730,19 @@ void main() {
         );
         expect(controller.knownHosts.single.id, knownHost.id);
 
-        // A failed read must never convert cached trust into a fresh
-        // connection decision. Existing endpoint history requires an online
-        // Vault view, even if the cached key currently matches.
-        api.failSyncRead = true;
-        await expectLater(
-          controller.knownHostTrustStatus(
+      // Losing sync does not change the authenticated local trust history.
+      api.failSyncRead = true;
+      api.rejectCloudVerification = true;
+      expect(
+        await controller.knownHostTrustStatus(
             host: 'CONTROLLER-PULL.EXAMPLE.TEST.',
             port: 22,
             algorithm: 'ssh-ed25519',
             fingerprint: _fingerprintA,
           ),
-          throwsStateError,
-        );
+        KnownHostTrustStatus.trusted,
+      );
+      expect(api.changesCalls, readsBeforeDecision);
         expect(api.pushCalls, 0);
       } finally {
         controller.dispose();
@@ -748,11 +750,9 @@ void main() {
         key.fillRange(0, key.length, 0);
         await database.close();
       }
-    },
-  );
+    });
 
-  test(
-    'controller does not return a local-only host approval as trusted',
+  test('controller trusts an explicit local approval without waiting for cloud upload',
     () async {
       final identity = DeviceIdentity.create(sodium);
       final database = ClientDatabase.forTesting(NativeDatabase.memory());
@@ -791,24 +791,32 @@ void main() {
             ..stage = ClientStage.workspace;
 
       try {
-        await expectLater(
-          controller.approveKnownHost(
+      api.rejectCloudVerification = true;
+      await controller.approveKnownHost(
             host: 'pending-approval.example.test',
             port: 22,
             algorithm: 'ssh-ed25519',
             fingerprint: _fingerprintA,
-          ),
-          throwsA(isA<ApiException>()),
+          );
+      expect(
+        await controller.knownHostTrustStatus(
+          host: 'pending-approval.example.test',
+          port: 22,
+          algorithm: 'ssh-ed25519',
+          fingerprint: _fingerprintA,
+        ),
+        KnownHostTrustStatus.trusted,
         );
 
-        final records = await repository.loadKnownHosts();
+        final records = controller.knownHosts;
         expect(records, hasLength(1));
         expect(records.single.state, KnownHostState.trusted);
-        expect(controller.knownHosts, isEmpty);
+        expect(controller.knownHosts, hasLength(1));
         final pending = await database.allPendingOperations(_vaultId);
         expect(pending, hasLength(1));
         expect(pending.single.recordId, records.single.id);
-        expect(api.pushCalls, 1);
+        expect(api.pushCalls, 0);
+      expect(api.changesCalls, 0);
       } finally {
         controller.dispose();
         api.close();
@@ -816,11 +824,9 @@ void main() {
         key.fillRange(0, key.length, 0);
         await database.close();
       }
-    },
-  );
+    });
 
-  test(
-    'offline first-seen approval queues encrypted and stops until sync confirms it',
+  test('offline first-seen approval connects immediately, survives restart and syncs later',
     () async {
       final identity = DeviceIdentity.create(sodium);
       final database = ClientDatabase.forTesting(NativeDatabase.memory());
@@ -918,19 +924,18 @@ void main() {
       var controllerDisposed = false;
 
       try {
-        await expectLater(
-          controller.openTerminalTab(host),
-          throwsA(isA<KnownHostApprovalQueuedException>()),
-        );
-        expect(promptWasOfflineQueueOnly, isTrue);
-        expect(connectorCalls, 1);
-        expect(verificationResults, [false]);
-        expect(connectionVerified, isFalse);
-        expect(api.pushCalls, 0);
-        await expectLater(controller.openTerminalTab(host), throwsStateError);
-        expect(approvalPromptCalls, 1);
+      api.rejectCloudVerification = true;
+      await controller.openTerminalTab(host);
+        expect(promptWasOfflineQueueOnly, isFalse);
         expect(connectorCalls, 2);
-        expect(verificationResults, [false, false]);
+        expect(verificationResults, [false, true]);
+      expect(connectionVerified, isTrue);
+      expect(api.pushCalls, 0);
+      expect(api.changesCalls, 0);
+      await controller.openTerminalTab(host);
+      expect(approvalPromptCalls, 1);
+      expect(connectorCalls, 4);
+      expect(verificationResults, [false, true, false, true]);
         expect(await database.allPendingOperations(_vaultId), hasLength(1));
         expect(api.pushCalls, 0);
         final pending = await database.allPendingOperations(_vaultId);
@@ -942,7 +947,7 @@ void main() {
           controller.pendingKnownHostRecordIds,
           contains(pending.single.recordId),
         );
-        expect(controller.noticeMessage, contains('当前连接已停止'));
+        expect(controller.noticeMessage, isNot(contains('当前连接已停止')));
 
         // Model a process restart: controller disposal retires this repository,
         // disposes the device identity, and wipes its key buffers. Preserve
@@ -971,6 +976,17 @@ void main() {
         );
         recoveredKey!.fillRange(0, recoveredKey!.length, 0);
         recoveredKey = null;
+
+      expect(
+        (await recoveredRepository!.cachedKnownHostTrustSnapshot(
+          host: host.address,
+          port: host.port,
+          algorithm: 'ssh-ed25519',
+          fingerprint: _fingerprintA,
+        )).status,
+        KnownHostTrustStatus.trusted,
+      );
+      api.rejectCloudVerification = false;
 
         api.failSyncRead = false;
         await recoveredRepository!.synchronize();
@@ -1035,8 +1051,8 @@ void main() {
           ),
         );
         await recoveredController!.openTerminalTab(host);
-        expect(connectorCalls, 4);
-        expect(verificationResults, [false, false, false, true]);
+        expect(connectorCalls, 6);
+        expect(verificationResults, [false, true, false, true, false, true]);
         expect(connectionVerified, isTrue);
       } finally {
         if (!controllerDisposed) controller.dispose();
@@ -1053,8 +1069,7 @@ void main() {
         recoveredKey?.fillRange(0, recoveredKey!.length, 0);
         await database.close();
       }
-    },
-  );
+    });
 
   test(
     'online recovery during first-seen confirmation completes verified SSH',
@@ -1147,10 +1162,15 @@ void main() {
 
       try {
         await controller.openTerminalTab(host);
-        expect(promptWasInitiallyOffline, isTrue);
+        expect(promptWasInitiallyOffline, isFalse);
         expect(connectorCalls, 2);
         expect(verificationResults, [false, true]);
         expect(connectionVerified, isTrue);
+        expect(api.pushCalls, 0);
+        expect(await database.allPendingOperations(_vaultId), hasLength(1));
+        // A later optional synchronization publishes the local approval.
+        await repository.synchronize();
+        await controller.reloadRecords();
         expect(api.pushCalls, 1);
         expect(await database.allPendingOperations(_vaultId), isEmpty);
         expect(controller.pendingKnownHostRecordIds, isEmpty);
@@ -1172,11 +1192,7 @@ void main() {
       final key = sodium.randombytes.buf(32);
       final api = _KnownHostApi(
         identity: identity,
-        failSyncRead: true,
-        onSyncReadFailure: () async {
-          await database.customStatement('DROP TABLE encrypted_records');
-        },
-      );
+        failSyncRead: true);
       final repository = _repository(
         api: api,
         database: database,
@@ -1241,7 +1257,8 @@ void main() {
             };
 
       try {
-        await expectLater(
+        await database.customStatement('DROP TABLE encrypted_records');
+      await expectLater(
           controller.openTerminalTab(host),
           throwsA(isNot(isA<SyncReadTransportUnavailableException>())),
         );
@@ -1256,11 +1273,9 @@ void main() {
         key.fillRange(0, key.length, 0);
         await database.close();
       }
-    },
-  );
+    });
 
-  test(
-    'host-key approval stops the pending handshake, syncs, then reconnects',
+  test('host-key approval retries with locally stored trust without cloud synchronization',
     () async {
       final identity = DeviceIdentity.create(sodium);
       final database = ClientDatabase.forTesting(NativeDatabase.memory());
@@ -1344,13 +1359,13 @@ void main() {
 
         expect(connectorCalls, 2);
         expect(verificationResults, [false, true]);
-        expect(api.pushCalls, 1);
+        expect(api.pushCalls, 0);
         expect(
           controller.activeTerminalTab?.connection,
           same(connections.single),
         );
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: host.address,
             port: 22,
             algorithm: 'ssh-ed25519',
@@ -1358,7 +1373,7 @@ void main() {
           ),
           KnownHostTrustStatus.trusted,
         );
-        expect(await database.allPendingOperations(_vaultId), isEmpty);
+        expect(await database.allPendingOperations(_vaultId), hasLength(1));
 
         // A second openTerminalTab call gets a fresh proof map and must stop
         // its handshake before the Vault pull. A different fingerprint at
@@ -1382,7 +1397,7 @@ void main() {
         expect(connectorCalls, 2);
         expect(verificationResults, [false, false]);
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: host.address,
             port: 22,
             algorithm: 'ssh-ed25519',
@@ -1391,7 +1406,7 @@ void main() {
           KnownHostTrustStatus.trusted,
         );
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: host.address,
             port: 22,
             algorithm: 'ssh-ed25519',
@@ -1417,10 +1432,9 @@ void main() {
         expect(verificationResults, [false, true]);
         expect(
           controller.activeTerminalTab?.connection,
-          same(connections.last),
-        );
-        expect(api.pushCalls, 1);
-        expect(await database.allPendingOperations(_vaultId), isEmpty);
+          same(connections.last));
+        expect(api.pushCalls, 0);
+        expect(await database.allPendingOperations(_vaultId), hasLength(1));
       } finally {
         await controller.disconnectAllTerminalTabs();
         controller.dispose();
@@ -1429,8 +1443,7 @@ void main() {
         key.fillRange(0, key.length, 0);
         await database.close();
       }
-    },
-  );
+    });
 
   test(
     'tabs that reach the same new host key at once are answered by one review',
@@ -1535,13 +1548,13 @@ void main() {
         // The answer served both: no second review, one approval stored,
         // and each tab connected with the verified key.
         expect(reviews, hasLength(1));
-        expect(api.pushCalls, 1);
+        expect(api.pushCalls, 0);
         expect(connectorCalls, 4);
         expect(connections, hasLength(2));
         expect(tabs.map((tab) => tab.state), isNot(contains('failed')));
         expect(tabs.map((tab) => tab.errorMessage), [null, null]);
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: host.address,
             port: 22,
             algorithm: 'ssh-ed25519',
@@ -1668,7 +1681,7 @@ void main() {
           true,
         ]);
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: host.address,
             port: host.port,
             algorithm: 'ssh-ed25519',
@@ -1690,8 +1703,7 @@ void main() {
         key.fillRange(0, key.length, 0);
         await database.close();
       }
-    },
-  );
+    });
 
   test(
     'multi-hop host-key proofs are reusable only within one route setup',
@@ -1855,9 +1867,9 @@ void main() {
               'the final route retry must reuse both proofs without another Vault pull',
         );
         expect(controller.activeTerminalTab?.state, 'connected');
-        expect(api.pushCalls, 2);
+        expect(api.pushCalls, 0);
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: bastion.address,
             port: bastion.port,
             algorithm: 'ssh-ed25519',
@@ -1866,7 +1878,7 @@ void main() {
           KnownHostTrustStatus.trusted,
         );
         expect(
-          await repository.knownHostTrustStatus(
+          await controller.knownHostTrustStatus(
             host: target.address,
             port: target.port,
             algorithm: 'ssh-ed25519',
@@ -1874,7 +1886,7 @@ void main() {
           ),
           KnownHostTrustStatus.trusted,
         );
-        expect(await database.allPendingOperations(_vaultId), isEmpty);
+        expect(await database.allPendingOperations(_vaultId), hasLength(2));
 
         // Proofs are local to one openTerminalTab route setup. A later tab
         // must preflight the already trusted Bastion and Target again before
@@ -1918,10 +1930,10 @@ void main() {
           [bastion.id],
           [bastion.id, target.id],
         ]);
-        expect(api.changesCalls, greaterThan(changesBeforeSecondTab));
+        expect(api.changesCalls, changesBeforeSecondTab);
         expect(
           api.pushCalls,
-          2,
+          0,
           reason: 'the second tab rechecks trust without repeating approvals',
         );
         expect(approvalRequests, hasLength(2));
@@ -2080,7 +2092,6 @@ class _KnownHostApi extends ApiClient {
     this.failPush = false,
     this.acceptPush = false,
     this.failSyncRead = false,
-    this.onSyncReadFailure,
     this.onPush,
   }) : super(baseUrl: 'https://known-host-sync.test');
 
@@ -2090,9 +2101,9 @@ class _KnownHostApi extends ApiClient {
   final Map<String, Object?>? firstPageEnvelope;
   final bool failPush;
   final bool acceptPush;
-  final Future<void> Function()? onSyncReadFailure;
   final Future<void> Function()? onPush;
   bool failSyncRead;
+  bool rejectCloudVerification = false;
   int pushCalls = 0;
   int changesCalls = 0;
   bool _returnedEnvelope = false;
@@ -2103,6 +2114,7 @@ class _KnownHostApi extends ApiClient {
     Map<String, Object?> batch,
   ) async {
     pushCalls++;
+    _checkCloudVerification();
     await onPush?.call();
     if (failPush) {
       throw const ApiException(
@@ -2137,16 +2149,31 @@ class _KnownHostApi extends ApiClient {
   };
 
   @override
-  Future<List<Map<String, dynamic>>> devices() async => [
+  Future<List<Map<String, dynamic>>> devices() async {
+    _checkCloudVerification();
+    return [
     _directoryRow(identity),
-    ...additionalAccountDevices,
-  ];
+    ...additionalAccountDevices];
+  }
 
   @override
-  Future<List<Map<String, dynamic>>> vaultDevices(String vaultId) async => [
+  Future<List<Map<String, dynamic>>> vaultDevices(String vaultId) async {
+    _checkCloudVerification();
+    return [
     _directoryRow(identity),
-    ...vaultMemberDevices.map(_directoryRow),
-  ];
+    ...vaultMemberDevices.map(_directoryRow)];
+  }
+
+  void _checkCloudVerification() {
+    if (rejectCloudVerification) {
+      throw const ApiException(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message:
+            'This older server does not support the verification endpoint.',
+      );
+    }
+  }
 
   @override
   Future<ConflictChangesPage> conflictChanges(
@@ -2172,7 +2199,6 @@ class _KnownHostApi extends ApiClient {
   }) async {
     changesCalls++;
     if (failSyncRead) {
-      await onSyncReadFailure?.call();
       throw const SyncReadTransportUnavailableException(
         path: '/api/v1/vaults/$_vaultId/changes',
       );

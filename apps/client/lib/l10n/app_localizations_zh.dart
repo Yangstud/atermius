@@ -640,14 +640,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notStartedBecauseThePreviousHost2 => '由于上一台主机未通过验证或执行失败，未开始。';
 
   @override
-  String get offlineKnownhostApprovalIsLimitedTo =>
-      '离线 KnownHost 批准仅限于没有本地信任或撤销历史的首次出现端点。';
-
-  @override
-  String get offlineKnownhostQueueDidNotMatch =>
-      '离线 KnownHost 队列与明确审阅的 SSH 密钥不符。';
-
-  @override
   String get prometheusScrapeCredentialRevoked => 'Prometheus 抓取凭据已撤销。';
 
   @override
@@ -722,14 +714,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sshHostKeyTrustWasConfirmed => 'SSH 主机密钥信任已在当前 Vault 同步确认。';
+  String get sshHostKeyTrustWasConfirmed =>
+      'SSH 主机密钥信任已加密保存在当前 Vault，本地立即生效；同步可用时会自动上传。';
 
   @override
   String get sshHostKeyTrustWasRevoked => 'SSH 主机密钥信任已撤销并加密保存到当前 Vault。';
-
-  @override
-  String get theSshHostKeyApprovalWas =>
-      'SSH 主机密钥审批已加密排队；当前连接已停止，待 Vault 同步确认后再连接。';
 
   @override
   String get theSshHostOrJumpHost => 'SSH 主机或 Jump Host 路由已变化，请重新连接后重试。';
@@ -756,10 +745,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get theSshCredentialOrHostSettings => 'SSH 凭据或主机配置已变化；请重新连接当前工作区窗格。';
-
-  @override
-  String get sshStoppedTheFirstHostKey =>
-      'SSH 已停止：首次主机密钥审批已加密排队，Vault 同步确认后请重新连接。';
 
   @override
   String sshConnectedToEndpoint(String endpoint) {
@@ -851,9 +836,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get theEnabledRecoveryIdentityHasAn => '已启用的恢复身份代次无效。';
 
   @override
-  String get theEncryptedSshHostKeyApproval => '加密的 SSH 主机密钥批准未能持久排队。';
-
-  @override
   String get theExistingRecoveryDescriptorDoesNot => '现有恢复描述符与其封装的身份不符。';
 
   @override
@@ -939,15 +921,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultReferenceRecordIdentityIsMalformed => '保险库引用记录的身份格式错误。';
 
   @override
-  String get vaultSyncDidNotConfirmThe => '保险库同步未确认已审阅的 SSH 主机密钥批准。';
-
-  @override
-  String get vaultSyncDidNotConfirmThis =>
-      '保险库同步未确认此 SSH 密钥批准。连接已停止；请同步保险库并重新审阅密钥。';
-
-  @override
-  String get vaultSyncIsUnavailableExistingSsh =>
-      '保险库同步不可用。必须先在线检查现有 SSH 主机密钥历史，此连接才能继续。';
+  String get vaultSyncDidNotConfirmThe => '保存批准期间 SSH 主机密钥信任已变化，请重新检查当前密钥。';
 
   @override
   String vaultIdHasConflictingDeviceKeys(String id) {
@@ -5485,7 +5459,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get afterConfirmationThisFingerprintIsSaved =>
-      '确认后，此指纹将作为加密记录保存在当前保险库中并同步到其设备。之后如果密钥变化，客户端会拒绝连接。';
+      '确认后，此指纹将加密保存在当前保险库中，本地立即生效，离线也可连接；同步可用时会同步到其他设备。之后如果密钥变化，客户端会拒绝连接。';
 
   @override
   String algorithmAlgorithm(String algorithm) {
@@ -7511,9 +7485,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get queuedNotTrusted => '已排队 — 未受信任';
 
   @override
-  String get queueApprovalAndStop => '排队批准并停止';
-
-  @override
   String get queued => '已排队';
 
   @override
@@ -9250,10 +9221,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultStatesRefreshedFromTheServer => '已从服务器刷新保险库状态。';
-
-  @override
-  String get vaultSyncIsUnreachableThisConfirmation =>
-      '保险库同步不可达。此确认会将首次出现的指纹作为加密记录在此设备上排队；在保险库同步确认之前，当前 SSH 连接将停止。离线期间无法检查其他设备的批准和撤销。';
 
   @override
   String vaultVaultid(String vaultId) {

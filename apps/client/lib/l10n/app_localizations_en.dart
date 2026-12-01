@@ -739,14 +739,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not started because the previous Host failed validation or execution.';
 
   @override
-  String get offlineKnownhostApprovalIsLimitedTo =>
-      'Offline KnownHost approval is limited to a first-seen endpoint with no local trust or revocation history.';
-
-  @override
-  String get offlineKnownhostQueueDidNotMatch =>
-      'Offline KnownHost queue did not match the explicitly reviewed SSH key.';
-
-  @override
   String get prometheusScrapeCredentialRevoked =>
       'Prometheus scrape credential revoked.';
 
@@ -838,15 +830,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sshHostKeyTrustWasConfirmed =>
-      'SSH host key trust was confirmed by sync in the current Vault.';
+      'SSH host key trust was saved locally in the current Vault. Sync will upload it when available.';
 
   @override
   String get sshHostKeyTrustWasRevoked =>
       'SSH host key trust was revoked and saved encrypted to the current Vault.';
-
-  @override
-  String get theSshHostKeyApprovalWas =>
-      'The SSH host key approval was queued encrypted; the current connection stopped. Connect after the Vault sync confirms it.';
 
   @override
   String get theSshHostOrJumpHost =>
@@ -877,10 +865,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get theSshCredentialOrHostSettings =>
       'The SSH credential or host settings changed; reconnect the current workspace pane.';
-
-  @override
-  String get sshStoppedTheFirstHostKey =>
-      'SSH stopped: the first host key approval was queued encrypted. Reconnect after the Vault sync confirms it.';
 
   @override
   String sshConnectedToEndpoint(String endpoint) {
@@ -993,10 +977,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The enabled Recovery identity has an invalid generation.';
 
   @override
-  String get theEncryptedSshHostKeyApproval =>
-      'The encrypted SSH host-key approval was not durably queued.';
-
-  @override
   String get theExistingRecoveryDescriptorDoesNot =>
       'The existing Recovery descriptor does not match its wrapped identity.';
 
@@ -1107,15 +1087,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultSyncDidNotConfirmThe =>
-      'Vault sync did not confirm the reviewed SSH host-key approval.';
-
-  @override
-  String get vaultSyncDidNotConfirmThis =>
-      'Vault sync did not confirm this SSH key approval. The connection was stopped; sync the Vault and review the key again.';
-
-  @override
-  String get vaultSyncIsUnavailableExistingSsh =>
-      'Vault sync is unavailable. Existing SSH host-key history must be checked online before this connection can continue.';
+      'SSH host-key trust changed while the approval was being saved. Review the current key again.';
 
   @override
   String vaultIdHasConflictingDeviceKeys(String id) {
@@ -6475,7 +6447,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get afterConfirmationThisFingerprintIsSaved =>
-      'After confirmation, this fingerprint is saved as an encrypted record in the current Vault and syncs to its devices. The client rejects later connections when the key changes.';
+      'After confirmation, this fingerprint is saved as an encrypted record in the current Vault and can be used immediately, including offline. It syncs to other devices when available. The client rejects later connections when the key changes.';
 
   @override
   String algorithmAlgorithm(String algorithm) {
@@ -8634,9 +8606,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get queuedNotTrusted => 'QUEUED — NOT TRUSTED';
 
   @override
-  String get queueApprovalAndStop => 'Queue approval and stop';
-
-  @override
   String get queued => 'Queued';
 
   @override
@@ -10466,10 +10435,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vaultStatesRefreshedFromTheServer =>
       'Vault states refreshed from the server.';
-
-  @override
-  String get vaultSyncIsUnreachableThisConfirmation =>
-      'Vault sync is unreachable. This confirmation queues the first-seen fingerprint as an encrypted record on this device; the current SSH connection will stop until Vault sync confirms it. Approvals and revocations from other devices cannot be checked while offline.';
 
   @override
   String vaultVaultid(String vaultId) {

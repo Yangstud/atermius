@@ -274,47 +274,28 @@ Future<void> main(List<String> arguments) async {
   }
   // Geometry-only file tracking is ready before any authentication/UI startup.
   await startFileWindowTracking(arguments, filesLaunch);
-  await DesktopKeyboardController.instance.load(createDesktopKeyboardStore());
-  // Device-local full keyboard mapping preference; detached remote-desktop
-  // windows are separate processes and read it here too.
-  await KeyboardCaptureController.instance.load(createKeyboardCaptureStore());
-  // Device-local "Map local disks" choice per RDP Host (on by default). Kept
-  // out of the Host, sync, Vault export and backup on purpose.
-  await RdpLocalDrivesController.instance.load(createRdpLocalDrivesStore());
-  // Device-local display language (plain preference file / localStorage, not
-  // secure storage): safe for renderer children before any profile startup.
-  await AppLanguageController.instance.load(createAppLanguageStore());
-  // Device-local, non-secret UI theme (dark default), shared by every window.
-  await AppThemeController.instance.load(createAppThemeStore());
-  // Device-local wallpaper (separate from the theme): every window reads the
-  // same preference and decodes its own bounded copy in the background. Only
-  // the main window cleans up orphaned owned images.
-  await WallpaperController.instance.load(
-    createWallpaperStore(),
-    cleanupStale:
-        desktopLaunch == null && terminalLaunch == null && filesLaunch == null,
-  );
-  // Device-local, non-secret terminal palette overlay; terminal child windows
-  // read it too so every terminal on this device uses the same palette.
-  await TerminalPaletteController.instance.load(createTerminalPaletteStore());
-  // Device-local, non-secret keyword highlighting rules for terminal output;
-  // terminal child windows read them too.
-  await TerminalKeywordHighlighter.instance.load(createKeywordHighlightStore());
-  // Device-local scrollback length for terminals created from now on; terminal
-  // child windows read it too so their terminals use the same limit.
-  await TerminalScrollbackController.instance.load(
-    createTerminalScrollbackStore(),
-  );
-  // Device-local policy for reconnecting dropped sessions (automatic on/off,
-  // retry interval, time limit); read before any session can be opened.
-  await SessionReconnectController.instance.load(createSessionReconnectStore());
-  // 设备级 SSH 长连接保活、僵死检测与周期密钥轮换策略；需在任意会话建连前加载。
-  await SshKeepaliveController.instance.load(createSshKeepaliveStore());
-  // 设备级生产粘贴安全护栏开关；重启后保持运维人员偏好。
-  await PasteSafetyController.instance.load(createPasteSafetyStore());
-  // Device-local: whether Duplicate tab also switches to the copy.
-  await TabDuplicateController.instance.load(createTabDuplicateStore());
-  await HostSortController.instance.load(createHostSortStore());
+  // Each preference lives in its own device-local store. Start independent
+  // reads together and apply them before the first session can be opened.
+  await Future.wait<void>([
+    DesktopKeyboardController.instance.load(createDesktopKeyboardStore()),
+    KeyboardCaptureController.instance.load(createKeyboardCaptureStore()),
+    RdpLocalDrivesController.instance.load(createRdpLocalDrivesStore()),
+    AppLanguageController.instance.load(createAppLanguageStore()),
+    AppThemeController.instance.load(createAppThemeStore()),
+    WallpaperController.instance.load(
+      createWallpaperStore(),
+      cleanupStale:
+          desktopLaunch == null && terminalLaunch == null && filesLaunch == null,
+    ),
+    TerminalPaletteController.instance.load(createTerminalPaletteStore()),
+    TerminalKeywordHighlighter.instance.load(createKeywordHighlightStore()),
+    TerminalScrollbackController.instance.load(createTerminalScrollbackStore()),
+    SessionReconnectController.instance.load(createSessionReconnectStore()),
+    SshKeepaliveController.instance.load(createSshKeepaliveStore()),
+    PasteSafetyController.instance.load(createPasteSafetyStore()),
+    TabDuplicateController.instance.load(createTabDuplicateStore()),
+    HostSortController.instance.load(createHostSortStore()),
+  ]);
   // Scrollback that no longer fits in memory spills to encrypted temporary
   // files. Remove what earlier processes left behind (undecryptable, their
   // keys only ever lived in memory); files of running processes, including

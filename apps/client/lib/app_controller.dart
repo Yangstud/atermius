@@ -213,13 +213,11 @@ class _KnownHostTrustDecision {
     required this.status,
     required this.repository,
     required this.generation,
-    this.offlineTransportUnavailable = false,
   });
 
   final KnownHostTrustStatus status;
   final SyncRepository? repository;
   final int generation;
-  final bool offlineTransportUnavailable;
 }
 
 /// A controller operation whose captured account/server session or Vault
@@ -235,13 +233,6 @@ class OperationScopeEndedException implements Exception {
   String toString() => serverCommitted
       ? currentL10n.cloudAccessErrorScopeEndedCommitted
       : currentL10n.theWorkspaceWasSwitchedTryAgain;
-}
-
-class KnownHostApprovalQueuedException implements Exception {
-  const KnownHostApprovalQueuedException();
-
-  @override
-  String toString() => currentL10n.sshStoppedTheFirstHostKey;
 }
 
 class _ActiveSessionRefresh {
@@ -4919,7 +4910,14 @@ class AppController extends ChangeNotifier {
     Uint8List accountKey,
   ) async {
     final currentIdentity = identity!;
-    final snapshot = await client.get('/api/v1/auth/password-keyring');
+    final snapshot = await client.readPasswordKeyringForLogin();
+    if (!identical(session, auth) || !identical(api, client)) {
+      throw const OperationScopeEndedException(serverCommitted: false);
+    }
+    // _loadVaults still verifies membership, signatures and the device's
+    // actual key envelopes before allowing access. A new device without a
+    // usable key cannot unlock through this fallback.
+    if (snapshot == null) return;
     final keys = <Map<String, Object?>>[];
     for (final raw in snapshot['keys'] as List) {
       final entry = Map<String, dynamic>.from(raw as Map);
@@ -7875,74 +7873,10 @@ class AppController extends ChangeNotifier {
     final initialDeviceId = initialSession?.deviceId;
     final initialVaultId = activeVault?.id;
 
+    // SSH trust belongs to the unlocked local Vault. Sync runs independently:
+    // an offline, unavailable or older server must not gate a direct connection.
     while (deadline.elapsed < _knownHostDecisionBudget) {
-      final generationBeforePreflight = _knownHostDecisionGeneration;
-      final int generationOfPull;
-      try {
-        generationOfPull = await _pullVaultBeforeKnownHostDecision(
-          deadline: deadline,
-        );
-      } on SyncReadTransportUnavailableException {
-        // Only a typed read-only sync GET that failed before receiving an
-        // HTTP response may reach this branch. Timeouts, HTTP responses,
-        // response parsing, signer verification and storage errors propagate.
-        if (generationBeforePreflight != _knownHostDecisionGeneration ||
-            _knownHostStateTransitionPending) {
-          continue;
-        }
-        _ensureKnownHostDecisionCurrent();
-        _ensureKnownHostDecisionScopeCurrent(
-          accountId: initialAccountId,
-          deviceId: initialDeviceId,
-          vaultId: initialVaultId,
-        );
-        final repository = _requireRepository();
-        final generation = _knownHostDecisionGeneration;
-        final cached = await repository
-            .cachedKnownHostTrustSnapshot(
-              host: host,
-              port: port,
-              algorithm: algorithm,
-              fingerprint: fingerprint,
-            )
-            .timeout(_remainingKnownHostDecisionTime(deadline));
-        final waitedForStateTransition =
-            await _waitForKnownHostStateTransitions(deadline);
-        if (waitedForStateTransition ||
-            _knownHostStateTransitionPending ||
-            generation != _knownHostDecisionGeneration ||
-            !identical(_repository, repository)) {
-          continue;
-        }
-        _ensureKnownHostDecisionCurrent();
-        _ensureKnownHostDecisionScopeCurrent(
-          accountId: initialAccountId,
-          deviceId: initialDeviceId,
-          vaultId: initialVaultId,
-        );
-        // Existing trusted, changed, revoked or conflicted history cannot
-        // certify the current server state while the Vault is offline. Only
-        // a first-seen endpoint can be offered a queue-only confirmation.
-        if (cached.status != KnownHostTrustStatus.unknown ||
-            cached.hasEndpointHistory) {
-          throw StateError(currentL10n.vaultSyncIsUnavailableExistingSsh);
-        }
-        return _KnownHostTrustDecision(
-          status: KnownHostTrustStatus.unknown,
-          repository: repository,
-          generation: generation,
-          offlineTransportUnavailable: true,
-        );
-      }
-      // Compare with the generation the pull finished its sync under, not
-      // with the one from before the pull: the pull may itself run the due
-      // account refresh, which advances the generation and is followed by a
-      // sync of the refreshed state. Asking for the older generation repeated
-      // that whole pull once more (seconds per SSH connect in a browser).
-      if (generationOfPull != _knownHostDecisionGeneration ||
-          _knownHostStateTransitionPending) {
-        continue;
-      }
+      await _waitForKnownHostStateTransitions(deadline);
       _ensureKnownHostDecisionCurrent();
       _ensureKnownHostDecisionScopeCurrent(
         accountId: initialAccountId,
@@ -7951,39 +7885,35 @@ class AppController extends ChangeNotifier {
       );
       final repository = _requireRepository();
       final generation = _knownHostDecisionGeneration;
-      final trust = await repository
-          .knownHostTrustStatus(
+      final cached = await repository
+          .cachedKnownHostTrustSnapshot(
             host: host,
             port: port,
             algorithm: algorithm,
             fingerprint: fingerprint,
           )
           .timeout(_remainingKnownHostDecisionTime(deadline));
-      final waitedForStateTransition = await _waitForKnownHostStateTransitions(
-        deadline,
-      );
-      if (waitedForStateTransition || _knownHostStateTransitionPending) {
+      if (_knownHostStateTransitionPending ||
+          generation != _knownHostDecisionGeneration ||
+          !identical(_repository, repository)) {
         continue;
       }
-      if (generation != _knownHostDecisionGeneration) continue;
       _ensureKnownHostDecisionCurrent();
       _ensureKnownHostDecisionScopeCurrent(
         accountId: initialAccountId,
         deviceId: initialDeviceId,
         vaultId: initialVaultId,
       );
-      if (!identical(_repository, repository)) continue;
-
       return _KnownHostTrustDecision(
-        status: trust,
+        status: cached.status,
         repository: repository,
         generation: generation,
       );
     }
-    throw TimeoutException(currentL10n.theCurrentVaultSyncTimedOut);
+    throw TimeoutException(currentL10n.theVaultIsRestoringOrChanging);
   }
 
-  /// Persists an explicitly approved key as a new random-ID encrypted record.
+  /// Saves an explicit approval locally; Vault sync uploads it independently.
   Future<KnownHostRecord> approveKnownHost({
     required String host,
     required int port,
@@ -7991,76 +7921,27 @@ class AppController extends ChangeNotifier {
     required String fingerprint,
     KnownHostApprovalSource approvalSource =
         KnownHostApprovalSource.interactiveConfirmation,
-    bool offlineFirstApprovalWasConfirmed = false,
-    void Function()? onOfflineApprovalQueued,
   }) async {
-    _assertEditsAllowed(requireWritableVault: true);
     final initialSession = session;
     final initialAccountId = initialSession?.accountId;
     final initialDeviceId = initialSession?.deviceId;
     final initialVaultId = activeVault?.id;
-    final reviewedRepository = _requireRepository();
-    var offlineQueue = false;
-    // Pull again after the user has reviewed the prompt. A key trusted by
-    // another device while the dialog was open must be seen before this local
-    // create is queued. The sole offline exception is this confirmation path,
-    // whose dialog explicitly says that SSH will stop until sync verification.
-    final approvalDeadline = Stopwatch()..start();
-    try {
-      await _pullVaultBeforeKnownHostDecision(deadline: approvalDeadline);
-    } on SyncReadTransportUnavailableException {
-      if (!offlineFirstApprovalWasConfirmed ||
-          approvalSource != KnownHostApprovalSource.interactiveConfirmation) {
-        rethrow;
-      }
-      _ensureKnownHostDecisionCurrent();
-      _ensureKnownHostDecisionScopeCurrent(
-        accountId: initialAccountId,
-        deviceId: initialDeviceId,
-        vaultId: initialVaultId,
-      );
-      if (!identical(_repository, reviewedRepository)) {
-        throw StateError(currentL10n.vaultChangedWhileSshHostKey);
-      }
-      final cached = await reviewedRepository.cachedKnownHostTrustSnapshot(
-        host: host,
-        port: port,
-        algorithm: algorithm,
-        fingerprint: fingerprint,
-      );
-      if (cached.status != KnownHostTrustStatus.unknown ||
-          cached.hasEndpointHistory) {
-        throw StateError(currentL10n.offlineKnownhostApprovalIsLimitedTo);
-      }
-      offlineQueue = true;
-    }
-    // A signed account refresh may be rebuilding the repository at this very
-    // moment. Wait for it rather than report the Vault as locked; the scope
-    // checks below still reject an account, device or Vault that changed.
-    await _waitForKnownHostStateTransitions(approvalDeadline);
+    await _waitForKnownHostStateTransitions(Stopwatch()..start());
     _ensureKnownHostDecisionCurrent();
     _ensureKnownHostDecisionScopeCurrent(
       accountId: initialAccountId,
       deviceId: initialDeviceId,
       vaultId: initialVaultId,
     );
-    // The stable pre-write pull may complete a signed roster refresh that
-    // replaces the Repository object while retaining this account/device/Vault
-    // scope. Continue with that refreshed repository; rejecting it here would
-    // make an explicit approval fail periodically when account refresh and SSH
-    // review overlap. A scope change still fails closed above, and any further
-    // replacement during the local write is rejected below.
+    _assertEditsAllowed(requireWritableVault: true);
     final repository = _requireRepository();
-    if (repository.vaultId != initialVaultId) {
-      throw StateError(currentL10n.vaultChangedWhileSshHostKey2);
-    }
     final record = await repository.approveKnownHost(
       host: host,
       port: port,
       algorithm: algorithm,
       fingerprint: fingerprint,
       approvalSource: approvalSource,
-      allowOfflineFirstApproval: offlineQueue,
+      useCachedSignerDirectory: true,
     );
     _ensureKnownHostDecisionCurrent();
     _ensureKnownHostDecisionScopeCurrent(
@@ -8071,113 +7952,26 @@ class AppController extends ChangeNotifier {
     if (!identical(_repository, repository)) {
       throw StateError(currentL10n.vaultChangedWhileSshHostKey2);
     }
-    if (offlineQueue) {
-      if (record.state != KnownHostState.trusted ||
-          record.host != canonicalizeKnownHost(host) ||
-          record.port != port ||
-          record.algorithm != algorithm ||
-          record.fingerprint != fingerprint ||
-          record.approvalSource !=
-              KnownHostApprovalSource.interactiveConfirmation) {
-        throw StateError(currentL10n.offlineKnownhostQueueDidNotMatch);
-      }
-      final pending = (await repository.database.allPendingOperations(
-        repository.vaultId,
-        instanceId: repository.instanceId,
-        serverSpaceId: repository.serverSpaceId,
-      )).where((operation) => operation.recordId == record.id).toList();
-      if (pending.length != 1 || pending.single.baseRevisionId != null) {
-        throw StateError(currentL10n.theEncryptedSshHostKeyApproval);
-      }
-      _upsertKnownHost(record);
-      pendingKnownHostRecordIds.add(record.id);
-      onOfflineApprovalQueued?.call();
-      _setNotice(currentL10n.theSshHostKeyApprovalWas);
-      await refreshSyncStatus();
-      _automaticSync.scheduleEdit();
-      notifyListeners();
-      return record;
-    }
-
-    // Do not continue the SSH handshake based on a local-only approval. Push
-    // the signed record, pull the committed Vault state, and confirm this exact
-    // approval still wins over any concurrent revocation or approval.
-    await _pullVaultBeforeKnownHostDecision(deadline: Stopwatch()..start());
-    _ensureKnownHostDecisionCurrent();
-    _ensureKnownHostDecisionScopeCurrent(
-      accountId: initialAccountId,
-      deviceId: initialDeviceId,
-      vaultId: initialVaultId,
-    );
-    // A due signed control-plane refresh can rebuild the repository during
-    // this final sync. Bind readback to the current repository after the
-    // stable pull, while retaining the account, device, and Vault scope from
-    // before the user approved the key.
-    final confirmedRepository = _requireRepository();
-    final confirmedGeneration = _knownHostDecisionGeneration;
-    final pendingApproval =
-        (await confirmedRepository.database.allPendingOperations(
-          confirmedRepository.vaultId,
-          instanceId: confirmedRepository.instanceId,
-          serverSpaceId: confirmedRepository.serverSpaceId,
-        )).any((operation) => operation.recordId == record.id);
-    final confirmedEnvelope = await confirmedRepository.database.cachedEnvelope(
-      confirmedRepository.vaultId,
-      record.id,
-      instanceId: confirmedRepository.instanceId,
-      serverSpaceId: confirmedRepository.serverSpaceId,
-    );
-    final confirmedStatus = await confirmedRepository.knownHostTrustStatus(
-      host: host,
-      port: port,
-      algorithm: algorithm,
-      fingerprint: fingerprint,
-    );
-    final confirmedRecord = (await confirmedRepository.loadKnownHosts())
-        .where(
-          (candidate) =>
-              candidate.id == record.id &&
-              candidate.state == KnownHostState.trusted &&
-              candidate.host == canonicalizeKnownHost(host) &&
-              candidate.port == port &&
-              candidate.algorithm == algorithm &&
-              candidate.fingerprint == fingerprint &&
-              candidate.approvalSource == approvalSource,
-        )
-        .firstOrNull;
-    _ensureKnownHostDecisionCurrent();
-    _ensureKnownHostDecisionScopeCurrent(
-      accountId: initialAccountId,
-      deviceId: initialDeviceId,
-      vaultId: initialVaultId,
-    );
-    if (!identical(_repository, confirmedRepository) ||
-        confirmedGeneration != _knownHostDecisionGeneration) {
-      throw StateError(currentL10n.vaultChangedWhileSshHostKey3);
-    }
-    if (pendingApproval ||
-        confirmedEnvelope?.commitSeq == null ||
-        confirmedStatus != KnownHostTrustStatus.trusted ||
-        confirmedRecord == null) {
-      throw StateError(currentL10n.vaultSyncDidNotConfirmThis);
-    }
-
-    _upsertKnownHost(confirmedRecord);
+    _upsertKnownHost(record);
+    pendingKnownHostRecordIds.add(record.id);
     _setNotice(currentL10n.sshHostKeyTrustWasConfirmed);
     await refreshSyncStatus();
-    if (pendingCount > 0) _automaticSync.scheduleEdit();
+    _automaticSync.scheduleEdit();
     notifyListeners();
-    return confirmedRecord;
+    return record;
   }
 
   /// Revokes one trust record with a signed encrypted revision. The historical
   /// record remains and a later approval receives a different record ID.
   Future<KnownHostRecord> revokeKnownHost(String recordId) async {
     _assertEditsAllowed(requireWritableVault: true);
-    await _pullVaultBeforeKnownHostDecision(deadline: Stopwatch()..start());
+    await _waitForKnownHostStateTransitions(Stopwatch()..start());
     _ensureKnownHostDecisionCurrent();
     final repository = _requireRepository();
-    final record = await repository.revokeKnownHost(recordId: recordId);
+    final record = await repository.revokeKnownHost(
+      recordId: recordId,
+      useCachedSignerDirectory: true,
+    );
     _ensureKnownHostDecisionCurrent();
     if (!identical(_repository, repository)) {
       throw StateError(currentL10n.vaultChangedWhileSshHostKey4);
@@ -8190,85 +7984,10 @@ class AppController extends ChangeNotifier {
     return record;
   }
 
-  /// Returns the known-host decision generation that was current from the
-  /// start of the completed sync until this method returned.
-  Future<int> _pullVaultBeforeKnownHostDecision({
-    required Stopwatch deadline,
-  }) async {
-    var accountRefreshTried = false;
-    while (deadline.elapsed < _knownHostDecisionBudget) {
-      final generationBeforeTransitionWait = _knownHostDecisionGeneration;
-      await _waitForKnownHostStateTransitions(deadline);
-      if (generationBeforeTransitionWait != _knownHostDecisionGeneration ||
-          _knownHostStateTransitionPending) {
-        continue;
-      }
-      if (_repository == null || !authenticated) {
-        throw StateError(currentL10n.unlockTheCurrentVaultBeforeVerifying);
-      }
-      _ensureKnownHostDecisionCurrent();
-      if (syncing) {
-        final active = _activeSyncCompletion;
-        if (active == null) {
-          throw StateError(currentL10n.theVaultSyncStateIsAbnormal);
-        }
-        await active.future.timeout(_remainingKnownHostDecisionTime(deadline));
-        continue;
-      }
-
-      if (!accountRefreshTried &&
-          stage == ClientStage.workspace &&
-          _accountControlPlaneRefreshIsDue) {
-        // The sync below would begin with this signed account refresh. It
-        // replaces the repository, so that sync could never be the one this
-        // method accepts and a second one had to follow. Refresh first; when
-        // it fails the sync repeats it and reports the failure as before.
-        accountRefreshTried = true;
-        try {
-          await _reloadVaultsForMembershipHint().timeout(
-            _remainingKnownHostDecisionTime(deadline),
-          );
-        } on TimeoutException {
-          rethrow;
-        } catch (_) {}
-        continue;
-      }
-
-      final repositoryBeforeSync = _repository;
-      final generationBeforeSync = _knownHostDecisionGeneration;
-
-      await synchronize().timeout(_remainingKnownHostDecisionTime(deadline));
-
-      final waitedForStateTransition = await _waitForKnownHostStateTransitions(
-        deadline,
-      );
-      if (waitedForStateTransition ||
-          generationBeforeSync != _knownHostDecisionGeneration ||
-          _knownHostStateTransitionPending ||
-          syncing ||
-          !identical(repositoryBeforeSync, _repository)) {
-        continue;
-      }
-      _ensureKnownHostDecisionCurrent();
-      if (!const {
-        'idle',
-        'pending',
-        'read_only',
-        'deletion_pending',
-      }.contains(syncStatus)) {
-        throw StateError(
-          currentL10n.couldntFinishSyncingTheCurrentVault(syncStatus),
-        );
-      }
-      return generationBeforeSync;
-    }
-    throw TimeoutException(currentL10n.theCurrentVaultSyncTimedOut);
-  }
-
   Duration _remainingKnownHostDecisionTime(Stopwatch deadline) {
     final remaining = _knownHostDecisionBudget - deadline.elapsed;
     if (remaining <= Duration.zero) {
-      throw TimeoutException(currentL10n.theCurrentVaultSyncTimedOut);
+      throw TimeoutException(currentL10n.theVaultIsRestoringOrChanging);
     }
     return remaining;
   }
@@ -22446,11 +22165,8 @@ class AppController extends ChangeNotifier {
           tab.verifiedHostKeys[presentedProof.key] = presentedProof;
           return true;
         }
-        // End this SSH handshake before pulling the Vault. SSH servers
-        // commonly enforce a short LoginGraceTime, so even an already
-        // trusted key must not hold the transport open during sync. The
-        // outer loop resolves the current trust state, then retries with a
-        // route-scoped proof bound to that exact key and Vault scope.
+        // Resolve local trust and any user review outside this handshake,
+        // then retry with a proof bound to the exact key and Vault scope.
         hostKeyDecisionToResolve = KnownHostApprovalRequest(
           host: canonicalHost,
           port: keyHost.port,
@@ -22573,7 +22289,6 @@ class AppController extends ChangeNotifier {
               legacyAlgorithms: request.legacyAlgorithms,
               previouslyRevoked:
                   decision.status == KnownHostTrustStatus.revoked,
-              offlineTransportUnavailable: decision.offlineTransportUnavailable,
               // Reviewed inside its own tab, also for a background reconnect.
               tabId: reviewTabId,
             );
@@ -22595,27 +22310,16 @@ class AppController extends ChangeNotifier {
               );
             }
             advance(ConnectStage.verifyingHost);
-            var approvalWasQueuedOffline = false;
             await approveKnownHost(
               host: approvalRequest.host,
               port: approvalRequest.port,
               algorithm: approvalRequest.algorithm,
               fingerprint: approvalRequest.fingerprint,
-              offlineFirstApprovalWasConfirmed:
-                  approvalRequest.offlineTransportUnavailable,
-              onOfflineApprovalQueued: () => approvalWasQueuedOffline = true,
             );
-            if (approvalWasQueuedOffline) {
-              // A queued local record is not yet a Vault-confirmed SSH trust.
-              // The current handshake always stops; a later retry must sync and
-              // resolve any concurrent approval or revocation first.
-              throw const KnownHostApprovalQueuedException();
-            }
             _hostKeyApprovalsStored++;
-            // Approval performs a Vault pull/push/readback, which may replace
-            // the repository or advance the decision generation while the
-            // review dialog is open. Resolve trust again after that sync so
-            // the route-scoped SSH proof is bound to the confirmed current state.
+            // Bind the route proof to the authenticated local approval. A
+            // background sync or another window may have changed that state
+            // while the review was open; no server acknowledgement is needed.
             try {
               decision = await _knownHostTrustDecision(
                 host: approvalRequest.host,

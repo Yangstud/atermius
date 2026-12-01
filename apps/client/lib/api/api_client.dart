@@ -4037,6 +4037,23 @@ class ApiClient {
     bool authenticated = true,
   }) => _request('GET', path, query: query, authenticated: authenticated);
 
+  /// A reset while reading the password-enrollment keyring is safe to retry.
+  /// If it remains unavailable, the caller can try the device's signed Vault
+  /// envelopes. Authorization failures and malformed key data still propagate.
+  Future<Map<String, dynamic>?> readPasswordKeyringForLogin() async {
+    const path = '/api/v1/auth/password-keyring';
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await get(path);
+      } on ApiTransportException {
+        if (attempt > 0) return null;
+      } on ApiException catch (error) {
+        if (error.statusCode == 404 || error.statusCode == 501) return null;
+        rethrow;
+      }
+    }
+  }
+
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, Object?> body = const {},
@@ -4193,7 +4210,9 @@ class ApiClient {
   bool _isAccountControlPlaneReadPath(String path) {
     final parsed = Uri.tryParse(path);
     if (parsed == null) return false;
-    if (parsed.path == '/api/v1/devices' || parsed.path == '/api/v1/vaults') {
+    if (parsed.path == '/api/v1/devices' ||
+        parsed.path == '/api/v1/vaults' ||
+        parsed.path == '/api/v1/auth/password-keyring') {
       return true;
     }
     final segments = parsed.pathSegments;

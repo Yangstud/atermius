@@ -10,6 +10,7 @@ import 'package:aterm_client/domain/known_host.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/sync/sync_repository.dart';
+import 'package:aterm_client/sync/known_host_decision_lock.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:drift/native.dart';
@@ -128,6 +129,7 @@ void main() {
       membershipVersion: '1',
       serverGeneration: '77777777-7777-4777-8777-777777777777',
       vaultKey: repositoryKey,
+      knownHostDecisionLock: _WidgetTrustLock(),
     );
     final initialRecords = [
       KnownHostRecord.approve(
@@ -440,6 +442,16 @@ Finder _revokeKnownHostActions() => find.byWidgetPredicate(
       widget is IconButton &&
       (widget.tooltip?.startsWith('Revoke SSH host-key trust for ') ?? false),
 );
+
+// The widget fixture runs in fake time. Cross-process file locking is covered
+// by known_host_decision_lock_test; keep this single-window fixture in memory.
+class _WidgetTrustLock implements KnownHostDecisionLock {
+  @override
+  Future<T> run<T>(KnownHostDecisionScope scope, Future<T> Function() action, {
+    KnownHostDecisionLockMode mode = KnownHostDecisionLockMode.exclusive,
+    Future<void>? cancel,
+  }) => action();
+}
 
 class _KnownHostWidgetApi extends ApiClient {
   _KnownHostWidgetApi(this.identity)

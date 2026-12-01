@@ -3150,9 +3150,7 @@ Widget _sshHostKeyReview(
               const SizedBox(height: 8),
             ],
             Text(
-              offlineTransportUnavailable
-                  ? context.l10n.vaultSyncIsUnreachableThisConfirmation
-                  : previouslyRevoked
+              previouslyRevoked
                   ? context.l10n.thisExactFingerprintWasRevokedBefore
                   : context.l10n.afterConfirmationThisFingerprintIsSaved,
               style: TextStyle(fontSize: 12, color: context.palette.muted),
@@ -3170,9 +3168,7 @@ Widget _sshHostKeyReview(
           key: const ValueKey('ssh-host-key-trust'),
           onPressed: () => answer(true),
           child: Text(
-            offlineTransportUnavailable
-                ? context.l10n.queueApprovalAndStop
-                : context.l10n.trustAfterVerification,
+            context.l10n.trustAfterVerification,
           ),
         ),
       ],

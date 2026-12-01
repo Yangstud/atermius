@@ -273,14 +273,12 @@ void main() {
   );
 
   test(
-    'known-host approval revalidates after repository refresh and rejects pending trust',
+    'SSH approval honors locally known write access when a review closes',
     () async {
       Future<void> runScenario({required bool writableAfterRefresh}) async {
         var now = DateTime.utc(2026, 10, 1);
         var connectorCalls = 0;
         var authenticationAttempts = 0;
-        final changesEntered = Completer<void>();
-        final releaseChanges = Completer<void>();
         final harness = await _createRegisteredSyncHarness(
           sodium,
           nowForTesting: () => now,
@@ -330,20 +328,11 @@ void main() {
             expect(request.host, host.address);
             pushesBeforeApproval = api.pushCalls;
             vaultReadsBeforeRefresh = api.vaultListReads;
-            // Hold the approval's pre-write pull at +44s. Its completion at
-            // +46s must trigger the due account/Vault refresh in the final
-            // confirmation pull, after the KnownHost operation is queued.
-            now = now.add(const Duration(seconds: 44));
-            api
-              ..nextChangesEntered = changesEntered
-              ..nextChangesRelease = releaseChanges;
+            api.serverCanWrite = writableAfterRefresh;
+            await app.reloadVaultsForTesting();
             return true;
           };
           terminalOpen = app.openTerminalTab(host);
-          await changesEntered.future.timeout(const Duration(seconds: 5));
-          now = now.add(const Duration(seconds: 2));
-          if (!writableAfterRefresh) api.serverCanWrite = false;
-          releaseChanges.complete();
           if (writableAfterRefresh) {
             await terminalOpen.timeout(const Duration(seconds: 15));
           } else {
@@ -358,30 +347,11 @@ void main() {
             expect(app.activeTerminalTab?.state, 'connected');
             expect(connectorCalls, 2);
             expect(authenticationAttempts, 1);
-            expect(api.pushCalls, pushesBeforeApproval + 1);
+            expect(api.pushCalls, pushesBeforeApproval);
             expect(app.knownHosts, hasLength(1));
             final approvalId = app.knownHosts.single.id;
             expect(app.knownHosts.single.host, host.address);
-            final pushedApprovalOperations = api.pushedOperations.where((
-              operation,
-            ) {
-              final header = operation['header'] as Map;
-              return header['record_id'] == approvalId;
-            });
-            expect(pushedApprovalOperations, hasLength(1));
-            expect(
-              pending.where((operation) => operation.recordId == approvalId),
-              isEmpty,
-            );
-            expect(
-              (await harness.database.cachedEnvelope(
-                api.vaultId,
-                approvalId,
-              ))?.commitSeq,
-              isNotNull,
-              reason:
-                  'the exact approved KnownHost has a server commit receipt',
-            );
+            expect(pending.where((op) => op.recordId == approvalId), hasLength(1));
           } else {
             expect(app.activeTerminalTab?.state, 'failed');
             expect(connectorCalls, 1);
@@ -389,7 +359,7 @@ void main() {
             expect(api.pushCalls, pushesBeforeApproval);
             expect(app.activeVault?.canWrite, isFalse);
             expect(app.syncStatus, 'read_only');
-            expect(pending, hasLength(1));
+            expect(pending, isEmpty);
             expect(
               await app.knownHostTrustStatus(
                 host: host.address,
@@ -399,11 +369,10 @@ void main() {
                     'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
               ),
               KnownHostTrustStatus.unknown,
-              reason: 'a local pending approval cannot authorize a retry',
+              reason: 'a read-only device cannot create an approval',
             );
           }
         } finally {
-          if (!releaseChanges.isCompleted) releaseChanges.complete();
           if (terminalOpen != null) {
             try {
               await terminalOpen.timeout(const Duration(seconds: 5));
@@ -1592,13 +1561,9 @@ void main() {
       final api = harness.api;
       const host = 'same-scope-replacement.example.test';
       const fingerprint = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-      final changesEntered = Completer<void>();
-      final releaseChanges = Completer<void>();
       final vaultsEntered = Completer<void>();
       final releaseVaults = Completer<void>();
       api
-        ..nextChangesEntered = changesEntered
-        ..nextChangesRelease = releaseChanges
         ..nextVaultsEntered = vaultsEntered
         ..nextVaultsRelease = releaseVaults;
       final initialVaultListReads = api.vaultListReads;
@@ -1607,6 +1572,8 @@ void main() {
       Future<void>? replacement;
 
       try {
+        replacement = app.reloadVaultsForTesting();
+        await vaultsEntered.future.timeout(const Duration(seconds: 5));
         approval = app.approveKnownHost(
           host: host,
           port: 2222,
@@ -1614,18 +1581,6 @@ void main() {
           fingerprint: fingerprint,
           approvalSource: KnownHostApprovalSource.outOfBandFingerprint,
         );
-        await changesEntered.future.timeout(const Duration(seconds: 5));
-
-        // Start a signed roster refresh while the approval's first (pre-write)
-        // pull is in flight. It must wait for that pull, then replace the
-        // Repository under the same account, device and Vault scope.
-        replacement = app.reloadVaultsForTesting();
-        await _waitForCondition(
-          () => app.membershipRefreshActiveForTesting,
-          reason: 'same-scope repository refresh did not publish its guard',
-        );
-        releaseChanges.complete();
-        await vaultsEntered.future.timeout(const Duration(seconds: 5));
         expect(api.vaultListReads, initialVaultListReads + 1);
         expect(app.membershipRefreshActiveForTesting, isTrue);
         releaseVaults.complete();
@@ -1644,6 +1599,7 @@ void main() {
           KnownHostApprovalSource.outOfBandFingerprint,
         );
 
+        await app.synchronize();
         final matchingPushes = api.pushedOperations.where((operation) {
           final header = operation['header'] as Map;
           return header['record_id'] == approved.id;
@@ -1682,7 +1638,6 @@ void main() {
           KnownHostTrustStatus.trusted,
         );
       } finally {
-        if (!releaseChanges.isCompleted) releaseChanges.complete();
         if (!releaseVaults.isCompleted) releaseVaults.complete();
         for (final pending in [replacement, approval]) {
           if (pending == null) continue;
@@ -1704,13 +1659,9 @@ void main() {
       final api = harness.api;
       const host = 'cross-scope-replacement.example.test';
       const fingerprint = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-      final changesEntered = Completer<void>();
-      final releaseChanges = Completer<void>();
       final vaultsEntered = Completer<void>();
       final releaseVaults = Completer<void>();
       api
-        ..nextChangesEntered = changesEntered
-        ..nextChangesRelease = releaseChanges
         ..nextVaultsEntered = vaultsEntered
         ..nextVaultsRelease = releaseVaults;
       final initialPushCalls = api.pushCalls;
@@ -1718,6 +1669,8 @@ void main() {
       Future<void>? replacement;
 
       try {
+        replacement = app.reloadVaultsForTesting();
+        await vaultsEntered.future.timeout(const Duration(seconds: 5));
         approval = app.approveKnownHost(
           host: host,
           port: 2223,
@@ -1725,15 +1678,6 @@ void main() {
           fingerprint: fingerprint,
           approvalSource: KnownHostApprovalSource.outOfBandFingerprint,
         );
-        await changesEntered.future.timeout(const Duration(seconds: 5));
-
-        replacement = app.reloadVaultsForTesting();
-        await _waitForCondition(
-          () => app.membershipRefreshActiveForTesting,
-          reason: 'cross-scope repository refresh did not publish its guard',
-        );
-        releaseChanges.complete();
-        await vaultsEntered.future.timeout(const Duration(seconds: 5));
 
         // Keep the device and Vault identifiers, but simulate the authenticated
         // account changing while the roster refresh constructs its replacement
@@ -1765,7 +1709,6 @@ void main() {
         );
         expect(app.knownHosts, isEmpty);
       } finally {
-        if (!releaseChanges.isCompleted) releaseChanges.complete();
         if (!releaseVaults.isCompleted) releaseVaults.complete();
         for (final pending in [replacement, approval]) {
           if (pending == null) continue;
@@ -2255,6 +2198,8 @@ void main() {
         backgroundSync = app.synchronize(background: true);
         await changesEntered.future.timeout(const Duration(seconds: 5));
 
+        releaseChanges.complete();
+        await vaultsEntered.future.timeout(const Duration(seconds: 5));
         observedDecision = app
             .knownHostTrustStatus(
               host: knownHost.host,
@@ -2272,8 +2217,6 @@ void main() {
               decisionSettledBeforeMembershipRelease = true;
             });
 
-        releaseChanges.complete();
-        await vaultsEntered.future.timeout(const Duration(seconds: 5));
         // The host decision is waiting on the active sync. The sync has now
         // discovered the missed epoch and entered the signed membership
         // refresh, which is held at GET /vaults to keep that window open. Its
@@ -2299,8 +2242,16 @@ void main() {
         );
         expect(
           decisionStatus,
+          anyOf(KnownHostTrustStatus.unknown, KnownHostTrustStatus.trusted),
+          reason: 'the authenticated projection can precede the independent feed commit',
+        );
+        expect(
+          await app.knownHostTrustStatus(
+            host: knownHost.host, port: knownHost.port,
+            algorithm: knownHost.algorithm, fingerprint: knownHost.fingerprint,
+          ),
           KnownHostTrustStatus.trusted,
-          reason: 'trust must be read after refreshing the membership keys',
+          reason: 'the next connection sees the committed local record',
         );
         expect(api.membershipReads, membershipReadsBefore + 1);
         expect(app.activeVault?.activeKeyEpoch, '2');
@@ -2993,7 +2944,7 @@ void main() {
   );
 
   test(
-    'a host key decision that falls on the due account refresh syncs once',
+    'SSH host decisions do not trigger even a due background refresh',
     () async {
       var now = DateTime.utc(2026, 10, 6);
       final harness = await _createRegisteredSyncHarness(
@@ -3015,17 +2966,15 @@ void main() {
         var vaultReadsStart = api.vaultListReads;
         expect(await decide(), KnownHostTrustStatus.unknown);
         expect(api.vaultListReads, vaultReadsStart);
-        expect(api.changeReads, changesStart + 1);
+        expect(api.changeReads, changesStart);
 
-        // Due (every 45 seconds): the refresh replaces the repository. The
-        // decision used to answer that with three content passes; an SSH
-        // connect in a browser waited more than ten seconds for them.
+        // Once due, background sync remains independent of the handshake.
         now = now.add(const Duration(seconds: 46));
         changesStart = api.changeReads;
         vaultReadsStart = api.vaultListReads;
         expect(await decide(), KnownHostTrustStatus.unknown);
-        expect(api.vaultListReads, vaultReadsStart + 1);
-        expect(api.changeReads, changesStart + 1);
+        expect(api.vaultListReads, vaultReadsStart);
+        expect(api.changeReads, changesStart);
       } finally {
         app.dispose();
         await harness.database.close();
@@ -4336,6 +4285,16 @@ Future<void> _waitForCondition(
 }
 
 class _MemorySecureStore extends ClientSecureStore {
+  final deviceOwners = <String,String>{};
+
+  @override
+  Future<String?> deviceAccountId(String baseUrl) async => deviceOwners[baseUrl];
+
+  @override
+  Future<void> saveDeviceAccountId(String baseUrl, String accountId) async {
+    deviceOwners[baseUrl] = accountId;
+  }
+
   String? savedLastServer;
   String? savedDeviceJson;
   String? savedPendingJson;

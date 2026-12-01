@@ -8,6 +8,37 @@ import 'package:http/testing.dart';
 const _vaultId = '22222222-2222-4222-8222-222222222222';
 
 void main() {
+  test('a password-keyring GET retries a reset once, without replaying writes', () async {
+    int calls = 0;
+    final api = ApiClient(baseUrl: 'https://fixture.test', client: MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/auth/password-keyring');
+      if (++calls == 1) throw http.ClientException('Software caused connection abort', request.url);
+      return http.Response('{"keys":[]}', 200);
+    }));
+    addTearDown(api.close);
+    expect(await api.readPasswordKeyringForLogin(), {'keys': []});
+    expect(calls, 2);
+  });
+
+  test('unavailable keyring allows device envelope lookup, authorization failures still propagate', () async {
+    for (final status in [0, 404, 401, 403]) {
+      int calls = 0;
+      final api = ApiClient(baseUrl: 'https://fixture.test', client: MockClient((request) async {
+        calls++;
+        if (status == 0) throw http.ClientException('reset', request.url);
+        return http.Response('{"error":{"code":"TEST","message":"test"}}', status);
+      }));
+      addTearDown(api.close);
+      if (status == 401 || status == 403) {
+        await expectLater(api.readPasswordKeyringForLogin(), throwsA(isA<ApiException>()));
+      } else {
+        expect(await api.readPasswordKeyringForLogin(), isNull);
+      }
+      expect(calls, status == 0 ? 2 : 1);
+    }
+  });
+
   test('changes cannot advance an existing cursor without delivering events', () async {
     final api = ApiClient(
       client: MockClient((request) async => http.Response(

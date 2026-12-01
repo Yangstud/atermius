@@ -512,9 +512,8 @@ class _ConflictPublishResult {
 /// Result of comparing one SSH host key against this repository's Vault only.
 enum KnownHostTrustStatus { trusted, unknown, changed, revoked, conflict }
 
-/// A cached KnownHost read made only after a typed, no-response sync GET
-/// failure. `hasEndpointHistory` prevents offline queueing for any endpoint
-/// whose local trust or revocation history is already known.
+/// Trust in the authenticated local Vault, including locally saved approvals
+/// that have not yet been uploaded. Sync is independent of SSH connections.
 final class CachedKnownHostTrustSnapshot {
   const CachedKnownHostTrustSnapshot({
     required this.status,
@@ -705,13 +704,16 @@ class SyncRepository {
   }) async {
     if (refreshSigners) {
       await refreshSignerDirectory();
-    } else if (_signers.isEmpty) {
-      throw StateError(
-        'No previously verified Vault signer directory is available offline.',
-      );
     }
 
-    final rows = await _loadRecords();
+    // Do not replace the shared directory with a partial one. This read can
+    // authenticate this device's own signatures even before a roster refresh.
+    final localSigners = !refreshSigners && _signers.isEmpty
+        ? {identity.deviceId: identity.signing.publicKey}
+        : _signers;
+    final rows = (await _loadRecordsWithHeadRevisionSnapshot(
+      signers: localSigners,
+    )).records;
 
     if (unavailableRecordIds.isNotEmpty) {
       throw const FormatException(
@@ -747,11 +749,9 @@ class SyncRepository {
   });
 
   /// Reads trust only from records authenticated with this repository's
-  /// previously verified signer directory. It never refreshes that directory
-  /// or starts network traffic. Callers may use it after a typed sync read
-  /// transport failure to consider only a first-seen endpoint for offline
-  /// queueing, or to revalidate a route proof against the current local Vault
-  /// projection while an SSH handshake is in progress.
+  /// previously verified signer directory and unlocked device identity. It
+  /// never refreshes that directory or starts network traffic. Locally saved
+  /// explicit approvals take effect immediately, before cloud synchronization.
   Future<CachedKnownHostTrustSnapshot> cachedKnownHostTrustSnapshot({
     required String host,
     required int port,
@@ -763,8 +763,8 @@ class SyncRepository {
     return _withKnownHostLock(() async {
       final records = await _loadKnownHosts(refreshSigners: false);
       return CachedKnownHostTrustSnapshot(
-        status: await _knownHostStatusWithoutPending(
-          records: records,
+        status: _knownHostStatus(
+          records,
           endpoint: endpoint,
           algorithm: algorithm,
           fingerprint: fingerprint,
@@ -786,6 +786,7 @@ class SyncRepository {
     KnownHostApprovalSource approvalSource =
         KnownHostApprovalSource.interactiveConfirmation,
     bool allowOfflineFirstApproval = false,
+    bool useCachedSignerDirectory = false,
     DateTime? approvedAt,
   }) => _withKeyOperation(
     () => knownHostDecisionLock.run(
@@ -801,7 +802,8 @@ class SyncRepository {
         final canonicalHost = canonicalizeKnownHost(host);
         final endpoint = endpointKey(host: canonicalHost, port: port);
         final records = await _loadKnownHosts(
-          refreshSigners: !allowOfflineFirstApproval,
+          refreshSigners:
+              !allowOfflineFirstApproval && !useCachedSignerDirectory,
         );
         if (allowOfflineFirstApproval &&
             records.any((record) => record.endpoint == endpoint)) {
@@ -892,12 +894,15 @@ class SyncRepository {
   Future<KnownHostRecord> revokeKnownHost({
     required String recordId,
     DateTime? revokedAt,
+    bool useCachedSignerDirectory = false,
   }) => _withKeyOperation(
     () => knownHostDecisionLock.run(
       knownHostDecisionScope,
       () => _withKnownHostLock(() async {
         _requireKnownHostWriteAccess();
-        final records = await _loadKnownHosts();
+        final records = await _loadKnownHosts(
+          refreshSigners: !useCachedSignerDirectory,
+        );
         final current = records
             .where((item) => item.id == recordId)
             .firstOrNull;
@@ -2256,8 +2261,8 @@ class SyncRepository {
   Future<
     ({List<Map<String, dynamic>> records, Map<String, String> headRevisionIds})
   >
-  _loadRecordsWithHeadRevisionSnapshot({bool includeDeleted = false}) async {
-    if (_signers.isEmpty) await refreshSignerDirectory();
+  _loadRecordsWithHeadRevisionSnapshot({bool includeDeleted = false, Map<String, List<int>>? signers}) async {
+    if (signers == null && _signers.isEmpty) await refreshSignerDirectory();
 
     final rows = await database.cachedEnvelopes(
       vaultId,
@@ -2281,7 +2286,7 @@ class SyncRepository {
         unavailableRecordIds.add(row.recordId);
         continue;
       }
-      final signer = _signers[header['device_id'] as String];
+      final signer = (signers ?? _signers)[header['device_id'] as String];
       if (signer == null) {
         unavailableRecordIds.add(row.recordId);
         continue;

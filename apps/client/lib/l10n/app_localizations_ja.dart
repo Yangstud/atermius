@@ -686,14 +686,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '前のホストが検証または実行に失敗したため、開始していません。';
 
   @override
-  String get offlineKnownhostApprovalIsLimitedTo =>
-      'オフラインでの KnownHost の承認は、ローカルの信頼や失効の履歴がない初回のエンドポイントに限られます。';
-
-  @override
-  String get offlineKnownhostQueueDidNotMatch =>
-      'オフラインの KnownHost のキューが、明示的に確認した SSH 鍵と一致しませんでした。';
-
-  @override
   String get prometheusScrapeCredentialRevoked =>
       'Prometheus のスクレイプ認証情報を失効させました。';
 
@@ -778,15 +770,12 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get sshHostKeyTrustWasConfirmed => 'SSH ホスト鍵の信頼が現在の保管庫での同期により確認されました。';
+  String get sshHostKeyTrustWasConfirmed =>
+      'SSH ホスト鍵の信頼を現在の保管庫にローカル保存しました。同期が利用可能になったらアップロードされます。';
 
   @override
   String get sshHostKeyTrustWasRevoked =>
       'SSH ホスト鍵の信頼を取り消し、現在の保管庫に暗号化して保存しました。';
-
-  @override
-  String get theSshHostKeyApprovalWas =>
-      'SSH ホスト鍵の承認を暗号化してキューに追加し、現在の接続を停止しました。保管庫の同期で確認された後に接続してください。';
 
   @override
   String get theSshHostOrJumpHost =>
@@ -817,10 +806,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get theSshCredentialOrHostSettings =>
       'SSH の認証情報またはホストの設定が変更されました。現在のワークスペースのペインを再接続してください。';
-
-  @override
-  String get sshStoppedTheFirstHostKey =>
-      'SSH を停止しました：初回のホスト鍵の承認が暗号化されてキューに追加されました。保管庫の同期で確認された後に再接続してください。';
 
   @override
   String sshConnectedToEndpoint(String endpoint) {
@@ -921,10 +906,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get theEnabledRecoveryIdentityHasAn => '有効な復旧用 ID の世代が無効です。';
 
   @override
-  String get theEncryptedSshHostKeyApproval =>
-      '暗号化された SSH ホスト鍵の承認を永続的にキューに入れられませんでした。';
-
-  @override
   String get theExistingRecoveryDescriptorDoesNot =>
       '既存の復旧記述子がラップされた ID と一致しません。';
 
@@ -1021,15 +1002,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get vaultSyncDidNotConfirmThe =>
-      '保管庫の同期で、確認済みの SSH ホスト鍵の承認が確認されませんでした。';
-
-  @override
-  String get vaultSyncDidNotConfirmThis =>
-      '保管庫の同期でこの SSH 鍵の承認が確認されませんでした。接続を停止しました。保管庫を同期して鍵を再確認してください。';
-
-  @override
-  String get vaultSyncIsUnavailableExistingSsh =>
-      '保管庫の同期を利用できません。この接続を続行するには、既存の SSH ホスト鍵の履歴をオンラインで確認する必要があります。';
+      '承認の保存中に SSH ホスト鍵の信頼状態が変更されました。現在の鍵をもう一度確認してください。';
 
   @override
   String vaultIdHasConflictingDeviceKeys(String id) {
@@ -5996,7 +5969,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get afterConfirmationThisFingerprintIsSaved =>
-      '確定すると、このフィンガープリントは暗号化レコードとして現在の保管庫に保存され、デバイスに同期されます。後で鍵が変わると、クライアントは接続を拒否します。';
+      '確認後、このフィンガープリントは現在の保管庫に暗号化して保存され、オフラインでもすぐに使用できます。同期が利用可能になったら他のデバイスに同期されます。後で鍵が変わると、クライアントは接続を拒否します。';
 
   @override
   String algorithmAlgorithm(String algorithm) {
@@ -8069,9 +8042,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get queuedNotTrusted => 'キュー済み — 未信頼';
 
   @override
-  String get queueApprovalAndStop => '承認をキューに追加して停止';
-
-  @override
   String get queued => 'キュー済み';
 
   @override
@@ -9843,10 +9813,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get vaultStatesRefreshedFromTheServer => 'サーバーから保管庫の状態を更新しました。';
-
-  @override
-  String get vaultSyncIsUnreachableThisConfirmation =>
-      '保管庫の同期に接続できません。この確認では、初めて検出されたフィンガープリントが暗号化レコードとしてこのデバイスのキューに追加され、保管庫の同期で確認されるまで現在の SSH 接続は停止します。オフライン中は他のデバイスの承認や失効を確認できません。';
 
   @override
   String vaultVaultid(String vaultId) {
