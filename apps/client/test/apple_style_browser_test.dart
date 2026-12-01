@@ -6,6 +6,7 @@
 // kIsWeb is false in the VM, so a browser is pinned here through
 // debugVisualPlatformWeb. test/web_apple_style_test.dart runs the same rules
 // under the real kIsWeb (`flutter test --platform chrome`).
+import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/ui/app_density.dart';
 import 'package:aterm_client/ui/app_motion.dart';
@@ -18,6 +19,7 @@ import 'package:aterm_client/ui/settings_scaffold.dart';
 import 'package:aterm_client/ui/surfaces.dart';
 import 'package:aterm_client/ui/visual_platform.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
+import 'package:aterm_client/ui/workspace_menu.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageTransition;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -560,6 +562,77 @@ void main() {
           );
         },
       );
+
+      testWidgets('$where: host properties rows are '
+          '${browser ? 'bare' : 'grouped in a block'}', (tester) async {
+        await _desktopWindow(tester);
+        await tester.pumpWidget(
+          _app(
+            platform,
+            Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showHostProperties(
+                    context,
+                    const HostRecord(
+                      id: 'host',
+                      name: 'web-1',
+                      address: 'web1.example.test',
+                      username: 'root',
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+            browser: browser,
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final label = find.text('Name');
+        expect(label, findsOneWidget);
+        expect(
+          find.ancestor(of: label, matching: find.byType(AppBlock)),
+          browser ? findsNothing : findsOneWidget,
+        );
+        expect(tester.widget<Text>(label).style, browser ? isNull : isNotNull);
+      });
+
+      testWidgets('$where: menu sections are parted by a '
+          '${browser ? '1 px rule' : 'hairline'}', (tester) async {
+        // A Retina display, where the hairline is half a point.
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await _desktopWindow(tester);
+        await tester.pumpWidget(
+          _app(
+            platform,
+            Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: WorkspaceMenu(
+                  triggerKey: const ValueKey('menu'),
+                  actions: [
+                    WorkspaceAction('one', 'One', Icons.circle, () {}),
+                    const WorkspaceAction.divider(),
+                    WorkspaceAction('two', 'Two', Icons.square, () {}),
+                  ],
+                  builder: (context, open, hovered) =>
+                      const SizedBox.square(dimension: 32),
+                ),
+              ),
+            ),
+            browser: browser,
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('menu')));
+        await tester.pumpAndSettle();
+        final divider = tester.widget<Divider>(find.byType(Divider));
+        final context = tester.element(find.byType(Divider));
+        expect(appleHairlineWidth(context), 0.5);
+        expect(divider.thickness, browser ? 1 : 0.5);
+      });
 
       testWidgets('$where: switch rows have the '
           '${browser ? 'Material' : 'Cupertino'} shape in the app accent', (
