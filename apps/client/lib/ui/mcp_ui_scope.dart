@@ -86,8 +86,25 @@ class _McpUiScopeMarks extends InheritedTheme {
   final List<McpUiTag> chain;
 
   @override
-  Widget wrap(BuildContext context, Widget child) =>
-      McpUiScope(tags: chain, child: child);
+  Widget wrap(BuildContext context, Widget child) {
+    // Flutter's selection magnifiers position themselves directly in the
+    // overlay. A captured scope inserts a RenderProxyBox between Positioned
+    // and the overlay, which otherwise gives the lens screen-sized bounds.
+    // Keep the access marker around the contents and restore the positioning
+    // parent when this captured theme is at the root of an overlay entry.
+    final overlay = Overlay.maybeOf(context);
+    final atOverlayRoot = overlay != null &&
+        identical(
+          context.findAncestorRenderObjectOfType<RenderObject>(),
+          overlay.context.findRenderObject(),
+        );
+    return McpUiScope(
+      tags: chain,
+      child: atOverlayRoot
+          ? Stack(fit: StackFit.passthrough, children: [child])
+          : child,
+    );
+  }
 
   @override
   bool updateShouldNotify(_McpUiScopeMarks oldWidget) =>
