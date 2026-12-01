@@ -2,12 +2,31 @@ import 'dart:ui' as ui;
 
 import 'package:aterm_client/ui/mcp_ui_scope.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show BrowserContextMenu, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    setUpAll(() async {
+      // main() disables the browser menu so the app's Copy toolbar appears.
+      messenger.setMockMethodCallHandler(
+        SystemChannels.contextMenu,
+        (_) async => null,
+      );
+      await BrowserContextMenu.disableContextMenu();
+    });
+    tearDownAll(() async {
+      await BrowserContextMenu.enableContextMenu();
+      messenger.setMockMethodCallHandler(SystemChannels.contextMenu, null);
+    });
+  }
   for (final kind in ['Material', 'Cupertino', 'selectable', 'region']) {
     testWidgets(
       '$kind selection keeps the overlay within its painted bounds',
