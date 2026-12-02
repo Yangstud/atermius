@@ -17209,6 +17209,36 @@ abstract class AppLocalizations {
   /// **'Files'**
   String get files;
 
+  /// Home Files: title of the SFTP/SCP choice for a host.
+  ///
+  /// In en, this message translates to:
+  /// **'Open files on {host}'**
+  String fileEngineChoiceTitle(String host);
+
+  /// No description provided for @fileEngineChoiceMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the file transfer protocol for this window.'**
+  String get fileEngineChoiceMessage;
+
+  /// No description provided for @filesSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search SSH hosts to open their files'**
+  String get filesSearchHint;
+
+  /// No description provided for @filesNoSshHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'No SSH hosts'**
+  String get filesNoSshHosts;
+
+  /// No description provided for @filesNoSshHostsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Files open over SSH. Add an SSH host on the Hosts page first.'**
+  String get filesNoSshHostsBody;
+
   /// No description provided for @theHostSpecifiedByTheFile.
   ///
   /// In en, this message translates to:
@@ -25761,6 +25791,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open'**
   String get fileManagerOpen;
+
+  /// File manager UI text.
+  ///
+  /// In en, this message translates to:
+  /// **'Search this folder'**
+  String get fileManagerSearch;
+
+  /// File manager UI text.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter by name'**
+  String get fileManagerSearchHint;
+
+  /// File manager UI text.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching items'**
+  String get fileManagerNoMatches;
 
   /// File manager UI text.
   ///

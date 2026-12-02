@@ -199,4 +199,75 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+
+  testWidgets('a region reports where files are held and resolves the drop '
+      'where it lands', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    debugDroppedFileRelease = released.add;
+    debugDroppedFileProbe = (_) async => false;
+    final hovers = <Offset?>[];
+    final resolvedAt = <Offset>[];
+    final results = <String>[];
+    Widget region({bool enabled = true}) => MaterialApp(
+      home: Scaffold(
+        body: FileDropRegion(
+          enabled: enabled,
+          maxFiles: 64,
+          highlight: false,
+          onDragHover: hovers.add,
+          onDrop: (_) async => results.add('default'),
+          onDropAt: (global) {
+            resolvedAt.add(global);
+            return global.dy < 300 ? (_) async => results.add('top') : null;
+          },
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+    try {
+      await tester.pumpWidget(region());
+      await _send('entered', [100.0, 100.0]);
+      await tester.pump();
+      await _send('updated', [120.0, 400.0]);
+      await tester.pump();
+      expect(hovers, [const Offset(100, 100), const Offset(120, 400)]);
+      expect(find.byKey(const ValueKey('file_drop_highlight')), findsNothing);
+      await _send('performOperation', ['/drop/a']);
+      await tester.pump();
+      await tester.pump();
+      // Resolved where it landed, before inspection; null means [onDrop].
+      expect(resolvedAt, [const Offset(120, 400)]);
+      expect(results, ['default']);
+      expect(hovers.last, isNull);
+
+      await _send('entered', [100.0, 100.0]);
+      await tester.pump();
+      await _send('performOperation', ['/drop/b']);
+      await tester.pump();
+      await tester.pump();
+      expect(results, ['default', 'top']);
+      expect(released, ['/drop/a', '/drop/b']);
+
+      // Leaving, and the region turning off under the pointer, each end
+      // the hover once.
+      await _send('entered', [100.0, 100.0]);
+      await tester.pump();
+      await _send('exited', null);
+      await tester.pump();
+      expect(hovers.where((h) => h == null), hasLength(3));
+      await _send('entered', [100.0, 100.0]);
+      await tester.pump();
+      await tester.pumpWidget(region(enabled: false));
+      await tester.pump();
+      expect(hovers.last, isNull);
+      expect(hovers.where((h) => h == null), hasLength(4));
+      expect(tester.takeException(), isNull);
+    } finally {
+      await _send('exited', null);
+      debugDroppedFileRelease = null;
+      debugDroppedFileProbe = null;
+      debugDefaultTargetPlatformOverride = null;
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 }

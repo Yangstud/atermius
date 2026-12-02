@@ -97,6 +97,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     final isZh = Localizations.localeOf(context).languageCode
         .toLowerCase()
         .startsWith('zh');
+    final repository = _repository;
 
     return IosWorkspaceData(
       hosts: _hosts,
@@ -131,6 +132,15 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
           unawaited(_openHostFiles(host));
         }
       },
+      // 「文件」Tab 选定 SFTP / SCP 之后；选择期间换了 Profile 就不再打开。
+      openHostFiles: (host, protocol) {
+        if (!mounted || _disposing || !identical(repository, _repository)) {
+          return;
+        }
+        unawaited(_openHostFilesReporting(host, protocol));
+      },
+      filesSearch: _filesSearch,
+      showHosts: () => _selectHomeDestination(HomeDestination.hosts),
       copyAddress: (host) {
         final endpoint = formatIosHostEndpoint(host);
         unawaited(Clipboard.setData(ClipboardData(text: endpoint)));
@@ -298,7 +308,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
               HomeDestination.hosts ||
               HomeDestination.groups => const IosHostsTab(),
               HomeDestination.snippets => const IosSnippetsTab(),
-              HomeDestination.files => _buildFilesPage(),
+              HomeDestination.files => const IosHostsTab(files: true),
               HomeDestination.forwarding =>
                 _forwardingPageBuilder?.call() ?? const IosHostsTab(),
               HomeDestination.keychain => _buildCredentialsIos(

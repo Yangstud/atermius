@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import '../../domain/models.dart';
 import '../../domain/quick_connect.dart';
 import '../../l10n/l10n.dart';
+import '../file_engine_choice.dart';
 import '../host_search_palette.dart' show hostSearchGroupLabels;
 import '../host_system_icon.dart';
 import '../workspace_controls.dart' show WorkspaceAction;
@@ -104,8 +105,13 @@ IconData normalizeIosRoundedIcon(IconData icon) {
 /// iPhone 纯血「主机」一级 Tab 页面。
 ///
 /// 严格只通过 [IosWorkspaceScope.of] 读取数据快照与交互回调。
+///
+/// [files] 为 true 时是「文件」Tab：同一页面只列 SSH 主机，去掉仅终端用的
+/// 新建 / 快速连接 / 分组文件夹，点按主机先选 SFTP 或 SCP 再打开文件。
 class IosHostsTab extends StatefulWidget {
-  const IosHostsTab({super.key});
+  const IosHostsTab({super.key, this.files = false});
+
+  final bool files;
 
   @override
   State<IosHostsTab> createState() => _IosHostsTabState();
@@ -163,11 +169,26 @@ class _IosHostsTabState extends State<IosHostsTab> {
 
   List<List<WorkspaceAction>> _buildSortMenu() => [_sortActions('ios_sort_')];
 
+  TextEditingController _searchOf(IosWorkspaceData scope) =>
+      widget.files ? scope.filesSearch ?? scope.search : scope.search;
+
+  /// 「文件」：先选 SFTP / SCP，再交给 flow 打开。
+  Future<void> _chooseFiles(IosWorkspaceData scope, HostRecord host) async {
+    final open = scope.openHostFiles;
+    if (open == null || scope.busy || kIsWeb) return;
+    final protocol = await chooseFileEngine(context, host);
+    if (protocol == null || !mounted) return;
+    open(host, protocol);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = IosWorkspaceScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([scope.search, HostSortController.instance]),
+      listenable: Listenable.merge([
+        _searchOf(scope),
+        HostSortController.instance,
+      ]),
       builder: (context, _) => _buildPage(context, scope),
     );
   }
@@ -175,13 +196,19 @@ class _IosHostsTabState extends State<IosHostsTab> {
   Widget _buildPage(BuildContext context, IosWorkspaceData scope) {
     final c = IosColors.of(context);
     final l10n = context.l10n;
-    final rawSearch = scope.search.text;
+    final files = widget.files;
+    final search = _searchOf(scope);
+    final rawSearch = search.text;
     final query = rawSearch.trim().toLowerCase();
     final groupLabels = hostSearchGroupLabels(scope.groups);
+    // 文件只能走 SSH：「文件」只列 SSH 主机。
+    final hosts = files
+        ? scope.hosts.where((h) => h.protocol == HostProtocol.ssh).toList()
+        : scope.hosts;
 
     QuickConnectRequest? quickCommand;
     String? quickSyntaxError;
-    if (rawSearch.trim().isNotEmpty) {
+    if (rawSearch.trim().isNotEmpty && !files) {
       try {
         quickCommand = QuickConnectRequest.parse(rawSearch);
       } on FormatException catch (error) {
@@ -190,7 +217,7 @@ class _IosHostsTabState extends State<IosHostsTab> {
     }
 
     final filteredHosts = HostSortController.instance.sorted(
-      scope.hosts.where((host) {
+      hosts.where((host) {
         if (quickCommand != null) return quickCommand.matches(host);
         if (query.isEmpty) return true;
         final haystack =
@@ -201,7 +228,10 @@ class _IosHostsTabState extends State<IosHostsTab> {
       scope: scope.hostSortScope,
     );
 
-    final visibleGroups = query.isEmpty
+    // 分组文件夹进入的是会连接终端的详情页，「文件」不显示。
+    final visibleGroups = files
+        ? const <GroupRecord>[]
+        : query.isEmpty
         ? _topLevelGroups(scope)
         : (scope.groups
               .where((g) => g.name.toLowerCase().contains(query))
@@ -210,7 +240,7 @@ class _IosHostsTabState extends State<IosHostsTab> {
               (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
             ));
 
-    final hasAddMenu = scope.addMenu.any((s) => s.isNotEmpty);
+    final hasAddMenu = !files && scope.addMenu.any((s) => s.isNotEmpty);
     final trailingItems = <IosBarButtonItem>[
       if (hasAddMenu)
         IosBarButtonItem(
@@ -246,13 +276,19 @@ class _IosHostsTabState extends State<IosHostsTab> {
 
     final searchField = buildIosSearchTextField(
       context,
-      key: const ValueKey('local_home_search'),
-      controller: scope.search,
-      placeholder: l10n.searchHostsOrTypeAnSsh,
+      key: ValueKey(files ? 'local_files_search' : 'local_home_search'),
+      controller: search,
+      placeholder: files ? l10n.filesSearchHint : l10n.searchHostsOrTypeAnSsh,
       onChanged: (_) => setState(() {}),
       onSuffixTap: () => setState(() {}),
       onSubmitted: (_) {
         if (scope.busy || quickSyntaxError != null) return;
+        if (files) {
+          if (filteredHosts.isNotEmpty) {
+            unawaited(_chooseFiles(scope, filteredHosts.first));
+          }
+          return;
+        }
         if (quickCommand != null && scope.quickConnect != null) {
           HapticFeedback.lightImpact().catchError((Object _) {});
           scope.quickConnect!(quickCommand);
@@ -344,7 +380,23 @@ class _IosHostsTabState extends State<IosHostsTab> {
     }
 
     // 空状态判断
-    if (scope.hosts.isEmpty && scope.groups.isEmpty && quickCommand == null) {
+    if (files && hosts.isEmpty) {
+      slivers.add(
+        SliverIosEmptyState(
+          child: IosEmptyState(
+            key: const ValueKey('ios_files_no_ssh_hosts'),
+            icon: IosIcons.folder,
+            title: l10n.filesNoSshHosts,
+            message: l10n.filesNoSshHostsBody,
+            actionLabel: l10n.hosts,
+            actionKey: const ValueKey('ios_files_show_hosts'),
+            onAction: scope.showHosts,
+          ),
+        ),
+      );
+    } else if (scope.hosts.isEmpty &&
+        scope.groups.isEmpty &&
+        quickCommand == null) {
       final primaryAdd = scope.addMenu
           .expand((s) => s)
           .where((a) => a.enabled)
@@ -445,7 +497,11 @@ class _IosHostsTabState extends State<IosHostsTab> {
                   IosMetrics.hostIconTile,
                 ),
                 children: [
-                  for (final host in filteredHosts) IosHostRow(host: host),
+                  for (final host in filteredHosts)
+                    IosHostRow(
+                      host: host,
+                      onTap: files ? () => _chooseFiles(scope, host) : null,
+                    ),
                 ],
               ),
             ),
@@ -455,8 +511,8 @@ class _IosHostsTabState extends State<IosHostsTab> {
     }
 
     return IosLargeTitlePage(
-      key: const ValueKey('ios_hosts_tab'),
-      title: l10n.hosts,
+      key: ValueKey(files ? 'ios_files_tab' : 'ios_hosts_tab'),
+      title: files ? l10n.files : l10n.hosts,
       trailing: IosBarButtonGroup(items: trailingItems),
       searchField: searchField,
       onRefresh: scope.refresh,
@@ -499,7 +555,13 @@ class _IosHostsTabState extends State<IosHostsTab> {
                   IosMetrics.hostIconTile,
                 ),
                 children: [
-                  for (final host in byGroup[groupId]!) IosHostRow(host: host),
+                  for (final host in byGroup[groupId]!)
+                    IosHostRow(
+                      host: host,
+                      onTap: widget.files
+                          ? () => _chooseFiles(scope, host)
+                          : null,
+                    ),
                 ],
               ),
           ],
@@ -639,9 +701,12 @@ class IosGroupFolderRow extends StatelessWidget {
 /// - 左滑 删除/编辑，右滑 SFTP，长按 `CupertinoContextMenu`
 /// - 保留 `ValueKey('local_host_${host.id}')`
 class IosHostRow extends StatelessWidget {
-  const IosHostRow({super.key, required this.host});
+  const IosHostRow({super.key, required this.host, this.onTap});
 
   final HostRecord host;
+
+  /// 点按行的动作；为空时直接连接（「文件」Tab 改为先选 SFTP / SCP）。
+  final VoidCallback? onTap;
 
   void _copyEndpoint(BuildContext context, IosWorkspaceData scope) {
     if (scope.copyAddress != null) {
@@ -754,7 +819,11 @@ class IosHostRow extends StatelessWidget {
       onTap: canConnect
           ? () {
               HapticFeedback.lightImpact().catchError((Object _) {});
-              scope.connect(host);
+              if (onTap case final onTap?) {
+                onTap();
+              } else {
+                scope.connect(host);
+              }
             }
           : null,
     );

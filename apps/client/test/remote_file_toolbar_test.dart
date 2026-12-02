@@ -33,8 +33,23 @@ void main() {
         );
         await tester.pumpAndSettle();
         final path = find.byKey(const ValueKey('remote_file_path_control'));
-        expect(tester.getSize(path).width, lessThanOrEqualTo(480));
         expect(tester.getSize(path).height, 36);
+        // The path fills the row; Up, search, refresh and ⋯ are 36 px and
+        // evenly spaced, with Up and ⋯ on the listing's icon and ⋯ columns.
+        final up = tester.getRect(find.byTooltip('Parent folder'));
+        final search = tester.getRect(find.byTooltip('Search this folder'));
+        final reload = tester.getRect(find.byTooltip('Refresh'));
+        final more = tester.getRect(find.byTooltip('File actions'));
+        for (final button in [up, search, reload, more]) {
+          expect(button.size, const Size(36, 36));
+          expect(button.center.dy, tester.getRect(path).center.dy);
+        }
+        expect(up.left, 3);
+        expect(more.right, width - 2);
+        expect(tester.getRect(path).left - up.right, 4);
+        expect(search.left - tester.getRect(path).right, 4);
+        expect(reload.left - search.right, 4);
+        expect(more.left - reload.right, 4);
         expect(find.byType(TextField), findsNothing);
         final label = tester.widget<Text>(
           find.descendant(of: path, matching: find.byType(Text)),
