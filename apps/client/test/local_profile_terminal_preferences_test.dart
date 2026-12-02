@@ -2082,6 +2082,9 @@ void main() {
     );
     final fileTransport =
         (browser.controller.connection.client as _FakeClient).sftpClient;
+    // A click only selects; a double click opens the folder.
+    await tester.tap(find.text('work'));
+    await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.text('work'));
     await pumpUntilVisible(tester, find.text('inside.txt'));
     expect(browser.controller.path, '/work');

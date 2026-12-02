@@ -4,12 +4,16 @@ import 'app_menu.dart';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as paths;
 
 import '../domain/sftp_entries.dart';
 import '../platform/file_drop_region.dart';
 import '../sftp/external_edit_manager.dart';
+import '../sftp/remote_file_operations.dart' show isSameOrDescendantPath;
 import '../ssh/file_workspace_controller.dart';
 import '../ssh/peer_file_copy.dart';
 import 'app_notice.dart';
@@ -60,6 +64,57 @@ class _RemoteEntryDrag {
       !target.loading &&
       (entry.attr.isDirectory ||
           entry.attr.mode?.type == SftpFileType.regularFile);
+
+  /// Moving within the same tab into [directory], which may be a folder the
+  /// drag opened on the way: never into the folder it is already in, and a
+  /// folder never into itself.
+  bool canMoveWithin(FileWorkspaceController target, String directory) =>
+      identical(owner, target) &&
+      !target.isClosed &&
+      !target.busy &&
+      !target.loading &&
+      directory != parent &&
+      !isSameOrDescendantPath(directory, path);
+}
+
+/// Marks a folder row so a drop point can be mapped to the folder under it.
+class _FolderRowTag {
+  const _FolderRowTag(this.owner, this.parent, this.entry);
+  final FileWorkspaceController owner;
+  final String parent;
+  final SftpName entry;
+}
+
+/// Holding a drag over a folder this long opens it (spring-loading).
+const _springLoadDelay = Duration(seconds: 1);
+
+/// Toolbar buttons and the path/search fields share one height.
+const double _toolExtent = 36;
+const double _toolGap = 4;
+
+/// Listing rows have a fixed height (keyboard navigation scrolls by it).
+const double _rowExtent = 36;
+
+/// Extensions a double click opens in the built-in text editor where no
+/// external application can open files (the browser).
+final _textExtensions = {
+  ...('txt text md markdown rst log csv tsv json jsonc yaml yml toml ini conf '
+          'cfg cnf env properties xml plist service socket timer mount sh '
+          'bash zsh fish ps1 bat cmd dart py js mjs cjs ts tsx jsx rs go java '
+          'kt kts swift c cc cpp h hpp cs php rb pl lua r sql html htm css '
+          'scss less vue svelte gradle tf hcl nix patch diff gitignore '
+          'dockerignore editorconfig lock pub pem crt csr')
+      .split(' '),
+};
+
+/// Whether a double click opens [name] as text where no external application
+/// can open files (the browser); anything else is downloaded there.
+bool _textLikeName(String name) {
+  final lower = name.toLowerCase();
+  final dot = lower.lastIndexOf('.');
+  // No extension, or a dotfile such as .bashrc / .env.local.
+  if (dot <= 0 || lower.startsWith('.env')) return true;
+  return _textExtensions.contains(lower.substring(dot + 1));
 }
 
 Future<bool> _confirmFileAction(
@@ -215,16 +270,43 @@ class RemoteFileWorkspace extends StatefulWidget {
 class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
   late final TextEditingController _path;
   final _pathFocus = FocusNode();
-  final _listingFocus = FocusNode();
+  final _listingFocus = FocusNode(debugLabel: 'Remote file listing');
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode(debugLabel: 'Remote file search');
+  final _listScroll = ScrollController();
   bool _editingPath = false;
+  bool _searching = false;
   FileWorkspaceController get model => widget.controller;
   bool _working = false;
+
+  /// Folder row an in-app drag is held over.
   String? _dragTargetName;
+
+  /// Folder row files dragged in from outside the app are held over.
+  String? _fileDropName;
+
+  /// Whether the Up button is the target of a held drag.
+  bool _upDragTarget = false;
+  bool _upFileDropTarget = false;
+
+  /// The folder the filter and pending gestures belong to.
+  late FileWorkspaceController _shownOwner;
+  late String _shownPath;
+
+  /// First tap of a possible double tap (same row, within the timeout).
+  Timer? _tapTimer;
+  String? _tapName;
+  Offset _tapPosition = Offset.zero;
+
+  Timer? _springTimer;
+  String? _springName;
 
   @override
   void initState() {
     super.initState();
     _path = TextEditingController(text: model.path);
+    _shownOwner = model;
+    _shownPath = model.path;
     _pathFocus.addListener(_pathFocusChanged);
     model.addListener(_changed);
     if (model.entries.isEmpty && !model.loading) model.refresh();
@@ -237,6 +319,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     oldWidget.controller.removeListener(_changed);
     model.addListener(_changed);
     _path.text = model.path;
+    _folderChanged();
     if (model.entries.isEmpty && !model.loading) model.refresh();
   }
 
@@ -246,16 +329,346 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
       widget.onDirectoryChanged?.call(model.path);
     }
     if (!model.loading && !_pathFocus.hasFocus) _path.text = model.path;
+    if (!identical(_shownOwner, model) || _shownPath != model.path) {
+      _folderChanged();
+    }
     setState(() {});
+  }
+
+  /// Another folder (or tab) is shown: the filter, a half-finished double
+  /// tap and a pending spring-load belonged to the previous one.
+  void _folderChanged() {
+    _shownOwner = model;
+    _shownPath = model.path;
+    _cancelTap();
+    _disarmSpring();
+    _dragTargetName = null;
+    _fileDropName = null;
+    if (_searching || _search.text.isNotEmpty) {
+      final hadFocus = _searchFocus.hasFocus;
+      _search.clear();
+      _searching = false;
+      if (hadFocus) _listingFocus.requestFocus();
+    }
   }
 
   @override
   void dispose() {
     model.removeListener(_changed);
+    _tapTimer?.cancel();
+    _springTimer?.cancel();
     _pathFocus.dispose();
     _listingFocus.dispose();
+    _searchFocus.dispose();
+    _search.dispose();
+    _listScroll.dispose();
     _path.dispose();
     super.dispose();
+  }
+
+  // ------------------------------------------------------------------ search
+
+  String get _query => _search.text.trim().toLowerCase();
+
+  bool _matches(SftpName entry) {
+    final query = _query;
+    return query.isEmpty || entry.filename.toLowerCase().contains(query);
+  }
+
+  /// The current folder's entries the filter lets through (client-side; the
+  /// filter never searches below the folder).
+  List<SftpName> get _visibleEntries {
+    if (_query.isEmpty) return model.entries;
+    return [
+      for (final entry in model.entries)
+        if (_matches(entry)) entry,
+    ];
+  }
+
+  void _openSearch() {
+    if (model.isClosed) return;
+    if (!_searching) setState(() => _searching = true);
+    _search.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _search.text.length,
+    );
+    _searchFocus.requestFocus();
+  }
+
+  void _closeSearch() {
+    final hadFocus = _searchFocus.hasFocus;
+    setState(() {
+      _search.clear();
+      _searching = false;
+    });
+    if (hadFocus) _listingFocus.requestFocus();
+  }
+
+  void _searchChanged(String _) {
+    // Keyboard actions must never act on a row the filter hides.
+    final selected = model.selected;
+    if (selected != null && !_matches(selected)) model.select(null);
+    setState(() {});
+  }
+
+  /// Down / Enter in the search field continue in the filtered listing.
+  void _searchToListing() {
+    final items = _visibleEntries;
+    if (items.isEmpty) return;
+    if (!items.contains(model.selected)) model.select(items.first);
+    _listingFocus.requestFocus();
+  }
+
+  Widget _searchControl() => SizedBox(
+    height: _toolExtent,
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+        const SingleActivator(LogicalKeyboardKey.arrowDown): _searchToListing,
+      },
+      child: TextField(
+        key: const ValueKey('remote_file_search_input'),
+        controller: _search,
+        focusNode: _searchFocus,
+        autofocus: true,
+        maxLines: 1,
+        textInputAction: TextInputAction.search,
+        style: const TextStyle(fontSize: 13),
+        onChanged: _searchChanged,
+        onSubmitted: (_) => _searchToListing(),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: context.l10n.fileManagerSearchHint,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          prefixIcon: const Icon(Icons.search, size: 18),
+          prefixIconConstraints: const BoxConstraints.tightFor(
+            width: _toolExtent,
+            height: _toolExtent,
+          ),
+          suffixIcon: IconButton(
+            key: const ValueKey('remote_file_search_close'),
+            tooltip: context.l10n.closeSearch,
+            onPressed: _closeSearch,
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            icon: const Icon(Icons.close),
+          ),
+          suffixIconConstraints: const BoxConstraints.tightFor(
+            width: _toolExtent,
+            height: _toolExtent,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  // ------------------------------------------------------- open and select
+
+  /// What a double click / double tap (or Enter, or the menu's Open) does:
+  /// folders are entered; files open in their application where external
+  /// editing exists (desktop and mobile apps), and in the browser text-like
+  /// files open in the built-in editor while anything else is downloaded.
+  void _openEntry(SftpName item) {
+    if (_working || model.loading || model.isClosed || model.busy) return;
+    if (item.attr.isDirectory == true) {
+      model.enter(item);
+      return;
+    }
+    if (item.attr.mode?.type != SftpFileType.regularFile) return;
+    if (model.externalEdits.isSupported) {
+      _perform(_FileAction.openExternal, item);
+    } else if (_textLikeName(item.filename)) {
+      _perform(_FileAction.edit, item);
+    } else {
+      _perform(_FileAction.download, item);
+    }
+  }
+
+  void _cancelTap() {
+    _tapTimer?.cancel();
+    _tapTimer = null;
+    _tapName = null;
+  }
+
+  /// A click or tap selects at once; a second one on the same row within the
+  /// double-tap timeout opens it. Recognized here rather than with a
+  /// double-tap recognizer so that single taps never wait for the timeout,
+  /// with mouse and touch alike.
+  void _rowTapped(SftpName item, TapUpDetails details) {
+    model.select(item);
+    final second =
+        _tapTimer?.isActive == true &&
+        _tapName == item.filename &&
+        (details.globalPosition - _tapPosition).distance <= kDoubleTapSlop;
+    _cancelTap();
+    if (second) {
+      _openEntry(item);
+      return;
+    }
+    _tapName = item.filename;
+    _tapPosition = details.globalPosition;
+    _tapTimer = Timer(kDoubleTapTimeout, _cancelTap);
+  }
+
+  void _moveSelection(int delta, {bool toEnd = false}) {
+    final items = _visibleEntries;
+    if (items.isEmpty) return;
+    final current = items.indexOf(model.selected ?? items.first);
+    final int next;
+    if (toEnd) {
+      next = delta < 0 ? 0 : items.length - 1;
+    } else if (model.selected == null || current < 0) {
+      next = delta < 0 ? items.length - 1 : 0;
+    } else {
+      next = (current + delta).clamp(0, items.length - 1);
+    }
+    model.select(items[next]);
+    _reveal(next);
+  }
+
+  /// Scrolls the listing just enough to show row [index].
+  void _reveal(int index) {
+    if (!_listScroll.hasClients) return;
+    final position = _listScroll.position;
+    final top = index * _rowExtent;
+    final bottom = top + _rowExtent;
+    if (top < position.pixels) {
+      position.jumpTo(top);
+    } else if (bottom > position.pixels + position.viewportDimension) {
+      position.jumpTo(
+        (bottom - position.viewportDimension).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+  }
+
+  void _openSelected() {
+    final selected = model.selected;
+    if (selected != null && _visibleEntries.contains(selected)) {
+      _openEntry(selected);
+    }
+  }
+
+  void _goUp() {
+    if (_working || model.loading || model.isClosed || model.busy) return;
+    if (model.path == '/') return;
+    model.up();
+  }
+
+  // ------------------------------------------------------- drag and drop
+
+  String get _parentPath => paths.posix.dirname(model.path);
+
+  /// Holding a drag over [folder] opens it after [_springLoadDelay], so the
+  /// destination can be reached during the drag.
+  void _armSpring(SftpName folder) {
+    if (_springName == folder.filename && _springTimer?.isActive == true) {
+      return;
+    }
+    _springTimer?.cancel();
+    final owner = model;
+    final parent = owner.path;
+    _springName = folder.filename;
+    _springTimer = Timer(_springLoadDelay, () {
+      _springTimer = null;
+      _springName = null;
+      if (!mounted ||
+          !identical(owner, model) ||
+          owner.path != parent ||
+          owner.isClosed ||
+          owner.loading ||
+          owner.busy ||
+          _working) {
+        return;
+      }
+      setState(() {
+        _dragTargetName = null;
+        _fileDropName = null;
+      });
+      owner.enter(folder);
+    });
+  }
+
+  void _disarmSpring([String? name]) {
+    if (name != null && name != _springName) return;
+    _springTimer?.cancel();
+    _springTimer = null;
+    _springName = null;
+  }
+
+  /// The folder row (of the folder shown now) at a global drop point.
+  SftpName? _folderRowAt(Offset global) {
+    if (!mounted) return null;
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      result,
+      global,
+      View.of(context).viewId,
+    );
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is! RenderMetaData) continue;
+      final tag = target.metaData;
+      if (tag is _FolderRowTag &&
+          identical(tag.owner, model) &&
+          tag.parent == model.path) {
+        return tag.entry;
+      }
+    }
+    return null;
+  }
+
+  /// Files dragged in from outside the app: the folder row under the
+  /// pointer is the target (and springs open); elsewhere the listing is.
+  void _fileDragHover(Offset? global) {
+    if (!mounted) return;
+    final folder = global == null ? null : _folderRowAt(global);
+    final name = folder?.filename;
+    if (name == _fileDropName) return;
+    setState(() => _fileDropName = name);
+    if (folder == null) {
+      _disarmSpring();
+    } else {
+      _armSpring(folder);
+    }
+  }
+
+  /// Captures, when the drop arrives, the tab and folder shown and the
+  /// folder the files go to (the row under the pointer, or the shown one).
+  FileDropCallback _listingDropAt(Offset global) {
+    final owner = model;
+    final shown = owner.path;
+    final folder = _folderRowAt(global);
+    final directory = folder == null
+        ? shown
+        : sftpChildPath(shown, folder.filename);
+    return (result) => _onDrop(result, owner, shown, directory);
+  }
+
+  FileDropCallback _upDropAt(Offset _) {
+    final owner = model;
+    final shown = owner.path;
+    final parent = paths.posix.dirname(shown);
+    return (result) => _onDrop(result, owner, shown, parent);
+  }
+
+  /// In-app entry dropped into [directory] of this tab (a folder row, the
+  /// listing background or the Up button): a move within the same tab, a
+  /// copy from another tab.
+  bool _acceptsEntryAt(_RemoteEntryDrag drag, String directory) =>
+      !_working &&
+      (drag.canMoveWithin(model, directory) || drag.canCopyTo(model));
+
+  void _dropEntryAt(_RemoteEntryDrag drag, String directory) {
+    if (identical(drag.owner, model)) {
+      if (drag.canMoveWithin(model, directory)) {
+        _run(() => _move(drag, directory));
+      }
+    } else if (drag.canCopyTo(model)) {
+      _run(() => _copyFrom(drag.owner, drag.path, directory));
+    }
   }
 
   void _pathFocusChanged() {
@@ -461,21 +874,24 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     );
   }
 
-  Future<void> _move(_RemoteEntryDrag drag, SftpName folder) async {
+  /// Moves a dragged entry of this tab into [destination] after
+  /// confirmation. The drag may have opened other folders on the way; the
+  /// source path was captured when it started.
+  Future<void> _move(_RemoteEntryDrag drag, String destination) async {
     final owner = model;
-    if (!identical(drag.owner, owner) || drag.parent != owner.path) return;
-    final destination = sftpChildPath(owner.path, folder.filename);
+    final shown = owner.path;
+    if (!drag.canMoveWithin(owner, destination)) return;
     final confirmed = await _confirmFileAction(
       context,
       title: context.l10n.fileManagerMoveTitle,
       message: context.l10n.fileManagerMoveConfirm(
         drag.entry.filename,
-        folder.filename,
+        destination == '/' ? '/' : paths.posix.basename(destination),
       ),
       action: context.l10n.fileManagerMove,
     );
-    if (!confirmed || owner.isClosed || owner.path != drag.parent) return;
-    await owner.moveEntry(drag.entry, destination);
+    if (!confirmed || owner.isClosed || owner.path != shown) return;
+    await owner.moveEntry(drag.entry, destination, parent: drag.parent);
   }
 
   Future<void> _copyPath(String path) async {
@@ -566,11 +982,14 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     }
   }
 
-  /// [owner] and [directory] are the tab and folder that were showing when
-  /// the drop arrived (captured by the region before inspecting files).
+  /// [owner] and [shown] are the tab and folder that were showing when the
+  /// drop arrived, [directory] the folder it landed on (the shown folder, a
+  /// folder row in it, or its parent through the Up button); all captured
+  /// by the region before any file is inspected.
   Future<void> _onDrop(
     FileDropResult result,
     FileWorkspaceController owner,
+    String shown,
     String directory,
   ) async {
     if (!mounted) return;
@@ -586,7 +1005,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     }
     // Reject a stale target: the tab now shows another controller or folder,
     // or was closed, while the dropped files were being inspected.
-    if (!identical(owner, model) || owner.isClosed || owner.path != directory) {
+    if (!identical(owner, model) || owner.isClosed || owner.path != shown) {
       _snack(context.l10n.fileManagerDropTargetChanged);
       return;
     }
@@ -665,13 +1084,20 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
       child: AppMenuLabel(icon, label, color: color),
     );
 
+    // Open does what a double click does; where that already is the
+    // external application, a second "Open in external app" would repeat it.
+    final opensExternally = model.externalEdits.isSupported;
     return [
-      if (directory)
-        entry(_FileAction.open, Icons.folder_open, l10n.fileManagerOpen),
+      if (directory || regular)
+        entry(
+          _FileAction.open,
+          directory ? Icons.folder_open : Icons.open_in_new,
+          l10n.fileManagerOpen,
+        ),
       if (regular && model.protocol == SshTransferProtocol.scp)
         entry(_FileAction.download, Icons.download_outlined, l10n.scpDownload),
       if (regular) entry(_FileAction.edit, Icons.edit_note, l10n.editText),
-      if (regular)
+      if (regular && !opensExternally)
         entry(
           _FileAction.openExternal,
           Icons.open_in_new,
@@ -755,7 +1181,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
       case _FileAction.refresh:
         owner.refresh();
       case _FileAction.open:
-        if (item != null) owner.enter(item);
+        if (item != null) _openEntry(item);
       default:
         _run(() async {
           switch (action) {
@@ -826,8 +1252,10 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
   Widget _row(SftpName item, bool disabled) {
     final directory = item.attr.isDirectory == true;
     final colors = Theme.of(context).colorScheme;
-    final nameColor = directory ? colors.primary : colors.onSurface;
-    final highlighted = _dragTargetName == item.filename;
+    // Folder names read like file names; the folder icon tells them apart.
+    final nameColor = colors.onSurface;
+    final highlighted =
+        _dragTargetName == item.filename || _fileDropName == item.filename;
     Widget row = Material(
       color: highlighted
           ? colors.primary.withValues(alpha: .18)
@@ -839,25 +1267,9 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
             ? null
             : (details) => _showMenuAt(details.globalPosition, item: item),
         child: InkWell(
-          onTap: disabled
-              ? null
-              : () {
-                  model.select(item);
-                  if (directory) {
-                    model.enter(item);
-                  } else if (!kIsWeb &&
-                      (defaultTargetPlatform == TargetPlatform.android ||
-                          defaultTargetPlatform == TargetPlatform.iOS)) {
-                    unawaited(_openExternal(item));
-                  }
-                },
-          onDoubleTap:
-              !disabled &&
-                  !kIsWeb &&
-                  _pointerDragPlatform &&
-                  item.attr.mode?.type == SftpFileType.regularFile
-              ? () => _run(() => _openExternal(item))
-              : null,
+          // Single click / tap selects, double click / tap opens, on every
+          // platform and pointer (see _rowTapped).
+          onTapUp: disabled ? null : (details) => _rowTapped(item, details),
           onSecondaryTapUp: disabled
               ? null
               : (details) => _showMenuAt(details.globalPosition, item: item),
@@ -871,7 +1283,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
                     link: item.attr.mode?.type == SftpFileType.symbolicLink,
                   ),
                   size: 18,
-                  color: directory ? nameColor : colors.onSurfaceVariant,
+                  color: directory ? colors.primary : colors.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -906,35 +1318,47 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
         ),
       ),
     );
+    // A mouse press selects at once (before a possible drag); touch selects
+    // on tap so that scrolling never changes the selection.
+    row = Listener(
+      onPointerDown: disabled
+          ? null
+          : (event) {
+              if (event.kind == PointerDeviceKind.mouse &&
+                  event.buttons == kPrimaryMouseButton) {
+                model.select(item);
+              }
+            },
+      child: row,
+    );
     if (directory) {
-      final content = row;
+      final folder = sftpChildPath(model.path, item.filename);
+      // Files dragged in from outside the app find the row by hit testing.
+      final content = MetaData(
+        metaData: _FolderRowTag(model, model.path, item),
+        child: row,
+      );
       row = DragTarget<_RemoteEntryDrag>(
         onWillAcceptWithDetails: (details) {
-          final drag = details.data;
-          final ok =
-              !disabled &&
-              (drag.canCopyTo(model) ||
-                  (identical(drag.owner, model) &&
-                      drag.parent == model.path &&
-                      drag.entry.filename != item.filename));
-          if (ok && _dragTargetName != item.filename) {
-            setState(() => _dragTargetName = item.filename);
+          final ok = !disabled && _acceptsEntryAt(details.data, folder);
+          if (ok) {
+            if (_dragTargetName != item.filename) {
+              setState(() => _dragTargetName = item.filename);
+            }
+            _armSpring(item);
           }
           return ok;
         },
         onLeave: (_) {
+          _disarmSpring(item.filename);
           if (_dragTargetName == item.filename) {
             setState(() => _dragTargetName = null);
           }
         },
         onAcceptWithDetails: (details) {
+          _disarmSpring();
           setState(() => _dragTargetName = null);
-          final drag = details.data;
-          if (drag.owner == model) {
-            _run(() => _move(drag, item));
-          } else if (drag.canCopyTo(model)) {
-            _run(() => _copyFrom(drag.owner, drag.path, model.entryPath(item)));
-          }
+          _dropEntryAt(details.data, folder);
         },
         builder: (context, _, _) => content,
       );
@@ -981,18 +1405,39 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     );
   }
 
+  /// Keyboard use of the listing once it has focus (a click or tap in it):
+  /// Up/Down/Home/End select, Enter opens, Backspace or Alt+Up goes to the
+  /// parent folder; copy/paste where internal drags exist.
   Widget _listingShortcuts(Widget child, bool disabled) {
-    if (!_pointerDragPlatform) return child;
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
     SingleActivator shortcut(LogicalKeyboardKey key) =>
         SingleActivator(key, meta: mac, control: !mac);
     final selected = model.selected;
     return CallbackShortcuts(
       bindings: {
-        if (!disabled && selected != null)
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            _moveSelection(1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            _moveSelection(-1),
+        const SingleActivator(LogicalKeyboardKey.home): () =>
+            _moveSelection(-1, toEnd: true),
+        const SingleActivator(LogicalKeyboardKey.end): () =>
+            _moveSelection(1, toEnd: true),
+        if (_searching)
+          const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+        if (!disabled) ...{
+          const SingleActivator(LogicalKeyboardKey.enter): _openSelected,
+          const SingleActivator(LogicalKeyboardKey.numpadEnter): _openSelected,
+          const SingleActivator(LogicalKeyboardKey.backspace): _goUp,
+          const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _goUp,
+          if (mac)
+            const SingleActivator(LogicalKeyboardKey.arrowUp, meta: true):
+                _goUp,
+        },
+        if (_pointerDragPlatform && !disabled && selected != null)
           shortcut(LogicalKeyboardKey.keyC): () =>
               model.copyToClipboard(selected),
-        if (!disabled && model.canPasteInto(model.path))
+        if (_pointerDragPlatform && !disabled && model.canPasteInto(model.path))
           shortcut(LogicalKeyboardKey.keyV): () => _perform(_FileAction.paste),
       },
       child: Focus(
@@ -1019,168 +1464,288 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
         child: child,
       );
 
+  /// One 36 px toolbar button; all of them share size and spacing.
+  Widget _toolButton({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    Key? key,
+    bool highlighted = false,
+  }) => SizedBox.square(
+    dimension: _toolExtent,
+    child: IconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      iconSize: 20,
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: highlighted
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: .18)
+            : null,
+      ),
+      icon: Icon(icon),
+    ),
+  );
+
+  /// Up is also a drop target for the parent folder: entries dragged inside
+  /// the app and files dragged in from outside it.
+  Widget _upButton(bool disabled) {
+    final atRoot = model.path == '/';
+    final parent = _parentPath;
+    final button = _toolButton(
+      key: const ValueKey('remote_file_up'),
+      tooltip: context.l10n.parentFolder,
+      icon: Icons.arrow_upward,
+      onPressed: disabled || atRoot ? null : _goUp,
+      highlighted: _upDragTarget || _upFileDropTarget,
+    );
+    return FileDropRegion(
+      enabled: !model.isClosed && !atRoot,
+      maxFiles: fileManagerMaxDroppedFiles,
+      highlight: false,
+      onDragHover: (global) {
+        final over = global != null;
+        if (mounted && over != _upFileDropTarget) {
+          setState(() => _upFileDropTarget = over);
+        }
+      },
+      onDropAt: _upDropAt,
+      onDrop: _upDropAt(Offset.zero),
+      child: DragTarget<_RemoteEntryDrag>(
+        onWillAcceptWithDetails: (details) {
+          final ok =
+              !disabled && !atRoot && _acceptsEntryAt(details.data, parent);
+          if (ok && !_upDragTarget) setState(() => _upDragTarget = true);
+          return ok;
+        },
+        onLeave: (_) {
+          if (_upDragTarget) setState(() => _upDragTarget = false);
+        },
+        onAcceptWithDetails: (details) {
+          setState(() => _upDragTarget = false);
+          _dropEntryAt(details.data, parent);
+        },
+        builder: (context, _, _) => button,
+      ),
+    );
+  }
+
+  Widget _actionsMenu(bool disabled) => SizedBox.square(
+    dimension: _toolExtent,
+    child: PopupMenuButton<String>(
+      popUpAnimationStyle: AppMotion.menuStyle(context),
+      enabled: !disabled,
+      tooltip: context.l10n.fileActions,
+      icon: Icon(appMoreIcon(context)),
+      iconSize: 20,
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(_toolExtent),
+        maximumSize: const Size.square(_toolExtent),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      padding: EdgeInsets.zero,
+      onSelected: (action) => switch (action) {
+        'upload' => _perform(_FileAction.upload),
+        'download' => _perform(_FileAction.download),
+        'paste' => _perform(_FileAction.paste),
+        _ => _perform(_FileAction.mkdir),
+      },
+      itemBuilder: (_) => [
+        appMenuItem(
+          context,
+          value: 'upload',
+          child: Text(context.l10n.uploadFile),
+        ),
+        if (model.protocol == SshTransferProtocol.scp)
+          appMenuItem(
+            context,
+            value: 'download',
+            child: Text(context.l10n.scpDownload),
+          ),
+        appMenuItem(
+          context,
+          value: 'mkdir',
+          child: Text(context.l10n.newFolder),
+        ),
+        if (model.clipboard != null)
+          appMenuItem(
+            context,
+            value: 'paste',
+            enabled: model.canPasteInto(model.path),
+            child: Text(context.l10n.fileManagerPaste),
+          ),
+      ],
+    ),
+  );
+
+  /// Up · path (fills the row) · [search field] · search · refresh · ⋯.
+  /// The outer buttons line up with the listing's icon and ⋯ columns. An
+  /// open search field takes a fixed width beside the path on wide panes
+  /// and the path's place on narrow ones.
+  Widget _toolbar(bool disabled) => LayoutBuilder(
+    builder: (context, constraints) {
+      final narrow = constraints.maxWidth < 560;
+      const gap = SizedBox(width: _toolGap);
+      return Padding(
+        // Up's icon centre meets the row icons' (12 + 18 / 2); ⋯ meets the
+        // rows' ⋯ column (4 + 32 / 2 from the right).
+        padding: const EdgeInsets.fromLTRB(3, 4, 2, 4),
+        child: Row(
+          children: [
+            _upButton(disabled),
+            gap,
+            if (_searching && narrow)
+              Expanded(child: _searchControl())
+            else
+              Expanded(child: _pathControl(disabled)),
+            if (_searching && !narrow) ...[
+              gap,
+              SizedBox(width: 260, child: _searchControl()),
+            ],
+            if (!_searching) ...[
+              gap,
+              _toolButton(
+                key: const ValueKey('remote_file_search'),
+                tooltip: context.l10n.fileManagerSearch,
+                icon: Icons.search,
+                onPressed: model.isClosed ? null : _openSearch,
+              ),
+            ],
+            gap,
+            _toolButton(
+              tooltip: context.l10n.refresh,
+              icon: Icons.refresh,
+              onPressed: disabled ? null : model.refresh,
+            ),
+            gap,
+            _actionsMenu(disabled),
+          ],
+        ),
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
     final disabled = _working || model.loading || model.isClosed || model.busy;
-    // The drop callback closes over the exact controller and folder shown in
-    // this frame; FileDropRegion keeps the callback current at drop time.
+    // The drop callbacks close over the exact controller and folder shown in
+    // this frame (and, per drop, the folder row under the pointer);
+    // FileDropRegion resolves them when the drop arrives.
     final dropOwner = model;
     final dropDirectory = model.path;
-    final listing =
-        model.entries.isEmpty && !model.loading && model.error == null
-        ? _background(
-            disabled: disabled,
-            child: Center(child: Text(context.l10n.thisFolderIsEmpty)),
-          )
-        : LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: constraints.maxWidth < 360 ? 360 : constraints.maxWidth,
-                child: Column(
-                  children: [
-                    _FileDetailsRow(
-                      name: Text(context.l10n.name),
-                      modified: context.l10n.modified,
-                      size: context.l10n.size,
-                      header: true,
+    final entries = _visibleEntries;
+    final Widget listing;
+    if (model.entries.isEmpty && !model.loading && model.error == null) {
+      listing = _background(
+        disabled: disabled,
+        child: Center(child: Text(context.l10n.thisFolderIsEmpty)),
+      );
+    } else if (entries.isEmpty && _query.isNotEmpty && !model.loading) {
+      listing = _background(
+        disabled: disabled,
+        child: Center(
+          child: Text(
+            context.l10n.fileManagerNoMatches,
+            key: const ValueKey('remote_file_no_matches'),
+          ),
+        ),
+      );
+    } else {
+      listing = LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: constraints.maxWidth < 360 ? 360 : constraints.maxWidth,
+            child: Column(
+              children: [
+                _FileDetailsRow(
+                  name: Text(context.l10n.name),
+                  modified: context.l10n.modified,
+                  size: context.l10n.size,
+                  header: true,
+                ),
+                Expanded(
+                  child: _background(
+                    disabled: disabled,
+                    child: ListView.builder(
+                      // A new folder starts at its top.
+                      key: ValueKey((model, model.path)),
+                      controller: _listScroll,
+                      // Bottom room so the last row stays reachable for a
+                      // background long-press/right-click.
+                      padding: const EdgeInsets.only(bottom: 48),
+                      itemExtent: _rowExtent,
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) =>
+                          _row(entries[index], disabled),
                     ),
-                    Expanded(
-                      child: _background(
-                        disabled: disabled,
-                        child: ListView.builder(
-                          // Bottom room so the last row stays reachable for a
-                          // background long-press/right-click.
-                          padding: const EdgeInsets.only(bottom: 48),
-                          itemCount: model.entries.length,
-                          itemBuilder: (context, index) =>
-                              _row(model.entries[index], disabled),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: context.l10n.parentFolder,
-                onPressed: disabled ? null : model.up,
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.arrow_upward, size: 20),
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: _pathControl(disabled),
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: context.l10n.refresh,
-                visualDensity: VisualDensity.compact,
-                onPressed: disabled ? null : model.refresh,
-                icon: const Icon(Icons.refresh),
-              ),
-              PopupMenuButton<String>(
-                popUpAnimationStyle: AppMotion.menuStyle(context),
-                enabled: !disabled,
-                tooltip: context.l10n.fileActions,
-                icon: Icon(appMoreIcon(context)),
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(36, 36),
-                  maximumSize: const Size(36, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                padding: EdgeInsets.zero,
-                onSelected: (action) => switch (action) {
-                  'upload' => _perform(_FileAction.upload),
-                  'download' => _perform(_FileAction.download),
-                  'paste' => _perform(_FileAction.paste),
-                  _ => _perform(_FileAction.mkdir),
-                },
-                itemBuilder: (_) => [
-                  appMenuItem(
-                    context,
-                    value: 'upload',
-                    child: Text(context.l10n.uploadFile),
                   ),
-                  if (model.protocol == SshTransferProtocol.scp)
-                    appMenuItem(
-                      context,
-                      value: 'download',
-                      child: Text(context.l10n.scpDownload),
-                    ),
-                  appMenuItem(
-                    context,
-                    value: 'mkdir',
-                    child: Text(context.l10n.newFolder),
-                  ),
-                  if (model.clipboard != null)
-                    appMenuItem(
-                      context,
-                      value: 'paste',
-                      enabled: model.canPasteInto(model.path),
-                      child: Text(context.l10n.fileManagerPaste),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        if (model.loading) const LinearProgressIndicator(minHeight: 2),
-        if (model.error != null)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: SelectableText(
-              model.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        Expanded(
-          child: FileDropRegion(
-            enabled: !model.isClosed,
-            maxFiles: fileManagerMaxDroppedFiles,
-            onDrop: (result) => _onDrop(result, dropOwner, dropDirectory),
-            child: DragTarget<_RemoteEntryDrag>(
-              onWillAcceptWithDetails: (details) =>
-                  !disabled && details.data.canCopyTo(model),
-              onAcceptWithDetails: (details) {
-                final drag = details.data;
-                if (drag.canCopyTo(model)) {
-                  _run(() => _copyFrom(drag.owner, drag.path, dropDirectory));
-                }
-              },
-              // An entry held over the listing tints it toward the accent
-              // (under the rows; no outline).
-              builder: (context, candidates, _) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: candidates.isEmpty
-                      ? null
-                      : context.palette.accent.withValues(alpha: .08),
                 ),
-                child: _listingShortcuts(listing, disabled),
-              ),
+              ],
             ),
           ),
         ),
-        if (!model.isClosed)
-          ExternalEditFooter(
-            manager: model.externalEdits,
-            onUpload: (item) => _uploadExternal(item),
+      );
+    }
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
+    return CallbackShortcuts(
+      bindings: {
+        SingleActivator(LogicalKeyboardKey.keyF, meta: mac, control: !mac):
+            _openSearch,
+      },
+      child: Column(
+        children: [
+          _toolbar(disabled),
+          if (model.loading) const LinearProgressIndicator(minHeight: 2),
+          if (model.error != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: SelectableText(
+                model.error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          Expanded(
+            child: FileDropRegion(
+              enabled: !model.isClosed,
+              maxFiles: fileManagerMaxDroppedFiles,
+              // Over a folder row only that row is marked.
+              highlight: _fileDropName == null,
+              onDragHover: _fileDragHover,
+              onDropAt: _listingDropAt,
+              onDrop: (result) =>
+                  _onDrop(result, dropOwner, dropDirectory, dropDirectory),
+              child: DragTarget<_RemoteEntryDrag>(
+                onWillAcceptWithDetails: (details) =>
+                    !disabled && _acceptsEntryAt(details.data, model.path),
+                onAcceptWithDetails: (details) =>
+                    _dropEntryAt(details.data, dropDirectory),
+                // An entry held over the listing tints it toward the accent
+                // (under the rows; no outline).
+                builder: (context, candidates, _) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: candidates.isEmpty
+                        ? null
+                        : context.palette.accent.withValues(alpha: .08),
+                  ),
+                  child: _listingShortcuts(listing, disabled),
+                ),
+              ),
+            ),
           ),
-        _FileManagerBar(
-          model: model,
-          onPaste: disabled ? null : () => _perform(_FileAction.paste),
-        ),
-      ],
+          if (!model.isClosed)
+            ExternalEditFooter(
+              manager: model.externalEdits,
+              onUpload: (item) => _uploadExternal(item),
+            ),
+          _FileManagerBar(
+            model: model,
+            onPaste: disabled ? null : () => _perform(_FileAction.paste),
+          ),
+        ],
+      ),
     );
   }
 }

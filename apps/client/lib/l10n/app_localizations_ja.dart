@@ -15388,6 +15388,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get fileManagerOpen => '開く';
 
   @override
+  String get fileManagerSearch => 'このフォルダーを検索';
+
+  @override
+  String get fileManagerSearchHint => '名前で絞り込み';
+
+  @override
+  String get fileManagerNoMatches => '一致する項目はありません';
+
+  @override
   String get fileManagerPasteHere => 'ここに貼り付け';
 
   @override

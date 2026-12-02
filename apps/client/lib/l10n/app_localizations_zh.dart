@@ -14564,6 +14564,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fileManagerOpen => '打开';
 
   @override
+  String get fileManagerSearch => '在此文件夹中搜索';
+
+  @override
+  String get fileManagerSearchHint => '按名称筛选';
+
+  @override
+  String get fileManagerNoMatches => '没有匹配的项目';
+
+  @override
   String get fileManagerPasteHere => '粘贴到此处';
 
   @override
