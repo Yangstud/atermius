@@ -32,20 +32,6 @@ struct FileDragOutItem: Equatable {
   }
 }
 
-enum FileDragOutError: LocalizedError {
-  case cancelled
-  case notMaterialized(String)
-
-  var errorDescription: String? {
-    switch self {
-    case .cancelled:
-      return "The transfer was cancelled."
-    case .notMaterialized(let name):
-      return "\(name) could not be downloaded."
-    }
-  }
-}
-
 /// Produces the local copies of one drag's entries at most once, however many
 /// representations the receivers ask for. Main queue only.
 final class FileDragOutMaterializer {
@@ -163,7 +149,8 @@ enum FileDragOutProviders {
       materializer.load { urls in
         guard !progress.isCancelled else { return }
         guard let urls = urls, index < urls.count else {
-          once.call(nil, FileDragOutError.notMaterialized(item.name))
+          // The system's own (localized) wording; the app showed why.
+          once.call(nil, CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: item.name]))
           return
         }
         let url = urls[index]
