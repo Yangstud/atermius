@@ -248,6 +248,27 @@ void main() {
     );
 
     testWidgets(
+      'the order UIKit uses in the simulator (lift ~330 ms, touch cancelled, '
+      'drag, drop): no menu',
+      variant: ios,
+      (tester) async {
+        await pumpRow(tester);
+        final gesture = await tester.startGesture(touch);
+        await tester.pump(const Duration(milliseconds: 330));
+        final row = arming.armed.single;
+        row.lift();
+        await gesture.cancel();
+        await tester.pump(const Duration(milliseconds: 700));
+        row.begin();
+        await tester.pump(const Duration(milliseconds: 700));
+        row.end(dropped: true, began: true);
+        await tester.pump(kDoubleTapTimeout);
+        expect(log, ['hold']);
+        expect(row.disarmed, isFalse);
+      },
+    );
+
+    testWidgets(
       'released right after the lift (before the long-press): a tap '
       'for Flutter, no menu',
       variant: ios,

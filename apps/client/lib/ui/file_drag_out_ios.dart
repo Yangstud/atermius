@@ -49,7 +49,9 @@ class IosFileDragOutHold extends StatefulWidget {
 ///
 /// UIKit lifts the row after its own hold delay and may or may not cancel
 /// Flutter's touch while the row is lifted; Flutter may see the long-press
-/// before or after the lift, or a tap. The menu is opened once, at the
+/// before or after the lift, or a tap. (In the iOS simulator the lift comes
+/// at about 330 ms and the touch is cancelled right after it, before
+/// Flutter's long-press; the other orders are handled all the same.) The menu is opened once, at the
 /// end: by Flutter's long-press end, or by the lift ending without a drag
 /// after UIKit took the touch. A drag never opens it; a tap never does.
 class _Press {
