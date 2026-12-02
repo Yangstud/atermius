@@ -208,7 +208,8 @@ final class FileDragOutInteraction: NSObject, UIDragInteractionDelegate {
   /// The lifted row: an icon and the name on a rounded card where the row is
   /// (the Flutter view itself would lift as a whole otherwise).
   func preview(for item: UIDragItem) -> UITargetedDragPreview? {
-    guard let view = view, let found = findDrag(for: item) else { return nil }
+    // A preview target must be in a window (the Flutter view always is).
+    guard let view = view, view.window != nil, let found = findDrag(for: item) else { return nil }
     let drag = found.drag
     let entry = drag.items[found.index]
     let height = min(max(drag.rect.height, 44), 64)
