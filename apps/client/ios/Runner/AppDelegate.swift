@@ -9,6 +9,7 @@ import UIKit
   private var externalEditChannel: FlutterMethodChannel?
   private var rdpStorageChannel: FlutterMethodChannel?
   private var keyboardCaptureChannel: FlutterMethodChannel?
+  private var fileDragOut: FileDragOutChannel?
 
   private var keyboardCaptureArmed = false
   /// Set between UIScene.willDeactivate and didActivate (activationState still reads
@@ -54,6 +55,7 @@ import UIKit
     setupExternalEditChannel(messenger: messenger)
     setupRdpStorageChannel(messenger: messenger)
     setupKeyboardCaptureChannel(messenger: messenger)
+    fileDragOut = FileDragOutChannel(messenger: messenger)
   }
 
   // MARK: - Scene Lifecycle Background Task Rotation
