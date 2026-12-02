@@ -266,7 +266,7 @@ void main() {
       expect(find.byKey(const ValueKey('ios_tab_hosts')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ios_tab_files')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const PageStorageKey('files-host-page')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ios_files_tab')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ios_tab_hosts')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ios_tab_snippets')), findsOneWidget);

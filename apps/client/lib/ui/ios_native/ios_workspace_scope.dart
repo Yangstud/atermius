@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models.dart' show GroupRecord, HostRecord;
 import '../../domain/quick_connect.dart' show QuickConnectRequest;
+import '../../ssh/scp_transfer_types.dart' show SshTransferProtocol;
 import '../workspace_controls.dart' show WorkspaceAction;
 
 /// 片段列表条目（local / cloud 共用的展示快照）。
@@ -43,6 +44,9 @@ class IosWorkspaceData {
     this.groupConnecting = false,
     this.hostListError,
     this.openFiles,
+    this.openHostFiles,
+    this.filesSearch,
+    this.showHosts,
     this.addMenu = const [],
     this.moreMenu = const [],
     this.connectGroup,
@@ -79,6 +83,16 @@ class IosWorkspaceData {
   final void Function(HostRecord host) edit;
   final void Function(HostRecord host) delete;
   final void Function(HostRecord host)? openFiles;
+
+  /// 「文件」Tab：用户选定 SFTP / SCP 后打开该主机的文件。
+  final void Function(HostRecord host, SshTransferProtocol protocol)?
+  openHostFiles;
+
+  /// 「文件」Tab 自己的搜索控制器（不与主机页共用搜索词）；为空时用 [search]。
+  final TextEditingController? filesSearch;
+
+  /// 切到「主机」Tab（「文件」Tab 没有 SSH 主机时的空状态按钮）。
+  final VoidCallback? showHosts;
   final void Function(HostRecord host)? copyAddress;
 
   /// 长按上下文菜单 / 下拉菜单的完整操作（复用 `_hostActions`）。

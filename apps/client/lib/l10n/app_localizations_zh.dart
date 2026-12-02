@@ -9772,6 +9772,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get files => '文件';
 
   @override
+  String fileEngineChoiceTitle(String host) {
+    return '打开 $host 的文件';
+  }
+
+  @override
+  String get fileEngineChoiceMessage => '选择此窗口使用的文件传输协议。';
+
+  @override
+  String get filesSearchHint => '搜索要打开文件的 SSH 主机';
+
+  @override
+  String get filesNoSshHosts => '没有 SSH 主机';
+
+  @override
+  String get filesNoSshHostsBody => '文件通过 SSH 打开。请先在“主机”页面添加 SSH 主机。';
+
+  @override
   String get theHostSpecifiedByTheFile => '文件窗口指定的主机不可用。';
 
   @override

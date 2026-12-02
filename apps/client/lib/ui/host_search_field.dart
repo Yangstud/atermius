@@ -81,6 +81,8 @@ class HostSearchField extends StatefulWidget {
     this.onSearchSubmitted,
     this.captureTyping = false,
     this.active = true,
+    this.quickConnect = true,
+    this.hintText,
   });
 
   final Key fieldKey;
@@ -107,6 +109,14 @@ class HostSearchField extends StatefulWidget {
   /// at. Only used with [captureTyping]: while false nothing is captured, and
   /// the field takes the focus again when it turns true.
   final bool active;
+
+  /// Whether typed `ssh` / `rdp` / `vnc` / `console` commands are recognised
+  /// (and [onConnect] offered). Off, the text only searches: Home "Files"
+  /// opens files of saved SSH Hosts, it does not start connections.
+  final bool quickConnect;
+
+  /// Placeholder; defaults to the Hosts page's search-or-command hint.
+  final String? hintText;
 
   @override
   State<HostSearchField> createState() => _HostSearchFieldState();
@@ -275,12 +285,15 @@ class _HostSearchFieldState extends State<HostSearchField> {
     final onSearchSubmitted = widget.onSearchSubmitted;
     QuickConnectRequest? request;
     String? syntax;
-    try {
-      request = QuickConnectRequest.parse(widget.controller.text);
-    } on FormatException catch (e) {
-      syntax = e.message;
+    if (widget.quickConnect) {
+      try {
+        request = QuickConnectRequest.parse(widget.controller.text);
+      } on FormatException catch (e) {
+        syntax = e.message;
+      }
     }
     final command = request;
+    final hintText = widget.hintText ?? context.l10n.searchHostsOrTypeAnSsh;
     if (isIosPhone(context)) {
       final c = IosColors.of(context);
       Widget iosField = buildIosSearchTextField(
@@ -288,7 +301,7 @@ class _HostSearchFieldState extends State<HostSearchField> {
         key: widget.fieldKey,
         controller: widget.controller,
         autofocus: widget.autofocus,
-        placeholder: context.l10n.searchHostsOrTypeAnSsh,
+        placeholder: hintText,
         onChanged: widget.onChanged,
         onSuffixTap: () => AppleHaptics.selection(context),
         onSubmitted: !widget.enabled || syntax != null
@@ -432,7 +445,7 @@ class _HostSearchFieldState extends State<HostSearchField> {
                 minWidth: 38,
                 minHeight: 36,
               ),
-              hintText: context.l10n.searchHostsOrTypeAnSsh,
+              hintText: hintText,
               hintStyle: TextStyle(color: palette.hint),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
@@ -463,7 +476,7 @@ class _HostSearchFieldState extends State<HostSearchField> {
               },
         decoration: InputDecoration(
           prefixIcon: const Icon(Icons.search, size: 20),
-          hintText: context.l10n.searchHostsOrTypeAnSsh,
+          hintText: hintText,
           isDense: true,
           suffixIcon: !hasText
               ? null
