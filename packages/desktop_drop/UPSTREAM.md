@@ -8,9 +8,20 @@
 - Upstream license: Apache-2.0; the original `LICENSE` is retained in this directory
 - Vendored scope: `lib/`, `android/`, `linux/`, `macos/`, `windows/`,
   `pubspec.yaml`, README, CHANGELOG, LICENSE (example and test aren't vendored)
-- Native code (`android/`, `linux/`, `macos/`, `windows/`) is verbatim upstream.
+- Native code (`android/`, `linux/`, `windows/`) is verbatim upstream; `macos/`
+  has the one change below.
 
-## Local changes (Dart only)
+## Local change (macOS native)
+`macos/desktop_drop/Sources/desktop_drop/DesktopDropPlugin.swift`: `DropTarget`
+ignores drags whose `draggingSource` is non-nil, i.e. that started in this
+process. The app's file browser drags remote files out of the window as file
+promises (`apps/client/macos/Runner/FileDragOut*.swift`); when such a drag comes
+back over the window, upstream would accept it as a drop of local files (and
+send `entered`/`updated` events) while the app's own in-window drag handles it.
+Drags from other apps, including other Atermius windows (separate processes),
+are unchanged.
+
+## Local changes (Dart)
 Purpose: a browser drop must not enumerate dropped folders or create object
 URLs for an unbounded number of items before the app can reject the drop.
 Upstream `desktop_drop_web.dart` recursively read every dropped folder

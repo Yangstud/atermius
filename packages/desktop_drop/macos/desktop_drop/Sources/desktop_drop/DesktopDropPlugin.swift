@@ -90,18 +90,32 @@ class DropTarget: NSView {
     fatalError("init(coder:) has not been implemented")
   }
 
+  /// Atermius: a drag that started in this app (its file browser dragging
+  /// remote files out as file promises) is not a drop of local files; the app
+  /// handles it inside the window itself.
+  private func isOwnDrag(_ sender: NSDraggingInfo?) -> Bool {
+    return sender?.draggingSource != nil
+  }
+
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    if isOwnDrag(sender) { return [] }
     channel.invokeMethod("entered", arguments: convertPoint(sender.draggingLocation))
     return .copy
   }
 
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    if isOwnDrag(sender) { return [] }
     channel.invokeMethod("updated", arguments: convertPoint(sender.draggingLocation))
     return .copy
   }
 
   override func draggingExited(_ sender: NSDraggingInfo?) {
+    if isOwnDrag(sender) { return }
     channel.invokeMethod("exited", arguments: nil)
+  }
+
+  override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    return !isOwnDrag(sender)
   }
 
   /// Create a per-drop destination for promised files (avoids name collisions).
@@ -124,6 +138,7 @@ class DropTarget: NSView {
   }()
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    if isOwnDrag(sender) { return false }
     let pb = sender.draggingPasteboard
     let dest = uniqueDropDestination()
     var items: [[String: Any]] = []

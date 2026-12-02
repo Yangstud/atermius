@@ -28,6 +28,8 @@
 		33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F22044A3C60003C045 /* Assets.xcassets */; };
 		33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F42044A3C60003C045 /* MainMenu.xib */; };
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
+		A7D0F1E12F1A000100C0FFEE /* FileDragOut.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D0F1E02F1A000100C0FFEE /* FileDragOut.swift */; };
+		A7D0F1E32F1A000100C0FFEE /* FileDragOutChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D0F1E22F1A000100C0FFEE /* FileDragOutChannel.swift */; };
 		33CC12002044A3C60003C045 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 33CC12012044A3C60003C045 /* InfoPlist.strings */; };
 		33CC12062044A3C60003C045 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 33CC12072044A3C60003C045 /* PrivacyInfo.xcprivacy */; };
 		5F75661DAF15CC9A9A366241 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A829DA11F3217D779BFCCAC /* Pods_RunnerTests.framework */; };
@@ -76,6 +78,8 @@
 		33CC10F52044A3C60003C045 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Base.lproj/MainMenu.xib; sourceTree = "<group>"; };
 		33CC10F72044A3C60003C045 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Runner/Info.plist; sourceTree = "<group>"; };
 		33CC11122044BFA00003C045 /* MainFlutterWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFlutterWindow.swift; sourceTree = "<group>"; };
+		A7D0F1E02F1A000100C0FFEE /* FileDragOut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDragOut.swift; sourceTree = "<group>"; };
+		A7D0F1E22F1A000100C0FFEE /* FileDragOutChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDragOutChannel.swift; sourceTree = "<group>"; };
 		33CC12022044A3C60003C045 /* en */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		33CC12032044A3C60003C045 /* zh-Hans */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		33CC12042044A3C60003C045 /* ja */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -189,6 +193,8 @@
 			children = (
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
+				A7D0F1E02F1A000100C0FFEE /* FileDragOut.swift */,
+				A7D0F1E22F1A000100C0FFEE /* FileDragOutChannel.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
 				33CC12072044A3C60003C045 /* PrivacyInfo.xcprivacy */,
@@ -482,6 +488,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
+				A7D0F1E12F1A000100C0FFEE /* FileDragOut.swift in Sources */,
+				A7D0F1E32F1A000100C0FFEE /* FileDragOutChannel.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 			);

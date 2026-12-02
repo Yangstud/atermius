@@ -164,6 +164,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var chromeChannel: FlutterMethodChannel?
   private var geometryChannel: FlutterMethodChannel?
   private var filePanelChannel: FlutterMethodChannel?
+  private var fileDragOut: FileDragOutChannel?
   private var windowObservers: [NSObjectProtocol] = []
   private var pendingFullscreen: FlutterResult?
   private var fullscreenEpoch = 0
@@ -266,6 +267,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     setupWindowChromeChannel(messenger: messenger)
     setupWindowGeometryChannel(messenger: messenger)
     setupFilePanelChannel(messenger: messenger)
+    fileDragOut = FileDragOutChannel(messenger: messenger, window: self, viewController: flutterViewController)
     setupKeyboardCaptureChannel(messenger: messenger)
     registerWindowObservers()
     registerKeyboardCaptureObservers()
@@ -1094,6 +1096,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     chromeChannel?.setMethodCallHandler(nil)
     geometryChannel?.setMethodCallHandler(nil)
     filePanelChannel?.setMethodCallHandler(nil)
+    fileDragOut?.dispose()
     keyboardCaptureChannel?.setMethodCallHandler(nil)
   }
 }
