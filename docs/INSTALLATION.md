@@ -12,11 +12,11 @@
 | Windows / Linux / macOS | [桌面版构建与安装](install/desktop.md) | Windows 先运行 `integration/native/build_rdp_windows.ps1`；macOS 使用 `scripts/build_macos.sh` | `desktop-daily-*` |
 | iOS | [iOS 构建](install/ios.md) | `scripts/build_ios.sh`，或 `flutter build ios` | `ios-daily-*` |
 | 浏览器 | [浏览器前端构建与部署](install/web.md) | `flutter build web`，或根目录 `Dockerfile` | `web-daily-*` |
-| 自托管服务端 | [自托管服务安装与部署](install/server.md) | `deploy/` 下的 Docker Compose | 无，从源码构建 |
+| 自托管服务端 | [自托管服务安装与部署](install/server.md) | `deploy/` 下的 Docker Compose | 无 |
 
 ## 仓库权限与工具链
 
-仓库目前为私有，Git 凭据需使用有访问权限的账户。使用 GitHub CLI 时，先运行 `gh auth login`、`gh auth setup-git`；已有 SSH Key 认证也可使用，不要将令牌写进克隆 URL。
+仓库公开，可以直接克隆。
 
 ```sh
 git clone https://github.com/aterm-project/atermius.git
@@ -29,7 +29,7 @@ cd atermius
 
 ## 预编译构建
 
-当前没有与最新主干对应的正式用户安装包，以下各平台指南用于自己构建应用。
+可以在 GitHub Releases 下载预编译文件，文件选法见 [README 下载表](../README.zh-CN.md#下载安装)。需要自己构建时，按上面的平台指南操作。
 
 每日构建以**预发布**形式发布在本仓库的 [Releases](https://github.com/aterm-project/atermius/releases) 页面，标签格式为 `<平台>-daily-YYYYMMDD.N-<sha12>`，平台为 `android`、`desktop`、`ios` 或 `web`。每个预发布附带构建产物、`evidence-<平台>.json` 与 `SHA256SUMS`。这些是 CI 产物，供测试使用，不是商店或公证后的发行版：
 

@@ -1,119 +1,129 @@
-<p align="center"><img src="docs/assets/atermius-mark.svg" width="72" alt="Atermius"></p>
+# Atermius
 
-<h1 align="center">Atermius</h1>
+Have a server, NAS, or Raspberry Pi to look after? Use Atermius to run commands, move files, or open a remote desktop. Save a machine once and find it by name the next time you need it.
 
-<p align="center">An encrypted SSH workspace for Android, iOS, Windows, macOS, Linux and the browser, with an optional self-hosted sync server.</p>
-<p align="center"><a href="https://aterm-project.github.io/atermius/">Website</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/INSTALLATION.en.md">Install</a> · <a href="docs/README.md">Documentation</a> · <a href="https://github.com/aterm-project/atermius/releases">Releases</a> · <a href="https://github.com/aterm-project/atermius/actions">CI</a></p>
+**[Download and install](#download-and-install)** · **[Make your first connection](#make-your-first-connection)** · [Website](https://aterm-project.github.io/atermius/) · [简体中文](README.zh-CN.md)
 
-<p align="center"><a href="https://aterm-project.github.io/atermius/"><img src="site/src/assets/shots/terminal.png" width="880" alt="An SSH session in the browser build of Atermius"></a></p>
+<p align="center">
+  <img src="site/src/assets/shots/home.png" width="880" alt="Atermius Home in the browser, with a search box and saved hosts arranged in groups">
+</p>
 
-The optional [workspace agent](workspace-agent/README.md) connects external servers outbound and can provision and cold-migrate Debian workspaces between nodes.
+## Download and install
 
-## Start here
+Open [GitHub Releases](https://github.com/aterm-project/atermius/releases). Pick a release, scroll down to **Assets**, and choose the file for your device.
 
-There is no published consumer installer matching the current main branch. Build from source using the guides, or try a daily pre-release build. Do not treat a successful source CI run or a daily build as a signed store distribution.
-
-- [Installation and build](docs/INSTALLATION.en.md)
-- [First workspace and connection](docs/GETTING_STARTED.en.md)
-- [Features and platform boundaries](docs/FEATURES.md)
-- [Sharing Hosts](docs/SHARING.en.md)
-- [Self-hosted server](docs/install/server.en.md)
-- [Online test environment](docs/ONLINE-TEST.md): `https://200.180.166.253`, using a self-signed certificate.
-- [Credential visibility and administrator escrow](docs/CREDENTIAL-VISIBILITY.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.en.md)
-- [Developer checks](docs/DEVELOPMENT.md)
-- [All documentation](docs/README.md)
-
-## What is included
-
-The client is one Flutter app:
-
-- SSH terminals, compact Host lists, groups and reusable commands; Telnet, a local shell on desktop, and serial Console on desktop and on Android (USB-to-serial adapter over OTG).
-- SFTP/SCP file workspaces, split panes and saved window sets where supported.
-- RDP and VNC through direct engines where the platform build has them, or through the server's gateway.
-- Local encrypted profiles or a self-hosted synchronized Vault.
-- Organizations, member sharing and temporary links when enabled by the server.
-- Optional MCP access for external AI tools on desktop, Android and iOS: hosts, sessions, terminals (run commands visibly, incremental reads, search, wait, keys), SFTP and read-only diagnostics, with built-in documentation as MCP resources and prompts. Every AI action is shown in the terminal it touches and in a top-bar activity panel. The iOS listener runs in the foreground.
-- Chinese, Japanese, English and Russian UI; application accents and terminal palettes are separate settings.
-- Terminal keyword highlighting: errors, warnings, successes, IP/MAC addresses and links stand out in plain output; groups, colors and word lists are editable per device.
-
-The server is a self-hosted encrypted workspace API, organization manager and temporary access gateway:
-
-| Capability | Role |
+| What are you using? | Which file do you need? |
 | --- | --- |
-| Encrypted sync | Signed device identities, Vault membership and ciphertext records |
-| Organizations and teams | Invitations, roles, desired grants and owner-confirmed key delivery |
-| Host sharing | A dedicated sharing Vault for selected Hosts and approved dependencies |
-| Temporary links | Custom addresses, start/expiry, limits, revocation and activity |
-| [Credential visibility](docs/CREDENTIAL-VISIBILITY.md) | Per-account `private` (zero knowledge) or `admin_visible` (client-side Vault-key escrow to an administrator-held key), user notices and a recorded view log; SQLite only |
-| Operations | SQLite, restricted PostgreSQL, backup/restore and optional monitoring |
-| Database encryption at rest | SQLCipher-encrypted SQLite database, snapshots and restore stages; key kept outside the data volume ([runbook](docs/runbooks/database-encryption.md)) |
+| **Android** | Download the `.apk`, open it on your phone, and follow the prompts. [Android guide](docs/install/android.en.md) |
+| **Windows (x64)** | Run the `-setup.exe` installer, or extract and run the portable `.zip`. Both are unsigned. [Windows guide](docs/install/desktop.en.md#windows-x64) |
+| **Linux (x64)** | Download the `.tar.gz` with `desktop-linux-x64` in its name. Extract it and run the app. [Linux guide](docs/install/desktop.en.md#linux) |
+| **macOS (Apple Silicon)** | Look for a macOS ZIP in a `desktop-daily-` pre-release. These builds are not notarized. [macOS guide](docs/install/desktop.en.md#macos-apple-silicon-arm64) |
+| **iPhone / iPad** | The `ios-daily-` pre-releases ship an unsigned `.ipa` that you need to sign before installing. You can also build with Xcode. [iOS guide](docs/install/ios.en.md) |
+| **Browser** | Open the URL of an existing Atermius instance. Use the Web bundle or Docker to run your own. [Web deployment guide](docs/install/web.en.md) |
 
-## Platforms
+For Android, Windows, or Linux, start with the [Latest release](https://github.com/aterm-project/atermius/releases/latest). Releases with `daily` in the tag are pre-release builds for testing.
 
-| Platform | Guide | Build entry point | Daily build |
-| --- | --- | --- | --- |
-| Android | [Android](docs/install/android.en.md) | `flutter build apk` in `apps/client` | `android-daily-*`: APK signed in CI |
-| Windows | [Desktop](docs/install/desktop.en.md) | `integration/native/build_rdp_windows.ps1`, then `flutter build windows` | `desktop-daily-*`: portable ZIP, not code-signed |
-| Linux | [Desktop](docs/install/desktop.en.md) | `flutter build linux` | `desktop-daily-*`: tar.gz bundle |
-| macOS | [Desktop](docs/install/desktop.en.md) | `scripts/build_macos.sh --release` | `desktop-daily-*`: ZIP, ad-hoc signed, not notarized |
-| iOS | [iOS](docs/install/ios.en.md) | `scripts/build_ios.sh`, or `flutter build ios` | `ios-daily-*`: unsigned IPA |
-| Browser | [Web](docs/install/web.en.md) | `flutter build web --release --no-web-resources-cdn`, or the root `Dockerfile` | `web-daily-*`: static site + `deploy/nginx.conf` |
-| Server | [Server](docs/install/server.en.md) | Docker Compose in `deploy/` | None; build from source |
+## Make your first connection
 
-## Quick start
+Have your server’s **address and username** ready, plus the **password or SSH private key** you use to sign in. SSH opens a terminal on a remote machine. It usually uses port `22` unless your server is set up differently.
 
-Flutter 3.47.5 / Dart 3.13 plus each platform's tools. Windows needs the native RDP bundle first; iOS and macOS need Xcode. See the [installation guide](docs/INSTALLATION.en.md).
-
-```bash
-git clone https://github.com/aterm-project/atermius.git
-cd atermius/apps/client
-flutter doctor -v
-flutter pub get --enforce-lockfile
-flutter build apk --debug
+```mermaid
+flowchart TD
+    accTitle: Your first SSH connection
+    accDescr: From Home, add an SSH host, enter its sign-in details, then save and connect.
+    A["Home → Add"] --> B["Enter SSH details"] --> C["Save and connect"]
 ```
 
-Other targets: `flutter build linux --release`, `flutter build web --release --no-web-resources-cdn`, or the platform guide.
+1. On a desktop or mobile app, you can start with **Local-only profile → Open locally**. It works without an Atermius account.
+2. Open **Home → Add → New SSH host**. Give it a name you’ll recognize, such as “Living room Pi,” and enter the address and sign-in details.
+3. Save the host and choose **Connect** on its card. If Atermius shows an SSH fingerprint on the first connection, check it against the one from your server provider before accepting.
 
-For the server, Docker + Compose 2.24 or later:
+You can also enter `ssh alice@192.0.2.10` in the Home search box and press Enter. Use your own username and address, and Atermius will fill those fields for you. For help signing in, see [Getting started](docs/GETTING_STARTED.en.md) or [Troubleshooting](docs/TROUBLESHOOTING.en.md).
 
-```bash
-cd atermius
-cp deploy/.env.example deploy/.env
-# Configure deploy/.env, then follow docs/install/server.en.md.
-# Create the database encryption key once, before the first start:
-docker compose --env-file deploy/.env -f deploy/compose.yaml run --build --rm --no-deps server database-key-generate --out /keys/database.key
-docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.web.yaml up -d --build
+![The quick-connect box on Home filtering for hosts with edge in their names](site/src/assets/shots/quick-connect.png)
+
+## What can you do once you're connected?
+
+| Run commands | Move files |
+| --- | --- |
+| ![An SSH terminal with errors, warnings, and addresses highlighted in different colors](site/src/assets/shots/terminal.png) | ![The SFTP file manager listing folders and files on a server](site/src/assets/shots/files.png) |
+| Run commands and search their output. Color helps you spot errors, warnings, addresses, and links in a long log. | Open **SFTP / SCP** from the host menu to browse remote folders and upload or download files. |
+| **Keep sessions side by side** | **Save commands you repeat** |
+| ![Four terminal panes visible at once in one window](site/src/assets/shots/split.png) | ![Saved command snippets for checking disk space and viewing logs](site/src/assets/shots/snippets.png) |
+| Watch a log in one pane and type in another. Save the layout if you want to use it again. | Save a command as a snippet. Pick it later to fill the terminal input, then run it when you’re ready. |
+
+- **Remote desktop** lets you see another machine’s screen and control it with your keyboard and mouse. Atermius supports RDP and VNC. The connection options depend on your device and server setup. [Remote desktop guide](docs/REMOTE-DESKTOP.md)
+- **Already have a host list?** Bring it over from OpenSSH or Termius. [Import and export](docs/IMPORT_EXPORT.md)
+- **Local terminals and serial consoles** are available from Home. Desktop apps support a local shell. Windows, macOS, and Android with a USB-to-serial adapter support serial consoles. [Local shell](docs/LOCAL-SHELL.md) · [Serial console](docs/QUICK-CONNECT.md#android-usb-串口)
+- **AI tools** can use MCP when you turn it on in the desktop or mobile app. You can see their actions in the terminal as they happen. [MCP guide](docs/MCP.md)
+
+## When do you need an Atermius server?
+
+**For a direct SSH connection in the desktop or mobile app, you only need the machine you want to manage.** Browser SSH needs an Atermius server with its SSH relay turned on.
+
+```mermaid
+flowchart TD
+    accTitle: How the app and browser reach an SSH host
+    accDescr: The desktop or mobile app can connect directly. The browser reaches the same host through an Atermius SSH relay.
+    A["Desktop or phone"] -->|Direct SSH| C["Your SSH host"]
+    B["Browser"] --> R["Atermius relay"] --> C
 ```
 
-## Daily builds
+The server can also sync your saved information between devices or help you share a host with colleagues. You or your team can run it yourselves.
 
-Daily builds are published as pre-releases on the [Releases](https://github.com/aterm-project/atermius/releases) page with tags `<platform>-daily-YYYYMMDD.N-<sha12>`, where the platform is `android`, `desktop`, `ios` or `web`. Each one carries `evidence-<platform>.json` and `SHA256SUMS`. A build runs at most once per UTC day and only when product inputs changed; see [`.github/daily-build/README.md`](.github/daily-build/README.md). Releases from before the merge stay on the archived repositories.
+### Where are your hosts and sign-in details stored?
 
-## Repository layout
+If you use one device, a **local-only profile** is enough. To see the same host list on your phone and computer, sign in to your **Atermius server account** and use a synced vault.
 
-| Path | Contents |
+```mermaid
+flowchart TD
+    accTitle: Local storage and cross-device sync
+    accDescr: A local profile keeps encrypted data on this device. A server account can sync encrypted data to your other authorized devices.
+    A["Hosts and sign-in details"]
+    A -->|Local| B["Encrypted<br/>on this device"]
+    A -->|Sync| C["Encrypted<br/>before upload"]
+    C --> D["Other authorized devices<br/>sync and decrypt"]
+```
+
+If you turn on sync later, you can move your existing local data over yourself. For team deployments, administrator access to credentials can be configured per account. [Moving and backing up data](docs/DATA-AND-RECOVERY.md) · [Credential visibility](docs/CREDENTIAL-VISIBILITY.md)
+
+### Can you pick up the same terminal on another device?
+
+Yes. Enable **cloud SSH** on your server and use it to open a supported host. The server keeps the session running, so you can close the tab on your computer and rejoin on your phone with the same account. When you’re done, use **Close cloud window** to end the session.
+
+```mermaid
+flowchart TD
+    accTitle: Rejoin a cloud terminal on another device
+    accDescr: The computer opens a cloud SSH session. The server keeps it running after the local tab closes, and the phone can rejoin.
+    A["Computer opens cloud SSH"] --> B["Server keeps the terminal running"]
+    B --> C["Local tab closes on the computer"]
+    C --> D["Phone rejoins the same terminal"]
+```
+
+[How to enable cloud SSH and what it supports](docs/FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)
+
+### How can a colleague connect too?
+
+Share a host with a member or team for ongoing access. For a one-off job, send a link that expires and opens in their browser. Your Atermius server needs the corresponding sharing options enabled. Temporary links also need a configured access gateway.
+
+```mermaid
+flowchart TD
+    accTitle: Ways to share a host
+    accDescr: Open Share from the host menu. Team members connect from their accounts, and temporary guests use a browser link.
+    A["Host menu → Share"] -->|Ongoing access| B["Share with a<br/>member or team"]
+    A -->|One-off access| C["Create a link<br/>that expires"]
+```
+
+[Sharing guide](docs/SHARING.en.md) · **[Run your own server with Docker](docs/install/server.en.md)**
+
+## Keep going
+
+| What do you want to do? | Where to go |
 | --- | --- |
-| `apps/client/` | The Flutter app with `android/`, `ios/`, `macos/`, `windows/`, `linux/` and `web/` runners; native RDP engine sources are under `apps/client/native/` |
-| `packages/` | Five patched local dependency forks (`drift`, `sqlite3`, `xterm`, `dartssh2`, `desktop_drop`) |
-| `protocol/` | Shared contracts and test vectors |
-| `server/` | Rust API crate and its `Dockerfile` |
-| `deploy/` | Server Compose files and overlays, plus the Web image's `nginx.conf` |
-| `Dockerfile` | Browser frontend image (Flutter web build served by nginx) |
-| `integration/` | API/browser test harness, native platform probes and the MCP stdio bridge |
-| `tools/` | Flutter SDK helper, integration-workspace assembly and nginx proxy verification |
-| `scripts/` | One-step macOS and iOS build scripts |
-| `docs/` | User, operator and developer documentation |
-| `site/` | The introduction website (Astro), published to GitHub Pages |
+| Check what works on your device | [Features by platform](docs/FEATURES.md) |
+| See how the test instance works | [Online test environment](docs/ONLINE-TEST.md) |
+| Build from source, change the code, or run tests | [Build guides](docs/INSTALLATION.en.md) · [Development and testing](docs/DEVELOPMENT.md) · [GitHub Actions](https://github.com/aterm-project/atermius/actions) |
+| Let an external server connect back or set up a separate Debian tools environment | [Workspace agent](workspace-agent/README.md) |
+| Find the operating guides, older repositories, or other reference material | [All documentation](docs/README.md) |
 
-## Support boundaries
-
-Native Windows RDP requires the bundled `atermius_rdp.dll` engine; other platforms use their own engine builds or the server gateway (see [remote desktop](docs/REMOTE-DESKTOP.md)). Browser SSH requires the server Relay to be enabled. Temporary browser SSH/RDP is a separate trusted-gateway flow that can decrypt login capsules and observe sessions. The API image and browser image are separate. Cloud collaboration requires SQLite; PostgreSQL cloud routes remain closed. VNC through the gateway is explicit opt-in and has no live acceptance claim.
-
-Native platform build/device acceptance is separate from the Linux Dart/widget checks in CI. The full Flutter suite has disclosed historical failures. CI runs its documented focused checks; review the workflow and [validation documentation](docs/README.md) for their scope. Keep server state, account credentials and signing material outside Git.
-
-Third-party licenses and upstream notices remain alongside their dependencies. The Rust crate declares AGPL-3.0-or-later in `server/Cargo.toml`.
-
-## History
-
-Atermius used to live in five repositories under `aterm-project`: `android`, `desktop`, `ios` and `web` (the same Flutter app with different platform runners) and `server`. On 2026-11-14 they were merged into this repository with their Git history preserved. `aterm-project/android` was renamed to `aterm-project/atermius`; `desktop`, `ios`, `web` and `server` were archived read-only and keep their earlier releases. Each former repository's source-import records are kept unchanged in [docs/provenance/](docs/provenance/), listed in the [documentation index](docs/README.md).
+The server and workspace agent declare AGPL-3.0-or-later in their Cargo manifests. Third-party licenses are kept with their respective dependencies.

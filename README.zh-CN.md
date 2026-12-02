@@ -1,119 +1,129 @@
-<p align="center"><img src="docs/assets/atermius-mark.svg" width="72" alt="Atermius"></p>
+# Atermius
 
-<h1 align="center">Atermius</h1>
+有台服务器、NAS 或树莓派要管？用 Atermius 连过去敲命令、传文件，或者打开远程桌面。常用的机器保存一次，下次找到名字就能连。
 
-<p align="center">覆盖 Android、iOS、Windows、macOS、Linux 与浏览器的加密 SSH 工作区，可选自托管同步服务端。</p>
-<p align="center"><a href="https://aterm-project.github.io/atermius/zh/">官网</a> · <a href="README.md">English</a> · <a href="docs/INSTALLATION.md">安装指南</a> · <a href="docs/README.md">文档导航</a> · <a href="https://github.com/aterm-project/atermius/releases">Releases</a> · <a href="https://github.com/aterm-project/atermius/actions">CI</a></p>
+**[下载安装](#下载安装)** · **[第一次连服务器](#第一次连服务器)** · [官网](https://aterm-project.github.io/atermius/zh/) · [English](README.md)
 
-<p align="center"><a href="https://aterm-project.github.io/atermius/zh/"><img src="site/src/assets/shots/terminal.png" width="880" alt="浏览器版 Atermius 中的 SSH 会话"></a></p>
+<p align="center">
+  <img src="site/src/assets/shots/home.png" width="880" alt="Atermius 浏览器版主页，顶部是搜索框，下面是按组整理的主机卡片">
+</p>
 
-[可选工作区 Agent](workspace-agent/README.md) 支持外挂服务器主动连回、按需开通 Debian 工具工作区，以及保留文件和 SSH 身份的跨节点停机迁移。
+## 下载安装
 
-## 从这里开始
+打开 [GitHub Releases](https://github.com/aterm-project/atermius/releases)。点进要下载的版本，往下找到 **Assets**，再按手上的设备选文件。
 
-当前没有与最新主干对应的正式用户安装包，请按指南从源码构建，或试用每日预发布构建。源码 CI 通过或每日构建成功，都不代表已经提供商店签名的发行版。
-
-- [安装与构建](docs/INSTALLATION.md)
-- [首次使用与连接主机](docs/GETTING_STARTED.md)
-- [功能与平台边界](docs/FEATURES.md)
-- [分享主机](docs/SHARING.md)
-- [自托管服务端](docs/install/server.md)
-- [在线测试环境](docs/ONLINE-TEST.md)：`https://200.180.166.253`，使用自签名证书。
-- [凭据可见性与管理员托管](docs/CREDENTIAL-VISIBILITY.zh-CN.md)
-- [常见问题](docs/TROUBLESHOOTING.md)
-- [开发与验证](docs/DEVELOPMENT.md)
-- [全部文档](docs/README.md)
-
-## 主要能力
-
-客户端是同一套 Flutter 应用：
-
-- SSH 终端、紧凑主机列表、分组与快捷指令；支持 Telnet，桌面端另有本机 Shell；串口 Console 支持桌面端和 Android（经 OTG 连接 USB 转串口适配器）。
-- SFTP/SCP 文件工作区、分屏和受平台支持的窗口组合。
-- RDP 与 VNC：平台构建带有直连引擎时直接连接，否则经服务端网关。
-- 加密本地资料，或连接自托管服务端使用同步 Vault。
-- 服务端启用相应能力后，提供组织、成员分享与临时链接。
-- 桌面端、Android 和 iOS 可选开启 MCP，供外部 AI 工具接入：主机、会话、终端（可见地执行命令、增量读取、搜索、等待、按键）、SFTP 和只读诊断，并以 MCP 资源和提示词的形式自带文档。AI 的每一步操作都显示在它操作的终端里和顶栏的活动面板中。iOS 仅在应用前台监听。
-- 中、日、英、俄四种界面语言；应用强调色与终端配色分开设置。
-- 终端关键词高亮：普通输出中的错误、警告、成功、IP/MAC 地址和链接会着色显示；分组、颜色和词语列表可按设备编辑。
-
-服务端负责自托管加密工作区 API、组织管理与临时访问网关：
-
-| 能力 | 用途 |
+| 你用什么设备？ | 下载哪个文件？ |
 | --- | --- |
-| 加密同步 | 设备签名、Vault 成员关系与密文记录同步 |
-| 组织与团队 | 邀请、角色、访问授权与持有者确认后的密钥交付 |
-| 主机分享 | 仅复制所选主机及确认过的依赖到独立共享 Vault |
-| 临时链接 | 自定义地址、开始与到期时间、配额、撤销和活动管理 |
-| [凭据可见性](docs/CREDENTIAL-VISIBILITY.zh-CN.md) | 按账户设置“私密加密”（零知识）或“管理员可见”（客户端把保险库密钥托管给管理员持有的密钥），向用户明确提示并记录每次查看；仅 SQLite |
-| 运维 | SQLite、受限 PostgreSQL、备份恢复与可选监控 |
-| 数据库静态加密 | SQLite 数据库、备份快照与恢复暂存均由 SQLCipher 加密，密钥独立于数据卷保存（[运行手册](docs/runbooks/database-encryption.md)） |
+| **Android** | 下载 `.apk`，在手机上打开并按提示安装。[Android 指南](docs/install/android.md) |
+| **Windows（x64）** | 运行 `-setup.exe` 安装，或解压便携版 `.zip` 后运行。两者均未做代码签名。[Windows 指南](docs/install/desktop.md#windows-x64) |
+| **Linux（x64）** | 下载文件名含 `desktop-linux-x64` 的 `.tar.gz`，解压后运行。[Linux 指南](docs/install/desktop.md#linux) |
+| **macOS（Apple 芯片）** | 在 `desktop-daily-` 开头的预发布里找 macOS ZIP。预发布包未公证。[macOS 指南](docs/install/desktop.md#macosapple-silicon-arm64) |
+| **iPhone / iPad** | `ios-daily-` 预发布提供未签名的 `.ipa`，需要自行签名才能装。也可以用 Xcode 构建。[iOS 指南](docs/install/ios.md) |
+| **浏览器** | 已有 Atermius 实例就打开它的网址。自己部署时用 Web 包或 Docker。[网页版部署指南](docs/install/web.md) |
 
-## 支持的平台
+Android、Windows 和 Linux 可以先看 [Latest 版本](https://github.com/aterm-project/atermius/releases/latest)的文件。带 `daily` 的版本是供测试用的预发布。
 
-| 平台 | 指南 | 构建入口 | 每日构建 |
-| --- | --- | --- | --- |
-| Android | [Android](docs/install/android.md) | 在 `apps/client` 执行 `flutter build apk` | `android-daily-*`：CI 签名的 APK |
-| Windows | [桌面版](docs/install/desktop.md) | 先运行 `integration/native/build_rdp_windows.ps1`，再 `flutter build windows` | `desktop-daily-*`：便携 ZIP，未做代码签名 |
-| Linux | [桌面版](docs/install/desktop.md) | `flutter build linux` | `desktop-daily-*`：tar.gz 运行目录 |
-| macOS | [桌面版](docs/install/desktop.md) | `scripts/build_macos.sh --release` | `desktop-daily-*`：ZIP，仅 ad-hoc 签名，未公证 |
-| iOS | [iOS](docs/install/ios.md) | `scripts/build_ios.sh`，或 `flutter build ios` | `ios-daily-*`：未签名 IPA |
-| 浏览器 | [Web](docs/install/web.md) | `flutter build web --release --no-web-resources-cdn`，或根目录 `Dockerfile` | `web-daily-*`：静态站点与 `deploy/nginx.conf` |
-| 服务端 | [服务端](docs/install/server.md) | `deploy/` 下的 Docker Compose | 无，从源码构建 |
+## 第一次连服务器
 
-## 快速开始
+先准备服务器的 **地址、用户名**，以及登录用的 **密码或 SSH 私钥**。SSH 就是打开远程终端、在那台机器上敲命令的方式。如果对方没给端口，SSH 通常用 `22`。
 
-Flutter 3.47.5 / Dart 3.13 与对应平台工具链。Windows 需要先构建原生 RDP bundle，iOS 与 macOS 需要 Xcode，详见[安装指南](docs/INSTALLATION.md)。
-
-```bash
-git clone https://github.com/aterm-project/atermius.git
-cd atermius/apps/client
-flutter doctor -v
-flutter pub get --enforce-lockfile
-flutter build apk --debug
+```mermaid
+flowchart TD
+    accTitle: 第一次连接 SSH 主机
+    accDescr: 在主页添加 SSH 主机，填写登录信息，保存后连接。
+    A["主页 → 添加"] --> B["填写 SSH 登录信息"] --> C["保存并连接"]
 ```
 
-其他目标可改用 `flutter build linux --release`、`flutter build web --release --no-web-resources-cdn`，或按平台指南操作。
+1. 用电脑或手机 App 时，第一次打开可选 **仅本地配置 → 在本机打开**。这样就能开始，无需注册 Atermius 账号。
+2. 在 **主页 → 添加** 里选 **新建 SSH 主机**。名字可以写「家里的树莓派」，地址和登录信息填你那台机器的。
+3. 保存后点主机卡片上的 **连接**。第一次看到 SSH 指纹时，先和服务器提供方给你的指纹核对，确认连的是那台机器。
 
-服务端需要 Docker 与 Compose 2.24+：
+也可以在主页搜索框直接输入 `ssh alice@192.0.2.10` 再按回车。把示例里的用户名和地址换成自己的，应用会帮你填好这些字段。遇到登录问题可以看[首次连接指南](docs/GETTING_STARTED.md)或[常见问题](docs/TROUBLESHOOTING.md)。
 
-```bash
-cd atermius
-cp deploy/.env.example deploy/.env
-# 先配置 deploy/.env，再按 docs/install/server.md 完成初始化。
-# 首次启动前生成一次数据库加密密钥：
-docker compose --env-file deploy/.env -f deploy/compose.yaml run --build --rm --no-deps server database-key-generate --out /keys/database.key
-docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.web.yaml up -d --build
+![主页打开了搜索与快捷连接面板，正在筛选名称里含有 edge 的主机](site/src/assets/shots/quick-connect.png)
+
+## 连上以后可以做什么？
+
+| 打开终端 | 上传和下载文件 |
+| --- | --- |
+| ![SSH 终端里的日志，错误、警告和地址用不同颜色标出来](site/src/assets/shots/terminal.png) | ![SFTP 文件管理器里列出了服务器上的目录和文件](site/src/assets/shots/files.png) |
+| 敲命令、搜输出。长日志里的错误、警告、地址和链接会用颜色标出。 | 从主机菜单进入 **SFTP / SCP**，就能像用文件管理器一样浏览远端目录和传文件。 |
+| **把几个会话摆在一起** | **存下常用命令** |
+| ![四个终端窗格在同一个窗口里同时显示](site/src/assets/shots/split.png) | ![快捷指令列表里保存了查磁盘空间、查看日志等命令](site/src/assets/shots/snippets.png) |
+| 可以一边看日志，一边在另一个窗格敲命令。需要时把布局保存下来。 | 把常用的一行命令存成快捷指令，选中后填到终端里，确认再执行。 |
+
+- **远程桌面**可以看到另一台机器的屏幕，也能用键盘和鼠标操作。用 RDP 或 VNC，具体连接方式取决于设备和服务端设置。[远程桌面指南](docs/REMOTE-DESKTOP.md)
+- **已有主机列表**可以从 OpenSSH 或 Termius 导入。[导入和导出](docs/IMPORT_EXPORT.md)
+- **本机终端和串口**也能从主页打开。桌面版支持本机终端，Windows、macOS 和带 USB 转串口适配器的 Android 支持串口。[本机终端](docs/LOCAL-SHELL.md) · [串口](docs/QUICK-CONNECT.md#android-usb-串口)
+- **想接 AI 工具**时，可以在桌面和手机 App 里打开 MCP。它在终端里做的操作可以当场看到。[MCP 指南](docs/MCP.md)
+
+## 什么时候需要 Atermius 服务端？
+
+**用电脑或手机 App 直接连 SSH，只需要你要管理的那台机器。** 如果你用浏览器连 SSH，就需要一个开启了中继的 Atermius 服务端来转接。
+
+```mermaid
+flowchart TD
+    accTitle: App 和浏览器怎样连到 SSH 主机
+    accDescr: App 能直连目标主机。浏览器通过 Atermius 服务端的 SSH 中继连接同一个目标。
+    A["电脑或手机 App"] -->|直连 SSH| C["你要管理的 SSH 主机"]
+    B["浏览器"] --> R["Atermius 中继"] --> C
 ```
 
-## 每日构建
+服务端还可以帮你在几台设备之间同步资料，或者把主机分享给同事。这里说的服务端，是你或团队部署的 Atermius 服务。
 
-每日构建以预发布形式发布在 [Releases](https://github.com/aterm-project/atermius/releases) 页面，标签为 `<平台>-daily-YYYYMMDD.N-<sha12>`，平台为 `android`、`desktop`、`ios` 或 `web`，每个预发布附带 `evidence-<平台>.json` 与 `SHA256SUMS`。每个 UTC 日最多构建一次，且只在产品输入有变化时构建，详见 [`.github/daily-build/README.md`](.github/daily-build/README.md)。合并前的旧版本仍保留在已归档的原仓库中。
+### 主机和登录资料存在哪里？
 
-## 源码结构
+只用一台设备，选 **仅本地配置**就行。想在手机和电脑上都看到同一份主机列表，就登录你们的 **Atermius 服务端账号**，使用同步保险库。
 
-| 路径 | 内容 |
+```mermaid
+flowchart TD
+    accTitle: 本地保存和跨设备同步
+    accDescr: 本地配置只在当前设备上加密保存。服务器账号可以把加密资料同步到其他获授权的设备。
+    A["主机和登录资料"]
+    A -->|本地| B["加密后留在<br/>当前设备"]
+    A -->|同步| C["设备先加密<br/>再上传"]
+    C --> D["其他获授权的设备<br/>同步并解密"]
+```
+
+以后再启用同步，也可以手动迁移原来的本地资料。团队部署时，可按账号设置管理员能否查看凭据。[迁移和备份](docs/DATA-AND-RECOVERY.md) · [凭据可见性](docs/CREDENTIAL-VISIBILITY.zh-CN.md)
+
+### 能换台设备接着用同一个终端吗？
+
+可以。先在服务端启用 **云端 SSH**，再用它打开支持的主机。会话在服务端运行，电脑上的标签关了，手机仍可以登录同一账号，接回正在运行的终端。做完后，用 **关闭云端窗口** 结束会话。
+
+```mermaid
+flowchart TD
+    accTitle: 在另一台设备接回云端终端
+    accDescr: 电脑打开云端 SSH。关掉电脑标签后，服务端继续维持会话，手机可以接回。
+    A["电脑打开云端 SSH"] --> B["服务端维持终端会话"]
+    B --> C["电脑关闭本地标签"]
+    C --> D["手机接回同一个终端"]
+```
+
+[云端 SSH 的开启方法和支持范围](docs/FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)
+
+### 怎么让同事也能连？
+
+长期一起用就分享给成员或团队。临时帮忙可以发一个会到期的链接，对方用浏览器打开即可。两种方式都需要服务端先启用对应功能，临时链接还需要配置访问网关。
+
+```mermaid
+flowchart TD
+    accTitle: 选择分享方式
+    accDescr: 从主机菜单发起分享。团队成员从账号内打开，临时访客从浏览器链接进入。
+    A["主机菜单 → 分享"] -->|长期共用| B["分享给<br/>成员或团队"]
+    A -->|临时帮忙| C["创建限时<br/>浏览器链接"]
+```
+
+[分享指南](docs/SHARING.md) · **[用 Docker 搭自己的服务端](docs/install/server.md)**
+
+## 继续看
+
+| 你想做什么？ | 去哪里看？ |
 | --- | --- |
-| `apps/client/` | Flutter 应用，含 `android/`、`ios/`、`macos/`、`windows/`、`linux/`、`web/` 启动工程；原生 RDP 引擎源码在 `apps/client/native/` |
-| `packages/` | 五个打过补丁的本地依赖分支（`drift`、`sqlite3`、`xterm`、`dartssh2`、`desktop_drop`） |
-| `protocol/` | 共享协议与测试向量 |
-| `server/` | Rust API 工程及其 `Dockerfile` |
-| `deploy/` | 服务端 Compose 配置与覆盖文件，以及 Web 镜像使用的 `nginx.conf` |
-| `Dockerfile` | 浏览器前端镜像（Flutter Web 构建 + nginx） |
-| `integration/` | API/浏览器集成测试、原生平台探针与 MCP stdio 桥接脚本 |
-| `tools/` | Flutter SDK 安装脚本、集成测试工作区组装与 nginx 代理验证 |
-| `scripts/` | macOS 与 iOS 一键构建脚本 |
-| `docs/` | 用户、运维与开发文档 |
-| `site/` | 介绍网站（Astro），发布到 GitHub Pages |
+| 确认手上的设备支持哪些功能 | [各平台功能对照](docs/FEATURES.md) |
+| 看看项目的测试环境怎么用 | [在线测试环境说明](docs/ONLINE-TEST.md) |
+| 自己编译、改代码或跑测试 | [源码构建](docs/INSTALLATION.md) · [开发与测试](docs/DEVELOPMENT.md) · [GitHub Actions](https://github.com/aterm-project/atermius/actions) |
+| 让外部服务器主动连回，或开通独立的 Debian 工具环境 | [工作区 Agent](workspace-agent/README.md) |
+| 查运维手册、旧仓库或其他资料 | [全部文档](docs/README.md) |
 
-## 支持范围
-
-Windows 原生 RDP 需要配套的 `atermius_rdp.dll` 引擎；其他平台使用各自构建的引擎或服务端网关，见[远程桌面](docs/REMOTE-DESKTOP.md)。浏览器常规 SSH 需要服务端启用 Relay；临时浏览器 SSH/RDP 是独立的受信网关流程，网关可解密登录胶囊并观察会话。API 与浏览器前端分别构建。云端协作目前要求 SQLite，PostgreSQL 云端路由保持关闭；经网关的 VNC 需显式启用，尚未完成真实连接验收。
-
-Linux 上的 Dart/组件 CI 不代表各原生平台已完成构建或设备验收。完整 Flutter 套件仍有已披露的历史失败；仓库 CI 执行工作流中列出的针对性检查，具体范围见[验证与文档导航](docs/README.md)。服务端数据、账户凭据和签名材料不应提交到 Git。
-
-第三方许可证与上游说明保留在相应依赖目录。Rust 工程在 `server/Cargo.toml` 中声明 AGPL-3.0-or-later。
-
-## 仓库历史
-
-Atermius 原先分布在 `aterm-project` 下的五个仓库：`android`、`desktop`、`ios`、`web`（同一套 Flutter 应用的不同平台启动工程）和 `server`。2026-11-14 这五个仓库合并为本仓库，并保留了各自的 Git 历史。`aterm-project/android` 更名为 `aterm-project/atermius`；`desktop`、`ios`、`web`、`server` 已归档为只读，旧版本 Releases 留在原处。各原仓库的源码导入记录原样保存在 [docs/provenance/](docs/provenance/)，并列在[文档导航](docs/README.md)中。
+服务端和工作区 Agent 的 Cargo 配置声明 AGPL-3.0-or-later。第三方许可证随各依赖保留。

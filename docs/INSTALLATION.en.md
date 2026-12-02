@@ -12,11 +12,11 @@ Every client and the server live in one repository: `apps/client/` is one Flutte
 | Windows / Linux / macOS | [Build and install the desktop client](install/desktop.en.md) | Windows: `integration/native/build_rdp_windows.ps1` first; macOS: `scripts/build_macos.sh` | `desktop-daily-*` |
 | iOS | [Build the iOS client](install/ios.en.md) | `scripts/build_ios.sh`, or `flutter build ios` | `ios-daily-*` |
 | Browser | [Build and deploy the browser frontend](install/web.en.md) | `flutter build web`, or the root `Dockerfile` | `web-daily-*` |
-| Self-hosted server | [Install and deploy the self-hosted service](install/server.en.md) | Docker Compose files in `deploy/` | None; build from source |
+| Self-hosted server | [Install and deploy the self-hosted service](install/server.en.md) | Docker Compose files in `deploy/` | None |
 
 ## Repository access and SDK
 
-The repository is private. Authenticate your Git credential helper with an account that has access. With GitHub CLI, `gh auth login` then `gh auth setup-git` configures HTTPS Git without embedding a token in the clone URL. Existing SSH-key authentication also works.
+The repository is public. You can clone it directly.
 
 ```sh
 git clone https://github.com/aterm-project/atermius.git
@@ -29,7 +29,7 @@ For the clients, install **Flutter 3.47.5**, which supplies **Dart 3.13**, from 
 
 ## Prebuilt builds
 
-There is no current-main consumer installer. The platform guides below build your own application.
+GitHub Releases has ready-to-download builds. Use the [README download table](../README.md#download-and-install) to find the right file, or follow the platform guides above to build it yourself.
 
 Daily builds are published as **pre-releases** on this repository's [Releases](https://github.com/aterm-project/atermius/releases) page, tagged `<platform>-daily-YYYYMMDD.N-<sha12>` where the platform is `android`, `desktop`, `ios` or `web`. Each pre-release carries the build outputs, `evidence-<platform>.json` and `SHA256SUMS`. They are CI outputs for testing, not store or notarized distributions:
 
