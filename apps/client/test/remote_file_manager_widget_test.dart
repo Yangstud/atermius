@@ -144,12 +144,19 @@ void main() {
         final model = controller([]);
         try {
           await pumpWorkspace(tester, RemoteFileWorkspace(controller: model));
+          // Folder names read like file names (not the accent colour); the
+          // folder icon still follows the theme.
           final folder = tester.widget<Text>(find.text('dir'));
-          expect(
-            folder.style?.color,
-            buildAppTheme().colorScheme.primary,
-            reason: 'folders follow the theme, not a fixed dark-mode color',
+          final file = tester.widget<Text>(find.text('a.txt'));
+          expect(folder.style?.color, file.style?.color);
+          expect(folder.style?.color, buildAppTheme().colorScheme.onSurface);
+          final folderIcon = tester.widget<Icon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('remote_file_row_dir')),
+              matching: find.byIcon(Icons.folder_rounded),
+            ),
           );
+          expect(folderIcon.color, buildAppTheme().colorScheme.primary);
           await tester.tapAt(
             tester.getCenter(find.text('a.txt')),
             buttons: kSecondaryMouseButton,
@@ -189,7 +196,14 @@ void main() {
           expect(fs.text('/srv/a (copy).txt'), 'A');
           expect(fs.text('/srv/a.txt'), 'A');
           expect(find.text('a (copy).txt'), findsOneWidget);
-          // Desktop rows are also Draggable; a plain click still opens folders.
+          // Desktop rows are also Draggable; a click selects, a double click
+          // opens the folder.
+          await tester.tap(find.text('dir'));
+          await tester.pumpAndSettle();
+          expect(model.path, '/srv');
+          expect(model.selected?.filename, 'dir');
+          await tester.tap(find.text('dir'));
+          await tester.pump(const Duration(milliseconds: 80));
           await tester.tap(find.text('dir'));
           await tester.pumpAndSettle();
           expect(model.path, '/srv/dir');

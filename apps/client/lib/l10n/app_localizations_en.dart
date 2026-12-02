@@ -16365,6 +16365,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fileManagerOpen => 'Open';
 
   @override
+  String get fileManagerSearch => 'Search this folder';
+
+  @override
+  String get fileManagerSearchHint => 'Filter by name';
+
+  @override
+  String get fileManagerNoMatches => 'No matching items';
+
+  @override
   String get fileManagerPasteHere => 'Paste here';
 
   @override

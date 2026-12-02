@@ -12876,6 +12876,18 @@
   },
   "fileManagerDeleteConfirm": "Delete \"{name}\"? This can't be undone.",
   "fileManagerOpen": "Open",
+  "fileManagerSearch": "Search this folder",
+  "@fileManagerSearch": {
+    "description": "File manager UI text."
+  },
+  "fileManagerSearchHint": "Filter by name",
+  "@fileManagerSearchHint": {
+    "description": "File manager UI text."
+  },
+  "fileManagerNoMatches": "No matching items",
+  "@fileManagerNoMatches": {
+    "description": "File manager UI text."
+  },
   "fileManagerPasteHere": "Paste here",
   "fileManagerUploading": "Uploading \"{name}\" ({index}/{count})…",
   "fileManagerMoveConfirm": "Move \"{name}\" into \"{folder}\"?",

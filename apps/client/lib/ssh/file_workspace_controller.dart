@@ -420,10 +420,15 @@ final class FileWorkspaceController extends ChangeNotifier {
     }
   }
 
-  /// Moves a listed [entry] of the current folder into [directory] (internal
-  /// drag). Never replaces an existing entry.
-  Future<void> moveEntry(SftpName entry, String directory) async {
-    final source = entryPath(entry);
+  /// Moves [entry] of [parent] (default: the current folder) into [directory]
+  /// (internal drag; the drag may have opened other folders on the way).
+  /// Never replaces an existing entry.
+  Future<void> moveEntry(
+    SftpName entry,
+    String directory, {
+    String? parent,
+  }) async {
+    final source = sftpChildPath(parent ?? _path, entry.filename);
     if (source == sftpChildPath(directory, entry.filename)) return;
     final operations = await sftp.fileOperations();
     await _runActivity(

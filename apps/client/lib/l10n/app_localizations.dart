@@ -25765,6 +25765,24 @@ abstract class AppLocalizations {
   /// File manager UI text.
   ///
   /// In en, this message translates to:
+  /// **'Search this folder'**
+  String get fileManagerSearch;
+
+  /// File manager UI text.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter by name'**
+  String get fileManagerSearchHint;
+
+  /// File manager UI text.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching items'**
+  String get fileManagerNoMatches;
+
+  /// File manager UI text.
+  ///
+  /// In en, this message translates to:
   /// **'Paste here'**
   String get fileManagerPasteHere;
 

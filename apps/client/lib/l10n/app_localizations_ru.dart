@@ -16383,6 +16383,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String get fileManagerOpen => 'Открыть';
 
   @override
+  String get fileManagerSearch => 'Поиск в этой папке';
+
+  @override
+  String get fileManagerSearchHint => 'Фильтр по имени';
+
+  @override
+  String get fileManagerNoMatches => 'Нет подходящих элементов';
+
+  @override
   String get fileManagerPasteHere => 'Вставить сюда';
 
   @override
