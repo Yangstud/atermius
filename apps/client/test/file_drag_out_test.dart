@@ -455,6 +455,86 @@ void main() {
       }
     });
 
+    testWidgets('a drag starts from an unselected or a selected row', (
+      tester,
+    ) async {
+      final model = await pump(tester);
+      try {
+        expect(model.selected, isNull);
+        var gesture = await dragOutOf(tester, 'a.txt');
+        expect(model.selected?.filename, 'a.txt', reason: 'press selects');
+        expect(dragOut.requests, hasLength(1));
+        dragOut.running!.complete(NativeFileDragResult.cancelled);
+        await gesture.moveTo(const Offset(-100000, -100000));
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        // Selected by a click first, then dragged out.
+        await tester.tap(find.byKey(const ValueKey('remote_file_row_dir')));
+        await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+        expect(model.selected?.filename, 'dir');
+        expect(model.path, '/srv', reason: 'a single click only selects');
+        gesture = await dragOutOf(tester, 'dir');
+        expect(dragOut.requests, hasLength(2));
+        expect(dragOut.requests.last.items.single.name, 'dir');
+        dragOut.running!.complete(NativeFileDragResult.cancelled);
+        await gesture.moveTo(const Offset(-100000, -100000));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Move item'), findsNothing);
+      } finally {
+        await finish(tester, model);
+      }
+    });
+
+    testWidgets('a folder that springs open mid-drag does not stop the drag '
+        'leaving the window', (tester) async {
+      final model = await pump(tester);
+      try {
+        final from = row(tester, 'a.txt');
+        final gesture = await tester.startGesture(
+          from,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        final over = row(tester, 'dir');
+        for (var i = 1; i <= 5; i++) {
+          await gesture.moveTo(Offset.lerp(from, over, i / 5)!);
+          await tester.pump();
+        }
+        // Held over the folder: it opens and replaces the dragged row.
+        await tester.pump(const Duration(milliseconds: 1100));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump();
+        }
+        expect(model.path, '/srv/dir');
+        expect(find.byKey(const ValueKey('remote_file_row_a.txt')), findsNothing);
+        expect(dragOut.requests, isEmpty);
+
+        final outside = Offset(-40, over.dy);
+        for (var i = 1; i <= 5; i++) {
+          await gesture.moveTo(Offset.lerp(over, outside, i / 5)!);
+          await tester.pump();
+        }
+        expect(dragOut.requests, hasLength(1));
+        final request = dragOut.requests.single;
+        expect(request.items.single.name, 'a.txt');
+        final target = _Target();
+        expect(await settle(tester, request.produce(target)), isTrue);
+        expect(downloads.started, ['/srv/a.txt']);
+        expect(target.files, {'a.txt': 'A'});
+
+        dragOut.running!.complete(NativeFileDragResult.dropped);
+        await gesture.moveTo(const Offset(-100000, -100000));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Move item'), findsNothing);
+        expect(model.path, '/srv/dir');
+      } finally {
+        await finish(tester, model);
+      }
+    });
+
     testWidgets('touch, links and unsupported systems stay in the window', (
       tester,
     ) async {

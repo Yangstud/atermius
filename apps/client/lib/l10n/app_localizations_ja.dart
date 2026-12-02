@@ -10377,6 +10377,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get files => 'ファイル';
 
   @override
+  String fileEngineChoiceTitle(String host) {
+    return '$host のファイルを開く';
+  }
+
+  @override
+  String get fileEngineChoiceMessage => 'このウィンドウで使うファイル転送プロトコルを選んでください。';
+
+  @override
+  String get filesSearchHint => 'ファイルを開く SSH ホストを検索';
+
+  @override
+  String get filesNoSshHosts => 'SSH ホストがありません';
+
+  @override
+  String get filesNoSshHostsBody =>
+      'ファイルは SSH 経由で開きます。先に「ホスト」ページで SSH ホストを追加してください。';
+
+  @override
   String get theHostSpecifiedByTheFile => 'ファイルウィンドウで指定されたホストは利用できません。';
 
   @override
@@ -15368,6 +15386,15 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get fileManagerOpen => '開く';
+
+  @override
+  String get fileManagerSearch => 'このフォルダーを検索';
+
+  @override
+  String get fileManagerSearchHint => '名前で絞り込み';
+
+  @override
+  String get fileManagerNoMatches => '一致する項目はありません';
 
   @override
   String get fileManagerPasteHere => 'ここに貼り付け';

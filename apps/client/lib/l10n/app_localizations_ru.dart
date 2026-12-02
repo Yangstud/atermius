@@ -11057,6 +11057,25 @@ class AppLocalizationsRu extends AppLocalizations {
   String get files => 'Файлы';
 
   @override
+  String fileEngineChoiceTitle(String host) {
+    return 'Открыть файлы на $host';
+  }
+
+  @override
+  String get fileEngineChoiceMessage =>
+      'Выберите протокол передачи файлов для этого окна.';
+
+  @override
+  String get filesSearchHint => 'Найдите SSH-хост, чтобы открыть его файлы';
+
+  @override
+  String get filesNoSshHosts => 'Нет SSH-хостов';
+
+  @override
+  String get filesNoSshHostsBody =>
+      'Файлы открываются по SSH. Сначала добавьте SSH-хост на странице «Хосты».';
+
+  @override
   String get theHostSpecifiedByTheFile =>
       'Хост, указанный окном файлов, недоступен.';
 
@@ -16381,6 +16400,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get fileManagerOpen => 'Открыть';
+
+  @override
+  String get fileManagerSearch => 'Поиск в этой папке';
+
+  @override
+  String get fileManagerSearchHint => 'Фильтр по имени';
+
+  @override
+  String get fileManagerNoMatches => 'Нет подходящих элементов';
 
   @override
   String get fileManagerPasteHere => 'Вставить сюда';

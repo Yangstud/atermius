@@ -48,7 +48,7 @@ import '../desktop/desktop_keyboard_mode.dart';
 import '../desktop/window/desktop_tab_windows.dart';
 import 'host_file_session.dart';
 import 'file_workspace_tabs.dart';
-import 'files_host_page.dart';
+import 'file_engine_choice.dart';
 import '../ssh/file_workspace_controller.dart' show fileWorkspaceErrorText;
 import 'group_session_layout.dart';
 import 'remote_file_workspace.dart';
@@ -287,6 +287,9 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
 
   final _toolsWorkspace = TerminalToolsWorkspace();
   final _homeSearch = TextEditingController();
+
+  /// Home "Files" searches on its own: its text does not filter Hosts.
+  final _filesSearch = TextEditingController();
   late final McpWorkspace _mcpWorkspace;
   McpWorkspace _createMcpWorkspace() => McpWorkspace(
     requestPasswordExport: mcpPasswordExport(
@@ -617,6 +620,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     _sshForwardingControllerOrNull?.dispose();
     _portForwardChanges.dispose();
     _homeSearch.dispose();
+    _filesSearch.dispose();
     _toolsWorkspace.dispose();
     McpService.instance.detach(_mcpWorkspace);
     _disposing = true;
@@ -3605,13 +3609,33 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     await _openSessionFiles(session, protocol: protocol);
   }
 
-  Widget _buildFilesPage() => FilesHostPage(
-    key: ObjectKey(_repository),
-    hosts: _hosts,
-    onOpen: (host, protocol) => _openHostFiles(host, protocol: protocol),
-    onShowHosts: () => _selectHomeDestination(HomeDestination.hosts),
-    errorText: fileWorkspaceErrorText,
-  );
+  /// Home "Files": asks SFTP or SCP for [host], then opens its files.
+  Future<void> _chooseHostFiles(HostRecord host) async {
+    if (_busy || kIsWeb || _disposing || host.protocol != HostProtocol.ssh) {
+      return;
+    }
+    final repository = _repository;
+    final protocol = await chooseFileEngine(context, host);
+    if (protocol == null ||
+        !mounted ||
+        _disposing ||
+        !identical(repository, _repository)) {
+      return;
+    }
+    await _openHostFilesReporting(host, protocol);
+  }
+
+  /// [_openHostFiles] for Home "Files", which reports what failed.
+  Future<void> _openHostFilesReporting(
+    HostRecord host,
+    SshTransferProtocol protocol,
+  ) async {
+    try {
+      await _openHostFiles(host, protocol: protocol);
+    } catch (error) {
+      _showMessage(fileWorkspaceErrorText(error));
+    }
+  }
 
   Future<void> _openSessionFiles(
     _LocalTerminalSession session, {
@@ -5848,6 +5872,7 @@ _showMessage(
                     maxWidth:
                         active != null &&
                             (_workspace == _LocalWorkspace.hosts ||
+                                _workspace == _LocalWorkspace.files ||
                                 _workspace == _LocalWorkspace.preferences)
                         ? double.infinity
                         : 900,
@@ -5884,7 +5909,10 @@ _showMessage(
                                   : _buildProfiles())
                             : switch (_workspace) {
                                 _LocalWorkspace.hosts => _buildHosts(active),
-                                _LocalWorkspace.files => _buildFilesPage(),
+                                _LocalWorkspace.files => _buildHosts(
+                                  active,
+                                  files: true,
+                                ),
                                 _LocalWorkspace.credentials =>
                                   _buildCredentials(active),
                                 _LocalWorkspace.groups => _buildGroups(active),
@@ -6728,24 +6756,39 @@ _showMessage(
     );
   }
 
-  Widget _buildHosts(UnlockedLocalProfile profile) => ListenableBuilder(
-    listenable: HostSortController.instance,
-    builder: (context, _) => _buildSortedHosts(profile),
-  );
+  /// The Hosts page, or with [files] Home "Files": the same page for SSH
+  /// Hosts only, without what only terminals use (adding Hosts, local
+  /// shells, window sets, group connects, typed connect commands); a card
+  /// asks SFTP or SCP and opens the Host's files.
+  Widget _buildHosts(UnlockedLocalProfile profile, {bool files = false}) =>
+      ListenableBuilder(
+        listenable: HostSortController.instance,
+        builder: (context, _) => _buildSortedHosts(profile, files: files),
+      );
 
-  Widget _buildSortedHosts(UnlockedLocalProfile profile) {
-    final query = _homeSearch.text.trim().toLowerCase();
+  Widget _buildSortedHosts(
+    UnlockedLocalProfile profile, {
+    required bool files,
+  }) {
+    final search = files ? _filesSearch : _homeSearch;
+    final query = search.text.trim().toLowerCase();
     final groupLabels = hostSearchGroupLabels(
       _groups.map((entry) => entry.group),
     );
     QuickConnectRequest? command;
-    try {
-      command = QuickConnectRequest.parse(_homeSearch.text);
-    } on FormatException {
-      // HostSearchField displays syntax guidance while typing.
+    if (!files) {
+      try {
+        command = QuickConnectRequest.parse(search.text);
+      } on FormatException {
+        // HostSearchField displays syntax guidance while typing.
+      }
     }
+    // Files need SSH: the files mode lists nothing else.
+    final candidates = files
+        ? _hosts.where((host) => host.protocol == HostProtocol.ssh).toList()
+        : _hosts;
     final hosts = HostSortController.instance.sorted(
-      _hosts
+      candidates
           .where(
             (host) => command != null
                 ? command.matches(host)
@@ -6757,6 +6800,8 @@ _showMessage(
       scope: localHostSortScope(profile.record.profileId),
     );
     return Column(
+      // Hosts and Files do not share a search field or a scroll position.
+      key: ValueKey(files ? 'local_files_page' : 'local_hosts_page'),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -6765,14 +6810,20 @@ _showMessage(
               children: [
                 Expanded(
                   child: HostSearchField(
-                    fieldKey: const ValueKey('local_home_search'),
-                    controller: _homeSearch,
+                    fieldKey: ValueKey(
+                      files ? 'local_files_search' : 'local_home_search',
+                    ),
+                    controller: search,
                     captureTyping: true,
                     active: _selectedTabId == 'hosts',
+                    quickConnect: !files,
+                    hintText: files ? context.l10n.filesSearchHint : null,
                     onChanged: (_) => setState(() {}),
                     onConnect: (request) => unawaited(_quickConnect(request)),
                     onSearchSubmitted: hosts.isEmpty
                         ? null
+                        : files
+                        ? () => unawaited(_chooseHostFiles(hosts.first))
                         : () => unawaited(_connectLocalHost(hosts.first)),
                   ),
                 ),
@@ -6782,40 +6833,42 @@ _showMessage(
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-          child: HomeAddSharingRow(
-            idPrefix: 'local',
-            enabled: !_busy,
-            onAddHost: _addHost,
-            onLaunchShell: (launch) => _openConsole(shell: launch),
-            onSerialConsole: _quickConnect,
-            // A local Profile has no Vault members or presence: show the
-            // truthful local-only indicator, never other users.
-            sharing: HomeSharingCluster(
+        if (!files)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: HomeAddSharingRow(
               idPrefix: 'local',
-              snapshot: const HomeSharingSnapshot.local(),
-              onOpenDetails: () =>
-                  unawaited(showHomeLocalSharingDetails(context)),
+              enabled: !_busy,
+              onAddHost: _addHost,
+              onLaunchShell: (launch) => _openConsole(shell: launch),
+              onSerialConsole: _quickConnect,
+              // A local Profile has no Vault members or presence: show the
+              // truthful local-only indicator, never other users.
+              sharing: HomeSharingCluster(
+                idPrefix: 'local',
+                snapshot: const HomeSharingSnapshot.local(),
+                onOpenDetails: () =>
+                    unawaited(showHomeLocalSharingDetails(context)),
+              ),
             ),
           ),
-        ),
-        WindowCombinationsStrip(
-          key: ValueKey('local-combinations-${profile.record.profileId}'),
-          load: _loadWindowCombinations,
-          open: _openWindowCombination,
-          busy: _openingCombination,
-          remove: (recipe) async {
-            try {
-              await _changeWindowCombinations(
-                (values) => values.where((r) => r.id != recipe.id).toList(),
-              );
-            } catch (_) {
-              _showMessage(currentL10n.couldntDeleteTheWindowSet);
-            }
-          },
-        ),
-        if (_groups.isNotEmpty)
+        if (!files)
+          WindowCombinationsStrip(
+            key: ValueKey('local-combinations-${profile.record.profileId}'),
+            load: _loadWindowCombinations,
+            open: _openWindowCombination,
+            busy: _openingCombination,
+            remove: (recipe) async {
+              try {
+                await _changeWindowCombinations(
+                  (values) => values.where((r) => r.id != recipe.id).toList(),
+                );
+              } catch (_) {
+                _showMessage(currentL10n.couldntDeleteTheWindowSet);
+              }
+            },
+          ),
+        if (_groups.isNotEmpty && !files)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
@@ -6869,7 +6922,21 @@ _showMessage(
             ),
           ),
         Expanded(
-          child: _hosts.isEmpty
+          child: files && candidates.isEmpty
+              ? _EmptyState(
+                  key: const ValueKey('local_files_no_ssh_hosts'),
+                  icon: Icons.folder_open_outlined,
+                  title: context.l10n.filesNoSshHosts,
+                  description: context.l10n.filesNoSshHostsBody,
+                  action: FilledButton.icon(
+                    key: const ValueKey('local_files_show_hosts'),
+                    onPressed: () =>
+                        _selectHomeDestination(HomeDestination.hosts),
+                    icon: const Icon(Icons.dns_outlined),
+                    label: Text(context.l10n.hosts),
+                  ),
+                )
+              : _hosts.isEmpty
               ? _EmptyState(
                   icon: Icons.dns_outlined,
                   title: context.l10n.noHostsYet,
@@ -6885,7 +6952,9 @@ _showMessage(
                         _hostGrid &&
                         constraints.maxWidth - padding.horizontal >= 360;
                     return GridView.builder(
-                      key: const ValueKey('local_host_list'),
+                      key: ValueKey(
+                        files ? 'local_files_list' : 'local_host_list',
+                      ),
                       padding: padding,
                       gridDelegate: grid
                           ? metrics.gridDelegate(
@@ -6907,6 +6976,11 @@ _showMessage(
                               hosts[index],
                               metrics,
                               showMeta: grid,
+                              onTap: files
+                                  ? () => unawaited(
+                                      _chooseHostFiles(hosts[index]),
+                                    )
+                                  : null,
                             ),
                           ),
                     );
@@ -6973,10 +7047,13 @@ _showMessage(
     ),
   ];
 
+  /// [onTap] replaces connecting (Home "Files" asks SFTP or SCP instead);
+  /// the menus keep their actions.
   Widget _hostTile(
     HostRecord host,
     HostCardMetrics metrics, {
     required bool showMeta,
+    VoidCallback? onTap,
   }) {
     final palette = context.palette;
     // An outline-free block on the canvas; hover/press lift its fill. The
@@ -6991,7 +7068,11 @@ _showMessage(
           ? null
           : () {
               AppleHaptics.light(context);
-              _connectLocalHost(host);
+              if (onTap != null) {
+                onTap();
+              } else {
+                _connectLocalHost(host);
+              }
             },
       onSecondaryTapDown: (event) => showWorkspaceContextMenu(
         context,
@@ -7937,14 +8018,17 @@ class _ProfileListError extends StatelessWidget {
 
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
+    super.key,
     required this.icon,
     required this.title,
     required this.description,
+    this.action,
   });
 
   final IconData icon;
   final String title;
   final String description;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -7968,6 +8052,10 @@ class _EmptyState extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: context.palette.muted),
             ),
+            if (action case final action?) ...[
+              const SizedBox(height: 16),
+              action,
+            ],
           ],
         ),
       ),

@@ -118,6 +118,9 @@ class FileDropResult {
   final bool failed;
 }
 
+/// Receives one drop's inspected files.
+typedef FileDropCallback = Future<void> Function(FileDropResult result);
+
 /// Accepts native file drops only when this region is the topmost visible
 /// hit target at the drop point, so hidden tabs, inactive split panes and
 /// content under dialogs never receive a drop meant for something else.
@@ -127,11 +130,32 @@ class FileDropRegion extends StatefulWidget {
     required this.onDrop,
     required this.maxFiles,
     this.enabled = true,
+    this.onDropAt,
+    this.onDragHover,
+    this.highlight = true,
     super.key,
   });
 
   final Widget child;
   final bool enabled;
+
+  /// Whether the whole region is tinted while files are held over it. A
+  /// child that marks its own target under the pointer (see [onDragHover])
+  /// turns this off while it does.
+  final bool highlight;
+
+  /// Called with the pointer's global position while files dragged from
+  /// outside the app are held over this region (it being the topmost visible
+  /// target), and once with null when they leave, are dropped or the region
+  /// stops accepting.
+  final ValueChanged<Offset?>? onDragHover;
+
+  /// Picks the destination from where the drop landed: called synchronously
+  /// when an accepted drop arrives, before any item is inspected, with the
+  /// drop point in global coordinates. A non-null result replaces [onDrop]
+  /// for that drop, so a listing can route the files into the folder under
+  /// the pointer and capture that folder before anything can change.
+  final FileDropCallback? Function(Offset globalPosition)? onDropAt;
 
   /// Larger batches are rejected whole before any item is stat'ed or read.
   final int maxFiles;
@@ -142,7 +166,7 @@ class FileDropRegion extends StatefulWidget {
   /// close over (and re-validate) its own destination. The dropped items
   /// (browser object URLs) stay valid until the returned future completes and
   /// are then released exactly once.
-  final Future<void> Function(FileDropResult result) onDrop;
+  final FileDropCallback onDrop;
 
   @override
   State<FileDropRegion> createState() => _FileDropRegionState();
@@ -163,6 +187,21 @@ class _FileDropRegionState extends State<FileDropRegion> {
   void didUpdateWidget(FileDropRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
     _configureWebLimits();
+    if (!widget.enabled && oldWidget.enabled) {
+      // The DropTarget below reports the exit while this subtree builds,
+      // when the listener's own state can't be set; settle here and tell
+      // it after the frame.
+      _hovering = false;
+      if (_reportedHover) {
+        _reportedHover = false;
+        final onDragHover = widget.onDragHover;
+        if (onDragHover != null) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => onDragHover(null),
+          );
+        }
+      }
+    }
   }
 
   /// Browser drops: reject oversized batches before any entry is read or
@@ -173,12 +212,24 @@ class _FileDropRegionState extends State<FileDropRegion> {
     DesktopDropWebLimits.expandDirectories = false;
   }
 
-  Future<void> _rejected(DropRejectedDetails details) async {
+  /// The callback for a drop at [global], resolved while it arrives. Never
+  /// throws: a failing resolver reports a failed drop instead of guessing a
+  /// destination.
+  FileDropCallback _callbackAt(Offset global) {
     final onDrop = widget.onDrop;
     try {
+      return widget.onDropAt?.call(global) ?? onDrop;
+    } catch (_) {
+      return (_) => onDrop(const FileDropResult([], 0, failed: true));
+    }
+  }
+
+  Future<void> _rejected(DropRejectedDetails details) async {
+    try {
       final accepted = widget.enabled && _isTopmost(details.globalPosition);
-      if (mounted && _hovering) setState(() => _hovering = false);
-      if (!accepted) return;
+      final onDrop = accepted ? _callbackAt(details.globalPosition) : null;
+      _endHover();
+      if (onDrop == null) return;
       await onDrop(
         FileDropResult(
           const [],
@@ -207,24 +258,47 @@ class _FileDropRegionState extends State<FileDropRegion> {
     );
   }
 
+  /// Whether [FileDropRegion.onDragHover] was last given a position.
+  bool _reportedHover = false;
+
   void _hover(Offset global) {
+    if (!mounted) return;
     final hovering = widget.enabled && _isTopmost(global);
-    if (hovering != _hovering && mounted) {
-      setState(() => _hovering = hovering);
+    if (hovering != _hovering) setState(() => _hovering = hovering);
+    if (hovering) {
+      _reportedHover = true;
+      widget.onDragHover?.call(global);
+    } else {
+      _reportHoverEnded();
     }
+  }
+
+  void _reportHoverEnded() {
+    if (!_reportedHover) return;
+    _reportedHover = false;
+    widget.onDragHover?.call(null);
+  }
+
+  void _endHover() {
+    if (!mounted) return;
+    if (_hovering) setState(() => _hovering = false);
+    _reportHoverEnded();
   }
 
   /// Runs synchronously inside desktop_drop's broadcast to every target.
   void _onDragDone(DropDoneDetails details) {
     final lease = _DropLease.of(details.files);
     final accepted = widget.enabled && _isTopmost(details.globalPosition);
-    if (mounted && _hovering) setState(() => _hovering = false);
     // Hidden tabs, other split panes and covered regions neither consume nor
     // release the drop; only the single claiming region owns its lifetime.
-    if (!accepted || !lease.tryClaim()) return;
+    if (!accepted || !lease.tryClaim()) {
+      _endHover();
+      return;
+    }
     // Capture before any await: the region may be rebuilt for another tab,
     // controller or folder while local files are inspected.
-    final onDrop = widget.onDrop;
+    final onDrop = _callbackAt(details.globalPosition);
+    _endHover();
     final maxFiles = widget.maxFiles;
     unawaited(_consume(details, onDrop, maxFiles).whenComplete(lease.release));
   }
@@ -234,7 +308,7 @@ class _FileDropRegionState extends State<FileDropRegion> {
   /// until then. Never throws.
   Future<void> _consume(
     DropDoneDetails details,
-    Future<void> Function(FileDropResult result) onDrop,
+    FileDropCallback onDrop,
     int maxFiles,
   ) async {
     final items = details.files;
@@ -284,9 +358,7 @@ class _FileDropRegionState extends State<FileDropRegion> {
       enable: widget.enabled && fileDropSupported,
       onDragEntered: (details) => _hover(details.globalPosition),
       onDragUpdated: (details) => _hover(details.globalPosition),
-      onDragExited: (_) {
-        if (_hovering && mounted) setState(() => _hovering = false);
-      },
+      onDragExited: (_) => _endHover(),
       onDragDone: _onDragDone,
       onDragRejected: (details) => unawaited(_rejected(details)),
       child: MetaData(
@@ -296,7 +368,7 @@ class _FileDropRegionState extends State<FileDropRegion> {
           fit: StackFit.passthrough,
           children: [
             widget.child,
-            if (_hovering)
+            if (_hovering && widget.highlight)
               Positioned.fill(
                 child: IgnorePointer(
                   // The drop target is tinted toward the accent; no frame.

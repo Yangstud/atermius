@@ -77,6 +77,13 @@ void main() {
         expect(find.byKey(const ValueKey('file_edit_footer')), findsNothing);
 
         if (target == TargetPlatform.android) {
+          // A tap only selects; a double tap opens.
+          await tester.tap(find.text('a.txt'));
+          await tester.pumpAndSettle();
+          expect(platform.launches, isEmpty);
+          expect(model.selected?.filename, 'a.txt');
+          await tester.tap(find.text('a.txt'));
+          await tester.pump(const Duration(milliseconds: 100));
           await tester.tap(find.text('a.txt'));
           await tester.pumpAndSettle();
           expect(find.byType(AlertDialog), findsNothing);
@@ -96,9 +103,12 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.text('Download'), findsNothing);
-          await tester.tap(
+          // Open is the external application here; no second item for it.
+          expect(
             find.byKey(const ValueKey('file_menu_openExternal')),
+            findsNothing,
           );
+          await tester.tap(find.byKey(const ValueKey('file_menu_open')));
           await tester.pumpAndSettle();
         }
         expect(platform.launches, hasLength(1));
