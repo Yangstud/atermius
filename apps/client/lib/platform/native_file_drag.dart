@@ -63,11 +63,11 @@ class NativeFileDragRequest {
 /// remote file can be dropped into a file manager, the desktop or any
 /// application that accepts files.
 ///
-/// Windows (OLE, `CF_HDROP` rendered on request) and Linux (GTK,
-/// `text/uri-list`) only. Not offered on macOS (its runner can't be built
-/// or tried here), the web (Flutter draws into a canvas, which cannot start
-/// a browser drag of files that don't exist yet) or phones (no drag between
-/// applications in this app's file tabs).
+/// Windows (OLE, `CF_HDROP` rendered on request), Linux (GTK,
+/// `text/uri-list`) and macOS (AppKit file promises, asked for once dropped)
+/// only. Not offered on the web (Flutter draws into a canvas, which cannot
+/// start a browser drag of files that don't exist yet) or phones (no drag
+/// between applications in this app's file tabs).
 abstract class NativeFileDragOut {
   static NativeFileDragOut? _instance;
 

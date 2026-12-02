@@ -12,8 +12,8 @@ import 'native_file_drag.dart';
 
 NativeFileDragOut createNativeFileDragOut() => ChannelNativeFileDragOut();
 
-/// The runners' side: windows/runner/file_drag_out.cpp and
-/// linux/runner/file_drag_out.cc.
+/// The runners' side: windows/runner/file_drag_out.cpp,
+/// linux/runner/file_drag_out.cc and macos/Runner/FileDragOutChannel.swift.
 const nativeFileDragChannel = 'atermius/file_drag_out';
 
 /// Dragged-out copies older than this are removed when the next drag starts
@@ -38,7 +38,9 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
   }) : _channel = channel ?? const MethodChannel(nativeFileDragChannel),
        _cacheDirectory = cacheDirectory ?? getApplicationCacheDirectory,
        _supported =
-           supported ?? (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+           supported ??
+           (!kIsWeb &&
+               (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     _channel.setMethodCallHandler(_handle);
   }
 
