@@ -32410,6 +32410,18 @@ abstract class AppLocalizations {
   /// **'Connect from cloud'**
   String get cloudSshStart;
 
+  /// No description provided for @cloudSshDefaultTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect from cloud by default'**
+  String get cloudSshDefaultTitle;
+
+  /// No description provided for @cloudSshDefaultDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'For supported SSH hosts, the cloud server uses your SSH credentials and streams the terminal to this device.'**
+  String get cloudSshDefaultDescription;
+
   /// No description provided for @cloudSshTrustNotice.
   ///
   /// In en, this message translates to:
@@ -32425,20 +32437,20 @@ abstract class AppLocalizations {
   /// No description provided for @cloudSshCloseNotice.
   ///
   /// In en, this message translates to:
-  /// **'Keep running to return from any device. Ending the session closes this window on every connected device.'**
+  /// **'This ends the cloud SSH session for every connected device.'**
   String get cloudSshCloseNotice;
 
-  /// No description provided for @cloudSshKeepRunning.
+  /// No description provided for @cloudSshCloseLocalTab.
   ///
   /// In en, this message translates to:
-  /// **'Keep running in cloud'**
-  String get cloudSshKeepRunning;
+  /// **'Close local tab'**
+  String get cloudSshCloseLocalTab;
 
-  /// No description provided for @cloudSshEnd.
+  /// No description provided for @cloudSshCloseWindow.
   ///
   /// In en, this message translates to:
-  /// **'End session'**
-  String get cloudSshEnd;
+  /// **'Close cloud window'**
+  String get cloudSshCloseWindow;
 
   /// No description provided for @cloudSshChooseWindow.
   ///
@@ -32451,6 +32463,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New cloud window'**
   String get cloudSshNewWindow;
+
+  /// No description provided for @cloudSshHostNeedsSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync this SSH host to the server, then try connecting from cloud again.'**
+  String get cloudSshHostNeedsSync;
 
   /// No description provided for @cloudSshUnsupported.
   ///

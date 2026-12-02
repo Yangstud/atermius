@@ -1,0 +1,110 @@
+# atermius-mcp-linux
+
+供 AI agent 使用的 Linux SSH 工具包。一个可执行文件提供 Bearer 认证的 HTTP MCP 服务、stdio MCP 服务和交互式 SSH CLI。运行时需要本机的 OpenSSH 客户端。
+
+## 启动 MCP
+
+在解压目录运行以下命令。服务在前台运行，按 Ctrl+C 会关闭监听和本进程建立的 MCP SSH 连接。
+
+```sh
+./atermius-mcp-linux
+```
+
+默认端点为 `http://127.0.0.1:8766/mcp`。首次启动在**实际可执行文件所在目录**生成 `atermius-mcp-linux.yaml`，权限为 `0600`，其中含有 32 字节随机生成的 Bearer Token。已有 YAML 缺少 Token 时会补写，已有 Token 在重启后继续使用。若二进制安装在只读目录，可用 `start --config /可写目录/atermius.yaml` 指定配置位置。
+
+在另一个终端生成 agent 的连接配置，选择所用客户端支持的格式。输出文件包含访问令牌，应留给对应的 agent 读取。
+
+```sh
+./atermius-mcp-linux http-config --output ./agent-mcp.json
+./atermius-mcp-linux http-config --format toml --output ./agent-mcp.toml
+```
+
+使用自定义 YAML 时，给 `http-config` 传入相同的 `--config`。客户端向 `/mcp` 的每个请求都应携带 `Authorization: Bearer <token>`。启动日志只显示端点和配置路径。修改 YAML 后重启服务；更换 Token 后，用新文件名重新生成 agent 配置。
+
+## 由 agent 登录 SSH
+
+1. 调用 `hosts_list`。默认 `hosts: {}` 时，agent 可以在 `ssh_login` 中指定已受本机 OpenSSH 信任的主机、用户名和端口。配置了具名主机时，工具列出允许使用的配置名。
+2. 调用 `ssh_login`，例如 `{"host":"staging"}`。默认使用本机 SSH 密钥或 ssh-agent；直接连接也支持一次性 `password` 参数。密码不写入 YAML、命令行或进程环境。密码模式使用明确的目标地址和端口，跳板机或自定义 OpenSSH 配置请使用密钥认证。两种模式都核验主机公钥，首次接入的主机需先将核实过的公钥加入 known_hosts。
+3. 使用返回的 `session_id` 调用 `ssh_check`、`ssh_system_overview`、`ssh_process_snapshot` 或已配置的 `ssh_service_logs`。HTTP 模式下这些工具均要求会话 ID。同一主机上的多个登录拥有独立连接。
+4. 调用 `ssh_logout` 并传入相同的 `session_id` 关闭连接。服务每分钟回收已断开或空闲超过 10 分钟的会话。
+
+可按需在 YAML 中固定允许的主机。下面省略了 `bearer_token`，启动时会自动补写；手动配置时也接受 `bearertoken`。SSH 文件相对路径以 YAML 所在目录为基准。
+
+```yaml
+listen: 127.0.0.1:8766
+hosts:
+  staging:
+    host: staging.example
+    user: ops
+    port: 2222
+    identity: ~/.ssh/staging_ed25519
+    known_hosts: ~/.ssh/known_hosts
+    log_sources: [nginx.service]
+```
+
+远端 agent 可使用 SSH 隧道访问回环端点。直接监听非回环地址时，在 YAML 中同时配置 `tls_cert` 和 `tls_key`，并让 agent 使用与证书匹配的 HTTPS 地址。
+
+## 交互式 CLI 和 stdio 接入
+
+
+把压缩包里的可执行文件安装到一个固定位置。下面将它安装在当前用户的目录。
+
+```sh
+install -Dm755 atermius-mcp-linux "$HOME/.local/bin/atermius-mcp-linux"
+export PATH="$HOME/.local/bin:$PATH"
+atermius-mcp-linux login --name staging --write-mcp ./staging-mcp.json \
+  --log-source nginx.service -p 2222 -i ~/.ssh/staging_ed25519 ops@staging.example
+```
+
+第一次登录时按正常 SSH 流程核对主机指纹并认证。退出远程 shell（`exit 0`）后，CLI 将本次连接参数写入配置。把文件中的 `mcpServers` 条目合并到 agent 的 MCP 配置，随后 agent 可以通过 `tools/list` 获取工具、输入约束和结构化返回类型。每条配置绑定一台目标主机，`--name` 可区分同一 agent 的多个目标。
+
+已有可非交互使用的 SSH 密钥或 ssh-agent，并已登记主机指纹时，可以直接生成配置。以下命令使用本机 OpenSSH 配置里的 `staging` 别名。
+
+```sh
+atermius-mcp-linux mcp-config --name staging staging
+atermius-mcp-linux mcp-config --name staging --format toml --output ./staging-mcp.toml staging
+```
+
+JSON 输出使用 `mcpServers`，TOML 输出使用 `mcp_servers`。省略输出文件时，配置写到标准输出。生成的条目引用当前可执行文件和 SSH 文件的绝对路径，适用于在同一台 Linux 主机、同一系统用户下启动的 agent。移动可执行文件后应重新生成配置。
+
+## SSH 参数和认证
+
+| 参数 | 用途 |
+| --- | --- |
+| `[user@]host` 或 `--host` | 主机名、IP 或 OpenSSH 别名 |
+| `-l`、`--user` 和 `-p`、`--port` | 登录用户和 SSH 端口；省略时由 OpenSSH 解析 |
+| `-i`、`--identity` | 本机身份文件路径 |
+| `-F`、`--ssh-config` | OpenSSH 配置文件 |
+| `-J`、`--jump` | OpenSSH 跳板机或以逗号分隔的跳板链 |
+| `--known-hosts` | 已信任主机公钥文件 |
+| `--connect-timeout` | SSH 建连超时，1–120 秒，默认 10 秒 |
+| `--log-source` | 可重复指定允许 agent 读取的 systemd unit 或远端绝对日志文件路径 |
+
+使用位置参数时，把选项放在目标主机之前。密码、密钥口令或 MFA 由交互式 OpenSSH 读取。配置只记录连接参数和文件路径。退出 CLI shell 后，认证连接默认保留至空闲 10 分钟，MCP 调用可复用它。连接到期后，密钥或 ssh-agent 可重新认证。需要交互认证的账户应再次运行相同连接参数的 `login`。使用相同连接参数的 `logout` 可立即关闭复用连接。
+
+## Agent 工具
+
+| MCP 工具 | 功能和参数 |
+| --- | --- |
+| `host_get` | 查看配置的主机、显式指定的用户名和端口，以及可用日志源 |
+| `ssh_check` | 实际建立或复用 SSH 会话，检查认证是否成功 |
+| `ssh_system_overview` | 读取 Linux 主机名、系统、内核、架构、在线 CPU、运行时间、负载、总内存和根分区可用空间 |
+| `ssh_process_snapshot` | 按 `sort_by=cpu\|memory` 返回前 `limit` 个进程，默认 15，最多 50；需要远端 procps |
+| `ssh_service_logs` | 配置 `--log-source` 后出现。`source` 枚举列出可选日志源，`lines` 为 1–500，`contains` 为可选的字面匹配 |
+
+SSH 工具接受 `timeout_seconds`（1–30，默认 15），以结构化数据返回结果。调用失败时返回 MCP 工具错误。一个返回最多采集 64 KiB 远程标准输出；日志和进程结果带有 `truncated` 字段。stdio 模式由 agent 启动配置中的 `serve` 命令，旧版单主机调用仍可省略 `session_id`。[MCP 工具协议](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
+## 源码构建和验证
+
+在本目录使用 Go 1.25 或更新版本。集成测试另外需要 Python 3.11+、OpenSSH 服务端、ssh-keygen 和可运行一次性 sshd 的本机账户。
+
+```sh
+go build -o atermius-mcp-linux .
+go test ./...
+python3 test/openssh.py ./atermius-mcp-linux
+python3 test/http_mcp.py ./atermius-mcp-linux  # 需要 Python paramiko
+```
+
+测试生成临时主机密钥，在随机回环端口启动 SSH 服务，验证 CLI 登录、认证连接复用、agent 配置、工具发现和调用。产品运行时只需要可执行文件和 OpenSSH 客户端。
+
+运行 `./package.sh /path/to/output` 可生成 Linux amd64、arm64 压缩包及各自的 SHA-256 校验文件。

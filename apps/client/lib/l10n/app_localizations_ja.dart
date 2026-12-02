@@ -19371,6 +19371,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudSshStart => 'クラウドから接続';
 
   @override
+  String get cloudSshDefaultTitle => 'デフォルトでクラウドから接続';
+
+  @override
+  String get cloudSshDefaultDescription =>
+      '対応する SSH ホストへの接続では、クラウドサーバーが SSH 認証情報を使用し、端末の内容をこのデバイスに配信します。';
+
+  @override
   String get cloudSshTrustNotice =>
       'クラウドサーバーは SSH 認証情報を使用し、端末の内容を処理します。切断やアプリ終了後もウィンドウは動き続けます。';
 
@@ -19378,20 +19385,23 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudSshCloseTitle => 'クラウドウィンドウを閉じますか？';
 
   @override
-  String get cloudSshCloseNotice =>
-      '実行を維持すると、どのデバイスからでも戻れます。セッションを終了すると、接続中のすべてのデバイスでこのウィンドウが閉じます。';
+  String get cloudSshCloseNotice => '接続中のすべてのデバイスでクラウド SSH セッションが終了します。';
 
   @override
-  String get cloudSshKeepRunning => 'クラウドで実行を維持';
+  String get cloudSshCloseLocalTab => 'このデバイスのタブを閉じる';
 
   @override
-  String get cloudSshEnd => 'セッションを終了';
+  String get cloudSshCloseWindow => 'クラウドウィンドウを閉じる';
 
   @override
   String get cloudSshChooseWindow => 'クラウドウィンドウを選択';
 
   @override
   String get cloudSshNewWindow => '新しいクラウドウィンドウ';
+
+  @override
+  String get cloudSshHostNeedsSync =>
+      'この SSH ホストをサーバーに同期してから、クラウド接続を再試行してください。';
 
   @override
   String get cloudSshUnsupported =>

@@ -34,6 +34,7 @@ const MAX_SESSIONS: usize = 128;
 const MAX_PER_USER: usize = 32;
 const MAX_INPUT: usize = 16 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+const SESSION_ENDED_FRAME: &str = "{\"type\":\"ended\"}";
 
 #[derive(Clone)]
 pub(crate) struct CloudSshState {
@@ -503,7 +504,7 @@ pub(crate) async fn start(
             }
         }
         room_task.screen.lock().unwrap().running = false;
-        let _ = room_task.events.send(Arc::from("{\"type\":\"ended\"}"));
+        let _ = room_task.events.send(Arc::from(SESSION_ENDED_FRAME));
         let mut rooms = state.cloud_ssh.rooms.lock().unwrap();
         if rooms
             .get(&room_task.id)
@@ -658,7 +659,6 @@ pub(crate) async fn stop(
     revalidate(&state, &user, &vault).await?;
     let room = owned_room(&state, &user, &vault, &id)?;
     room.stop.send_replace(true);
-    let _ = room.events.send(Arc::from("{\"type\":\"ended\"}"));
     state
         .cloud_ssh
         .tickets
@@ -790,17 +790,19 @@ async fn serve_socket(mut socket: WebSocket, state: AppState) -> Result<(), ()> 
         room: room.clone(),
         id: peer_id.clone(),
     };
+    let mut stop = room.stop.subscribe();
     let (snapshot, mut events) = room.snapshot();
     send(&mut socket, snapshot.to_string()).await?;
     let mut check = tokio::time::interval(Duration::from_secs(2));
     let mut last_seen = Instant::now();
     loop {
-        if *room.stop.borrow() {
-            return Ok(());
+        if *stop.borrow() {
+            return send(&mut socket, SESSION_ENDED_FRAME.to_owned()).await;
         }
         tokio::select! {
+            _ = stop.changed() => return send(&mut socket, SESSION_ENDED_FRAME.to_owned()).await,
             event = events.recv() => match event {
-                Ok(event) => { send(&mut socket, event.to_string()).await?; if &*event == "{\"type\":\"ended\"}" { return Ok(()); } },
+                Ok(event) => { send(&mut socket, event.to_string()).await?; if &*event == SESSION_ENDED_FRAME { return Ok(()); } },
                 // Slow consumers reconnect to an atomic screen snapshot.
                 Err(_) => return Err(()),
             },

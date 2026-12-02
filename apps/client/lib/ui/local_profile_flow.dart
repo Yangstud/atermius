@@ -5914,12 +5914,12 @@ _showMessage(
     final toolsSession = activeSession?.viewKey.currentState != null ? activeSession :
         _sessions.where((session) => _layout.sessionIds.contains(session.id) &&
             session.viewKey.currentState != null).firstOrNull;
-    final Widget terminalSurface = KeyedSubtree(
-      key: _terminalSurfaceKey,
+    Widget terminalSurface([String? previewId]) => KeyedSubtree(
+      key: previewId == null ? _terminalSurfaceKey : null,
       child: TerminalToolsLayout(
                     // The sidebar works on one session: for the MCP ui_*
                     // tools it belongs to that session's machine.
-                    sidebar: switch (toolsSession
+                    sidebar: switch ((previewId == null ? toolsSession : null)
                         ?.viewKey
                         .currentState
                         ?.toolsSidebar) {
@@ -5931,6 +5931,7 @@ _showMessage(
                     },
                     child: SessionWorkspaceView(
                       controller: _layout,
+                      previewId: previewId,
                       dragScope: _dragScope,
                       acceptsSession: (id) =>
                           _files.find(id) != null ||
@@ -6102,6 +6103,7 @@ _showMessage(
                     ),
       ),
     );
+    final currentTerminal = terminalSurface();
     final chromeSurface = _workspaceChromeSurface(context);
     final scaffold = Scaffold(
       resizeToAvoidBottomInset: !iosPhone,
@@ -6128,6 +6130,7 @@ _showMessage(
               if (!iosPhone)
                 WorkspaceTabBar(
                   previewBuilder: _tabPreview,
+                  onHoverTab: (id) => _tabPreviews.currentState?.hoverTab(id),
                   backgroundColor: chromeSurface.backgroundColor,
                   terminalBackground: chromeSurface.terminalBackground,
                   onDisconnect: (id) =>
@@ -6251,21 +6254,32 @@ _showMessage(
                     for (final file in _files.entries) file.id,
                   },
                   groups: _layout.groupedSessionIds,
-                  child: iosPhone
-                      ? _iosPushStack(
-                          context,
-                          homeActions: homeActions,
-                          activeSession: activeSession,
-                          workspaceHeight: body.maxHeight,
-                          home: homeSurface,
-                          terminalChild: terminalSurface,
-                          loadingBackground: chromeSurface.backgroundColor,
-                          terminalBackground: chromeSurface.terminalBackground,
-                        )
-                      : IndexedStack(
-                          index: _selectedTabId == 'hosts' ? 0 : 1,
-                          children: [homeSurface, terminalSurface],
-                        ),
+                  pageBuilder: (previewId) {
+                    if (iosPhone) {
+                      return _iosPushStack(
+                        context,
+                        homeActions: homeActions,
+                        activeSession: activeSession,
+                        workspaceHeight: body.maxHeight,
+                        home: homeSurface,
+                        terminalChild: currentTerminal,
+                        loadingBackground: chromeSurface.backgroundColor,
+                        terminalBackground: chromeSurface.terminalBackground,
+                      );
+                    }
+                    final shown = previewId ?? _selectedTabId;
+                    final extraPane = previewId != null &&
+                        shown != 'hosts' && !_layout.sessionIds.contains(shown);
+                    return IndexedStack(
+                      index: shown == 'hosts' ? 0 : extraPane ? 2 : 1,
+                      children: [
+                        homeSurface,
+                        currentTerminal,
+                        if (extraPane)
+                          ExcludeFocus(child: terminalSurface(shown)),
+                      ],
+                    );
+                  },
                 ),
               ),
               if (!iosPhone && !terminalTouchKeyboardOnDemand)

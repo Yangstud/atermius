@@ -528,6 +528,19 @@ class ClientSecureStore {
     value: enabled ? 'true' : 'false',
   );
 
+  Future<bool> prefersCloudSsh(String baseUrl, String accountId) async =>
+      await _storage.read(key: _key(baseUrl, 'cloud-ssh-default.v1.$accountId')) ==
+      'true';
+
+  Future<void> setPrefersCloudSsh(
+    String baseUrl,
+    String accountId,
+    bool enabled,
+  ) => _storage.write(
+    key: _key(baseUrl, 'cloud-ssh-default.v1.$accountId'),
+    value: enabled ? 'true' : 'false',
+  );
+
   String _mobilePushOptInKey({
     required String baseUrl,
     required String accountId,

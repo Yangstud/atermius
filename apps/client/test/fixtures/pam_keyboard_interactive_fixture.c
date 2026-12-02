@@ -97,8 +97,6 @@ static void clear_response(char *response) {
 int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
                         const char **argv) {
   (void)flags;
-  (void)argc;
-  (void)argv;
 
   const struct pam_conv *conversation = NULL;
   int result = pam_get_item(pamh, PAM_CONV, (const void **)&conversation);
@@ -107,9 +105,10 @@ int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
     return PAM_SYSTEM_ERR;
   }
 
+  const int password_first = argc == 1 && strcmp(argv[0], "password-first") == 0;
   const struct pam_message code_prompt = {
-      .msg_style = PAM_PROMPT_ECHO_ON,
-      .msg = "Account code:",
+      .msg_style = password_first ? PAM_PROMPT_ECHO_OFF : PAM_PROMPT_ECHO_ON,
+      .msg = password_first ? "Password:" : "Account code:",
   };
   const struct pam_message otp_prompt = {
       .msg_style = PAM_PROMPT_ECHO_OFF,

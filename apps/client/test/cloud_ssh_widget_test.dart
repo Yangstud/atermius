@@ -6,8 +6,12 @@ import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/ssh/cloud_ssh.dart';
+import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/cloud_ssh.dart';
+import 'package:aterm_client/ui/workspace_tab_bar.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/l10n_fixture.dart';
@@ -16,6 +20,7 @@ const _host = HostRecord(id: 'host', name: 'Server', address: 'server.test');
 
 class _App extends Fake implements AppController {
   final actions = <String>[];
+  bool preferCloud = false;
   final tab = TerminalTabSession(id: 'tab', host: _host)
     ..cloudSession = CloudSshSession.fromJson({
       'session_id': 'cloud-window',
@@ -58,6 +63,12 @@ class _App extends Fake implements AppController {
 
   @override
   bool get cloudSshAvailable => true;
+  @override
+  bool canStartCloudSsh(HostRecord host) => host.protocol == HostProtocol.ssh;
+  @override
+  Future<bool> prefersCloudSsh() async => preferCloud;
+  @override
+  Future<void> setPrefersCloudSsh(bool enabled) async => preferCloud = enabled;
   @override
   bool get workspaceLocked => false;
   @override
@@ -114,12 +125,12 @@ void main() {
           ),
         ),
       );
-  testWidgets('closing offers keep/end/cancel with separate effects', (
+  testWidgets('ending a cloud window requires explicit confirmation', (
     tester,
   ) async {
     final app = _App();
     await mount(tester, (context) {
-      closeCloudSshTab(context, app, 'tab');
+      confirmEndCloudSshTab(context, app, 'tab');
     });
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
@@ -128,14 +139,9 @@ void main() {
     expect(app.actions, isEmpty);
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('cloud-ssh-keep')));
-    await tester.pumpAndSettle();
-    expect(app.actions, ['detach:tab']);
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('cloud-ssh-end')));
     await tester.pumpAndSettle();
-    expect(app.actions, ['detach:tab', 'end:tab']);
+    expect(app.actions, ['end:tab']);
   });
   testWidgets('cloud initiation is an explicit mode choice', (tester) async {
     final app = _App();
@@ -153,6 +159,100 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ssh-connect-device')));
     await tester.pumpAndSettle();
     expect(app.actions, ['cloud:host', 'device:host']);
+  });
+  testWidgets('connection preference starts supported hosts in the cloud', (
+    tester,
+  ) async {
+    final app = _App();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CloudSshConnectionSetting(app: app)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final setting = find.byKey(const ValueKey('cloud-ssh-default-switch'));
+    expect(tester.widget<SwitchListTile>(setting).value, isFalse);
+    await tester.tap(setting);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(setting).value, isTrue);
+
+    await mount(tester, (context) {
+      connectHostWithCloudChoice(context, app, _host);
+    });
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(app.actions, ['cloud:host']);
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await mount(tester, (context) {
+      connectHostWithCloudChoice(
+        context,
+        app,
+        const HostRecord(
+          id: 'telnet',
+          name: 'Telnet server',
+          address: 'server.test',
+          protocol: HostProtocol.telnet,
+        ),
+      );
+    });
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(app.actions, ['cloud:host', 'device:telnet']);
+  });
+
+  test('cloud default is persisted for a single server and account', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = ClientSecureStore();
+    const server = 'https://server.test';
+    expect(await store.prefersCloudSsh(server, 'alice'), isFalse);
+    await store.setPrefersCloudSsh(server, 'alice', true);
+    expect(await ClientSecureStore().prefersCloudSsh(server, 'alice'), isTrue);
+    expect(await store.prefersCloudSsh(server, 'bob'), isFalse);
+    expect(await store.prefersCloudSsh('$server/tenant', 'alice'), isFalse);
+    await store.setPrefersCloudSsh(server, 'alice', false);
+    expect(await store.prefersCloudSsh(server, 'alice'), isFalse);
+  });
+
+  testWidgets('tab close and the cloud context action call separate handlers', (
+    tester,
+  ) async {
+    final app = _App();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorkspaceTabBar(
+            tabs: const [
+              WorkspaceTab(id: 'home', title: 'Hosts', isHome: true),
+              WorkspaceTab(id: 'tab', title: 'Server', canEndCloudSsh: true),
+            ],
+            selectedId: 'tab',
+            onSelect: (_) {},
+            onClose: app.closeTerminalTab,
+            onEndCloudSsh: app.endCloudSshTab,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tab = find.byKey(const ValueKey('workspace-tab-tab'));
+    await tester.tap(
+      find.descendant(of: tab, matching: find.byType(IconButton)),
+    );
+    await tester.pumpAndSettle();
+    expect(app.actions, ['detach:tab']);
+
+    final click = await tester.startGesture(
+      tester.getCenter(tab),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await click.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Close local tab'), findsOneWidget);
+    await tester.tap(find.text('Close cloud window'));
+    await tester.pumpAndSettle();
+    expect(app.actions, ['detach:tab', 'end:tab']);
   });
   testWidgets(
     'Home groups cloud windows by host and selects the requested window',

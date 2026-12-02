@@ -27,6 +27,58 @@ ScrollableState _strip(WidgetTester tester) => tester.state<ScrollableState>(
 
 void main() {
   testWidgets(
+    'the next close button stays under the mouse until it leaves the bar',
+    variant: _desktopPlatforms,
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(940, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final tabs = _tabs(5);
+      final closed = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => WorkspaceTabBar(
+                tabs: tabs,
+                selectedId: 'session-4',
+                actions: const [Icon(Icons.search)],
+                onSelect: (_) {},
+                onClose: (id) => setState(() {
+                  tabs.removeWhere((tab) => tab.id == id);
+                  closed.add(id);
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder chip(int i) => find.byKey(ValueKey('workspace-tab-session-$i'));
+      Offset close(int i) => tester.getCenter(
+        find.descendant(of: chip(i), matching: find.byType(IconButton)),
+      );
+      final width = tester.getSize(chip(0)).width;
+      final point = close(1);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: point);
+      for (final i in [1, 2, 3]) {
+        expect(close(i), point);
+        await mouse.down(point);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(closed.last, 'session-$i');
+      }
+      await mouse.moveTo(tester.getCenter(find.byIcon(Icons.search)));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(chip(0)).width, width);
+      await mouse.moveTo(const Offset(400, 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(chip(0)).width, greaterThan(width));
+      await mouse.removePointer();
+    },
+  );
+
+  testWidgets(
     'switcher stays available as the tab strip starts and stops overflowing',
     variant: _desktopPlatforms,
     (tester) async {
@@ -136,6 +188,61 @@ void main() {
         expect(tester.takeException(), isNull);
       }
       expect(_strip(tester).position.maxScrollExtent, 0);
+    },
+  );
+
+  testWidgets(
+    'closing tabs in a scrolled strip keeps the next close button in place',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final tabs = _tabs(8);
+      var selected = 'session-7';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.windows),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => WorkspaceTabBar(
+                tabs: tabs,
+                selectedId: selected,
+                onSelect: (_) {},
+                onClose: (id) => setState(() {
+                  tabs.removeWhere((tab) => tab.id == id);
+                  selected = tabs.last.id;
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final position = _strip(tester).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final offset = position.pixels;
+      expect(offset, greaterThan(0));
+      Offset close(int i) => tester.getCenter(
+        find.descendant(
+          of: find.byKey(ValueKey('workspace-tab-session-$i')),
+          matching: find.byType(IconButton),
+        ),
+      );
+      final point = close(5);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: point);
+      for (final i in [5, 6]) {
+        expect(close(i), point);
+        await mouse.down(point);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(position.pixels, offset);
+        expect(tabs.where((tab) => tab.id == 'session-$i'), isEmpty);
+      }
+      await mouse.moveTo(const Offset(300, 200));
+      await tester.pumpAndSettle();
+      expect(position.maxScrollExtent, lessThan(offset));
+      await mouse.removePointer();
     },
   );
 

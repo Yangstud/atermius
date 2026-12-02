@@ -13,6 +13,7 @@ import 'package:aterm_client/ui/local_profile_flow.dart';
 import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -205,6 +206,28 @@ void main() {
       await settle(tester);
       expect(consoles.opened, hasLength(3));
       expect(consoles.opened.last.shell?.kind, LocalShellKind.system);
+
+      final copyTab = bar().tabs.last.id;
+      await tester.tap(
+        find.byKey(const ValueKey('workspace-more-tabs-button')),
+      );
+      await tester.pumpAndSettle();
+      final item = find.byKey(
+        ValueKey('workspace-tab-preview-target-$copyTab'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(item));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('session-pane-$copyTab')), findsOneWidget);
+      expect(find.byType(TerminalView), findsOneWidget);
+      expect(layout.selectedId, copyId);
+      await mouse.down(tester.getCenter(item));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(layout.selectedId, copyTab);
+      expect(bar().selectedId, copyTab);
+      await mouse.removePointer();
 
       bar().onClose(copyId);
       await settle(tester);

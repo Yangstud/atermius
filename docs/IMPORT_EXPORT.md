@@ -2,6 +2,8 @@
 
 [首次使用](GETTING_STARTED.md) · [First use](GETTING_STARTED.en.md)
 
+Linux 上可以通过已授权的 Termius API Bridge 发布新增的 SSH 和 Telnet 主机。工具读取已解锁 Atermius 客户端允许访问的主机，并保存每次创建的回执。 / A Linux publisher can send new SSH and Telnet hosts from an unlocked Atermius workspace to an enrolled Termius API Bridge. [运行说明 / Publisher setup](../tools/termius_sync/README.md)
+
 当前支持：Windows/macOS 本机 Termius 桌面版一键导入、Termius 兼容 CSV、未加密的 Termius JSON、OpenSSH 配置、OpenSSH 文件包，以及 MobaXterm 会话（`.mxtsessions` 导出或 `MobaXterm.ini`）。不登录 Termius 云端、不读取云端数据库，也不访问手机上的 Termius。/ Current transfer supports one-click import from the Termius Desktop app installed on this Windows/macOS computer, Termius-compatible CSV, unencrypted Termius JSON, OpenSSH config, OpenSSH bundles and MobaXterm sessions (a `.mxtsessions` export or `MobaXterm.ini`). It never signs in to Termius cloud, reads cloud data or touches Termius on a phone.
 
 ## 本机 Termius 一键导入（仅 Windows/macOS 桌面版） / One-click import from local Termius (Windows/macOS desktop only)

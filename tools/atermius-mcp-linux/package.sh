@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Build a self-contained executable with its documentation and dependency notices.
+set -euo pipefail
+cd "$(dirname "$0")"
+out=$(realpath -m "${1:-dist}")
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+name=atermius-mcp-linux
+version=$(go run . version)
+bundle="$stage/$name"
+mkdir -p "$bundle/licenses"
+cp README.md "$bundle/"
+cp "$(go env GOROOT)/LICENSE" "$bundle/licenses/Go-LICENSE"
+while IFS=$'\t' read -r module directory; do
+    label=${module//\//_}
+    for notice in "$directory"/LICENSE* "$directory"/NOTICE* "$directory"/COPYING*; do
+        if [[ -f "$notice" ]]; then
+            cp "$notice" "$bundle/licenses/$label-${notice##*/}"
+        fi
+    done
+done < <(go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Dir}}{{end}}{{end}}' . | sort -u)
+for arch in amd64 arm64; do
+    GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o "$bundle/$name" .
+    archive="$name-$version-$arch.tar.gz"
+    tar -C "$stage" -czf "$out/$archive" "$name"
+    (cd "$out" && sha256sum "$archive") > "$out/$archive.sha256"
+done

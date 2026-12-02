@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
+import '../ssh/ssh_keyboard_interactive.dart';
 import 'app_density.dart';
 import 'app_theme.dart';
 import 'dialog_frames.dart';
@@ -16,7 +17,6 @@ Future<List<String>?> showSshUserInfo(
   String? frameId,
 }) async {
   if (!context.mounted) return null;
-  const maxPrompts = 8;
   const maxPromptRunes = 512;
   String safeText(String value, int maxRunes) {
     final visible = value.replaceAll(
@@ -28,7 +28,7 @@ Future<List<String>?> showSshUserInfo(
     return String.fromCharCodes(visible.runes.take(maxRunes));
   }
 
-  final promptLimitExceeded = request.prompts.length > maxPrompts;
+  final promptLimitExceeded = request.prompts.length > maxSshUserInfoPrompts;
   final safePrompts = promptLimitExceeded
       ? const <_SafeSshUserInfoPrompt>[]
       : request.prompts

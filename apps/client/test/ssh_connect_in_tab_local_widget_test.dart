@@ -300,7 +300,7 @@ void main() {
     return [for (var i = 0; i < lines.length; i++) lines[i].toString()].join();
   }
 
-  testWidgets('local SSH accepts keyboard-interactive prompts after trust', (
+  testWidgets('legacy SSH answers a password challenge from the saved login', (
     tester,
   ) async {
     ssh.challenge = SSHUserInfoRequest('Router login', '', [
@@ -310,13 +310,37 @@ void main() {
     await tester.tap(find.byKey(ValueKey('local_host_$alphaId')));
     await approveHostKey(tester, 'alpha.example.test');
     final prompt = find.byKey(const ValueKey('ssh-user-info-response-0'));
+    await pumpFor(
+      tester,
+      () => find.byKey(_terminalView).evaluate().isNotEmpty ||
+          prompt.evaluate().isNotEmpty,
+    );
+    expect(prompt, findsNothing);
+    expect(ssh.responses, ['test-only-local-password']);
+    expect(ssh.authenticated, 1);
+    await closeFlow(tester);
+  });
+
+  testWidgets('legacy SSH asks only for the OTP in a combined challenge', (
+    tester,
+  ) async {
+    ssh.challenge = SSHUserInfoRequest('Router login', '', [
+      SSHUserInfoPrompt('Password:', false),
+      SSHUserInfoPrompt('One-time code:', false),
+    ]);
+    await openProfile(tester);
+    await tester.tap(find.byKey(ValueKey('local_host_$alphaId')));
+    await approveHostKey(tester, 'alpha.example.test');
+    final prompt = find.byKey(const ValueKey('ssh-user-info-response-0'));
     await pumpFor(tester, () => prompt.hitTestable().evaluate().isNotEmpty);
     expect(tester.widget<TextField>(prompt).obscureText, isTrue);
+    expect(find.text('One-time code:'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ssh-user-info-response-1')), findsNothing);
     expect(ssh.authenticated, 0);
     await tester.enterText(prompt, 'test-response');
     await tester.tap(find.byKey(const ValueKey('ssh-user-info-submit')));
     await pumpFor(tester, () => find.byKey(_terminalView).evaluate().isNotEmpty);
-    expect(ssh.responses, ['test-response']);
+    expect(ssh.responses, ['test-only-local-password', 'test-response']);
     expect(ssh.authenticated, 1);
     await closeFlow(tester);
   });

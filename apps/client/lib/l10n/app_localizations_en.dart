@@ -20565,6 +20565,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudSshStart => 'Connect from cloud';
 
   @override
+  String get cloudSshDefaultTitle => 'Connect from cloud by default';
+
+  @override
+  String get cloudSshDefaultDescription =>
+      'For supported SSH hosts, the cloud server uses your SSH credentials and streams the terminal to this device.';
+
+  @override
   String get cloudSshTrustNotice =>
       'The cloud server uses your SSH login and processes terminal contents. The window keeps running when you disconnect or exit the app.';
 
@@ -20573,19 +20580,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cloudSshCloseNotice =>
-      'Keep running to return from any device. Ending the session closes this window on every connected device.';
+      'This ends the cloud SSH session for every connected device.';
 
   @override
-  String get cloudSshKeepRunning => 'Keep running in cloud';
+  String get cloudSshCloseLocalTab => 'Close local tab';
 
   @override
-  String get cloudSshEnd => 'End session';
+  String get cloudSshCloseWindow => 'Close cloud window';
 
   @override
   String get cloudSshChooseWindow => 'Choose a cloud window';
 
   @override
   String get cloudSshNewWindow => 'New cloud window';
+
+  @override
+  String get cloudSshHostNeedsSync =>
+      'Sync this SSH host to the server, then try connecting from cloud again.';
 
   @override
   String get cloudSshUnsupported =>

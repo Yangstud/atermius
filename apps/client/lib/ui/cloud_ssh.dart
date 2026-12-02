@@ -6,23 +6,33 @@ import '../app_controller.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
 import '../ssh/cloud_ssh.dart';
-import 'app_notice.dart';
 import 'app_motion.dart';
+import 'app_notice.dart';
 
 Future<void> connectHostWithCloudChoice(
   BuildContext context,
   AppController app,
   HostRecord host,
 ) async {
-  if (!app.cloudSshAvailable ||
-      host.protocol != HostProtocol.ssh ||
-      host.jumpHostId != null ||
-      host.portForwardProfiles.isNotEmpty) {
+  if (!app.canStartCloudSsh(host)) {
     await app.openTerminalTab(host);
     return;
   }
   final vaultId = app.currentVaultId;
   final accountId = app.session?.accountId;
+  final api = app.api;
+  bool current() =>
+      !app.workspaceLocked &&
+      app.currentVaultId == vaultId &&
+      app.session?.accountId == accountId &&
+      identical(app.api, api);
+
+  final preferCloud = await app.prefersCloudSsh();
+  if (!context.mounted || !current()) return;
+  if (preferCloud && app.canStartCloudSsh(host)) {
+    await app.openCloudSshTab(host);
+    return;
+  }
   final cloud = await showAppDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -46,13 +56,7 @@ Future<void> connectHostWithCloudChoice(
       ],
     ),
   );
-  if (cloud == null ||
-      !context.mounted ||
-      app.workspaceLocked ||
-      app.currentVaultId != vaultId ||
-      app.session?.accountId != accountId) {
-    return;
-  }
+  if (cloud == null || !context.mounted || !current()) return;
   if (cloud) {
     await app.openCloudSshTab(host);
   } else {
@@ -60,15 +64,13 @@ Future<void> connectHostWithCloudChoice(
   }
 }
 
-/// True only when a cloud window was explicitly closed. Cancel and repeated
-/// close clicks share a single dialog in the owning shell.
-Future<bool> closeCloudSshTab(
+Future<void> confirmEndCloudSshTab(
   BuildContext context,
   AppController app,
   String id,
 ) async {
   final tab = app.terminalTabFor(id);
-  if (tab?.cloudSession == null || tab!.cloudEnded) return true;
+  if (tab?.canEndCloudSsh != true) return;
   final end = await showAppDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -79,30 +81,65 @@ Future<bool> closeCloudSshTab(
           onPressed: () => Navigator.pop(context),
           child: Text(context.l10n.cancel),
         ),
-        TextButton(
+        FilledButton(
           key: const ValueKey('cloud-ssh-end'),
           onPressed: () => Navigator.pop(context, true),
-          child: Text(context.l10n.cloudSshEnd),
-        ),
-        FilledButton(
-          key: const ValueKey('cloud-ssh-keep'),
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(context.l10n.cloudSshKeepRunning),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          child: Text(context.l10n.cloudSshCloseWindow),
         ),
       ],
     ),
   );
-  if (end == null ||
+  if (end != true ||
       !context.mounted ||
       !identical(app.terminalTabFor(id), tab)) {
-    return false;
+    return;
   }
-  if (end) {
-    await app.endCloudSshTab(id);
-  } else {
-    await app.closeTerminalTab(id);
+  await app.endCloudSshTab(id);
+}
+
+class CloudSshConnectionSetting extends StatefulWidget {
+  const CloudSshConnectionSetting({super.key, required this.app});
+
+  final AppController app;
+
+  @override
+  State<CloudSshConnectionSetting> createState() =>
+      _CloudSshConnectionSettingState();
+}
+
+class _CloudSshConnectionSettingState extends State<CloudSshConnectionSetting> {
+  late final _initialValue = widget.app.prefersCloudSsh();
+  bool? _savedValue;
+  bool _saving = false;
+
+  Future<void> _save(bool value) async {
+    setState(() => _saving = true);
+    try {
+      await widget.app.setPrefersCloudSsh(value);
+      if (mounted) setState(() => _savedValue = value);
+    } catch (error) {
+      if (mounted) AppNotices.of(context).show(widget.app.friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
-  return false; // Already handled; the caller must not close a second time.
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _initialValue,
+    builder: (context, snapshot) => SwitchListTile(
+      key: const ValueKey('cloud-ssh-default-switch'),
+      contentPadding: EdgeInsets.zero,
+      title: Text(context.l10n.cloudSshDefaultTitle),
+      subtitle: Text(context.l10n.cloudSshDefaultDescription),
+      value: _savedValue ?? snapshot.data ?? false,
+      onChanged: snapshot.hasData && !_saving ? _save : null,
+    ),
+  );
 }
 
 class CloudSshRunningSection extends StatefulWidget {
@@ -139,20 +176,23 @@ class _CloudSshRunningSectionState extends State<CloudSshRunningSection> {
     _loading = true;
     final vault = app.currentVaultId;
     final account = app.session?.accountId;
+    final api = app.api!;
+    bool current() =>
+        mounted &&
+        !app.workspaceLocked &&
+        app.currentVaultId == vault &&
+        app.session?.accountId == account &&
+        identical(app.api, api);
     try {
-      final sessions = await CloudSshApi(app.api!, vault).list();
-      if (mounted &&
-          app.currentVaultId == vault &&
-          app.session?.accountId == account) {
+      final sessions = await CloudSshApi(api, vault).list();
+      if (current()) {
         setState(() {
           _sessions = sessions;
           _error = null;
         });
       }
     } catch (error) {
-      if (mounted &&
-          app.currentVaultId == vault &&
-          app.session?.accountId == account) {
+      if (current()) {
         setState(() => _error = app.friendlyError(error));
       }
     } finally {
@@ -169,7 +209,11 @@ class _CloudSshRunningSectionState extends State<CloudSshRunningSection> {
   }
 
   Future<void> _choose(List<CloudSshSession> windows) async {
-    final host = widget.app.hosts
+    final app = widget.app;
+    final vault = app.currentVaultId;
+    final account = app.session?.accountId;
+    final api = app.api;
+    final host = app.hosts
         .where((h) => h.id == windows.first.hostId)
         .firstOrNull;
     final selection = await showAppDialog<String>(
@@ -196,7 +240,7 @@ class _CloudSshRunningSectionState extends State<CloudSshRunningSection> {
             onPressed: () => Navigator.pop(context),
             child: Text(context.l10n.cancel),
           ),
-          if (host != null)
+          if (host != null && app.canStartCloudSsh(host))
             FilledButton(
               onPressed: () => Navigator.pop(context, 'new'),
               child: Text(context.l10n.cloudSshNewWindow),
@@ -204,7 +248,14 @@ class _CloudSshRunningSectionState extends State<CloudSshRunningSection> {
         ],
       ),
     );
-    if (!mounted || selection == null) return;
+    if (!mounted ||
+        selection == null ||
+        app.workspaceLocked ||
+        app.currentVaultId != vault ||
+        app.session?.accountId != account ||
+        !identical(app.api, api)) {
+      return;
+    }
     if (selection == 'new' && host != null) {
       try {
         await widget.app.openCloudSshTab(host);

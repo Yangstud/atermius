@@ -878,7 +878,13 @@ class McpToolRunner {
             'app_ui_access': access(mcpAppUiAccessId).storageName,
         };
       case 'hosts_list':
-        return _page(_hostRows(args), args);
+        return {
+          ..._page(_hostRows(args), args),
+          // Bind this page to the Vault that supplied its rows. The desktop
+          // can route the next request to a different window.
+          if (workspace.describe()['vault_id'] case final String vaultId)
+            'vault_id': vaultId,
+        };
       case 'host_get':
         final host = workspace
             .hosts()

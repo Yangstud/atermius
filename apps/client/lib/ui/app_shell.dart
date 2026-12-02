@@ -1780,7 +1780,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       } else if (tab.console != null) {
         // Serial stays serial; a shell keeps its kind and working directory.
         await app.duplicateConsoleTab(id, activate: switchToCopy);
-      } else if (tab.cloudSession != null && tab.host != null) {
+      } else if (tab.cloudVaultId != null && tab.host != null) {
         await app.openCloudSshTab(tab.host!, activate: switchToCopy);
       } else if (tab.host != null) {
         await app.openTerminalTab(tab.host!, activate: switchToCopy);
@@ -1800,22 +1800,24 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     if (mounted) setState(() {});
   }
 
-  final Set<String> _closingCloudTabs = {};
   Future<void> _closeWorkspaceTab(String id) async {
-    if (app.terminalTabFor(id)?.cloudSession != null) {
-      if (!_closingCloudTabs.add(id)) return;
-      try {
-        if (!await closeCloudSshTab(context, app, id)) return;
-      } catch (error) {
-        if (mounted) _snack(context, app.friendlyError(error), error: true);
-        return;
-      } finally { _closingCloudTabs.remove(id); }
-    }
     if (_fileTabs.find(id) != null) {
       await _fileTabs.close(id);
     } else {
       await _fileTabs.closeSource(id);
       await app.closeTerminalTab(id);
+    }
+  }
+
+  final Set<String> _endingCloudTabs = {};
+  Future<void> _endCloudWorkspaceTab(String id) async {
+    if (!_endingCloudTabs.add(id)) return;
+    try {
+      await confirmEndCloudSshTab(context, app, id);
+    } catch (error) {
+      if (mounted) _snack(context, app.friendlyError(error), error: true);
+    } finally {
+      _endingCloudTabs.remove(id);
     }
   }
 
@@ -2124,7 +2126,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   /// here.
   void _startTerminalTab(HostRecord host) {
     unawaited(
-      app.openTerminalTab(host).catchError((Object error) {
+      connectHostWithCloudChoice(context, app, host).catchError((Object error) {
         if (mounted) _snack(context, app.friendlyError(error), error: true);
       }),
     );
@@ -2364,6 +2366,118 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
           (app.page == WorkspacePage.terminal
               ? app.activeTerminalTabId ?? 'hosts'
               : 'hosts');
+      Widget workspacePage(String? previewId) {
+        final shownPage = previewId == null
+            ? app.page
+            : previewId == 'hosts'
+            ? WorkspacePage.hosts
+            : WorkspacePage.terminal;
+        final showSidebar =
+            shownPage != WorkspacePage.terminal &&
+            (previewId != null || _selectedFileId == null);
+        return DialogFrame(
+          id: previewId == null ? _homeDialogFrame : null,
+          child: previewId == null && adminSite
+              ? AdminPanel(
+                  app: app,
+                  sections: _adminSections,
+                  onExit: () => _selectWorkspaceTab('hosts'),
+                )
+              : HomeSidebarFrame(
+                  layout: wide
+                      ? HomeSidebarLayout.labelled
+                      : constraints.maxWidth >= 600
+                      ? HomeSidebarLayout.rail
+                      : HomeSidebarLayout.phoneRail,
+                  selected: shownPage,
+                  // Session and file tabs keep the whole page.
+                  visible: showSidebar,
+                  sidebarBuilder: (context, layout, onToggle, onNavigate) =>
+                      _SideNavigation(
+                        app: app,
+                        wide: layout == HomeSidebarLayout.labelled,
+                        onToggle: onToggle,
+                        onNavigate: onNavigate,
+                        forwardingAvailable: _forwardingPageBuilder != null,
+                        importExportActions: app.activeVault == null
+                            ? const []
+                            : _cloudImportExportActions(context, app),
+                      ),
+                  child: Column(
+                    children: [
+                      // Home tab only: a session tab keeps its whole
+                      // height for the terminal or remote screen.
+                      if (_webUpdateMonitor != null && showSidebar)
+                        _WebAppUpdateBanner(
+                          app: app,
+                          monitor: _webUpdateMonitor!,
+                          pendingOutboxArchiveCoversCurrentState:
+                              _pendingOutboxArchiveCoversCurrentState,
+                          pendingOutboxArchiveStillCoversCurrentState:
+                              _pendingOutboxArchiveStillCoversCurrentState,
+                        ),
+                      // Installed copies: a new version waits for a
+                      // restart. Home only, like the banner above.
+                      if (AppUpdateController.instance case final appUpdate?
+                          when shownPage == WorkspacePage.hosts && showSidebar)
+                        AppUpdateBanner(
+                          controller: appUpdate,
+                          openSessions: () => _openSessionCount(app),
+                        ),
+                      if (app.activeVault?.status == 'deleting')
+                        _VaultReadOnlyBanner(vault: app.activeVault!),
+                      Expanded(
+                        child: _WorkspacePage(
+                          page: shownPage,
+                          previewId: previewId,
+                          terminalPageKey: previewId == null
+                              ? _terminalPageKey
+                              : null,
+                          terminalTools: _terminalTools,
+                          onQuickConnect: (request) =>
+                              unawaited(_quickConnect(request)),
+                          fileTabs: _fileTabs,
+                          onOpenWindowCombination: _openWindowCombination,
+                          openingCombination: _openingCombination,
+                          onWorkspaceSelect: _selectWorkspaceTab,
+                          onWorkspaceClose: (id) =>
+                              unawaited(_closeWorkspaceTab(id)),
+                          onEndCloudSsh: _endCloudWorkspaceTab,
+                          onWorkspaceUnsplit: _unsplitWorkspaceTab,
+                          onWorkspaceDuplicate: (id) =>
+                              unawaited(_duplicateWorkspaceTab(id)),
+                          onWorkspaceSplit: (id, axis) => unawaited(
+                            _splitSession(id, axis, newSession: true),
+                          ),
+                          workspaceSplitTargets: () =>
+                              _tabOrder.arrange<String>([
+                                for (final tab in app.visibleTerminalTabs)
+                                  if (!tab.closed) tab.id,
+                                for (final file in _fileTabs.entries) file.id,
+                              ], (id) => id),
+                          app: app,
+                          onOpenFiles: _openHostFiles,
+                          onOpenGroup: _openGroup,
+                          onSaveGroupLayout: _saveGroupLayout,
+                          onResetGroupLayout: _resetGroupLayout,
+                          sessionWorkspace: _sessionWorkspace,
+                          dragScope: _cloudDragScope,
+                          enableWebCommandSuggestionsForTesting:
+                              widget.enableWebCommandSuggestionsForTesting,
+                          localImport: widget.localImport,
+                          webAppUpdateMonitor: _webUpdateMonitor,
+                          onArchiveExportStarting: _onArchiveExportStarting,
+                          onArchiveExport: _onArchiveExported,
+                          forwardingBuilder: _forwardingPageBuilder,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        );
+      }
+
+      final currentPage = workspacePage(null);
       final scaffold = Scaffold(
         // Faint accent glows on the canvas give the glass bars something
         // to refract (skipped under a wallpaper).
@@ -2379,6 +2493,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
               if (!(adminSite && serverHostedClient))
               WorkspaceTabBar(
                 previewBuilder: _tabPreview,
+                onHoverTab: (id) => _tabPreviews.currentState?.hoverTab(id),
                 backgroundColor: chromeSurface.backgroundColor,
                 terminalBackground: chromeSurface.terminalBackground,
                 onDisconnect: (id) => unawaited(app.disconnectTerminalTab(id)),
@@ -2609,6 +2724,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         needsAttention: tab.connectProgress.question != null,
                         canDisconnect: tab.host?.protocol.isTerminal == true && tab.console == null &&
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
+                        canEndCloudSsh: tab.canEndCloudSsh,
                         canOpenFiles: tab.moved != null
                             ? tab.moved!.canOpenFiles
                             : tab.cloudVaultId == null && tab.host?.protocol == HostProtocol.ssh &&
@@ -2639,6 +2755,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                 onSelect: _selectWorkspaceTab,
                 onDuplicate: (id) => unawaited(_duplicateWorkspaceTab(id)),
                 onClose: (id) => unawaited(_closeWorkspaceTab(id)),
+                onEndCloudSsh: (id) => unawaited(_endCloudWorkspaceTab(id)),
                 onReorder: (id, beforeId) =>
                     setState(() {
                       _tabOrder.move(id, beforeId);
@@ -2712,102 +2829,15 @@ _snack(context, context.l10n.couldntOpenANewWindow, error: true);
                     for (final file in _fileTabs.entries) file.id,
                   },
                   groups: _sessionWorkspace.groupedSessionIds,
-                  child: DialogFrame(
-                id: _homeDialogFrame,
-                child: adminSite
-                    ? AdminPanel(
-                        app: app,
-                        sections: _adminSections,
-                        onExit: () => _selectWorkspaceTab('hosts'),
-                      )
-                    : HomeSidebarFrame(
-                      layout: wide
-                          ? HomeSidebarLayout.labelled
-                          : constraints.maxWidth >= 600
-                          ? HomeSidebarLayout.rail
-                          : HomeSidebarLayout.phoneRail,
-                      selected: app.page,
-                      // Session and file tabs keep the whole page.
-                      visible: app.page != WorkspacePage.terminal &&
-                          _selectedFileId == null,
-                      sidebarBuilder: (context, layout, onToggle, onNavigate) => _SideNavigation(
-                        app: app,
-                        wide: layout == HomeSidebarLayout.labelled,
-                        onToggle: onToggle,
-                        onNavigate: onNavigate,
-                        forwardingAvailable: _forwardingPageBuilder != null,
-                        importExportActions: app.activeVault == null
-                            ? const []
-                            : _cloudImportExportActions(context, app),
-                      ),
-                      child: Column(
-                        children: [
-                          // Home tab only: a session tab keeps its whole
-                          // height for the terminal or remote screen.
-                          if (_webUpdateMonitor != null &&
-                              app.page != WorkspacePage.terminal &&
-                              _selectedFileId == null)
-                            _WebAppUpdateBanner(
-                              app: app,
-                              monitor: _webUpdateMonitor!,
-                              pendingOutboxArchiveCoversCurrentState:
-                                  _pendingOutboxArchiveCoversCurrentState,
-                              pendingOutboxArchiveStillCoversCurrentState:
-                                  _pendingOutboxArchiveStillCoversCurrentState,
-                            ),
-                          // Installed copies: a new version waits for a
-                          // restart. Home only, like the banner above.
-                          if (AppUpdateController.instance case final appUpdate?
-                              when app.page == WorkspacePage.hosts &&
-                                  _selectedFileId == null)
-                            AppUpdateBanner(
-                              controller: appUpdate,
-                              openSessions: () => _openSessionCount(app),
-                            ),
-                          if (app.activeVault?.status == 'deleting')
-                            _VaultReadOnlyBanner(vault: app.activeVault!),
-                          Expanded(
-                            child: _WorkspacePage(
-                              terminalPageKey: _terminalPageKey,
-                              terminalTools: _terminalTools,
-                              onQuickConnect: (request) =>
-                                  unawaited(_quickConnect(request)),
-                              fileTabs: _fileTabs,
-                              onOpenWindowCombination: _openWindowCombination,
-                              openingCombination: _openingCombination,
-                              onWorkspaceSelect: _selectWorkspaceTab,
-                              onWorkspaceClose: (id) =>
-                                  unawaited(_closeWorkspaceTab(id)),
-                              onWorkspaceUnsplit: _unsplitWorkspaceTab,
-                              onWorkspaceDuplicate: (id) => unawaited(_duplicateWorkspaceTab(id)),
-                              onWorkspaceSplit: (id, axis) => unawaited(
-                                _splitSession(id, axis, newSession: true),
-                              ),
-                              workspaceSplitTargets: () => _tabOrder.arrange<String>([
-                                for (final tab in app.visibleTerminalTabs)
-                                  if (!tab.closed) tab.id,
-                                for (final file in _fileTabs.entries) file.id,
-                              ], (id) => id),
-                              app: app,
-                              onOpenFiles: _openHostFiles,
-                              onOpenGroup: _openGroup,
-                              onSaveGroupLayout: _saveGroupLayout,
-                              onResetGroupLayout: _resetGroupLayout,
-                              sessionWorkspace: _sessionWorkspace,
-                              dragScope: _cloudDragScope,
-                              enableWebCommandSuggestionsForTesting:
-                                  widget.enableWebCommandSuggestionsForTesting,
-                              localImport: widget.localImport,
-                              webAppUpdateMonitor: _webUpdateMonitor,
-                              onArchiveExportStarting: _onArchiveExportStarting,
-                              onArchiveExport: _onArchiveExported,
-                              forwardingBuilder: _forwardingPageBuilder,
-                            ),
-                          ),
-                        ],
-                      ),
-                ),
-                ),
+                  pageBuilder: (previewId) => IndexedStack(
+                    sizing: StackFit.expand,
+                    index: previewId == null ? 0 : 1,
+                    children: [
+                      currentPage,
+                      if (previewId != null)
+                        ExcludeFocus(child: workspacePage(previewId)),
+                    ],
+                  ),
                 ),
               ),
               if (!adminSite) _statusBar(),
@@ -4110,6 +4140,8 @@ Color _syncColor(BuildContext context, String status) => switch (status) {
 class _WorkspacePage extends StatelessWidget {
   const _WorkspacePage({
     required this.terminalPageKey,
+    required this.page,
+    this.previewId,
     required this.terminalTools,
     required this.onQuickConnect,
     required this.app,
@@ -4124,6 +4156,7 @@ class _WorkspacePage extends StatelessWidget {
     required this.openingCombination,
     required this.onWorkspaceSelect,
     required this.onWorkspaceClose,
+    required this.onEndCloudSsh,
     required this.onWorkspaceUnsplit,
     required this.onWorkspaceDuplicate,
     this.onWorkspaceSplit,
@@ -4139,7 +4172,9 @@ class _WorkspacePage extends StatelessWidget {
   /// State-owned Forwarding page builder (`_AppShellState
   /// ._buildSshForwardingPage`); null hides the destination.
   final Widget Function()? forwardingBuilder;
-  final GlobalKey<_TerminalPageState> terminalPageKey;
+  final WorkspacePage page;
+  final GlobalKey<_TerminalPageState>? terminalPageKey;
+  final String? previewId;
   final TerminalToolsWorkspace terminalTools;
   final ValueChanged<QuickConnectRequest> onQuickConnect;
   final AppController app;
@@ -4153,6 +4188,7 @@ class _WorkspacePage extends StatelessWidget {
   final bool openingCombination;
   final ValueChanged<String> onWorkspaceSelect;
   final ValueChanged<String> onWorkspaceClose, onWorkspaceUnsplit, onWorkspaceDuplicate;
+  final Future<void> Function(String) onEndCloudSsh;
   final void Function(String id, Axis axis)? onWorkspaceSplit;
   final Iterable<String> Function()? workspaceSplitTargets;
   final String dragScope;
@@ -4181,7 +4217,7 @@ class _WorkspacePage extends StatelessWidget {
   /// an administrator the shell shows it instead of the workspace, and for
   /// anyone else, however the page was selected, this falls back to Hosts.
   WorkspacePage get _shownPage =>
-      app.page == WorkspacePage.admin ? WorkspacePage.hosts : app.page;
+      page == WorkspacePage.admin ? WorkspacePage.hosts : page;
 
   Widget _page() {
     return switch (_shownPage) {
@@ -4214,6 +4250,7 @@ class _WorkspacePage extends StatelessWidget {
       WorkspacePage.savedWorkspaces => _SavedWorkspacesPage(app: app),
       WorkspacePage.terminal => _TerminalPage(
         key: terminalPageKey,
+        previewId: previewId,
         tools: terminalTools,
         app: app,
         sessionWorkspace: sessionWorkspace,
@@ -4221,6 +4258,7 @@ class _WorkspacePage extends StatelessWidget {
         fileTabs: fileTabs,
         onWorkspaceSelect: onWorkspaceSelect,
         onWorkspaceClose: onWorkspaceClose,
+        onEndCloudSsh: onEndCloudSsh,
         onWorkspaceUnsplit: onWorkspaceUnsplit,
         onWorkspaceDuplicate: onWorkspaceDuplicate,
         onWorkspaceSplit: onWorkspaceSplit,
@@ -11848,11 +11886,13 @@ class _TerminalPage extends StatefulWidget {
     super.key,
     required this.app,
     required this.tools,
+    this.previewId,
     required this.sessionWorkspace,
     required this.dragScope,
     required this.fileTabs,
     required this.onWorkspaceSelect,
     required this.onWorkspaceClose,
+    required this.onEndCloudSsh,
     required this.onWorkspaceUnsplit,
     required this.onWorkspaceDuplicate,
     this.onWorkspaceSplit,
@@ -11861,10 +11901,12 @@ class _TerminalPage extends StatefulWidget {
   });
   final AppController app;
   final TerminalToolsWorkspace tools;
+  final String? previewId;
   final SessionWorkspaceController sessionWorkspace;
   final FileWorkspaceTabs fileTabs;
   final ValueChanged<String> onWorkspaceSelect;
   final ValueChanged<String> onWorkspaceClose, onWorkspaceUnsplit, onWorkspaceDuplicate;
+  final Future<void> Function(String) onEndCloudSsh;
   final void Function(String id, Axis axis)? onWorkspaceSplit;
   final Iterable<String> Function()? workspaceSplitTargets;
   final String dragScope;
@@ -12023,13 +12065,15 @@ class _TerminalPageState extends State<_TerminalPage> {
   @override
   Widget build(BuildContext context) {
     _pruneClosedTerminalState();
-    if (widget.sessionWorkspace.sessionIds.any(
-      (id) => widget.fileTabs.find(id) != null,
-    )) {
+    final preview = widget.previewId;
+    final shownIds = preview == null
+        ? widget.sessionWorkspace.sessionIds
+        : widget.sessionWorkspace.layoutFor(preview).sessionIds;
+    if (shownIds.any((id) => widget.fileTabs.find(id) != null)) {
       final selected = app.terminalTabFor(
         widget.sessionWorkspace.selectedId ?? '',
       );
-      if (selected?.liveTerminalTransport != null) {
+      if (preview == null && selected?.liveTerminalTransport != null) {
         _focusConnectedTerminalAfterMount(
           selected!.id,
           selected.liveTerminalTransport!,
@@ -12039,7 +12083,9 @@ class _TerminalPageState extends State<_TerminalPage> {
       }
       return _workspaceView();
     }
-    final activeTab = app.activeTerminalTab;
+    final activeTab = preview == null
+        ? app.activeTerminalTab
+        : app.terminalTabFor(preview);
     final connected = activeTab?.connection != null;
     // Telnet renders like a device terminal; SSH-only actions keep using
     // [connected] (SSH connection only).
@@ -12075,7 +12121,9 @@ class _TerminalPageState extends State<_TerminalPage> {
           (tab) => tab?.connection != null || tab?.telnet != null,
         ) &&
         stagedSplitTabs.any((tab) => tab?.id == activeTab?.id);
-    if (activeTab != null && activeTab.liveTerminalTransport != null) {
+    if (preview == null &&
+        activeTab != null &&
+        activeTab.liveTerminalTransport != null) {
       _focusConnectedTerminalAfterMount(
         activeTab.id,
         activeTab.liveTerminalTransport!,
@@ -12087,7 +12135,7 @@ class _TerminalPageState extends State<_TerminalPage> {
     // switches and opens sessions, so no host list sits beside the terminal
     // and no frame is drawn around it.
     final showsSession =
-        widget.sessionWorkspace.sessionIds.length > 1 ||
+        shownIds.length > 1 ||
         (!liveSplitReady &&
             (connected ||
                 deviceSession ||
@@ -12427,7 +12475,27 @@ class _TerminalPageState extends State<_TerminalPage> {
             tab.recovery?.automaticEnabled == true,
         destructive: true,
       ),
+      ..._cloudSshCloseActions(tab),
     ];
+  }
+
+  Iterable<WorkspaceAction> _cloudSshCloseActions(TerminalTabSession tab) sync* {
+    if (tab.cloudVaultId == null) return;
+    yield WorkspaceAction(
+      'terminal-close-local-${tab.id}',
+      context.l10n.cloudSshCloseLocalTab,
+      Icons.close,
+      () => widget.onWorkspaceClose(tab.id),
+    );
+    if (tab.canEndCloudSsh) {
+      yield WorkspaceAction(
+        'terminal-close-cloud-${tab.id}',
+        context.l10n.cloudSshCloseWindow,
+        Icons.cloud_off_outlined,
+        () => widget.onEndCloudSsh(tab.id),
+        destructive: true,
+      );
+    }
   }
 
   /// [tab]'s function menu as a button. In a pane's handle actions
@@ -12463,6 +12531,9 @@ class _TerminalPageState extends State<_TerminalPage> {
   );
 
   Widget _workspaceView() {
+    if (widget.previewId != null) {
+      return TerminalToolsLayout(child: _workspaceViewContent());
+    }
     final selected = widget.sessionWorkspace.selectedId;
     final selectedTab = app.terminalTabFor(selected);
     final tab = selectedTab != null && selectedTab.desktop == null ? selectedTab :
@@ -12475,6 +12546,7 @@ class _TerminalPageState extends State<_TerminalPage> {
   }
 
   Widget _workspaceViewContent() => SessionWorkspaceView(
+    previewId: widget.previewId,
     controller: widget.sessionWorkspace,
     dragScope: widget.dragScope,
     acceptsSession: (id) =>
@@ -12705,6 +12777,7 @@ return DesktopView(
             },
             enabled: tab.connection != null,
           ),
+          ..._cloudSshCloseActions(tab),
         ]),
       ),
       child: Column(
@@ -19153,6 +19226,13 @@ class _SettingsPage extends StatelessWidget {
               const SettingsCard(child: AppLanguageSettings()),
               const ScopedWorkspaceModeSettings(),
               const SettingsCard(child: TabDuplicateSetting()),
+              if (app.cloudSshAvailable)
+                SettingsCard(
+                  child: CloudSshConnectionSetting(
+                    key: ValueKey((app.api?.baseUrl, app.session?.accountId)),
+                    app: app,
+                  ),
+                ),
               if (app.activeVault != null)
                 _VaultSyncedPreferencesPanel(app: app),
               Card(

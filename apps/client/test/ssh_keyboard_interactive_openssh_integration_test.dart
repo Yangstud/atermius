@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:aterm_client/ssh/ssh_keyboard_interactive.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +49,28 @@ void main() {
       expect(fixture.root.existsSync(), isFalse);
       expect(fixture.sshdExitCodes, hasLength(2));
       expect(fixture.sshdExitCodes, everyElement(isNotNull));
+    },
+    skip: skipReason,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'OpenSSH PAM accepts the saved password and asks only for the OTP',
+    () async {
+      const saved = 'atermius-kbdint-code';
+      final fixture = await _OpenSshKbdintFixture.create(passwordFirst: true);
+      addTearDown(fixture.close);
+      final questions = <String>[];
+      final client = await fixture.connect(
+        onPasswordRequest: () => saved,
+        onUserInfoRequest: sshKeyboardInteractiveHandler(saved, (request) {
+          questions.add(request.prompts.single.promptText);
+          return ['620914'];
+        })!,
+      );
+      addTearDown(client.close);
+      await client.authenticated.timeout(const Duration(seconds: 15));
+      expect(questions, ['One-time code:']);
     },
     skip: skipReason,
     timeout: const Timeout(Duration(minutes: 2)),
@@ -247,7 +270,9 @@ class _OpenSshKbdintFixture {
   final List<int?> sshdExitCodes = [];
   bool _closed = false;
 
-  static Future<_OpenSshKbdintFixture> create() async {
+  static Future<_OpenSshKbdintFixture> create({
+    bool passwordFirst = false,
+  }) async {
     final root = await Directory.systemTemp.createTemp('atermius-ssh-kbdint-');
     Process? kbdOnlySshd;
     Process? kbdThenPasswordSshd;
@@ -294,7 +319,7 @@ class _OpenSshKbdintFixture {
       await _writeExclusivePamService(
         serviceWriterPath,
         pamServicePath,
-        'auth requisite $pamModulePath\n'
+        'auth requisite $pamModulePath${passwordFirst ? ' password-first' : ''}\n'
         'account required pam_permit.so\n'
         'session required pam_permit.so\n',
       );

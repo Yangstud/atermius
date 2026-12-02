@@ -10,11 +10,12 @@ import 'package:xterm/xterm.dart';
 
 import '../desktop/desktop_display.dart';
 import '../ssh/file_workspace_controller.dart';
+import 'app_motion.dart';
 
 typedef WorkspacePreviewBuilder = Widget? Function(BuildContext, String);
 
-/// Keeps a small, in-memory image of the last painted page as it leaves the
-/// viewport. Previewing a tab never mounts a session view or changes focus.
+/// Displays a hovered tab in the workspace. Touch-and-hold previews use a
+/// cached thumbnail of the committed page as it leaves the viewport.
 class WorkspacePreviewViewport extends StatefulWidget {
   const WorkspacePreviewViewport({
     super.key,
@@ -22,15 +23,19 @@ class WorkspacePreviewViewport extends StatefulWidget {
     required this.selectedId,
     required this.tabIds,
     required this.groups,
-    required this.child,
+    this.child,
+    this.pageBuilder,
     this.contentState,
-  });
+  }) : assert((child == null) != (pageBuilder == null));
 
   final String? scope;
   final String selectedId;
   final Set<String> tabIds;
   final List<List<String>> groups;
-  final Widget child;
+  final Widget? child;
+
+  /// Builds the workspace with a temporary display tab while its menu is open.
+  final Widget Function(String? previewId)? pageBuilder;
 
   /// What a tab shows that can change while it is in the background (see
   /// [workspaceTabPreviewState]). A picture taken when the tab was left is
@@ -52,6 +57,35 @@ class WorkspacePreviewViewport extends StatefulWidget {
 }
 
 class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
+  String? _hoveredId;
+  Timer? _hoverTimer;
+  String? _lastBuiltPreview;
+  String? _motionTarget;
+
+  void hoverTab(String? id) {
+    _hoverTimer?.cancel();
+    if (id == null && _hoveredId == null) return;
+    // A short dwell filters out a sweep over the list. Once previewing,
+    // coalesce the exit and enter at a shared row edge into one transition.
+    final delay = _hoveredId == null
+        ? const Duration(milliseconds: 180)
+        : Duration.zero;
+    _hoverTimer = Timer(delay, () {
+      if (!mounted) return;
+      final current = widget.windowFor(widget.selectedId);
+      final target =
+          id != null &&
+              widget.scope != null &&
+              widget.tabIds.contains(id) &&
+              widget.windowFor(id) != current
+          ? id
+          : null;
+      if (target == _hoveredId) return;
+      if (_lastBuiltPreview == null && target != null) _remember(current);
+      setState(() => _hoveredId = target);
+    });
+  }
+
   final _images = <String, ui.Image>{};
   final _states = <String, List<Object?>>{};
   final _revision = ValueNotifier(0);
@@ -113,6 +147,15 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
   @override
   void didUpdateWidget(WorkspacePreviewViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final hovered = _hoveredId;
+    if (widget.scope != oldWidget.scope ||
+        widget.selectedId != oldWidget.selectedId ||
+        (hovered != null &&
+            (!widget.tabIds.contains(hovered) ||
+                widget.windowFor(hovered) != oldWidget.windowFor(hovered)))) {
+      _hoverTimer?.cancel();
+      _hoveredId = null;
+    }
     if (widget.scope == null || widget.scope != oldWidget.scope) {
       _clear();
       if (widget.scope != oldWidget.scope) _refreshOpenPreview();
@@ -120,7 +163,8 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
     }
     final previous = oldWidget.windowFor(oldWidget.selectedId);
     final current = widget.windowFor(widget.selectedId);
-    if (previous != current &&
+    if (_lastBuiltPreview == null &&
+        previous != current &&
         widget.tabIds.contains(oldWidget.selectedId) &&
         widget.windowFor(oldWidget.selectedId) == previous) {
       _remember(previous);
@@ -144,7 +188,10 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
   Widget? preview(String id, Widget? Function() fallback) {
     if (widget.scope == null || !widget.tabIds.contains(id)) return null;
     final window = widget.windowFor(id);
-    if (window == widget.windowFor(widget.selectedId)) _remember(window);
+    if (_lastBuiltPreview == null &&
+        window == widget.windowFor(widget.selectedId)) {
+      _remember(window);
+    }
     final scope = widget.scope;
     final picture = _images[window];
     // A background tab that changed since its picture was taken (a command
@@ -179,6 +226,7 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
 
   @override
   void dispose() {
+    _hoverTimer?.cancel();
     final images = [..._images.values, ..._retired];
     _images.clear();
     _retired.clear();
@@ -192,8 +240,23 @@ class WorkspacePreviewViewportState extends State<WorkspacePreviewViewport> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _PreviewBoundaryWidget(child: widget.child);
+  Widget build(BuildContext context) {
+    if (_hoveredId != null || _lastBuiltPreview != null) {
+      _motionTarget = widget.windowFor(_hoveredId ?? widget.selectedId);
+    }
+    _lastBuiltPreview = _hoveredId;
+    final builder = widget.pageBuilder;
+    if (builder == null) return _PreviewBoundaryWidget(child: widget.child!);
+    return _PreviewBoundaryWidget(
+      child: MotionEntrance(
+        trigger: _motionTarget,
+        child: IgnorePointer(
+          ignoring: _hoveredId != null,
+          child: builder(_hoveredId),
+        ),
+      ),
+    );
+  }
 }
 
 class _PreviewBoundaryWidget extends SingleChildRenderObjectWidget {
@@ -311,10 +374,12 @@ class WorkspaceTabPreviewTarget extends StatefulWidget {
     super.key,
     required this.title,
     required this.preview,
+    this.onHover,
     required this.child,
   });
   final String title;
   final WidgetBuilder preview;
+  final ValueChanged<bool>? onHover;
   final Widget child;
 
   @override
@@ -326,6 +391,7 @@ class _WorkspaceTabPreviewTargetState extends State<WorkspaceTabPreviewTarget> {
   final _portal = OverlayPortalController();
   Timer? _dwell;
   Widget? _content;
+  bool _hoveringPage = false;
 
   void _show() {
     if (_portal.isShowing || ModalRoute.isCurrentOf(context) == false) return;
@@ -342,6 +408,7 @@ class _WorkspaceTabPreviewTargetState extends State<WorkspaceTabPreviewTarget> {
   @override
   void dispose() {
     _dwell?.cancel();
+    if (_hoveringPage) widget.onHover?.call(false);
     super.dispose();
   }
 
@@ -413,11 +480,25 @@ class _WorkspaceTabPreviewTargetState extends State<WorkspaceTabPreviewTarget> {
       );
     },
     child: MouseRegion(
-      onEnter: (_) {
+      onEnter: (event) {
+        if (widget.onHover case final hover?) {
+          if (event.kind == PointerDeviceKind.mouse &&
+              ModalRoute.isCurrentOf(context) != false) {
+            _hoveringPage = true;
+            hover(true);
+          }
+          return;
+        }
         _dwell?.cancel();
         _dwell = Timer(const Duration(milliseconds: 250), _show);
       },
-      onExit: (_) => _hide(),
+      onExit: (event) {
+        if (_hoveringPage && event.kind == PointerDeviceKind.mouse) {
+          _hoveringPage = false;
+          widget.onHover?.call(false);
+        }
+        _hide();
+      },
       child: GestureDetector(
         supportedDevices: const {
           PointerDeviceKind.touch,

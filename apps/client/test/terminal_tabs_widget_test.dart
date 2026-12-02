@@ -4,6 +4,7 @@ import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
 import 'package:aterm_client/domain/models.dart';
+import 'package:aterm_client/ssh/cloud_ssh.dart';
 import 'package:aterm_client/ssh/port_forward_runtime.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/storage/client_database.dart';
@@ -15,12 +16,107 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dartssh2/dartssh2.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sodium/sodium_sumo.dart';
 import 'package:xterm/xterm.dart';
 import 'support/terminal_menu.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('cloud tab close leaves the server running and its handle can end it', (
+    tester,
+  ) async {
+    const vaultId = '11111111-1111-4111-8111-111111111111';
+    final sodium = await SodiumSumoInit.init();
+    final database = ClientDatabase.forTesting(NativeDatabase.memory());
+    final ended = <String>[];
+    final app = AppController(
+      sodium: sodium,
+      database: database,
+      secureStore: ClientSecureStore(),
+    )
+      ..api = ApiClient(
+        baseUrl: 'https://cloud.example.test',
+        client: MockClient((request) async {
+          if (request.method == 'DELETE') {
+            ended.add(request.url.path);
+            return http.Response('{"ended":true}', 200);
+          }
+          if (request.method == 'GET') return http.Response('{"sessions":[]}', 200);
+          return http.Response('{"code":"UNAVAILABLE"}', 503);
+        }),
+      )
+      ..instance = const InstanceInfo(
+        instanceId: 'cloud',
+        serverSpaceId: 'cloud',
+        generation: '1',
+        protocolVersion: 1,
+        setupRequired: false,
+        capabilities: ['cloud_ssh'],
+      )
+      ..session = const AuthSession(
+        accountId: 'account',
+        accessToken: 'token',
+        expiresIn: 3600,
+        refreshToken: 'refresh',
+        deviceId: 'device',
+        vaults: [],
+      )
+      ..stage = ClientStage.workspace
+      ..activeVault = const VaultDescriptor(
+        id: vaultId,
+        role: 'owner',
+        activeKeyEpoch: '1',
+        membershipVersion: '1',
+      );
+    final window = CloudSshSession.fromJson({
+      'session_id': 'window',
+      'host_id': 'host',
+      'host_name': 'Server',
+      'window_name': 'Cloud terminal',
+      'state': 'running',
+      'attached_devices': 1,
+    });
+    // The cloud window exists even while the local attachment is unavailable.
+    Future<void> rejoin() async {
+      await expectLater(app.joinCloudSshSession(window), throwsA(isA<ApiException>()));
+      await tester.pumpAndSettle();
+    }
+
+    try {
+      await rejoin();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: AnimatedBuilder(
+            animation: app,
+            builder: (context, _) => AppShell(controller: app),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close Cloud terminal'));
+      await tester.pumpAndSettle();
+      expect(ended, isEmpty);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(app.terminalTabs, isEmpty);
+
+      await rejoin();
+      final tab = app.activeTerminalTab!;
+      await openTerminalAction(tester, 'terminal-close-cloud-${tab.id}');
+      expect(find.text('Close cloud window?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('cloud-ssh-end')));
+      await tester.pumpAndSettle();
+      expect(ended, ['/api/v1/vaults/$vaultId/cloud-ssh/window']);
+      expect(app.terminalTabs, isEmpty);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      app.dispose();
+      await database.close();
+    }
+  });
 
   testWidgets('terminal tabs expose accessible switching and independent close', (
     tester,

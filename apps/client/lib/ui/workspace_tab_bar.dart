@@ -4,6 +4,7 @@ import 'app_menu.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'app_density.dart';
 import 'app_motion.dart';
@@ -44,6 +45,7 @@ class WorkspaceTab {
     this.canDetach = true,
     this.canOpenFiles = true,
     this.canDisconnect = false,
+    this.canEndCloudSsh = false,
     this.icon,
     this.host,
     this.members = const [],
@@ -59,6 +61,7 @@ class WorkspaceTab {
   final bool isFile, canDetach, canOpenFiles;
   final FileWorkspaceController? fileController;
   final bool canDisconnect;
+  final bool canEndCloudSsh;
   final IconData? icon;
 
   /// The Host this tab is a session of. Its tab shows the same icon as the
@@ -127,6 +130,7 @@ class _TabIcon extends StatelessWidget {
 enum _TabCommand {
   disconnect,
   close,
+  endCloudSsh,
   closeOthers,
   duplicate,
   splitHorizontal,
@@ -147,7 +151,9 @@ class WorkspaceTabBar extends StatelessWidget {
     required this.selectedId,
     required this.onSelect,
     required this.onClose,
+    this.onEndCloudSsh,
     this.previewBuilder,
+    this.onHoverTab,
     this.onNewWindow,
     this.supportsNewWindow = false,
     this.onReorder,
@@ -176,6 +182,7 @@ class WorkspaceTabBar extends StatelessWidget {
     this.backgroundColor,
   });
   final WorkspacePreviewBuilder? previewBuilder;
+  final ValueChanged<String?>? onHoverTab;
   final List<WorkspaceTab> tabs;
   final List<List<String>> groups;
   final Map<String, String> groupSelections;
@@ -183,6 +190,7 @@ class WorkspaceTabBar extends StatelessWidget {
   final ValueChanged<String>? onDisconnect;
   final String selectedId;
   final ValueChanged<String> onSelect, onClose;
+  final ValueChanged<String>? onEndCloudSsh;
   final VoidCallback? onNewWindow;
   final bool supportsNewWindow;
 
@@ -294,7 +302,9 @@ class WorkspaceTabBar extends StatelessWidget {
         shape: workspaceMenuBorder(context),
         clipBehavior: Clip.antiAlias,
         popUpAnimationStyle: AppMotion.menuStyle(context),
+        onCanceled: () => onHoverTab?.call(null),
         onSelected: (id) {
+          onHoverTab?.call(null);
           if (tabs.any((tab) => tab.id == id)) onSelect(id);
         },
         itemBuilder: (context) => [
@@ -305,6 +315,7 @@ class WorkspaceTabBar extends StatelessWidget {
               height: appMenuItemHeight(context),
               child: _previewTarget(
                 tab,
+                inMenu: true,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     minHeight: appMenuItemHeight(context),
@@ -343,11 +354,18 @@ class WorkspaceTabBar extends StatelessWidget {
     );
   }
 
-  Widget _previewTarget(WorkspaceTab tab, {required Widget child}) => _mcpUiTab(
+  Widget _previewTarget(
+    WorkspaceTab tab, {
+    required Widget child,
+    bool inMenu = false,
+  }) => _mcpUiTab(
     tab,
     WorkspaceTabPreviewTarget(
       key: ValueKey('workspace-tab-preview-target-${tab.id}'),
       title: tab.title,
+      onHover: inMenu
+          ? (hover) => onHoverTab?.call(hover ? _selectionFor(tab) : null)
+          : null,
       preview: (context) =>
           previewBuilder?.call(context, _selectionFor(tab)) ??
           Center(
@@ -385,6 +403,7 @@ class WorkspaceTabBar extends StatelessWidget {
     WorkspaceTab tab,
     Offset position,
   ) async {
+    final activeId = _selectionFor(tab);
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final point = overlay.globalToLocal(position);
@@ -440,6 +459,9 @@ class WorkspaceTabBar extends StatelessWidget {
             context.l10n.closeThisSplitGroup,
           ),
         ),
+        if (onEndCloudSsh != null &&
+            tab.members.any((member) => member.id == activeId && member.canEndCloudSsh))
+          _endCloudSshMenuItem(context, 'endCloudSsh'),
       ],
     );
     if (!context.mounted || action == null) return;
@@ -447,7 +469,19 @@ class WorkspaceTabBar extends StatelessWidget {
     if (action == 'unsplit') onUnsplit?.call(_selectionFor(tab));
     if (action == 'disconnect') onDisconnect?.call(_selectionFor(tab));
     if (action == 'close') _closeTab(tab);
+    if (action == 'endCloudSsh') onEndCloudSsh?.call(activeId);
   }
+
+  PopupMenuItem<T> _endCloudSshMenuItem<T>(BuildContext context, T value) =>
+      appMenuItem(
+        context,
+        value: value,
+        child: AppMenuLabel(
+          Icons.cloud_off_outlined,
+          context.l10n.cloudSshCloseWindow,
+          color: Theme.of(context).colorScheme.error,
+        ),
+      );
 
   Future<void> _menu(
     BuildContext context,
@@ -533,8 +567,15 @@ class WorkspaceTabBar extends StatelessWidget {
         appMenuItem(
           context,
           value: _TabCommand.close,
-          child: AppMenuLabel(Icons.close, context.l10n.closeTab),
+          child: AppMenuLabel(
+            Icons.close,
+            tab.canEndCloudSsh
+                ? context.l10n.cloudSshCloseLocalTab
+                : context.l10n.closeTab,
+          ),
         ),
+        if (onEndCloudSsh != null && tab.canEndCloudSsh)
+          _endCloudSshMenuItem(context, _TabCommand.endCloudSsh),
         appMenuItem(
           context,
           value: _TabCommand.closeOthers,
@@ -607,6 +648,8 @@ class WorkspaceTabBar extends StatelessWidget {
         onDuplicate?.call(tab.id);
       case _TabCommand.close:
         onClose(tab.id);
+      case _TabCommand.endCloudSsh:
+        onEndCloudSsh?.call(tab.id);
       case _TabCommand.closeOthers:
         if (onCloseOthers != null) {
           onCloseOthers!(tab.id);
@@ -1003,8 +1046,8 @@ class WorkspaceTabBar extends StatelessWidget {
         child: SizedBox(
         key: const ValueKey('workspace_navigation_bar'),
         height: bar.height,
-        child: LayoutBuilder(
-          builder: (context, barConstraints) {
+        child: _TabBarLayout(
+          builder: (context, barConstraints, widthLock) {
             final homeWidth = barConstraints.maxWidth < 380 ? 96.0 : 112.0;
             return sized(
               Row(
@@ -1108,32 +1151,39 @@ class WorkspaceTabBar extends StatelessWidget {
                                   final maxTabWidth = bar.dense ? 192.0 : 196.0;
                                   final minTabWidth = bar.dense ? 128.0 : 148.0;
                                   const tabPadding = 4.0, minGap = 32.0;
-                                  final minTabSlot = minTabWidth + tabPadding;
                                   final stripWidth = (constraints.maxWidth -
                                           switcherSpace)
                                       .clamp(0.0, double.infinity);
-                                  final overflow =
-                                      sessionTabs.isNotEmpty &&
-                                      sessionTabs.length * minTabSlot + minGap >
-                                          stripWidth;
-                                  final sessionWidth = sessionTabs.isEmpty
+                                  final preferred = sessionTabs.isEmpty
                                       ? maxTabWidth
                                       : ((stripWidth - 44.0) /
                                                     sessionTabs.length -
                                                 tabPadding)
                                             .clamp(minTabWidth, maxTabWidth);
+                                  final sessionWidth = widthLock.resolve(
+                                    preferred,
+                                    sessionTabs.length,
+                                  );
+                                  final tabExtent = sessionWidth + tabPadding;
                                   final usedWidth =
-                                      sessionTabs.length *
-                                      (sessionWidth + tabPadding);
+                                      sessionTabs.length * tabExtent;
+                                  // Keep the scroll offset valid even when closing
+                                  // several tabs at the far end of a scrolled strip.
+                                  final minStripWidth =
+                                      widthLock.slotCount * tabExtent + minGap;
                                   final gapWidth = (stripWidth - usedWidth)
-                                      .clamp(minGap, double.infinity);
+                                      .clamp(minStripWidth - usedWidth, double.infinity);
+                                  final overflow = sessionTabs.isNotEmpty &&
+                                      minStripWidth > stripWidth;
                                   final strip = _HorizontalTabStrip(
                                     showScrollbar: windows && overflow,
                                     selectedId: selectedId,
                                     selectedIndex: sessionTabs.indexWhere(
                                       _isSelected,
                                     ),
-                                    tabExtent: sessionWidth + tabPadding,
+                                    tabExtent: tabExtent,
+                                    holdScrollAfterClose: widthLock.holding,
+                                    tabCount: sessionTabs.length,
                                     child: Row(
                                       children: [
                                         for (final tab in sessionTabs)
@@ -1278,6 +1328,46 @@ class WorkspaceTabBar extends StatelessWidget {
   }
 }
 
+/// Holds the session slot geometry across the whole title bar, including its
+/// buttons and empty space. Freed slots become trailing space until mouse exit.
+class _TabBarLayout extends StatefulWidget {
+  const _TabBarLayout({required this.builder});
+
+  final Widget Function(BuildContext, BoxConstraints, _TabBarLayoutState)
+  builder;
+
+  @override
+  State<_TabBarLayout> createState() => _TabBarLayoutState();
+}
+
+class _TabBarLayoutState extends State<_TabBarLayout> {
+  bool holding = false;
+  double? _width;
+  int slotCount = 0;
+
+  double resolve(double preferred, int count) {
+    if (!holding || _width == null || slotCount == 0) _width = preferred;
+    if (!holding || count == 0 || count > slotCount) slotCount = count;
+    return _width!;
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (event) {
+      if (event.kind == PointerDeviceKind.mouse) holding = true;
+    },
+    onExit: (event) {
+      if (event.kind == PointerDeviceKind.mouse && holding) {
+        setState(() => holding = false);
+      }
+    },
+    child: LayoutBuilder(
+      builder: (context, constraints) =>
+          widget.builder(context, constraints, this),
+    ),
+  );
+}
+
 /// The theme the bar's own tabs and buttons are drawn in: the app theme, or
 /// its dark build while the bar is under a terminal's wallpaper overlay
 /// ([WorkspaceTabBar.terminalBackground]).
@@ -1315,8 +1405,8 @@ class _InBarChrome extends StatelessWidget {
 }
 
 /// A tab switcher on mobile viewports that cannot fit four tabs.
-/// The portal covers the current page below the toolbar without rebuilding or
-/// resizing its live sessions; its list follows the latest parent tab state.
+/// The touch list fills the workspace. With a mouse it leaves room below the
+/// list for the hovered page. Both lists follow the latest parent tab state.
 class _CompactWorkspaceTabs extends StatefulWidget {
   const _CompactWorkspaceTabs({
     required this.bar,
@@ -1337,6 +1427,8 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
   final _peekToken = Object();
   late final _peek = FullscreenTabsPeek.instance;
   bool _open = false;
+  bool _mouseList = false;
+  FocusNode? _previousFocus;
   bool _showStrip = false;
 
   @override
@@ -1346,7 +1438,13 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
   }
 
   void _hide({bool showStrip = false}) {
+    if (_mouseList) widget.bar.onHoverTab?.call(null);
     _portal.hide();
+    final previous = _previousFocus;
+    _previousFocus = null;
+    if (previous != null && previous.context != null && previous.canRequestFocus) {
+      previous.requestFocus();
+    }
     _peek.unblock(_peekToken);
     setState(() {
       _open = false;
@@ -1358,7 +1456,11 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
     if (_open) {
       _hide();
     } else {
-      FocusManager.instance.primaryFocus?.unfocus();
+      if (_mouseList) {
+        _previousFocus = FocusManager.instance.primaryFocus;
+      } else {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
       _peek.block(_peekToken);
       _portal.show();
       setState(() => _open = true);
@@ -1389,12 +1491,16 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
       return Row(
         children: [
           Expanded(child: strip),
-          _InBarChrome(
-            child: IconButton(
-              key: const ValueKey('workspace-return-to-tab-list'),
-              tooltip: context.l10n.listView,
-              icon: const Icon(Icons.filter_none),
-              onPressed: _toggle,
+          Listener(
+            onPointerDown: (event) =>
+                _mouseList = event.kind == PointerDeviceKind.mouse,
+            child: _InBarChrome(
+              child: IconButton(
+                key: const ValueKey('workspace-return-to-tab-list'),
+                tooltip: context.l10n.listView,
+                icon: const Icon(Icons.filter_none),
+                onPressed: _toggle,
+              ),
             ),
           ),
         ],
@@ -1422,100 +1528,125 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
             info.childPaintTransform,
             Offset.zero & info.childSize,
           );
+          final panel = TapRegion(
+            groupId: FullscreenTabsPeek.tapGroup,
+            child: Material(
+              key: const ValueKey('workspace-tab-list'),
+              color: palette.rail,
+              child: SafeArea(
+                top: false,
+                child: Semantics(
+                  scopesRoute: true,
+                  explicitChildNodes: true,
+                  namesRoute: true,
+                  label: countLabel,
+                  child: Column(
+                    mainAxisSize: _mouseList ? MainAxisSize.min : MainAxisSize.max,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: 16, right: 4),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(countLabel)),
+                            if (widget.strip != null)
+                              IconButton(
+                                key: const ValueKey(
+                                  'workspace-show-tab-strip',
+                                ),
+                                tooltip: context.l10n.showWorkspaceTabStrip,
+                                onPressed: () => _hide(showStrip: true),
+                                icon: const Icon(Icons.view_week_outlined),
+                              ),
+                            IconButton(
+                              tooltip: context.l10n.close,
+                              onPressed: _hide,
+                              icon: const Icon(Icons.close),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Flexible(
+                        child: ListView.builder(
+                          shrinkWrap: _mouseList,
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                          itemCount: tabs.length,
+                          itemBuilder: (context, index) {
+                            final tab = tabs[index];
+                            final active = selected?.id == tab.id;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              // The row stands for its session(s) for the
+                              // MCP ui_* tools, like the tab in the strip.
+                              child: bar._previewTarget(
+                                tab,
+                                inMenu: _mouseList,
+                                child: Semantics(
+                                  selected: active,
+                                  child: GestureDetector(
+                                    onSecondaryTapDown: tab.isHome
+                                        ? null
+                                        : (details) => bar._contextMenu(
+                                            context,
+                                            tab,
+                                            details.globalPosition,
+                                          ),
+                                    child: _TabSurfaceChip(
+                                      tab: tab,
+                                      bar: widget.metrics,
+                                      palette: palette,
+                                      colors: colors,
+                                      selected: active,
+                                      mobile: true,
+                                      width: double.infinity,
+                                      onTap: () {
+                                        _hide();
+                                        bar.onSelect(bar._selectionFor(tab));
+                                      },
+                                      onClose: () => bar._closeTab(tab),
+                                      menuAction: tab.isHome
+                                          ? null
+                                          : _tabActions(tab),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
           return Positioned(
             top: rect.bottom,
             left: 0,
             right: 0,
             bottom: 0,
-            child: TapRegion(
-              groupId: FullscreenTabsPeek.tapGroup,
-              child: Material(
-                key: const ValueKey('workspace-tab-list'),
-                color: palette.rail,
-                child: SafeArea(
-                  top: false,
-                  child: Semantics(
-                    scopesRoute: true,
-                    explicitChildNodes: true,
-                    namesRoute: true,
-                    label: countLabel,
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(left: 16, right: 4),
-                          child: Row(
-                            children: [
-                              Expanded(child: Text(countLabel)),
-                              if (widget.strip != null)
-                                IconButton(
-                                  key: const ValueKey(
-                                    'workspace-show-tab-strip',
-                                  ),
-                                  tooltip: context.l10n.showWorkspaceTabStrip,
-                                  onPressed: () => _hide(showStrip: true),
-                                  icon: const Icon(Icons.view_week_outlined),
-                                ),
-                              IconButton(
-                                tooltip: context.l10n.close,
-                                onPressed: _hide,
-                                icon: const Icon(Icons.close),
-                              ),
-                            ],
+            child: _mouseList
+                ? Stack(
+                    children: [
+                      ModalBarrier(onDismiss: _hide),
+                      Align(
+                        alignment: AlignmentDirectional.topEnd,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: 300,
+                            maxHeight: info.overlaySize.height * .55,
                           ),
-                        ),
-                        Expanded(
-                          child: ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                            itemCount: tabs.length,
-                            itemBuilder: (context, index) {
-                              final tab = tabs[index];
-                              final active = selected?.id == tab.id;
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                // The row stands for its session(s) for the
-                                // MCP ui_* tools, like the tab in the strip.
-                                child: bar._previewTarget(
-                                  tab,
-                                  child: Semantics(
-                                    selected: active,
-                                    child: GestureDetector(
-                                      onSecondaryTapDown: tab.isHome
-                                          ? null
-                                          : (details) => bar._contextMenu(
-                                              context,
-                                              tab,
-                                              details.globalPosition,
-                                            ),
-                                      child: _TabSurfaceChip(
-                                        tab: tab,
-                                        bar: widget.metrics,
-                                        palette: palette,
-                                        colors: colors,
-                                        selected: active,
-                                        mobile: true,
-                                        width: double.infinity,
-                                        onTap: () {
-                                          _hide();
-                                          bar.onSelect(bar._selectionFor(tab));
-                                        },
-                                        onClose: () => bar._closeTab(tab),
-                                        menuAction: tab.isHome
-                                            ? null
-                                            : _tabActions(tab),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
+                          child: CallbackShortcuts(
+                            bindings: {
+                              const SingleActivator(LogicalKeyboardKey.escape): _hide,
                             },
+                            child: Focus(autofocus: true, child: panel),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+                      ),
+                    ],
+                  )
+                : panel,
           );
         },
         child: Row(
@@ -1571,6 +1702,9 @@ class _CompactWorkspaceTabsState extends State<_CompactWorkspaceTabs> {
                     borderRadius: BorderRadius.circular(
                       AppDensity.of(context).radiusMd,
                     ),
+                    onTapDown: (details) {
+                      if (!_open) _mouseList = details.kind == PointerDeviceKind.mouse;
+                    },
                     onTap: _toggle,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
@@ -1657,6 +1791,8 @@ class _HorizontalTabStrip extends StatefulWidget {
     this.selectedId,
     this.selectedIndex = -1,
     this.tabExtent = 0,
+    this.tabCount = 0,
+    this.holdScrollAfterClose = false,
   });
 
   final Widget child;
@@ -1664,6 +1800,8 @@ class _HorizontalTabStrip extends StatefulWidget {
   final String? selectedId;
   final int selectedIndex;
   final double tabExtent;
+  final int tabCount;
+  final bool holdScrollAfterClose;
 
   @override
   State<_HorizontalTabStrip> createState() => _HorizontalTabStripState();
@@ -1682,6 +1820,9 @@ class _HorizontalTabStripState extends State<_HorizontalTabStrip> {
   @override
   void didUpdateWidget(_HorizontalTabStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.holdScrollAfterClose && widget.tabCount < oldWidget.tabCount) {
+      return;
+    }
     if (oldWidget.selectedId != widget.selectedId ||
         oldWidget.selectedIndex != widget.selectedIndex ||
         oldWidget.tabExtent != widget.tabExtent) {

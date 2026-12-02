@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:aterm_client/ui/ios_native/ios_session_switcher.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:aterm_client/ui/workspace_tab_preview.dart';
@@ -18,7 +16,7 @@ final preview = find.byKey(const ValueKey('workspace-tab-window-preview'));
 
 void main() {
   testWidgets(
-    'hover shows the outgoing window and only a click switches tabs',
+    'menu hover animates the workspace page and only a click commits it',
     variant: TargetPlatformVariant.all(),
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1100, 700));
@@ -35,8 +33,7 @@ void main() {
                   WorkspaceTabBar(
                     tabs: tabs,
                     selectedId: selected,
-                    previewBuilder: (_, id) =>
-                        viewport.currentState!.preview(id, () => null),
+                    onHoverTab: (id) => viewport.currentState!.hoverTab(id),
                     onSelect: (id) => update(() {
                       selected = id;
                       selections.add(id);
@@ -50,9 +47,8 @@ void main() {
                       selectedId: selected,
                       tabIds: const {'home', 'a', 'b'},
                       groups: const [],
-                      child: ColoredBox(
-                        color: selected == 'b' ? Colors.red : Colors.blue,
-                        child: const SizedBox.expand(),
+                      pageBuilder: (id) => SizedBox.expand(
+                        key: ValueKey('page-${id ?? selected}'),
                       ),
                     ),
                   ),
@@ -72,24 +68,28 @@ void main() {
       await mouse.addPointer();
       await mouse.moveTo(tester.getCenter(item));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(preview, findsNothing);
+      final original = find.byKey(const ValueKey('page-a'));
+      final target = find.byKey(const ValueKey('page-b'));
+      expect(original, findsOneWidget);
+      final pageSize = tester.getSize(original);
       await tester.pump(const Duration(milliseconds: 200));
-      expect(preview, findsOneWidget);
+      expect(tester.getSize(target), pageSize);
+      expect(preview, findsNothing);
       expect(selections, ['a']);
-      final image = tester
-          .widget<RawImage>(
-            find.descendant(of: preview, matching: find.byType(RawImage)),
+      await tester.pump(const Duration(milliseconds: 40));
+      final opacity = tester
+          .widget<Opacity>(
+            find.descendant(
+              of: find.byKey(viewport),
+              matching: find.byType(Opacity),
+            ),
           )
-          .image!;
-      final bytes = await tester.runAsync(
-        () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
-      );
-      expect(bytes!.getUint8(0), (Colors.red.toARGB32() >> 16) & 0xff);
-      expect(bytes.getUint8(2), Colors.red.toARGB32() & 0xff);
+          .opacity;
+      expect(opacity, inExclusiveRange(0.0, 1.0));
 
       await mouse.moveTo(const Offset(2, 690));
-      await tester.pump();
-      expect(preview, findsNothing);
+      await tester.pumpAndSettle();
+      expect(original, findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(selections, ['a']);
@@ -101,6 +101,7 @@ void main() {
       await mouse.up();
       await tester.pumpAndSettle();
       expect(selections, ['a', 'b']);
+      expect(target, findsOneWidget);
       expect(preview, findsNothing);
       await mouse.removePointer();
     },
@@ -175,6 +176,114 @@ void main() {
         await tester.pump();
       }
       await mouse.removePointer();
+    },
+  );
+
+  testWidgets(
+    'a mouse on the compact tab list previews the workspace below it',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final viewport = GlobalKey<WorkspacePreviewViewportState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Column(
+              children: [
+                WorkspaceTabBar(
+                  tabs: tabs,
+                  selectedId: 'a',
+                  onSelect: (_) {},
+                  onClose: (_) {},
+                  onHoverTab: (id) => viewport.currentState!.hoverTab(id),
+                ),
+                Expanded(
+                  child: WorkspacePreviewViewport(
+                    key: viewport,
+                    scope: 'profile',
+                    selectedId: 'a',
+                    tabIds: const {'home', 'a', 'b'},
+                    groups: const [],
+                    pageBuilder: (id) => Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Text('Page ${id ?? 'a'}'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      final button = tester.getCenter(
+        find.byKey(const ValueKey('workspace-tab-list-button')),
+      );
+      await mouse.addPointer(location: button);
+      await mouse.down(button);
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('workspace-tab-b'))),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(preview, findsNothing);
+      expect(
+        tester
+            .getBottomLeft(find.byKey(const ValueKey('workspace-tab-list')))
+            .dy,
+        lessThan(tester.getTopLeft(find.text('Page b')).dy),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Page a'), findsOneWidget);
+      expect(find.byKey(const ValueKey('workspace-tab-list')), findsNothing);
+      await mouse.removePointer();
+    },
+  );
+
+  testWidgets(
+    'a live page preview clears if its tab closes or its scope changes',
+    (tester) async {
+      final viewport = GlobalKey<WorkspacePreviewViewportState>();
+      var scope = 'profile';
+      var open = true;
+      late StateSetter update;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              return WorkspacePreviewViewport(
+                key: viewport,
+                scope: scope,
+                selectedId: 'a',
+                tabIds: {'a', if (open) 'b'},
+                groups: const [],
+                pageBuilder: (id) => Text(id ?? 'a'),
+              );
+            },
+          ),
+        ),
+      );
+      for (final close in [true, false]) {
+        update(() => open = true);
+        await tester.pump();
+        viewport.currentState!.hoverTab('b');
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('b'), findsOneWidget);
+        update(() {
+          if (close) {
+            open = false;
+          } else {
+            scope = 'another-profile';
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('a'), findsOneWidget);
+      }
     },
   );
 
@@ -292,10 +401,7 @@ void main() {
               WorkspaceTabBar(
                 tabs: tabs,
                 selectedId: 'a',
-                previewBuilder: (_, id) => viewport.currentState!.preview(
-                  id,
-                  () => Text('Window $id'),
-                ),
+                onHoverTab: (id) => viewport.currentState!.hoverTab(id),
                 onSelect: selections.add,
                 onClose: (_) {},
               ),
@@ -306,14 +412,14 @@ void main() {
                   selectedId: 'a',
                   tabIds: const {'home', 'a', 'b'},
                   groups: const [],
-                  child: Focus(
+                  pageBuilder: (id) => Focus(
                     focusNode: session,
                     autofocus: true,
                     onKeyEvent: (_, event) {
                       if (event is KeyDownEvent) typed.add(event.logicalKey);
                       return KeyEventResult.handled;
                     },
-                    child: const SizedBox.expand(),
+                    child: Center(child: Text('Window ${id ?? 'a'}')),
                   ),
                 ),
               ),
@@ -354,7 +460,7 @@ void main() {
     await mouse.removePointer();
   });
 
-  testWidgets('previews never rebuild the page; hovering across the rows '
+  testWidgets('previews retain the original page; sweeping across rows '
       'shows only where the pointer rests', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1100, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -378,8 +484,7 @@ void main() {
                   WorkspaceTabBar(
                     tabs: many,
                     selectedId: selected,
-                    previewBuilder: (_, id) =>
-                        viewport.currentState!.preview(id, () => null),
+                    onHoverTab: (id) => viewport.currentState!.hoverTab(id),
                     onSelect: (id) => setState(() => selected = id),
                     onClose: (_) {},
                   ),
@@ -390,7 +495,12 @@ void main() {
                       selectedId: selected,
                       tabIds: {for (final tab in many) tab.id},
                       groups: const [],
-                      child: _Session(onInit: () => built++),
+                      pageBuilder: (id) => Stack(
+                        children: [
+                          _Session(onInit: () => built++),
+                          Text('Showing ${id ?? selected}'),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -422,7 +532,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 60));
-      expect(preview, findsNothing);
+      expect(find.text('Showing s0'), findsOneWidget);
     }
     // Resting shows the row under the pointer, the selected one included.
     for (final id in ['s1', 's0', 's2']) {
@@ -432,8 +542,8 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));
-      expect(preview, findsOneWidget, reason: id);
-      expect(find.byType(RawImage), findsOneWidget, reason: id);
+      expect(find.text('Showing $id'), findsOneWidget);
+      expect(preview, findsNothing);
     }
     await mouse.moveTo(const Offset(500, 600));
     await tester.pump();

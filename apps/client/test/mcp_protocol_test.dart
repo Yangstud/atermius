@@ -68,6 +68,10 @@ void main() {
       );
       expect(result(response)['resultType'], 'complete');
       expect(result(response)['supportedVersions'], contains('2026-07-28'));
+      final instructions = result(init)['instructions'] as String;
+      expect(instructions, contains('session_close'));
+      expect(instructions, contains('session_id'));
+      expect(result(response)['instructions'], instructions);
       expect(
         (result(await h.protocol.handle(rpc('tools/list')))['tools'] as List)
             .length,

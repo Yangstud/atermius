@@ -19,7 +19,9 @@ import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 import 'package:xterm/xterm.dart';
@@ -38,6 +40,65 @@ const _ssh = HostRecord(
 
 void main() {
   useAppLocaleFixture('en');
+
+  testWidgets(
+    'hovering a split group displays both live panes without activating it',
+    (tester) async {
+      final fixture = await _fixture();
+      final app = fixture.app;
+      try {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        final ids = <String>[];
+        for (var i = 0; i < 3; i++) {
+          ids.add(
+            (await tester.runAsync<String?>(() => app.openLocalShellTab()))!,
+          );
+        }
+        await tester.pumpWidget(_shell(app));
+        await tester.pumpAndSettle();
+        final layout = tester
+            .widget<SessionWorkspaceView>(find.byType(SessionWorkspaceView))
+            .controller;
+        layout.activate(ids[0]);
+        layout.split(ids[1], ids[0], SessionSplitEdge.right);
+        final bar = tester.widget<WorkspaceTabBar>(
+          find.byType(WorkspaceTabBar),
+        );
+        bar.onSelect(ids.last);
+        await tester.pumpAndSettle();
+        final original = tester.state(find.byType(TerminalView));
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-more-tabs-button')),
+        );
+        await tester.pumpAndSettle();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(
+          location: tester.getCenter(
+            find.byKey(ValueKey('workspace-tab-preview-target-${ids.first}')),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widgetList<TerminalView>(find.byType(TerminalView))
+              .map((v) => v.terminal),
+          unorderedEquals([
+            app.terminalTabFor(ids[0])!.terminal,
+            app.terminalTabFor(ids[1])!.terminal,
+          ]),
+        );
+        expect(app.activeTerminalTabId, ids.last);
+        expect(layout.selectedId, ids.last);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(tester.state(find.byType(TerminalView)), same(original));
+        await mouse.removePointer();
+      } finally {
+        await _cleanup(tester, fixture);
+      }
+    },
+  );
 
   testWidgets(
     'account workspace: lone shell split makes an independent PTY with own focus; close keeps sibling',

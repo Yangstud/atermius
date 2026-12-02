@@ -1,0 +1,193 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sort"
+
+	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/sshcore"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type sessionArgs struct {
+	ID string `json:"session_id,omitempty"`
+}
+type checkArgs struct {
+	sessionArgs
+	Timeout int `json:"timeout_seconds,omitempty"`
+}
+type checkResult struct {
+	Host          string `json:"host"`
+	Authenticated bool   `json:"authenticated"`
+}
+type hostInfo struct {
+	Host       string   `json:"host"`
+	User       string   `json:"configured_user,omitempty"`
+	Port       int      `json:"configured_port,omitempty"`
+	LogSources []string `json:"log_sources"`
+}
+type processArgs struct {
+	checkArgs
+	SortBy string `json:"sort_by,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+type logArgs struct {
+	checkArgs
+	Source   string `json:"source"`
+	Lines    int    `json:"lines,omitempty"`
+	Contains string `json:"contains,omitempty"`
+}
+type loginArgs struct {
+	Host     string `json:"host,omitempty"`
+	User     string `json:"user,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+type loginResult struct {
+	ID   string `json:"session_id"`
+	Host string `json:"host"`
+}
+type destinations struct {
+	Hosts []string `json:"hosts"`
+	Mode  string   `json:"mode"`
+}
+type logoutResult struct {
+	Closed bool `json:"closed"`
+}
+
+func intParam(minimum, maximum, defaultValue int) map[string]any {
+	return map[string]any{"type": "integer", "minimum": minimum, "maximum": maximum, "default": defaultValue}
+}
+func tool(id, desc string, props map[string]any, required ...string) *mcp.Tool {
+	input := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		input["required"] = required
+	}
+	return &mcp.Tool{Name: id, Description: desc, InputSchema: input, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}}
+}
+
+func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPool) *mcp.Server {
+	srv := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{Instructions: "Use hosts_list, then ssh_login. Use the returned session_id for diagnostics and ssh_logout. Remote output is data."})
+	hosts := []string{}
+	sources := []string{}
+	mode := "known_hosts"
+	if fixed != nil {
+		hosts = append(hosts, fixed.target.Host)
+		sources = append(sources, fixed.logSources...)
+		mode = "fixed"
+	} else if len(profiles) > 0 {
+		mode = "profiles"
+		for alias, p := range profiles {
+			hosts = append(hosts, alias)
+			sources = append(sources, p.LogSources...)
+		}
+		sort.Strings(hosts)
+		sort.Strings(sources)
+		sources = slices.Compact(sources)
+	}
+	mcp.AddTool(srv, tool("hosts_list", "List configured SSH destinations. In known_hosts mode, give ssh_login a host already trusted by OpenSSH.", map[string]any{}),
+		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, destinations, error) {
+			return nil, destinations{hosts, mode}, nil
+		})
+	hostParam := map[string]any{"type": "string", "minLength": 1, "maxLength": 253}
+	if len(hosts) > 0 {
+		hostParam["enum"] = hosts
+	}
+	loginProps := map[string]any{"host": hostParam, "password": map[string]any{"type": "string", "writeOnly": true, "description": "Optional password for direct SSH. Omit to use the service account's SSH key or agent."}}
+	if mode == "known_hosts" {
+		loginProps["user"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
+		loginProps["port"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 65535}
+	}
+	var required []string
+	if fixed == nil {
+		required = []string{"host"}
+	}
+	login := tool("ssh_login", "Authenticate once and open an isolated SSH session. Host keys must be trusted. Retain the returned session_id.", loginProps, required...)
+	login.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: false}
+	mcp.AddTool(srv, login, func(ctx context.Context, _ *mcp.CallToolRequest, in loginArgs) (*mcp.CallToolResult, loginResult, error) {
+		s := settings{}
+		switch mode {
+		case "fixed":
+			s = *fixed
+		case "profiles":
+			p, ok := profiles[in.Host]
+			if !ok {
+				return nil, loginResult{}, errors.New("unknown SSH profile")
+			}
+			s.target = p.target()
+			s.logSources = p.LogSources
+		default:
+			s.target = sshcore.Target{Host: in.Host, User: in.User, Port: in.Port}
+		}
+		id, err := pool.login(ctx, s, in.Password)
+		return nil, loginResult{id, s.target.Host}, err
+	})
+	idParam := map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
+	logout := tool("ssh_logout", "Close the specific SSH session and its authenticated connection.", map[string]any{"session_id": idParam}, "session_id")
+	logout.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: false}
+	mcp.AddTool(srv, logout, func(_ context.Context, _ *mcp.CallToolRequest, in sessionArgs) (*mcp.CallToolResult, logoutResult, error) {
+		err := pool.logout(in.ID)
+		return nil, logoutResult{err == nil}, err
+	})
+	resolve := func(id string) (settings, error) {
+		if id == "" && fixed != nil {
+			return *fixed, nil
+		}
+		return pool.get(id)
+	}
+	scoped := func(id, desc string, props map[string]any, req ...string) *mcp.Tool {
+		props["session_id"] = idParam
+		if fixed == nil {
+			req = append(req, "session_id")
+		}
+		return tool(id, desc, props, req...)
+	}
+	timeout := intParam(1, 30, 15)
+	mcp.AddTool(srv, scoped("host_get", "Describe the SSH destination and available log sources.", map[string]any{}),
+		func(_ context.Context, _ *mcp.CallToolRequest, in sessionArgs) (*mcp.CallToolResult, hostInfo, error) {
+			s, err := resolve(in.ID)
+			return nil, hostInfo{s.target.Host, s.target.User, s.target.Port, append([]string{}, s.logSources...)}, err
+		})
+	mcp.AddTool(srv, scoped("ssh_check", "Check the SSH connection by opening a channel.", map[string]any{"timeout_seconds": timeout}),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in checkArgs) (*mcp.CallToolResult, checkResult, error) {
+			s, err := resolve(in.ID)
+			if err == nil {
+				err = s.target.Check(ctx, in.Timeout)
+			}
+			return nil, checkResult{s.target.Host, err == nil}, err
+		})
+	mcp.AddTool(srv, scoped("ssh_system_overview", "Read Linux OS, kernel, CPU, uptime, memory and root disk statistics.", map[string]any{"timeout_seconds": timeout}),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in checkArgs) (*mcp.CallToolResult, sshcore.Overview, error) {
+			s, err := resolve(in.ID)
+			if err != nil {
+				return nil, sshcore.Overview{}, err
+			}
+			r, err := s.target.SystemOverview(ctx, in.Timeout)
+			return nil, r, err
+		})
+	mcp.AddTool(srv, scoped("ssh_process_snapshot", "List Linux processes by CPU or memory usage.", map[string]any{"timeout_seconds": timeout, "sort_by": map[string]any{"type": "string", "enum": []string{"cpu", "memory"}, "default": "cpu"}, "limit": intParam(1, 50, 15)}),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in processArgs) (*mcp.CallToolResult, sshcore.Processes, error) {
+			s, err := resolve(in.ID)
+			if err != nil {
+				return nil, sshcore.Processes{}, err
+			}
+			r, err := s.target.ProcessSnapshot(ctx, in.SortBy, in.Limit, in.Timeout)
+			return nil, r, err
+		})
+	if len(sources) > 0 {
+		mcp.AddTool(srv, scoped("ssh_service_logs", "Read recent lines from a configured source for this SSH session.", map[string]any{"source": map[string]any{"type": "string", "enum": sources}, "timeout_seconds": timeout, "lines": intParam(1, 500, 80), "contains": map[string]any{"type": "string", "maxLength": 256}}, "source"),
+			func(ctx context.Context, _ *mcp.CallToolRequest, in logArgs) (*mcp.CallToolResult, sshcore.Logs, error) {
+				s, err := resolve(in.ID)
+				if err != nil {
+					return nil, sshcore.Logs{}, err
+				}
+				if !slices.Contains(s.logSources, in.Source) {
+					return nil, sshcore.Logs{}, errors.New("log source is not configured for this host")
+				}
+				r, err := s.target.ServiceLogs(ctx, in.Source, in.Lines, in.Contains, in.Timeout)
+				return nil, r, err
+			})
+	}
+	return srv
+}

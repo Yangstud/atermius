@@ -26,13 +26,13 @@ SSH 主机密钥使用当前设备已解锁、通过完整性验证的本地 Vau
 
 ## Cloud SSH windows / 云端 SSH 窗口
 
-Enable `ATERMIUS_CLOUD_SSH_ENABLED=true` with `ATERMIUS_PUBLIC_ORIGIN` on a SQLite server. Saved SSH hosts offer device or cloud initiation. The home page groups running cloud windows by server; select a window to share its live terminal across devices signed into the same account and Vault. Password and private-key login are supported, with the existing explicit SSH host-key approval. Jump hosts, SSH certificates, interactive MFA, port forwarding and SFTP are not part of cloud terminal windows.
+Enable `ATERMIUS_CLOUD_SSH_ENABLED=true` with `ATERMIUS_PUBLIC_ORIGIN` on a SQLite server. In a signed-in workspace, open **Settings → Workspace → Connect from cloud by default** to have connections to supported SSH hosts start on the server. The setting is saved on this device for the current account and server. With the setting off, choose a connection method when opening the host. Home groups running cloud windows by host, and devices signed into the same account and Vault can reopen the live terminal. Cloud SSH supports password and private-key login and uses the existing SSH host-key approval. Jump hosts, SSH certificates, interactive MFA, port forwarding and SFTP are outside the scope of cloud SSH windows.
 
-SQLite 服务端配置 `ATERMIUS_CLOUD_SSH_ENABLED=true` 与 `ATERMIUS_PUBLIC_ORIGIN` 后，已保存 SSH 主机可选择从设备或云端发起连接。主页的“云端正在运行的服务器”按服务器列出窗口；同一账户在相同 Vault 中可从多个设备进入同一窗口，实时同步输入、输出和终端尺寸。每个窗口是独立 SSH PTY，支持密码、私钥及现有主机指纹确认；暂不支持跳板机、SSH 证书、交互式 MFA、端口转发和 SFTP。
+SQLite 服务端配置 `ATERMIUS_CLOUD_SSH_ENABLED=true` 与 `ATERMIUS_PUBLIC_ORIGIN` 后，可在已登录的工作区中打开「设置 → 工作区 → 默认从云端发起连接」。启用后，由服务端连接已同步且受支持的 SSH 主机，并将终端内容实时传回客户端。设置按当前设备、服务器和账户保存。开关关闭时，打开主机可选择连接方式。主页按主机列出运行中的云端窗口，同一账户在相同 Vault 中可从多个设备重新进入。云端 SSH 支持密码、私钥及现有主机指纹确认，暂不支持跳板机、SSH 证书、交互式 MFA、端口转发和 SFTP。
 
-Closing a cloud tab offers **Keep running in cloud** or **End session**. Closing the app, losing connectivity, locking or signing out only detaches the device. Explicit ending closes that PTY on all attached devices. Cloud credentials are used transiently over HTTPS and are not saved by this feature; the server processes terminal contents and retains a bounded screen in memory. A server process restart, remote SSH termination, or loss of the owning account's Vault access ends the session. This is client-disconnect resilience, not persistence across cloud server restarts. Limits: 32 windows per account, 128 per instance and 8 simultaneous attachments per window. Rejoining restores the current screen; it does not restore all historical scrollback.
+Closing a tab, exiting the app, losing connectivity, locking or signing out leaves the cloud session running. To end the session for all attached devices, choose **Close cloud window** in the white pane handle menu or in a context menu and confirm. The server uses credentials transiently over HTTPS and retains a bounded terminal screen in memory. A server process restart, remote SSH termination, or loss of the owning account's Vault access ends the session. Each account can open 32 windows, each instance can host 128, and a window can serve up to 8 simultaneous attachments. Rejoining restores the current screen.
 
-关闭云端标签时可选“云端保持运行”或“结束会话”。退出应用、意外断网、锁定或退出登录只会使设备离开窗口；明确结束会话才会关闭各端共享的 SSH PTY。服务端会处理终端内容，登录凭据通过 HTTPS 临时使用，本功能不保存凭据；终端当前画面在内存中保留。服务端进程重启、远程 SSH 结束或账户失去 Vault 访问权限会结束会话。每账户最多 32 个窗口、每实例 128 个窗口，每窗口最多 8 个同时连接的终端。重新进入恢复当前画面，不恢复完整历史滚屏。
+关闭本地标签页、退出应用、意外断网、锁定或退出登录后，云端会话继续运行。在窗格小白条菜单或右键菜单中选择「关闭云端窗口」并确认，会结束各端共享的 SSH 会话。服务端通过 HTTPS 临时使用登录凭据，并在内存中保留有限的终端画面。服务端进程重启、远程 SSH 结束或账户失去 Vault 访问权限会结束会话。每账户最多 32 个窗口，每实例最多 128 个窗口，每窗口最多 8 个同时连接的客户端。重新进入窗口会恢复当前画面。
 
 ## Dialogs stay in their pane / 弹窗只盖住所在窗格
 
@@ -48,9 +48,13 @@ Short messages of the app ("SSH connected to …", "Copied", an error of an acti
 
 ## Preview and switch tabs / 预览与切换标签
 
-While a session tab is open, the tab bar shows a stacked-tabs icon. Open it and hover over a row to preview that tab's window in a small card next to the list; the current tab stays on screen and keeps the keyboard. Moving the pointer away dismisses the preview. A tab shows what it looked like when you left it, or what its terminal or remote desktop shows now if that changed since. On a touchscreen, press and hold a row to preview, then release to dismiss; the tab's menu is behind the ⋯ button of its row. Click or tap the row to switch to that tab. The iPhone session switcher supports the same gestures.
+Open the stacked-tabs menu and hover over a row to see that page in the main workspace. A split tab shows its panes together. Move the pointer off the list or press Esc to return to the original page. Click a row to keep that tab open in front. On a touchscreen, press and hold a row for a thumbnail and release to dismiss it.
 
-打开会话标签后，标签栏显示重叠窗口图标。点开它，将鼠标停在列表中的标签上，列表旁的小卡片即预览该标签的窗口；当前标签仍留在屏幕上、键盘输入仍归它，移开即收起。预览是离开该标签时的样子；之后终端或远程桌面有了变化，则显示它现在的内容。触屏上长按标签可预览，松手即收起；标签菜单在该行的 ⋯ 按钮里。点击标签才会切换到对应窗口。iPhone 的会话切换列表也支持这些操作。
+打开标签栏的重叠窗口菜单，将鼠标停在某一行，主工作区就会以过渡动画显示对应页面。分屏标签会同时显示组内的窗格。移出列表或按 Esc 可回到原页，点击该行可选中标签。触屏上长按列表项可查看缩略预览，松手即收起。
+
+While the pointer is in the tab bar, session tabs keep their width. Close a tab and the next tab’s close button moves into the same position. The tabs resize when the pointer leaves the bar.
+
+鼠标在标签栏内时，会话标签保持原宽。关闭一个标签后，右侧标签的关闭按钮会补到原位，便于连续点击。鼠标移出标签栏后，剩余标签才会重新分配宽度。
 
 ## Duplicate tab / 复制标签
 

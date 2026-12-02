@@ -20654,6 +20654,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cloudSshStart => 'Из облака';
 
   @override
+  String get cloudSshDefaultTitle => 'Подключаться из облака по умолчанию';
+
+  @override
+  String get cloudSshDefaultDescription =>
+      'Для поддерживаемых SSH-хостов облачный сервер использует данные SSH и передаёт содержимое терминала на это устройство.';
+
+  @override
   String get cloudSshTrustNotice =>
       'Облачный сервер использует данные SSH и обрабатывает содержимое терминала. Окно продолжает работать после отключения или выхода.';
 
@@ -20662,19 +20669,23 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get cloudSshCloseNotice =>
-      'Сохраните работу, чтобы вернуться с любого устройства. Завершение сеанса закроет это окно на всех устройствах.';
+      'Облачный сеанс SSH завершится для всех подключённых устройств.';
 
   @override
-  String get cloudSshKeepRunning => 'Оставить в облаке';
+  String get cloudSshCloseLocalTab => 'Закрыть локальную вкладку';
 
   @override
-  String get cloudSshEnd => 'Завершить сеанс';
+  String get cloudSshCloseWindow => 'Закрыть облачное окно';
 
   @override
   String get cloudSshChooseWindow => 'Выберите облачное окно';
 
   @override
   String get cloudSshNewWindow => 'Новое облачное окно';
+
+  @override
+  String get cloudSshHostNeedsSync =>
+      'Синхронизируйте этот SSH-хост с сервером, затем повторите подключение из облака.';
 
   @override
   String get cloudSshUnsupported =>

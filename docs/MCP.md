@@ -1,5 +1,7 @@
 # 外部 AI 的 MCP 接入
 
+Linux 无图形界面的独立工具包支持无参数启动、YAML Bearer Token、HTTP 或 stdio MCP，以及 agent 通过 MCP 登录和退出 SSH。[atermius-mcp-linux 使用说明](../tools/atermius-mcp-linux/README.md)
+
 在桌面、Android 或 iOS 客户端解锁工作区，打开 **设置 → AI / MCP**，选择端口后打开「外部 AI 接入」右边的开关，再复制连接配置到外部 AI 的 MCP 配置中。在“机器访问权限”中设置默认权限，以及每台机器的“禁止访问 / 只读 / 读写”覆盖项。新工作区默认只读；读写权限允许连接、输入、执行命令和写文件。默认禁止、单台读写可建立允许列表。权限收紧立即生效并取消受影响的在途调用；提升权限须成功保存。开关独立于机器权限；关掉后任何请求都不被接受，令牌本身保留。打开后 MCP 会一直保持开启，见下文「后台常驻」。
 
 服务默认仅监听 `http://127.0.0.1:8765/mcp`（端口可改，范围 1024–65535）。监听范围和端口随时可改，见下文「监听范围」。每台设备有一个 256 位随机 Bearer 令牌，所有工作区共用，只有手动重置才会变，见下文「访问令牌」。锁定、退出或切换工作区会停止服务；解锁任一工作区后它自己恢复，AI 端原有配置照常可用。多窗口应使用不同端口。停止 MCP 不关闭已打开的会话，也不能撤销已经发生的远程操作；等待用户确认的连接可能仍由应用完成。
@@ -222,7 +224,7 @@ AI 的操作在终端里和用户自己操作时一样，不再插入 `[MCP]` �
 
 服务按 MCP 标准方式自带文档，AI 不需要事先知道本页内容：
 
-- **初始化说明**：`initialize` / `server/discover` 返回的 `instructions` 概括规则，并指向下面的文档。
+- **初始化说明**：`initialize` / `server/discover` 返回的 `instructions` 概括规则，并指向下面的文档。AI 应记下自己为任务打开的临时标签的 `session_id`。标签里的工作已结束且无需继续使用时，调用 `session_close` 回收该会话。已有标签、共享标签和用户要求保留的标签应继续保留。
 - **资源（resources）**：`resources/list` 列出 `atermius://docs/index`（入口）、`guide`（概念、显示方式、限制）、`tools`（工具参考，由正在运行的工具定义自动生成，参数、范围、默认值和所需权限与实际一致）、`workflows`（常见流程）、`access`（逐机权限）、`errors`（错误码及应对）；`resources/templates/list` 提供 `atermius://docs/tools/{name}`，读单个工具。`resources/read` 返回 Markdown。
 - **提示词（prompts）**：`prompts/list` / `prompts/get` 提供 `run_command`（在用户终端里可见地执行命令）、`connect_host`（连接主机并处理主机密钥、证书和登录提示）、`diagnose_host`（只读体检）、`edit_remote_file`（带 SHA-256 校验的安全改文件）、`investigate_service`（排查服务）。
 - **工具**：只支持工具调用的客户端用 `docs_read {topic}` 或 `docs_read {tool}` 读同样的内容。

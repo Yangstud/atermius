@@ -198,15 +198,17 @@ class SessionWorkspaceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  SessionWorkspaceNode layoutFor(String id) =>
+      _groups
+          .where((group) => group.root.sessionIds.contains(id))
+          .firstOrNull
+          ?.root ??
+      SessionWorkspacePane(id);
+
   void activate(String id) {
     if (!sessionIds.contains(id)) {
       _rememberRoot();
-      _root =
-          _groups
-              .where((group) => group.root.sessionIds.contains(id))
-              .firstOrNull
-              ?.root ??
-          SessionWorkspacePane(id);
+      _root = layoutFor(id);
     }
     _selectedId = id;
     _rememberRoot();
@@ -287,6 +289,7 @@ class SessionWorkspaceView extends StatefulWidget {
     super.key,
     required this.controller,
     required this.terminalBuilder,
+    this.previewId,
     this.onSelect,
     this.onUnsplit,
     this.onClose,
@@ -299,6 +302,7 @@ class SessionWorkspaceView extends StatefulWidget {
     this.acceptsSession,
   });
   final SessionWorkspaceController controller;
+  final String? previewId;
   final Widget Function(BuildContext, String) terminalBuilder;
   final ValueChanged<String>? onSelect, onUnsplit, onClose, onDuplicate;
 
@@ -328,7 +332,11 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
     ]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
-        final root = widget.controller.root;
+        final previewId = widget.previewId;
+        final selectedId = previewId ?? widget.controller.selectedId;
+        final root = previewId == null
+            ? widget.controller.root
+            : widget.controller.layoutFor(previewId);
         if (root == null) return const SizedBox.shrink();
         final mobile =
             Theme.of(context).platform == TargetPlatform.android ||
@@ -388,7 +396,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
         final handleClose = grouped || mobile;
         final handleSplit = mobile && widget.onSplit != null;
         Rect paneRect(({String id, Rect bounds}) pane) =>
-            immersive && widget.controller.selectedId == pane.id
+            immersive && selectedId == pane.id
             ? Offset.zero & constraints.biggest
             : pane.bounds;
         return PopScope(
@@ -415,7 +423,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                     ),
                     child: Offstage(
                     offstage:
-                        immersive && widget.controller.selectedId != pane.id,
+                        immersive && selectedId != pane.id,
                     // Each pane is a frame: its dialogs cover only the pane.
                     child: DialogFrame(
                     id: pane.id,
@@ -424,7 +432,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                       sessionId: pane.id,
                       scope: widget.dragScope,
                       acceptsSession: widget.acceptsSession,
-                      selected: widget.controller.selectedId == pane.id,
+                      selected: selectedId == pane.id,
                       grouped: grouped,
                       movable: grouped && !immersive,
                       // Split does not count here: on a narrow pane the action
@@ -445,10 +453,10 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                       status: widget.paneStatus?.call(pane.id),
                       fullscreen: FullscreenController.instance.enabled,
                       immersive:
-                          immersive && widget.controller.selectedId == pane.id,
+                          immersive && selectedId == pane.id,
                       peekVisible:
                           peekVisible &&
-                          widget.controller.selectedId == pane.id,
+                          selectedId == pane.id,
                       peekInset: peekInset,
                       onFullscreen: FullscreenController.instance.supported
                           ? () {

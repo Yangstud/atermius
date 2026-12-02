@@ -203,7 +203,6 @@ void main() {
               required authTimeout,
             }) {
               final label = username == 'bastion-user' ? 'bastion' : 'target';
-              expect(onUserInfoRequest, isNull);
               events.add('$label:client');
               final client = _TestSshClient(
                 label: label,
@@ -216,6 +215,11 @@ void main() {
                   );
                   callbackResults.add('$label:$accepted');
                   if (!accepted) throw SSHAuthFailError('private auth detail');
+                  final password = SSHUserInfoRequest('', '', [
+                    SSHUserInfoPrompt('Password:', false),
+                  ]);
+                  expect(await onUserInfoRequest!(password), ['$label-secret']);
+                  expect(await onUserInfoRequest(password), isNull);
                   events.add('$label:authenticated');
                 },
                 forward: (address, port) async {

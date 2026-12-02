@@ -15,6 +15,7 @@ const _instructions =
     'before your first task; atermius://docs/tools is the generated tool '
     'reference and atermius://docs/workflows has recipes. '
     'Operate only on the explicitly authorized current workspace. '
+    '${McpDocs.sessionCleanup} '
     'To run a command on a saved host call ssh_run with its name, address or id: it connects if needed and returns the output and exit code, like ssh host command; long commands continue with ssh_run_output. '
     'Use terminal_run or terminal_write only when the command must happen in the interactive terminal itself. '
     'Use hosts_list and sessions_list to discover hosts and IDs; only machines the user made available are listed. '

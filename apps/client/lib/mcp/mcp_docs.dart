@@ -14,6 +14,11 @@ abstract final class McpDocs {
   static const mimeType = 'text/markdown';
   static const toolUriPrefix = 'atermius://docs/tools/';
   static const toolUriTemplate = 'atermius://docs/tools/{name}';
+  static const sessionCleanup =
+      'Track the session ID of each temporary tab you open. When you no longer '
+      'need the tab and its work has finished, call `session_close` with its '
+      '`session_id`. Keep pre-existing or shared tabs open, and honor any '
+      'request from the user to keep a tab open.';
 
   /// Topics, in reading order. `docs_read` accepts exactly these names.
   static const topics = [
@@ -343,6 +348,7 @@ abstract final class McpDocs {
         '`ui_set_text`, `ui_scroll`, `ui_press_key`. See "Operate the '
         'interface" in atermius://docs/workflows.',
       )
+      ..writeln('6. $sessionCleanup')
       ..writeln()
       ..writeln(
         'IDs come only from list results; never guess them. Machines the '

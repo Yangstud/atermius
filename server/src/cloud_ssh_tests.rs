@@ -145,6 +145,8 @@ async fn cloud_ssh_detach_rejoin_sync_windows_and_explicit_end() {
     let snapshot = next(&mut restored).await;
     let bytes = STANDARD.decode(snapshot["data"].as_str().unwrap()).unwrap();
     assert!(String::from_utf8_lossy(&bytes).contains("continued while disconnected"));
+    let mut second_device = attach(&world, &owner, &vault, &one, addr).await;
+    assert_eq!(next(&mut second_device).await["type"], "snapshot");
     let path = format!("/api/v1/vaults/{vault}/cloud-ssh");
     let (status, value) = world.bearer(&owner, Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::OK);
@@ -167,6 +169,7 @@ async fn cloud_ssh_detach_rejoin_sync_windows_and_explicit_end() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(next(&mut restored).await["type"], "ended");
+    assert_eq!(next(&mut second_device).await["type"], "ended");
     assert!(*one.stop.borrow());
     assert!(!*two.stop.borrow());
     task.abort();

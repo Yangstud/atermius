@@ -13,6 +13,7 @@ import 'port_forward_runtime.dart';
 import 'openssh_certificate.dart';
 import 'ssh_connection_health.dart';
 import 'ssh_keepalive_policy.dart';
+import 'ssh_keyboard_interactive.dart';
 import 'ssh_transport.dart';
 import '../l10n/l10n.dart';
 
@@ -1453,9 +1454,14 @@ class SshService {
     );
     final passwordRequest =
         credential.kind == AuthKind.password ? () => credential.secret : null;
-    final userInfoRequest = onUserInfoRequest == null
-        ? null
-        : (SSHUserInfoRequest request) => onUserInfoRequest(host, request);
+    final userInfoRequest = sshKeyboardInteractiveHandler(
+      host.legacySshEnabled && credential.kind == AuthKind.password
+          ? credential.secret
+          : null,
+      onUserInfoRequest == null
+          ? null
+          : (request) => onUserInfoRequest(host, request),
+    );
     FutureOr<bool> verify(String type, Uint8List fingerprint) =>
         verifyHostKey(type, utf8.decode(fingerprint, allowMalformed: true));
 

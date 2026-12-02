@@ -18426,6 +18426,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudSshStart => '从云端发起连接';
 
   @override
+  String get cloudSshDefaultTitle => '默认从云端发起连接';
+
+  @override
+  String get cloudSshDefaultDescription =>
+      '连接受支持的 SSH 主机时，云端服务器会使用 SSH 登录凭据，并将终端内容实时传回本设备。';
+
+  @override
   String get cloudSshTrustNotice =>
       '云端服务器会使用 SSH 登录凭据并处理终端内容。断开连接或退出应用后，窗口仍会保持运行。';
 
@@ -18433,19 +18440,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudSshCloseTitle => '关闭云端窗口？';
 
   @override
-  String get cloudSshCloseNotice => '保留运行后可从任意设备重新进入。结束会话会关闭所有设备上的这个窗口。';
+  String get cloudSshCloseNotice => '此操作会结束所有已连接设备上的云端 SSH 会话。';
 
   @override
-  String get cloudSshKeepRunning => '云端保持运行';
+  String get cloudSshCloseLocalTab => '关闭本地标签页';
 
   @override
-  String get cloudSshEnd => '结束会话';
+  String get cloudSshCloseWindow => '关闭云端窗口';
 
   @override
   String get cloudSshChooseWindow => '选择云端窗口';
 
   @override
   String get cloudSshNewWindow => '新建云端窗口';
+
+  @override
+  String get cloudSshHostNeedsSync => '请先将此 SSH 主机同步到服务端，再尝试从云端发起连接。';
 
   @override
   String get cloudSshUnsupported => '云端 SSH 需要服务端启用，并使用不带跳板机或端口转发的已保存 SSH 主机。';
