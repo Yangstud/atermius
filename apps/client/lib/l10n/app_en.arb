@@ -8182,6 +8182,23 @@
   "@dataAndMigration": {},
   "files": "Files",
   "@files": {},
+  "fileEngineChoiceTitle": "Open files on {host}",
+  "@fileEngineChoiceTitle": {
+    "description": "Home Files: title of the SFTP/SCP choice for a host.",
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "fileEngineChoiceMessage": "Choose the file transfer protocol for this window.",
+  "@fileEngineChoiceMessage": {},
+  "filesSearchHint": "Search SSH hosts to open their files",
+  "@filesSearchHint": {},
+  "filesNoSshHosts": "No SSH hosts",
+  "@filesNoSshHosts": {},
+  "filesNoSshHostsBody": "Files open over SSH. Add an SSH host on the Hosts page first.",
+  "@filesNoSshHostsBody": {},
   "theHostSpecifiedByTheFile": "The host specified by the file window is unavailable.",
   "@theHostSpecifiedByTheFile": {},
   "fileManager": "File manager",

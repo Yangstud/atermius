@@ -302,19 +302,46 @@ void main() {
     return [for (var i = 0; i < lines.length; i++) lines[i].toString()].join();
   }
 
-  testWidgets('local Files connects the chosen host and opens its SCP tab', (tester) async {
+  testWidgets('local Files asks SFTP or SCP and opens that tab on the chosen host', (tester) async {
     await openProfile(tester);
     await tester.tap(find.byKey(const ValueKey('home_nav_files')));
     await tester.pumpAndSettle();
     expect(ssh.requests, isEmpty);
-    await tester.tap(find.text('SCP'));
+    final beta = find.byKey(ValueKey('local_host_$betaId'));
+    // Cancel in the SFTP / SCP choice connects nothing.
+    await tester.tap(beta);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('files-open-cancel')));
+    await tester.pumpAndSettle();
+    expect(ssh.requests, isEmpty);
+    await tester.tap(beta);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('files-open-scp')));
     await tester.pump();
-    await tester.tap(find.byKey(ValueKey('files-host-$betaId')));
     await approveHostKey(tester, 'beta.example.test');
     await pumpFor(tester, () => find.byType(RemoteFileWorkspace).evaluate().isNotEmpty);
-    final files = tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace));
+    var files = tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace));
     expect(files.controller.host?.id, betaId);
     expect(files.controller.protocol, SshTransferProtocol.scp);
+    expect(ssh.authenticated, 1);
+    // Files again from Home: SFTP reuses the connection.
+    await showHome(tester);
+    await tester.tap(find.byKey(const ValueKey('home_nav_files')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('local_files_search')), findsOneWidget);
+    await tester.tap(beta);
+    final sftp = find.byKey(const ValueKey('files-open-sftp'));
+    await pumpFor(tester, () => sftp.hitTestable().evaluate().isNotEmpty);
+    await tester.tap(sftp);
+    await pumpFor(
+      tester,
+      () => tester
+          .widgetList<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace))
+          .any((files) => files.controller.protocol == SshTransferProtocol.sftp),
+    );
+    files = tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace));
+    expect(files.controller.host?.id, betaId);
+    expect(files.controller.protocol, SshTransferProtocol.sftp);
     expect(ssh.authenticated, 1);
     await closeFlow(tester);
   });

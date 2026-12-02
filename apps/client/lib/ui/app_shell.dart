@@ -46,7 +46,7 @@ import 'home_add_sharing_row.dart';
 import '../desktop/desktop_view.dart';
 import '../desktop/window/desktop_tab_windows.dart';
 import 'host_file_session.dart';
-import 'files_host_page.dart';
+import 'file_engine_choice.dart';
 import 'host_system_icon.dart';
 import 'atermius_icons.dart';
 import 'file_workspace_tabs.dart';
@@ -4239,12 +4239,19 @@ class _WorkspacePage extends StatelessWidget {
         enableWebCommandSuggestionsForTesting:
             enableWebCommandSuggestionsForTesting,
       ),
-      WorkspacePage.sftp => FilesHostPage(
-        key: ValueKey(app.currentVaultId),
-        hosts: app.hosts,
-        onOpen: onOpenFiles,
-        onShowHosts: () => app.showWorkspacePage(WorkspacePage.hosts),
-        errorText: app.friendlyError,
+      // Files is the Hosts page in its files mode: the same cards, search
+      // and sort, for SSH Hosts only, and a card asks SFTP or SCP.
+      WorkspacePage.sftp => _HostsPage(
+        key: ValueKey('cloud_files_${app.currentVaultId}'),
+        files: true,
+        onQuickConnect: onQuickConnect,
+        onOpenWindowCombination: onOpenWindowCombination,
+        openingCombination: openingCombination,
+        app: app,
+        onOpenFiles: onOpenFiles,
+        onOpenGroup: onOpenGroup,
+        onSaveGroupLayout: onSaveGroupLayout,
+        onResetGroupLayout: onResetGroupLayout,
       ),
       WorkspacePage.audit => _AuditPage(app: app),
       WorkspacePage.devices => _DevicesPage(app: app),
@@ -4338,6 +4345,8 @@ class _EmptyVaultWorkspace extends StatelessWidget {
 
 class _HostsPage extends StatefulWidget {
   const _HostsPage({
+    super.key,
+    this.files = false,
     required this.onQuickConnect,
     required this.app,
     required this.onOpenWindowCombination,
@@ -4355,6 +4364,11 @@ class _HostsPage extends StatefulWidget {
       onSaveGroupLayout,
       onResetGroupLayout;
   final Future<void> Function(HostRecord, SshTransferProtocol) onOpenFiles;
+
+  /// Home "Files": SSH Hosts only, without what only terminals use (adding
+  /// Hosts, local shells, window sets, cloud windows, group connects, typed
+  /// connect commands); a card opens [onOpenFiles] after asking SFTP or SCP.
+  final bool files;
   @override
   State<_HostsPage> createState() => _HostsPageState();
 }
@@ -4380,20 +4394,29 @@ class _HostsPageState extends State<_HostsPage> {
   );
 
   Widget _buildHosts(BuildContext context) {
+    final files = widget.files;
     final canWrite = app.activeVault?.canWrite == true;
     final jumpHostRouteIssues = app.jumpHostRouteIssues;
     final hostGroupReferenceIssues = app.hostGroupReferenceIssues;
-    final hostsNeedingGroupRepair = app.hostsNeedingGroupRepair;
+    final hostsNeedingGroupRepair = files
+        ? const <HostRecord>[]
+        : app.hostsNeedingGroupRepair;
     final query = _homeSearch.text.trim().toLowerCase();
     final groupLabels = hostSearchGroupLabels(app.groups);
     QuickConnectRequest? command;
-    try {
-      command = QuickConnectRequest.parse(_homeSearch.text);
-    } on FormatException {
-      // HostSearchField displays syntax guidance while typing.
+    if (!files) {
+      try {
+        command = QuickConnectRequest.parse(_homeSearch.text);
+      } on FormatException {
+        // HostSearchField displays syntax guidance while typing.
+      }
     }
+    // Files need SSH: the files mode lists nothing else.
+    final hosts = files
+        ? app.hosts.where((host) => host.protocol == HostProtocol.ssh).toList()
+        : app.hosts;
     final visible = HostSortController.instance.sorted(
-      app.hosts
+      hosts
           .where(
             (host) => command != null
                 ? command.matches(host)
@@ -4441,13 +4464,19 @@ class _HostsPageState extends State<_HostsPage> {
               children: [
                 Expanded(
                   child: HostSearchField(
-                    fieldKey: const ValueKey('cloud_home_search'),
+                    fieldKey: ValueKey(
+                      files ? 'cloud_files_search' : 'cloud_home_search',
+                    ),
                     controller: _homeSearch,
                     captureTyping: true,
+                    quickConnect: !files,
+                    hintText: files ? context.l10n.filesSearchHint : null,
                     onChanged: (_) => setState(() {}),
                     onConnect: widget.onQuickConnect,
                     onSearchSubmitted: visible.isEmpty
                         ? null
+                        : files
+                        ? () => _chooseFiles(visible.first)
                         : () => _connect(visible.first),
                   ),
                 ),
@@ -4456,45 +4485,53 @@ class _HostsPageState extends State<_HostsPage> {
               ],
             ),
           ),
-          if (app.cloudSshAvailable) ...[
+          if (app.cloudSshAvailable && !files) ...[
             const SizedBox(height: 10),
             CloudSshRunningSection(key: ValueKey('cloud-ssh-${app.session?.accountId}-${app.currentVaultId}'), app: app),
           ],
-          const SizedBox(height: 10),
-          HomeAddSharingRow(
-            idPrefix: 'cloud',
-            canAddHosts: canWrite,
-            onAddHost: (protocol) =>
-                _showCloudHostEditor(context, app, initialProtocol: protocol),
-            onLaunchShell: (launch) async {
-              try {
-                await app.openLocalShellTab(launch: launch);
-              } catch (error) {
-                if (context.mounted) {
-                  _snack(context, app.friendlyError(error), error: true);
+          if (!files) ...[
+            const SizedBox(height: 10),
+            HomeAddSharingRow(
+              idPrefix: 'cloud',
+              canAddHosts: canWrite,
+              onAddHost: (protocol) => _showCloudHostEditor(
+                context,
+                app,
+                initialProtocol: protocol,
+              ),
+              onLaunchShell: (launch) async {
+                try {
+                  await app.openLocalShellTab(launch: launch);
+                } catch (error) {
+                  if (context.mounted) {
+                    _snack(context, app.friendlyError(error), error: true);
+                  }
                 }
-              }
-            },
-            onSerialConsole: widget.onQuickConnect,
-            sharing: CloudHomeSharingStatus(
-              key: ValueKey('cloud-home-sharing-${app.currentVaultId}'),
-              app: app,
-              onOpenDetails: () => unawaited(_manageVaultMembers(context, app)),
+              },
+              onSerialConsole: widget.onQuickConnect,
+              sharing: CloudHomeSharingStatus(
+                key: ValueKey('cloud-home-sharing-${app.currentVaultId}'),
+                app: app,
+                onOpenDetails: () =>
+                    unawaited(_manageVaultMembers(context, app)),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          WindowCombinationsStrip(
-            key: ValueKey('cloud-combinations-${app.currentVaultId}'),
-            canRemove: app.activeVault?.canWrite == true,
-            load: () async => app.windowCombinations,
-            open: widget.onOpenWindowCombination,
-            busy: widget.openingCombination,
-            remove: (recipe) async {
-              await app.saveWindowCombinations(
-                app.windowCombinations.where((r) => r.id != recipe.id).toList(),
-              );
-            },
-          ),
+            const SizedBox(height: 12),
+            WindowCombinationsStrip(
+              key: ValueKey('cloud-combinations-${app.currentVaultId}'),
+              canRemove: app.activeVault?.canWrite == true,
+              load: () async => app.windowCombinations,
+              open: widget.onOpenWindowCombination,
+              busy: widget.openingCombination,
+              remove: (recipe) async {
+                await app.saveWindowCombinations(
+                  app.windowCombinations
+                      .where((r) => r.id != recipe.id)
+                      .toList(),
+                );
+              },
+            ),
+          ],
           if (hostsNeedingGroupRepair.isNotEmpty) ...[
             Card(
               key: const ValueKey('host_group_reference_repair_warning'),
@@ -4538,7 +4575,7 @@ class _HostsPageState extends State<_HostsPage> {
             ),
             const SizedBox(height: 12),
           ],
-          if (app.groups.isNotEmpty) ...[
+          if (app.groups.isNotEmpty && !files) ...[
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -4611,7 +4648,20 @@ class _HostsPageState extends State<_HostsPage> {
             ),
           ],
           const SizedBox(height: 15),
-          if (visible.isEmpty)
+          if (visible.isEmpty && files && hosts.isEmpty)
+            _EmptyState(
+              key: const ValueKey('cloud_files_no_ssh_hosts'),
+              icon: Icons.folder_open_outlined,
+              title: context.l10n.filesNoSshHosts,
+              body: context.l10n.filesNoSshHostsBody,
+              action: FilledButton.icon(
+                key: const ValueKey('cloud_files_show_hosts'),
+                onPressed: () => app.showWorkspacePage(WorkspacePage.hosts),
+                icon: const Icon(Icons.dns_outlined),
+                label: Text(context.l10n.hosts),
+              ),
+            )
+          else if (visible.isEmpty)
             _EmptyState(
               icon: Icons.dns_outlined,
               title: app.hosts.isEmpty
@@ -4665,6 +4715,7 @@ class _HostsPageState extends State<_HostsPage> {
                           context.l10n.unavailableJumpHost,
                 jumpHostRouteIssue: jumpHostRouteIssues[host.id],
                 onConnect: () => _connect(host),
+                onTap: files ? () => _chooseFiles(host) : null,
                 onSftp: () => _openHostFiles(host),
                 onScp: () => _openHostFiles(host, SshTransferProtocol.scp),
                 onEdit: () => _editHost(context, host),
@@ -4717,7 +4768,9 @@ class _HostsPageState extends State<_HostsPage> {
                 sliver: compact
                     // One card per row, each followed by the card spacing.
                     ? SliverFixedExtentList(
-                        key: const ValueKey('cloud_host_list'),
+                        key: ValueKey(
+                          files ? 'cloud_files_list' : 'cloud_host_list',
+                        ),
                         itemExtent:
                             metrics.extent(withMeta: false) +
                             HostCardMetrics.spacing,
@@ -4734,7 +4787,9 @@ class _HostsPageState extends State<_HostsPage> {
                         ),
                       )
                     : SliverGrid(
-                        key: const ValueKey('cloud_host_grid'),
+                        key: ValueKey(
+                          files ? 'cloud_files_grid' : 'cloud_host_grid',
+                        ),
                         gridDelegate: metrics.gridDelegate(width),
                         delegate: SliverChildBuilderDelegate(
                           (_, index) => card(
@@ -4761,6 +4816,20 @@ class _HostsPageState extends State<_HostsPage> {
     } finally {
       _connectingHosts.remove(host.id);
     }
+  }
+
+  /// Files mode: asks SFTP or SCP for [host], then opens its files.
+  Future<void> _chooseFiles(HostRecord host) async {
+    if (_connectingHosts.contains(host.id)) return;
+    final vaultId = app.currentVaultId;
+    final protocol = await chooseFileEngine(context, host);
+    if (protocol == null ||
+        !mounted ||
+        app.workspaceLocked ||
+        app.currentVaultId != vaultId) {
+      return;
+    }
+    await _openHostFiles(host, protocol);
   }
 
   Future<void> _openHostFiles(
@@ -6673,6 +6742,7 @@ class _HostCard extends StatelessWidget {
     required this.jumpHostName,
     required this.jumpHostRouteIssue,
     required this.onConnect,
+    this.onTap,
     required this.onSftp,
     required this.onScp,
     required this.onEdit,
@@ -6691,6 +6761,10 @@ class _HostCard extends StatelessWidget {
   final String? jumpHostName;
   final String? jumpHostRouteIssue;
   final VoidCallback onConnect;
+
+  /// What a tap on the card does; [onConnect] when null. The menus keep
+  /// their Connect entry either way.
+  final VoidCallback? onTap;
   final VoidCallback onSftp;
   final VoidCallback onScp;
   final VoidCallback onEdit;
@@ -6805,7 +6879,7 @@ class _HostCard extends StatelessWidget {
           margin: EdgeInsets.zero,
           child: InkWell(
             key: ValueKey('host_connect_${host.id}'),
-            onTap: onConnect,
+            onTap: onTap ?? onConnect,
             child: Padding(
               padding: compact
                   ? HostCardMetrics.padding.copyWith(left: 8, right: 4)
@@ -28197,6 +28271,7 @@ class _PageHeading extends StatelessWidget {
 
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
+    super.key,
     required this.icon,
     required this.title,
     required this.body,

@@ -11067,6 +11067,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get files => 'Files';
 
   @override
+  String fileEngineChoiceTitle(String host) {
+    return 'Open files on $host';
+  }
+
+  @override
+  String get fileEngineChoiceMessage =>
+      'Choose the file transfer protocol for this window.';
+
+  @override
+  String get filesSearchHint => 'Search SSH hosts to open their files';
+
+  @override
+  String get filesNoSshHosts => 'No SSH hosts';
+
+  @override
+  String get filesNoSshHostsBody =>
+      'Files open over SSH. Add an SSH host on the Hosts page first.';
+
+  @override
   String get theHostSpecifiedByTheFile =>
       'The host specified by the file window is unavailable.';
 

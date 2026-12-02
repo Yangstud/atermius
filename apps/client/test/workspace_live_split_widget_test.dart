@@ -336,8 +336,9 @@ void main() {
           app.showWorkspacePage(WorkspacePage.sftp);
           await tester.pumpAndSettle();
           expect(find.byType(RemoteFileWorkspace), findsNothing);
-          await tester.tap(find.text('SCP'));
-          await tester.tap(find.byKey(const ValueKey('files-host-$_hostB')));
+          await tester.tap(find.byKey(const ValueKey('host_connect_$_hostB')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('files-open-scp')));
           await tester.pumpAndSettle();
           final files = tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace)).controller;
           expect(files.protocol, SshTransferProtocol.scp);
