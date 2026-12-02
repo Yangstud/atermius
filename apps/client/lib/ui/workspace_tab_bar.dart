@@ -363,7 +363,7 @@ class WorkspaceTabBar extends StatelessWidget {
     WorkspaceTabPreviewTarget(
       key: ValueKey('workspace-tab-preview-target-${tab.id}'),
       title: tab.title,
-      onHover: inMenu
+      onHover: inMenu && onHoverTab != null
           ? (hover) => onHoverTab?.call(hover ? _selectionFor(tab) : null)
           : null,
       preview: (context) =>
