@@ -14555,6 +14555,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String fileManagerDownloading(String name) {
+    return '正在下载“$name”…';
+  }
+
+  @override
+  String fileManagerDragOutFailed(String name, String reason) {
+    return '无法将“$name”拖出窗口。$reason';
+  }
+
+  @override
   String fileManagerMoveConfirm(String name, String folder) {
     return '将“$name”移动到“$folder”？';
   }

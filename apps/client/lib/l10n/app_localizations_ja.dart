@@ -15378,6 +15378,16 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String fileManagerDownloading(String name) {
+    return '「$name」をダウンロード中…';
+  }
+
+  @override
+  String fileManagerDragOutFailed(String name, String reason) {
+    return '「$name」をウィンドウの外へコピーできませんでした。$reason';
+  }
+
+  @override
   String fileManagerMoveConfirm(String name, String folder) {
     return '「$name」を「$folder」に移動しますか？';
   }

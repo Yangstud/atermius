@@ -4332,6 +4332,8 @@
   "fileManagerClipboardCopied": "已复制“{name}”——可在此标签页中粘贴",
   "fileManagerPasteHere": "粘贴到此处",
   "fileManagerUploading": "正在上传“{name}”（{index}/{count}）…",
+  "fileManagerDownloading": "正在下载“{name}”…",
+  "fileManagerDragOutFailed": "无法将“{name}”拖出窗口。{reason}",
   "fileManagerMoveConfirm": "将“{name}”移动到“{folder}”？",
   "fileManagerDropNeedsSftp": "拖放的文件通过 SFTP 上传。请使用 SFTP 打开此文件夹后再上传。",
   "fileManagerNameConflictTitle": "名称已被使用",

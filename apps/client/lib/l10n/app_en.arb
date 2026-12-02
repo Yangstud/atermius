@@ -12878,6 +12878,27 @@
   "fileManagerOpen": "Open",
   "fileManagerPasteHere": "Paste here",
   "fileManagerUploading": "Uploading \"{name}\" ({index}/{count})…",
+  "fileManagerDownloading": "Downloading \"{name}\"…",
+  "fileManagerDragOutFailed": "\"{name}\" couldn't be copied out of the window. {reason}",
+  "@fileManagerDownloading": {
+    "description": "File manager activity bar: a file or folder dragged out of the window is being downloaded for the application it was dropped on.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@fileManagerDragOutFailed": {
+    "description": "File manager notice: a file or folder dropped into another application could not be downloaded. {reason} is a full sentence explaining why.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "fileManagerMoveConfirm": "Move \"{name}\" into \"{folder}\"?",
   "@fileManagerErrorLimitExceeded": {
     "description": "File manager UI text.",

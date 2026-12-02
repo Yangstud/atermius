@@ -11,6 +11,7 @@
 #include "keyboard_capture.h"
 #include "touchpad_gestures.h"
 #include "clipboard_bridge.h"
+#include "file_drag_out.h"
 #include "tray_icon.h"
 #include "win32_window.h"
 #include "window_geometry.h"
@@ -48,6 +49,8 @@ private:
   std::unique_ptr<KeyboardCapture> keyboard_capture_;
   std::unique_ptr<TouchpadGestures> touchpad_gestures_;
   std::unique_ptr<ClipboardBridge> clipboard_bridge_;
+  // Remote files dragged out of the window into other applications.
+  std::unique_ptr<FileDragOut> file_drag_out_;
   // Only while the window is hidden with MCP running in the background.
   std::unique_ptr<TrayIcon> tray_icon_;
   TaskbarIdentity taskbar_identity_;
