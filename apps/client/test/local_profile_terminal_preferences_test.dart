@@ -1116,7 +1116,7 @@ void main() {
       expect(browser.controller.protocol, SshTransferProtocol.scp);
       await tester.tap(find.byTooltip(currentL10n.filenameActions('note.txt')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Download'));
+      await tester.tap(find.text(currentL10n.scpDownload));
       await tester.pumpAndSettle();
       final dialog = transferDialog(tester);
       expect(dialog.client, same(owner));
