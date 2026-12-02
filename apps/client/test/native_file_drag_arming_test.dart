@@ -74,6 +74,13 @@ NativeFileDragRequest _request(
   },
 );
 
+/// Lets channel messages and the cache folder's file work finish.
+Future<void> _settle() async {
+  await pumpEventQueue();
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  await pumpEventQueue();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -103,12 +110,12 @@ void main() {
     arming.retain();
     arming.retain();
     arming.release();
-    await pumpEventQueue();
+    await _settle();
     expect(runner.methods, ['enable']);
     expect(runner.calls.single.arguments, {'enabled': true});
     arming.release();
     arming.release(); // unbalanced: ignored
-    await pumpEventQueue();
+    await _settle();
     expect(runner.methods, ['enable', 'enable']);
     expect(runner.calls.last.arguments, {'enabled': false});
   });
@@ -118,7 +125,7 @@ void main() {
     arming.retain();
     final armed = arming.arm(row, _request('a.txt'), _Events().events);
     expect(armed, isNotNull);
-    await pumpEventQueue();
+    await _settle();
     final arm = runner.calls.last;
     expect(arm.method, 'arm');
     expect(arm.arguments, {
@@ -141,7 +148,7 @@ void main() {
     final armed = arming.arm(row, _request('a.txt'), events.events)!;
     armed.disarm();
     armed.disarm();
-    await pumpEventQueue();
+    await _settle();
     expect(runner.methods, ['enable', 'arm', 'disarm']);
     expect(runner.calls.last.arguments, {'id': armed.id});
     // A late report for it is ignored.
@@ -281,7 +288,7 @@ void main() {
     final past = DateTime.now().subtract(const Duration(hours: 2));
     Process.runSync('touch', ['-d', past.toIso8601String(), old.path]);
     arming.retain();
-    await pumpEventQueue();
+    await _settle();
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(old.existsSync(), isFalse);
     expect(keep.existsSync(), isTrue);
@@ -291,7 +298,10 @@ void main() {
   test('a runner without the channel turns the feature off', () async {
     runner.missing = true;
     arming.retain();
-    await pumpEventQueue();
+    for (var i = 0; i < 100 && arming.isSupported; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(runner.methods, ['enable']);
     expect(arming.isSupported, isFalse);
     expect(arming.arm(row, _request('a.txt'), _Events().events), isNull);
   });
