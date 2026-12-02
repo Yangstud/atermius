@@ -38,7 +38,9 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
   }) : _channel = channel ?? const MethodChannel(nativeFileDragChannel),
        _cacheDirectory = cacheDirectory ?? getApplicationCacheDirectory,
        _supported =
-           supported ?? (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+           supported ??
+           (!kIsWeb &&
+               (Platform.isWindows || Platform.isLinux || Platform.isAndroid)) {
     _channel.setMethodCallHandler(_handle);
   }
 
@@ -100,6 +102,7 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
             'id': id,
             'paths': paths,
             'directories': [for (final item in request.items) item.directory],
+            'sizes': [for (final item in request.items) item.size],
           }) ??
           false;
     } on MissingPluginException {

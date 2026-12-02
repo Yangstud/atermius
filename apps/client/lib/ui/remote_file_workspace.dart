@@ -15,6 +15,7 @@ import '../ssh/peer_file_copy.dart';
 import 'app_notice.dart';
 import 'file_copy_route_dialog.dart';
 import 'file_drag_out.dart';
+import 'file_touch_drag_out.dart';
 import 'app_motion.dart';
 import 'app_density.dart';
 import 'app_theme.dart';
@@ -835,10 +836,10 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
           : model.selected == item
           ? colors.primary.withValues(alpha: .10)
           : Colors.transparent,
-      child: GestureDetector(
-        onLongPressStart: disabled
-            ? null
-            : (details) => _showMenuAt(details.globalPosition, item: item),
+      child: FileLongPressDragOut(
+        outgoing: FileDragOutEntries(model, model.path, [item]),
+        onHold: () => model.select(item),
+        onMenu: disabled ? null : (at) => _showMenuAt(at, item: item),
         child: InkWell(
           onTap: disabled
               ? null
