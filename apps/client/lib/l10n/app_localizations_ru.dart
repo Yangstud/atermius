@@ -16391,6 +16391,16 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String fileManagerDownloading(String name) {
+    return 'Скачивание «$name»…';
+  }
+
+  @override
+  String fileManagerDragOutFailed(String name, String reason) {
+    return 'Не удалось перетащить «$name» за пределы окна. $reason';
+  }
+
+  @override
   String fileManagerMoveConfirm(String name, String folder) {
     return 'Переместить «$name» в «$folder»?';
   }

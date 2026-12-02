@@ -5,6 +5,7 @@
 #include <gdk/gdkx.h>
 #endif
 
+#include "file_drag_out.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "window_chrome.h"
 
@@ -13,6 +14,8 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   // The window for Dart: close guard, hide and show, status-area icon.
   WindowChrome* window_chrome;
+  // Remote files dragged out of the window into other applications.
+  FileDragOut* file_drag_out;
   // Started with --background: the window stays out of sight until Dart
   // shows it.
   gboolean start_hidden;
@@ -109,6 +112,9 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   self->window_chrome->Attach(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  delete self->file_drag_out;
+  self->file_drag_out = new FileDragOut(
+      view, fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -156,6 +162,8 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  delete self->file_drag_out;
+  self->file_drag_out = nullptr;
   delete self->window_chrome;
   self->window_chrome = nullptr;
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);

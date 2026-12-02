@@ -4332,6 +4332,8 @@
   "fileManagerClipboardCopied": "Скопировано «{name}» — вставьте в этой вкладке",
   "fileManagerPasteHere": "Вставить сюда",
   "fileManagerUploading": "Загрузка «{name}» ({index}/{count})…",
+  "fileManagerDownloading": "Скачивание «{name}»…",
+  "fileManagerDragOutFailed": "Не удалось перетащить «{name}» за пределы окна. {reason}",
   "fileManagerMoveConfirm": "Переместить «{name}» в «{folder}»?",
   "fileManagerDropNeedsSftp": "Перетащенные файлы загружаются по SFTP. Откройте эту папку через SFTP.",
   "fileManagerNameConflictTitle": "Имя уже занято",

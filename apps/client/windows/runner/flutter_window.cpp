@@ -71,6 +71,9 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   clipboard_bridge_ = std::make_unique<ClipboardBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  file_drag_out_ = std::make_unique<FileDragOut>(
+      flutter_controller_->engine()->messenger(), GetHandle(),
+      flutter_controller_->view()->GetNativeWindow());
   chrome_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "atermius/window_chrome",
@@ -224,6 +227,7 @@ void FlutterWindow::OnDestroy() {
   keyboard_capture_.reset();
   touchpad_gestures_.reset();
   clipboard_bridge_.reset();
+  file_drag_out_.reset();
   chrome_channel_.reset();
   Win32Window::OnDestroy();
   if (flutter_controller_) {
@@ -257,6 +261,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     taskbar_identity_.UpdateIcons(hwnd, LOWORD(wparam));
   }
   if (clipboard_bridge_) clipboard_bridge_->HandleMessage(message, wparam);
+  if (file_drag_out_) {
+    // The OLE drag that "start" posted, run from this message loop.
+    if (const auto handled =
+            file_drag_out_->HandleMessage(message, wparam, lparam)) {
+      return *handled;
+    }
+  }
   if (touchpad_gestures_ &&
       (message == WM_INPUT || message == WM_SETTINGCHANGE ||
        message == WM_INPUT_DEVICE_CHANGE || message == WM_ACTIVATE)) {
