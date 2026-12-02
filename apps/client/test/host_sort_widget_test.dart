@@ -194,6 +194,85 @@ void main() {
   });
 
   testWidgets(
+    'large Host collections build cards on demand and remain searchable',
+    (tester) async {
+      final db = ClientDatabase.forTesting(NativeDatabase.memory());
+      final app =
+          _SortApp(
+              sodium: await SodiumSumoInit.init(),
+              database: db,
+              secureStore: ClientSecureStore(),
+            )
+            ..stage = ClientStage.workspace
+            ..page = WorkspacePage.hosts
+            ..activeVault = const VaultDescriptor(
+              id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+              role: 'owner',
+              activeKeyEpoch: '1',
+              membershipVersion: '1',
+            );
+      for (var i = 0; i < 200; i++) {
+        final id = 'node-${i.toString().padLeft(3, '0')}';
+        app.hosts.add(
+          HostRecord(id: id, name: id, address: '$id.example', username: 'ops'),
+        );
+      }
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizationSetup.delegates,
+            supportedLocales: AppLocalizationSetup.locales,
+            theme: buildAppTheme(),
+            home: AppShell(controller: app),
+          ),
+        );
+        for (final width in [1280.0, 320.0]) {
+          tester.view.physicalSize = Size(width, 900);
+          await tester.pumpAndSettle();
+          final last = find.byKey(const ValueKey('host_connect_node-199'));
+          expect(last, findsNothing);
+          final scrollable = tester.state<ScrollableState>(
+            find
+                .descendant(
+                  of: find
+                      .ancestor(
+                        of: find.byKey(
+                          ValueKey(
+                            width == 320
+                                ? 'cloud_host_list'
+                                : 'cloud_host_grid',
+                          ),
+                        ),
+                        matching: find.byType(CustomScrollView),
+                      )
+                      .first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expect(last, findsOneWidget);
+          scrollable.position.jumpTo(0);
+          await tester.pumpAndSettle();
+          final search = find.byKey(const ValueKey('cloud_home_search'));
+          await tester.enterText(search, 'node-199');
+          await tester.pumpAndSettle();
+          expect(last, findsOneWidget);
+          await tester.enterText(search, '');
+          await tester.pumpAndSettle();
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        app.dispose();
+        await tester.runAsync(db.close);
+      }
+    },
+  );
+
+  testWidgets(
     'iPhone native Home uses recent requests and the same six choices',
     (tester) async {
       final search = TextEditingController();

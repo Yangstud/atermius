@@ -16,6 +16,8 @@ import 'package:aterm_client/storage/local_vault_database.dart';
 import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/local_profile_flow.dart';
+import 'package:aterm_client/ui/remote_file_workspace.dart';
+import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:drift/native.dart';
@@ -299,6 +301,23 @@ void main() {
     final lines = terminal.buffer.lines;
     return [for (var i = 0; i < lines.length; i++) lines[i].toString()].join();
   }
+
+  testWidgets('local Files connects the chosen host and opens its SCP tab', (tester) async {
+    await openProfile(tester);
+    await tester.tap(find.byKey(const ValueKey('home_nav_files')));
+    await tester.pumpAndSettle();
+    expect(ssh.requests, isEmpty);
+    await tester.tap(find.text('SCP'));
+    await tester.pump();
+    await tester.tap(find.byKey(ValueKey('files-host-$betaId')));
+    await approveHostKey(tester, 'beta.example.test');
+    await pumpFor(tester, () => find.byType(RemoteFileWorkspace).evaluate().isNotEmpty);
+    final files = tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace));
+    expect(files.controller.host?.id, betaId);
+    expect(files.controller.protocol, SshTransferProtocol.scp);
+    expect(ssh.authenticated, 1);
+    await closeFlow(tester);
+  });
 
   testWidgets('legacy SSH answers a password challenge from the saved login', (
     tester,

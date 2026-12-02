@@ -229,7 +229,7 @@ void main() {
   );
 
   testWidgets(
-    'iPhone Air (1260x2736 @3x) delivers pure iOS unlock, 5-tab shell, Settings push/pop without Dropdowns, Sheet host editor, Live Session Pill, and landscape stability',
+    'iPhone Air (1260x2736 @3x) delivers pure iOS unlock, home tabs, Settings push/pop without Dropdowns, Sheet host editor, Live Session Pill, and landscape stability',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       try {
@@ -261,9 +261,14 @@ void main() {
       );
       await pumpUntilIdle(tester);
 
-      // 2. 解锁进入主页：悬浮玻璃 5-TabBar，无桌面栏/侧栏/状态栏，无活跃会话时无 Pill
+      // 2. 解锁进入主页：悬浮玻璃 TabBar，无桌面栏/侧栏/状态栏，无活跃会话时无 Pill
       expect(find.byKey(const ValueKey('ios_glass_tab_bar')), findsOneWidget);
       expect(find.byKey(const ValueKey('ios_tab_hosts')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ios_tab_files')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const PageStorageKey('files-host-page')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ios_tab_hosts')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ios_tab_snippets')), findsOneWidget);
       expect(find.byKey(const ValueKey('ios_tab_forwarding')), findsOneWidget);
       expect(find.byKey(const ValueKey('ios_tab_keychain')), findsOneWidget);

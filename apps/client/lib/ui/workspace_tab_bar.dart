@@ -140,8 +140,6 @@ enum _TabCommand {
   properties,
   sftp,
   scp,
-  scpUpload,
-  scpDownload,
 }
 
 class WorkspaceTabBar extends StatelessWidget {
@@ -171,8 +169,6 @@ class WorkspaceTabBar extends StatelessWidget {
     this.onToggleTools,
     this.onSftp,
     this.onScp,
-    this.onScpUpload,
-    this.onScpDownload,
     this.groups = const [],
     this.groupSelections = const {},
     this.onUnsplit,
@@ -211,7 +207,7 @@ class WorkspaceTabBar extends StatelessWidget {
   final List<Widget> actions;
   final List<WorkspaceAction> homeMenuActions;
   final VoidCallback? onSearch, onToggleTools;
-  final ValueChanged<String>? onSftp, onScp, onScpUpload, onScpDownload;
+  final ValueChanged<String>? onSftp, onScp;
 
   /// Opens Settings › AI / MCP (from the AI activity panel).
   final VoidCallback? onOpenMcpSettings;
@@ -525,38 +521,7 @@ class WorkspaceTabBar extends StatelessWidget {
             enabled: tab.isConnected,
             child: AppMenuLabel(Icons.sync_alt, context.l10n.scpFileManager),
           ),
-        if (!tab.isFile &&
-            tab.canOpenFiles &&
-            onScp == null &&
-            onScpUpload != null)
-          appMenuItem(
-            context,
-            value: _TabCommand.scpUpload,
-            enabled: tab.isConnected,
-            child: AppMenuLabel(
-              Icons.upload_file_outlined,
-              context.l10n.scpUpload,
-            ),
-          ),
-        if (!tab.isFile &&
-            tab.canOpenFiles &&
-            onScp == null &&
-            onScpDownload != null)
-          appMenuItem(
-            context,
-            value: _TabCommand.scpDownload,
-            enabled: tab.isConnected,
-            child: AppMenuLabel(
-              Icons.file_download_outlined,
-              context.l10n.scpDownload,
-            ),
-          ),
-        if (!tab.isFile &&
-            tab.canOpenFiles &&
-            (onSftp != null ||
-                onScp != null ||
-                onScpUpload != null ||
-                onScpDownload != null))
+        if (!tab.isFile && tab.canOpenFiles && (onSftp != null || onScp != null))
           const PopupMenuDivider(height: 8),
         if (onDuplicate != null)
           appMenuItem(
@@ -640,10 +605,6 @@ class WorkspaceTabBar extends StatelessWidget {
         onSftp?.call(tab.id);
       case _TabCommand.scp:
         onScp?.call(tab.id);
-      case _TabCommand.scpUpload:
-        onScpUpload?.call(tab.id);
-      case _TabCommand.scpDownload:
-        onScpDownload?.call(tab.id);
       case _TabCommand.duplicate:
         onDuplicate?.call(tab.id);
       case _TabCommand.close:

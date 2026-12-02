@@ -72,6 +72,7 @@ class IosHomeShellState extends State<IosHomeShell> {
 
   static IconData _iconFor(HomeDestination destination) => switch (destination) {
     HomeDestination.hosts => IosIcons.hosts,
+    HomeDestination.files => IosIcons.folder,
     HomeDestination.groups => IosIcons.folder,
     HomeDestination.logs => Icons.receipt_long_rounded,
     HomeDestination.forwarding => IosIcons.forwarding,

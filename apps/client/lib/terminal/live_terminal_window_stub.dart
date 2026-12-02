@@ -1,3 +1,4 @@
+import '../ssh/scp_transfer_types.dart';
 import 'package:flutter/foundation.dart';
 import '../domain/window_placement.dart';
 import 'live_terminal_window_contract.dart';
@@ -13,7 +14,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   required String title,
   VoidCallback? onReady,
   ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
-  VoidCallback? onOpenFiles,
+  ValueChanged<SshTransferProtocol>? onOpenFiles,
   SavedWindowPlacement? initialPlacement,
   String? workspace,
   String? hostId,

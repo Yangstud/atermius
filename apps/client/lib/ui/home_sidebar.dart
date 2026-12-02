@@ -12,6 +12,7 @@ import 'surfaces.dart';
 /// on the Home surface; terminal/file panes never show it.
 enum HomeDestination {
   hosts,
+  files,
   groups,
   logs,
   forwarding,
@@ -281,6 +282,7 @@ class HomeSidebarToggle extends StatelessWidget {
 IconData homeDestinationIcon(HomeDestination destination) =>
     switch (destination) {
       HomeDestination.hosts => Icons.dns_outlined,
+      HomeDestination.files => Icons.folder_open_outlined,
       HomeDestination.groups => Icons.folder_copy_outlined,
       HomeDestination.logs => Icons.receipt_long_outlined,
       HomeDestination.forwarding => Icons.hub_outlined,
@@ -295,6 +297,7 @@ String homeDestinationLabel(
 ) {
   return switch (destination) {
     HomeDestination.hosts => l10n.hosts,
+    HomeDestination.files => l10n.files,
     HomeDestination.groups => l10n.groups,
     HomeDestination.logs => l10n.r7NavLogs,
     HomeDestination.forwarding => l10n.r7NavPortForwarding,

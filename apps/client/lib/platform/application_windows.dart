@@ -1,3 +1,4 @@
+import '../ssh/scp_transfer_types.dart';
 import '../domain/window_placement.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,7 @@ typedef LiveTerminalWindowOpener =
       SavedWindowPlacement? initialPlacement,
       VoidCallback? onReady,
       ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
-      VoidCallback? onOpenFiles,
+      ValueChanged<SshTransferProtocol>? onOpenFiles,
       String? workspace,
       String? hostId,
     });
@@ -181,7 +182,7 @@ class ApplicationWindows extends ChangeNotifier {
     required VoidCallback onDetached,
     required FutureOr<void> Function() onUserClosed,
     required VoidCallback onRestored,
-    VoidCallback? onOpenFiles,
+    ValueChanged<SshTransferProtocol>? onOpenFiles,
     SavedWindowPlacement? initialPlacement,
     String? workspace,
     String? hostId,
@@ -201,11 +202,11 @@ class ApplicationWindows extends ChangeNotifier {
         onReady: onReady,
         onOpenFiles: onOpenFiles == null
             ? null
-            : () {
+            : (protocol) {
                 if (entry.revoked || !entry.ready) return;
                 unawaited(
                   showParent()
-                      .then((_) => onOpenFiles())
+                      .then((_) => onOpenFiles(protocol))
                       .catchError((Object _) {}),
                 );
               },

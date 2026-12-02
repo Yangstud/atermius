@@ -31,10 +31,6 @@ class FileWorkspaceTab {
 class FileWorkspaceTabs extends ChangeNotifier {
   final exchange = RemoteFileExchange();
   final List<FileWorkspaceTab> _entries = [];
-  // The Files sidebar keeps one browser per live terminal without adding a
-  // file tab to the terminal layout. Its clipboard and lifetime are shared.
-  final List<FileWorkspaceTab> _browsers = [];
-  Iterable<FileWorkspaceTab> get _all => _entries.followedBy(_browsers);
   final Map<String, Future<void>> _closing = {};
   final _moving = <String>{};
   bool _disposed = false;
@@ -88,11 +84,9 @@ class FileWorkspaceTabs extends ChangeNotifier {
     required SshTransferProtocol protocol,
     String initialPath = '/',
     bool reuseExisting = true,
-    bool sidebar = false,
   }) {
     if (_disposed) throw StateError(currentL10n.fileWorkspaceIsClosed);
-    final entries = sidebar ? _browsers : _entries;
-    final existing = entries
+    final existing = _entries
         .where(
           (entry) =>
               entry.sourceSessionId == sourceSessionId &&
@@ -113,21 +107,20 @@ class FileWorkspaceTabs extends ChangeNotifier {
         initialPath: initialPath,
       ),
     );
-    entries.add(entry);
-    if (!sidebar) notifyListeners();
+    _entries.add(entry);
+    notifyListeners();
     return entry;
   }
 
   Future<void> close(String id) {
     final pending = _closing[id];
     if (pending != null) return pending;
-    final entry = _all.where((entry) => entry.id == id).firstOrNull;
+    final entry = find(id);
     if (entry == null) return Future.value();
-    final visible = _entries.remove(entry);
-    _browsers.remove(entry);
+    _entries.remove(entry);
     final completion = _close(entry);
     _closing[id] = completion;
-    if (visible && !_disposed) notifyListeners();
+    if (!_disposed) notifyListeners();
     return completion;
   }
 
@@ -142,7 +135,7 @@ class FileWorkspaceTabs extends ChangeNotifier {
 
   Future<void> closeSource(String id) => Future.wait([
     ..._closing.values,
-    ..._all
+    ..._entries
         .where((entry) => entry.sourceSessionId == id)
         .map((entry) => entry.id)
         .toList()
@@ -151,11 +144,11 @@ class FileWorkspaceTabs extends ChangeNotifier {
 
   Future<void> closeAll() => Future.wait([
     ..._closing.values,
-    ..._all.map((entry) => entry.id).toList().map(close),
+    ..._entries.map((entry) => entry.id).toList().map(close),
   ]);
 
   void retainConnections(Map<String, SshConnection> connections) {
-    for (final entry in _all.toList()) {
+    for (final entry in _entries.toList()) {
       if (!identical(
         connections[entry.sourceSessionId],
         entry.controller.connection,

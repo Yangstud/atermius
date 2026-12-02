@@ -46,7 +46,8 @@ class _Child {
   Completer<void>? exitGate;
   Future<void>? _closing;
   int ownerCloses = 0;
-  VoidCallback? onReady, onFiles;
+  VoidCallback? onReady;
+  ValueChanged<SshTransferProtocol>? onFiles;
   late final handle = LiveTerminalWindowHandle(
     ready: ready.future,
     closed: closed.future,
@@ -62,7 +63,7 @@ class _Child {
     SavedWindowPlacement? initialPlacement,
     VoidCallback? onReady,
     ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
-    VoidCallback? onOpenFiles,
+    ValueChanged<SshTransferProtocol>? onOpenFiles,
     String? workspace,
     String? hostId,
   }) async {
@@ -274,13 +275,13 @@ void main() {
         onDetached: () {},
         onRestored: () {},
         onUserClosed: () async {},
-        onOpenFiles: () => files++,
+        onOpenFiles: (_) => files++,
       );
       await _flush();
       child.paintReady();
       await opening;
       await manager.requestParentClose();
-      child.onFiles!();
+      child.onFiles!(SshTransferProtocol.sftp);
       await _flush();
       expect(files, 1);
       expect(chrome.calls, ['hide', 'show']);

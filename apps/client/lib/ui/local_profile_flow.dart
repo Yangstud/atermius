@@ -48,6 +48,8 @@ import '../desktop/desktop_keyboard_mode.dart';
 import '../desktop/window/desktop_tab_windows.dart';
 import 'host_file_session.dart';
 import 'file_workspace_tabs.dart';
+import 'files_host_page.dart';
+import '../ssh/file_workspace_controller.dart' show fileWorkspaceErrorText;
 import 'group_session_layout.dart';
 import 'remote_file_workspace.dart';
 import '../platform/files_window_launch.dart';
@@ -168,6 +170,7 @@ typedef LocalProfileSshControllerFactory = LocalProfileSshController Function(
 
 enum _LocalWorkspace {
   hosts,
+  files,
   credentials,
   groups,
   snippets,
@@ -3570,53 +3573,45 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     });
   }
 
-  Future<void> _openSessionFilesById(String id) async {
+  Future<void> _openSessionFilesById(
+    String id, {
+    SshTransferProtocol protocol = SshTransferProtocol.sftp,
+  }) async {
     final session = _sessions.where((s) => s.id == id).firstOrNull;
     if (session?.moved case final moved?) {
-      // The connection is the other window's: its files open there.
-      moved.openFiles();
+      moved.openFiles(protocol);
       return;
     }
-    if (session != null) await _openSessionFiles(session);
-  }
-
-  Future<void> _openSessionScp(
-    String id,
-    SshTransferDirection direction,
-  ) async {
-    final session = _sessions.where((s) => s.id == id).firstOrNull;
-    if (session?.moved case final moved?) {
-      moved.openFiles();
-      return;
-    }
-    if (session != null) {
-      await _openSessionFiles(session, protocol: SshTransferProtocol.scp);
-    }
+    if (session != null) await _openSessionFiles(session, protocol: protocol);
   }
 
   Future<void> _openHostFiles(
     HostRecord host, {
-    SshTransferDirection? scpDirection,
+    SshTransferProtocol protocol = SshTransferProtocol.sftp,
   }) async {
     if (_busy || kIsWeb || _disposing || host.protocol != HostProtocol.ssh) {
       return;
     }
+    final repository = _repository;
     final session = await resolveHostFileSession<_LocalTerminalSession>(
       hostId: host.id,
       sessions: () => _sessions,
       sessionId: (s) => s.id,
       sessionHostId: (s) => s.host.id,
-      isConnected: (s) => s.connected.value,
+      isConnected: (s) => s.connected.value && s.connection != null,
       connect: () => _connectLocalHost(host),
     );
-    if (!mounted || _disposing) return;
-    if (session == null) return;
-    if (scpDirection == null) {
-      await _openSessionFiles(session);
-    } else {
-      await _openSessionScp(session.id, scpDirection);
-    }
+    if (!mounted || _disposing || !identical(repository, _repository) || session == null) return;
+    await _openSessionFiles(session, protocol: protocol);
   }
+
+  Widget _buildFilesPage() => FilesHostPage(
+    key: ObjectKey(_repository),
+    hosts: _hosts,
+    onOpen: (host, protocol) => _openHostFiles(host, protocol: protocol),
+    onShowHosts: () => _selectHomeDestination(HomeDestination.hosts),
+    errorText: fileWorkspaceErrorText,
+  );
 
   Future<void> _openSessionFiles(
     _LocalTerminalSession session, {
@@ -3683,7 +3678,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         sessions: () => _sessions,
         sessionId: (s) => s.id,
         sessionHostId: (s) => s.host.id,
-        isConnected: (s) => s.connected.value,
+        isConnected: (s) => s.connected.value && s.connection != null,
         connect: () => _connectLocalHost(host),
       );
       if (!mounted || _disposing || _activeProfile != profile) return;
@@ -3921,9 +3916,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       },
       onOpenFiles: session.connection == null
           ? null
-          : () {
-              unawaited(_openSessionFiles(session));
-            },
+          : (protocol) => unawaited(_openSessionFiles(session, protocol: protocol)),
     );
     if (!opened && mounted && !_disposing) {
       _showMessage(context.l10n.theNewWindowDidntOpenThe);
@@ -4201,6 +4194,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         // Device-local destinations are never a synced default section.
         _LocalWorkspace.preferences ||
         _LocalWorkspace.logs ||
+        _LocalWorkspace.files ||
         _LocalWorkspace.forwarding => throw StateError(
           context.l10n.preferencesCannotBeTheDefaultWorkspace,
         ),
@@ -5890,6 +5884,7 @@ _showMessage(
                                   : _buildProfiles())
                             : switch (_workspace) {
                                 _LocalWorkspace.hosts => _buildHosts(active),
+                                _LocalWorkspace.files => _buildFilesPage(),
                                 _LocalWorkspace.credentials =>
                                   _buildCredentials(active),
                                 _LocalWorkspace.groups => _buildGroups(active),
@@ -6165,7 +6160,7 @@ _showMessage(
                         },
                   onSftp: (id) => unawaited(_openSessionFilesById(id)),
                   onScp: (id) => unawaited(
-                    _openSessionScp(id, SshTransferDirection.upload),
+                    _openSessionFilesById(id, protocol: SshTransferProtocol.scp),
                   ),
                   tabs: [
                     WorkspaceTab(
@@ -6487,6 +6482,7 @@ _showMessage(
   HomeDestination _homeDestinationFor(_LocalWorkspace workspace) =>
       switch (workspace) {
         _LocalWorkspace.hosts => HomeDestination.hosts,
+        _LocalWorkspace.files => HomeDestination.files,
         _LocalWorkspace.groups => HomeDestination.groups,
         _LocalWorkspace.logs => HomeDestination.logs,
         _LocalWorkspace.forwarding => HomeDestination.forwarding,
@@ -6499,6 +6495,7 @@ _showMessage(
     if (_busy) return;
     final next = switch (destination) {
       HomeDestination.hosts => _LocalWorkspace.hosts,
+      HomeDestination.files => _LocalWorkspace.files,
       HomeDestination.groups => _LocalWorkspace.groups,
       HomeDestination.logs => _LocalWorkspace.logs,
       HomeDestination.forwarding => _LocalWorkspace.forwarding,
@@ -6532,6 +6529,7 @@ _showMessage(
             destinations: [
               HomeDestination.hosts,
               HomeDestination.groups,
+              if (!kIsWeb) HomeDestination.files,
               HomeDestination.logs,
               if (_forwardingPageBuilder != null) HomeDestination.forwarding,
               HomeDestination.snippets,
@@ -6940,7 +6938,7 @@ _showMessage(
         'local_host_scp_upload',
         context.l10n.scpFileManager,
         Icons.upload_file_outlined,
-        () => _openHostFiles(host, scpDirection: SshTransferDirection.upload),
+        () => _openHostFiles(host, protocol: SshTransferProtocol.scp),
         enabled: !_busy,
       ),
     ],

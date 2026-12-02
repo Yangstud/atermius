@@ -1,3 +1,4 @@
+import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'dart:async';
 
 import 'package:aterm_client/api/api_client.dart';
@@ -68,6 +69,7 @@ class _FakeMovedClient extends LiveTerminalWindowClient {
   /// Runs inside [confirmReady], to look at the window at that moment.
   VoidCallback? onConfirmReady;
   int openFilesCalls = 0, closeCalls = 0, userCloseCalls = 0;
+  SshTransferProtocol? lastFileProtocol;
 
   /// [requestUserClose] calls that reached the other window (the mirror was
   /// still up), which is what ends the session there.
@@ -103,7 +105,10 @@ class _FakeMovedClient extends LiveTerminalWindowClient {
   }
 
   @override
-  void openFiles() => openFilesCalls++;
+  void openFiles([SshTransferProtocol protocol = SshTransferProtocol.sftp]) {
+    openFilesCalls++;
+    lastFileProtocol = protocol;
+  }
   @override
   Future<void> close() async {
     closeCalls++;
@@ -397,6 +402,10 @@ void main() {
       }
 
       expect(client.openFilesCalls, 1);
+      expect(client.lastFileProtocol, SshTransferProtocol.sftp);
+      tabBar(tester).onScp!(moved.id);
+      await tester.pump();
+      expect(client.lastFileProtocol, SshTransferProtocol.scp);
       // No file tab here, and the moved tab stays in front.
       expect(sessionTabs(tester).map((tab) => tab.id), [moved.id]);
       expect(sessionTabs(tester).where((tab) => tab.isFile), isEmpty);

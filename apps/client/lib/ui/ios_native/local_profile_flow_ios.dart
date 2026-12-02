@@ -244,10 +244,11 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
     );
   }
 
-  /// iPhone 解锁后的一级导航壳：5 Tab + 实时会话胶囊 + Scope 数据下发。
+  /// iPhone 解锁后的一级导航壳：主导航 + 实时会话胶囊 + Scope 数据下发。
   Widget _iosHomeShell(BuildContext context, UnlockedLocalProfile active) {
     final destinations = <HomeDestination>[
       HomeDestination.hosts,
+      if (!kIsWeb) HomeDestination.files,
       HomeDestination.snippets,
       if (_forwardingPageBuilder != null) HomeDestination.forwarding,
       HomeDestination.keychain,
@@ -297,6 +298,7 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
               HomeDestination.hosts ||
               HomeDestination.groups => const IosHostsTab(),
               HomeDestination.snippets => const IosSnippetsTab(),
+              HomeDestination.files => _buildFilesPage(),
               HomeDestination.forwarding =>
                 _forwardingPageBuilder?.call() ?? const IosHostsTab(),
               HomeDestination.keychain => _buildCredentialsIos(

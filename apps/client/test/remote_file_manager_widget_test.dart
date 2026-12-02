@@ -107,6 +107,34 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'SCP allows an explicit download path when directory listing is unavailable',
+    (tester) async {
+      final files = FileWorkspaceController(
+        connection: SshConnection(client: _Client(), session: _Session()),
+        protocol: SshTransferProtocol.scp,
+        transportFactory: (_) async => throw StateError('no SFTP subsystem'),
+      );
+      await pumpWorkspace(tester, RemoteFileWorkspace(controller: files));
+      expect(files.error, isNotNull);
+      await tester.tap(find.byTooltip('File actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SCP download…'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      expect(find.descendant(of: dialog, matching: find.byType(TextField)), findsOneWidget);
+      final picker = tester.widget<SegmentedButton<SshTransferProtocol>>(
+        find.byType(SegmentedButton<SshTransferProtocol>),
+      );
+      expect(picker.selected, {SshTransferProtocol.scp});
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await files.close();
+      files.dispose();
+    },
+  );
+
   for (final width in [1440.0, 390.0]) {
     testWidgets(
       'right-click menu, clipboard bar and keep-both paste at $width',

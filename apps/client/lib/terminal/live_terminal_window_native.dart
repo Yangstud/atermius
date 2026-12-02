@@ -1,3 +1,4 @@
+import '../ssh/scp_transfer_types.dart';
 import '../platform/window_launch_environment.dart';
 import '../domain/window_placement.dart';
 import '../platform/window_geometry.dart';
@@ -146,7 +147,7 @@ class LiveTerminalBroker {
   final String? hostId;
   final VoidCallback? _onReady;
   final ValueChanged<LiveTerminalWindowCloseReason>? _onClosed;
-  final VoidCallback? _onOpenFiles;
+  final ValueChanged<SshTransferProtocol>? _onOpenFiles;
   final SavedWindowPlacement? _initialPlacement;
   final _geometry = WindowGeometryRpcOwner();
   final _ready = Completer<bool>();
@@ -192,7 +193,7 @@ class LiveTerminalBroker {
     required String title,
     VoidCallback? onReady,
     ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
-    VoidCallback? onOpenFiles,
+    ValueChanged<SshTransferProtocol>? onOpenFiles,
     SavedWindowPlacement? initialPlacement,
     String? hostId,
     Duration readyTimeout = const Duration(seconds: 30),
@@ -427,7 +428,12 @@ class LiveTerminalBroker {
           }
         case 'open_files':
           if (!_clientReady) throw const FormatException();
-          _onOpenFiles?.call();
+          final protocol = switch (data['protocol']) {
+            null || 'sftp' => SshTransferProtocol.sftp,
+            'scp' => SshTransferProtocol.scp,
+            _ => throw const FormatException(),
+          };
+          _onOpenFiles?.call(protocol);
         case 'close':
           if (!_clientReady) throw const FormatException();
           _socket?.add(jsonEncode({'type': 'close_ack'}));
@@ -536,7 +542,7 @@ Future<LiveTerminalWindowHandle> openLiveTerminalWindow({
   required String title,
   VoidCallback? onReady,
   ValueChanged<LiveTerminalWindowCloseReason>? onClosed,
-  VoidCallback? onOpenFiles,
+  ValueChanged<SshTransferProtocol>? onOpenFiles,
   SavedWindowPlacement? initialPlacement,
   String? workspace,
   String? hostId,
@@ -901,9 +907,9 @@ class _LiveTerminalClient extends LiveTerminalWindowClient {
   }
 
   @override
-  void openFiles() {
+  void openFiles([SshTransferProtocol protocol = SshTransferProtocol.sftp]) {
     if (_connected && _confirmed && _canOpenFiles) {
-      _socket.add(jsonEncode({'type': 'open_files'}));
+      _socket.add(jsonEncode({'type': 'open_files', 'protocol': protocol.name}));
     }
   }
 

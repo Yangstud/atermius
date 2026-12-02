@@ -1,3 +1,4 @@
+import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -41,7 +42,7 @@ void main() {
     () async {
       final input = <String>[];
       final sizes = <(int, int)>[];
-      var fileRequests = 0;
+      final fileRequests = <SshTransferProtocol>[];
       final terminal = MirroredTerminal(
         onOutput: input.add,
         onResize: (columns, rows, _, _) => sizes.add((columns, rows)),
@@ -50,7 +51,7 @@ void main() {
       final broker = await LiveTerminalBroker.bind(
         terminal: terminal,
         title: 'test session',
-        onOpenFiles: () => fileRequests++,
+        onOpenFiles: fileRequests.add,
       );
       final client = await connectLiveTerminalWindow(broker.launch);
       expect(client.canOpenFiles, isTrue);
@@ -74,7 +75,9 @@ void main() {
       view.textInput('echo live\n');
       await _until(() => input.contains('echo live\n'));
       client.openFiles();
-      await _until(() => fileRequests == 1);
+      client.openFiles(SshTransferProtocol.scp);
+      await _until(() => fileRequests.length == 2);
+      expect(fileRequests, [SshTransferProtocol.sftp, SshTransferProtocol.scp]);
       view.resize(120, 40, 1200, 800);
       await _until(() => sizes.contains((120, 40)));
       terminal.write('after-window\r\n');

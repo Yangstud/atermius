@@ -24,6 +24,7 @@ import 'transfer_dialog.dart';
 import '../l10n/l10n.dart';
 
 enum _FileAction {
+  download,
   open,
   endExternalEdit,
   edit,
@@ -667,6 +668,8 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     return [
       if (directory)
         entry(_FileAction.open, Icons.folder_open, l10n.fileManagerOpen),
+      if (regular && model.protocol == SshTransferProtocol.scp)
+        entry(_FileAction.download, Icons.download_outlined, l10n.scpDownload),
       if (regular) entry(_FileAction.edit, Icons.edit_note, l10n.editText),
       if (regular)
         entry(
@@ -771,6 +774,14 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
               await _paste(sftpChildPath(parent, item!.filename));
             case _FileAction.paste:
               await _paste(parent);
+            case _FileAction.download:
+              await showSshTransferDialog(
+                context: context,
+                client: owner.connection.client,
+                direction: SshTransferDirection.download,
+                remotePath: item == null ? '' : owner.entryPath(item),
+                initialProtocol: owner.protocol,
+              );
             case _FileAction.upload:
               await _uploadFile();
             case _FileAction.mkdir:
@@ -1091,6 +1102,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
                 padding: EdgeInsets.zero,
                 onSelected: (action) => switch (action) {
                   'upload' => _perform(_FileAction.upload),
+                  'download' => _perform(_FileAction.download),
                   'paste' => _perform(_FileAction.paste),
                   _ => _perform(_FileAction.mkdir),
                 },
@@ -1100,6 +1112,12 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
                     value: 'upload',
                     child: Text(context.l10n.uploadFile),
                   ),
+                  if (model.protocol == SshTransferProtocol.scp)
+                    appMenuItem(
+                      context,
+                      value: 'download',
+                      child: Text(context.l10n.scpDownload),
+                    ),
                   appMenuItem(
                     context,
                     value: 'mkdir',

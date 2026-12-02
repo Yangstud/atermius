@@ -11,11 +11,15 @@ import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/remote_file_workspace.dart';
+import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sodium/sodium_sumo.dart';
 import 'package:xterm/xterm.dart';
 import 'support/terminal_menu.dart';
@@ -213,7 +217,7 @@ void main() {
         );
 
         // Each live pane opens SFTP on that pane's exact SSH tab and resumes
-        // its own last remote path when the SFTP page is reopened.
+        // its own remote path in a file tab. Switch back to the owner's terminal tab.
         await tester.tap(
           find.byKey(
             ValueKey(
@@ -222,17 +226,14 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(app.page, WorkspacePage.sftp);
+        expect(app.page, WorkspacePage.terminal);
         expect(app.activeTerminalTabId, firstTab.id);
         expect(app.sftpPath, '/build/a');
-        expect(
-          find.text('Remote files · split-a.example.test:22'),
-          findsOneWidget,
-        );
+        expect(tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace)).controller.host?.id, _hostA);
         expect(connections[_hostA]!.sftpPaths, ['/build/a']);
         expect(connections[_hostB]!.sftpPaths, isEmpty);
 
-        app.showWorkspacePage(WorkspacePage.terminal);
+        await tester.tap(find.byKey(ValueKey('workspace-tab-${firstTab.id}')));
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(
@@ -244,13 +245,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(app.activeTerminalTabId, secondTab.id);
         expect(app.sftpPath, '/logs/b');
-        expect(
-          find.text('Remote files · split-b.example.test:22'),
-          findsOneWidget,
-        );
+        expect(tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace)).controller.host?.id, _hostB);
         expect(connections[_hostA]!.sftpPaths, ['/build/a']);
         expect(connections[_hostB]!.sftpPaths, ['/logs/b']);
-        app.showWorkspacePage(WorkspacePage.terminal);
+        await tester.tap(find.byKey(ValueKey('workspace-tab-${secondTab.id}')));
         await tester.pumpAndSettle();
 
         connections[_hostA]!.emit('\r\nONLY-A-OUTPUT\r\n');
@@ -327,6 +325,28 @@ void main() {
         expect(workspace.toJson().toString(), encodedLayout);
         expect(encodedLayout, isNot(contains(firstTab.id)));
         expect(encodedLayout, isNot(contains(secondTab.id)));
+
+        // Files stays a host picker even with live sessions. Reuse the same
+        // SSH owner and file tab when the same host/protocol is requested again.
+        app.api = ApiClient(baseUrl: 'https://test.invalid',
+            client: MockClient((_) async => http.Response('{}', 503)));
+        final before = app.terminalTabs.length;
+        Object? scpController;
+        for (var visit = 0; visit < 2; visit++) {
+          app.showWorkspacePage(WorkspacePage.sftp);
+          await tester.pumpAndSettle();
+          expect(find.byType(RemoteFileWorkspace), findsNothing);
+          await tester.tap(find.text('SCP'));
+          await tester.tap(find.byKey(const ValueKey('files-host-$_hostB')));
+          await tester.pumpAndSettle();
+          final files = tester.widget<RemoteFileWorkspace>(find.byType(RemoteFileWorkspace)).controller;
+          expect(files.protocol, SshTransferProtocol.scp);
+          expect(files.connection, same(connections[_hostB]));
+          expect(app.terminalTabs.length, before);
+          if (visit > 0) expect(files, same(scpController));
+          scpController = files;
+        }
+
       } finally {
         if (shellMounted) await tester.pumpWidget(const SizedBox.shrink());
         app.dispose();

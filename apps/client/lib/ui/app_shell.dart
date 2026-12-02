@@ -46,6 +46,7 @@ import 'home_add_sharing_row.dart';
 import '../desktop/desktop_view.dart';
 import '../desktop/window/desktop_tab_windows.dart';
 import 'host_file_session.dart';
+import 'files_host_page.dart';
 import 'host_system_icon.dart';
 import 'atermius_icons.dart';
 import 'file_workspace_tabs.dart';
@@ -136,7 +137,8 @@ import 'workspace_status_bar.dart';
 import 'session_recovery_overlay.dart';
 import 'connect_progress_view.dart';
 import 'temporary_jump_host_picker.dart';
-import 'transfer_dialog.dart';
+import '../ssh/scp_transfer_types.dart';
+import '../ssh/scp_transfer_activity.dart';
 import '../platform/application_windows.dart';
 import 'new_window.dart';
 import 'insecure_server_widgets.dart';
@@ -854,7 +856,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   Future<void> _openHostFiles(
     HostRecord host,
     SshTransferProtocol protocol, {
-    String initialPath = '/',
+    String? initialPath,
   }) async {
     final scope = _currentFilesScope;
     if (scope == null) return;
@@ -1689,14 +1691,14 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   Future<void> _openSessionFiles(
     String id, {
     SshTransferProtocol protocol = SshTransferProtocol.sftp,
-    String initialPath = '/',
+    String? initialPath,
     bool reuseExisting = true,
   }) async {
     if (app.workspaceLocked) return;
     final tab = app.terminalTabFor(id);
     if (tab?.moved case final moved? when !tab!.closed) {
       // The connection is the other window's: its files open there.
-      moved.openFiles();
+      moved.openFiles(protocol);
       return;
     }
     if (tab == null ||
@@ -1706,21 +1708,13 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         tab.host == null ||
         tab.host!.protocol != HostProtocol.ssh)
       return;
-    if (kIsWeb) {
-      app.activateTerminalTab(id);
-      if (protocol == SshTransferProtocol.sftp) {
-        app.showWorkspacePage(WorkspacePage.sftp);
-      } else {
-        await _showSessionScp(context, app, id, SshTransferDirection.upload);
-      }
-      return;
-    }
+    app.activateTerminalTab(id);
     final entry = _fileTabs.open(
       sourceSessionId: id,
       host: tab.host!,
       connection: tab.connection!,
       protocol: protocol,
-      initialPath: initialPath,
+      initialPath: initialPath ?? tab.sftpPath,
       reuseExisting: reuseExisting,
     );
     if (mounted) _selectWorkspaceTab(entry.id);
@@ -2025,7 +2019,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       },
       onOpenFiles: tab.connection == null
           ? null
-          : () => unawaited(_openSessionFiles(id)),
+          : (protocol) => unawaited(_openSessionFiles(id, protocol: protocol)),
     );
     if (!opened && mounted) {
       _snack(context, context.l10n.theNewWindowWasntReadyThe, error: true);
@@ -2457,6 +2451,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                               ], (id) => id),
                           app: app,
                           onOpenFiles: _openHostFiles,
+                          onSessionFiles: (id) => unawaited(_openSessionFiles(id)),
                           onOpenGroup: _openGroup,
                           onSaveGroupLayout: _saveGroupLayout,
                           onResetGroupLayout: _resetGroupLayout,
@@ -2501,34 +2496,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                 groupSelections: _sessionWorkspace.retainedGroupSelections,
                 onUnsplit: _unsplitWorkspaceTab,
                 onSftp: (id) => unawaited(_openSessionFiles(id)),
-                onScp: kIsWeb
-                    ? null
-                    : (id) => unawaited(
-                        _openSessionFiles(
-                          id,
-                          protocol: SshTransferProtocol.scp,
-                        ),
-                      ),
-                onScpUpload: kIsWeb
-                    ? (id) => unawaited(
-                        _showSessionScp(
-                          context,
-                          app,
-                          id,
-                          SshTransferDirection.upload,
-                        ),
-                      )
-                    : null,
-                onScpDownload: kIsWeb
-                    ? (id) => unawaited(
-                        _showSessionScp(
-                          context,
-                          app,
-                          id,
-                          SshTransferDirection.download,
-                        ),
-                      )
-                    : null,
+                onScp: (id) => unawaited(
+                  _openSessionFiles(id, protocol: SshTransferProtocol.scp),
+                ),
                 onSearch: app.activeVault == null
                     ? null
                     : () => unawaited(_openHostSearch()),
@@ -4146,6 +4116,7 @@ class _WorkspacePage extends StatelessWidget {
     required this.onQuickConnect,
     required this.app,
     required this.onOpenFiles,
+    required this.onSessionFiles,
     required this.onOpenGroup,
     required this.onSaveGroupLayout,
     required this.onResetGroupLayout,
@@ -4182,6 +4153,7 @@ class _WorkspacePage extends StatelessWidget {
       onSaveGroupLayout,
       onResetGroupLayout;
   final Future<void> Function(HostRecord, SshTransferProtocol) onOpenFiles;
+  final ValueChanged<String> onSessionFiles;
   final SessionWorkspaceController sessionWorkspace;
   final FileWorkspaceTabs fileTabs;
   final Future<void> Function(WindowCombination) onOpenWindowCombination;
@@ -4256,6 +4228,7 @@ class _WorkspacePage extends StatelessWidget {
         sessionWorkspace: sessionWorkspace,
         dragScope: dragScope,
         fileTabs: fileTabs,
+        onSessionFiles: onSessionFiles,
         onWorkspaceSelect: onWorkspaceSelect,
         onWorkspaceClose: onWorkspaceClose,
         onEndCloudSsh: onEndCloudSsh,
@@ -4266,7 +4239,13 @@ class _WorkspacePage extends StatelessWidget {
         enableWebCommandSuggestionsForTesting:
             enableWebCommandSuggestionsForTesting,
       ),
-      WorkspacePage.sftp => _SftpPage(app: app, fileTabs: fileTabs),
+      WorkspacePage.sftp => FilesHostPage(
+        key: ValueKey(app.currentVaultId),
+        hosts: app.hosts,
+        onOpen: onOpenFiles,
+        onShowHosts: () => app.showWorkspacePage(WorkspacePage.hosts),
+        errorText: app.friendlyError,
+      ),
       WorkspacePage.audit => _AuditPage(app: app),
       WorkspacePage.devices => _DevicesPage(app: app),
       WorkspacePage.settings || WorkspacePage.sync => _SettingsPage(
@@ -4391,6 +4370,9 @@ class _HostsPageState extends State<_HostsPage> {
 
   AppController get app => widget.app;
 
+  /// Space around the page's content (the header and the cards together).
+  static const _pagePadding = EdgeInsets.fromLTRB(16, 12, 16, 24);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: HostSortController.instance,
@@ -4422,8 +4404,35 @@ class _HostsPageState extends State<_HostsPage> {
           .toList(),
       scope: app.hostSortScope,
     );
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+    // Looked up once per page build, not once per card: with hundreds of
+    // Hosts a scan of every group and host for each card made each rebuild
+    // of the page (a keystroke in the search field, a sync notification)
+    // quadratic.
+    final groupNames = <String, String>{};
+    for (final group in app.groups) {
+      groupNames.putIfAbsent(group.id, () => group.name);
+    }
+    final hostNames = <String, String>{};
+    for (final host in app.hosts) {
+      hostNames.putIfAbsent(host.id, () => host.name);
+    }
+    final shareAvailable = _cloudShareAvailable(app);
+    final putInVaultAvailable = _putInVaultAvailable(app);
+    // Where each card is now, so a card keeps its element (hover, ink, an
+    // open menu) when the list is filtered or sorted again.
+    final cardIndex = <String, int>{
+      for (var index = 0; index < visible.length; index++)
+        visible[index].id: index,
+    };
+    // Host IDs are unique. Should a snapshot ever repeat one, the cards go
+    // without keys rather than with duplicate ones.
+    final keyedCards = cardIndex.length == visible.length;
+    int? findCard(Key key) =>
+        key is ValueKey<String> ? cardIndex[key.value] : null;
+    // Everything above the cards is one box at the top of the scroll view; it
+    // stays mounted while scrolled away, so the search field keeps its text
+    // and focus.
+    final header = SliverToBoxAdapter(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -4618,115 +4627,128 @@ class _HostsPageState extends State<_HostsPage> {
                       label: Text(context.l10n.addYourFirstHost),
                     )
                   : null,
-            )
-          else
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final metrics = HostCardMetrics.of(context);
-                final cards = visible
-                    .map(
-                      (host) => Padding(
-                        padding: EdgeInsets.zero,
-                        // The card stands for this Host for the MCP ui_*
-                        // tools (AI access follows the Host's policy).
-                        child: McpUiScope.host(
-                          host.id,
-                          child: _HostCard(
-                          host: host,
-                          compact: constraints.maxWidth < 360,
-                          canWrite: canWrite,
-                          groupName: app.groups
-                              .where((g) => g.id == host.groupId)
-                              .firstOrNull
-                              ?.name,
-                          groupReferenceIssue:
-                              hostGroupReferenceIssues[host.id],
-                          jumpHostName: host.jumpHostId == null
-                              ? null
-                              : app.hosts
-                                        .where(
-                                          (candidate) =>
-                                              candidate.id == host.jumpHostId,
-                                        )
-                                        .firstOrNull
-                                        ?.name ??
-                                    context.l10n.unavailableJumpHost,
-                          jumpHostRouteIssue: jumpHostRouteIssues[host.id],
-                          onConnect: () => _connect(host),
-                          onSftp: () => _openHostFiles(host),
-                          onScpUpload: () => _openHostFiles(
-                            host,
-                            scpDirection: SshTransferDirection.upload,
-                          ),
-                          onScpDownload: () => _openHostFiles(
-                            host,
-                            scpDirection: SshTransferDirection.download,
-                          ),
-                          onEdit: () => _editHost(context, host),
-                          onDelete: () => _deleteHost(context, host),
-                          onFavorite: () => app.saveHostFromEditor(
-                            original: host,
-                            edited: host.copyWith(isFavorite: !host.isFavorite),
-                          ),
-                          onAttachments: () => showHostAttachmentsDialog(
-                            context,
-                            app: app,
-                            host: host,
-                          ),
-                          onHistory: app.recordHistorySupported
-                              ? () => showRecordHistoryDialog(
-                                  context,
-                                  app: app,
-                                  recordId: host.id,
-                                  recordName: host.name,
-                                )
-                              : null,
-                          onShare: _cloudShareAvailable(app)
-                              ? () => showCloudShareDialog(
-                                  context,
-                                  app: app,
-                                  host: host,
-                                )
-                              : null,
-                          onPutInVault: _putInVaultAvailable(app)
-                              ? () => showPutHostsInVaultDialog(
-                                  context,
-                                  app: app,
-                                  hosts: [host],
-                                )
-                              : null,
-                        ),
-                        ),
-                      ),
-                    )
-                    .toList();
-                if (constraints.maxWidth < 360) {
-                  return Column(
-                    children: [
-                      for (final card in cards)
-                        Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: HostCardMetrics.spacing,
-                          ),
-                          child: SizedBox(
-                            height: metrics.extent(withMeta: false),
-                            child: card,
-                          ),
-                        ),
-                    ],
-                  );
-                }
-                return GridView(
-                  key: const ValueKey('cloud_host_grid'),
-                  gridDelegate: metrics.gridDelegate(constraints.maxWidth),
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: cards,
-                );
-              },
             ),
         ],
       ),
+    );
+    return LayoutBuilder(
+      builder: (context, viewport) {
+        // The width the cards get: the page inside its padding.
+        final width = math.max(
+          0.0,
+          viewport.maxWidth - _pagePadding.horizontal,
+        );
+        final compact = width < 360;
+        final metrics = HostCardMetrics.of(context);
+        // A GridView pads itself with the safe-area insets along its scroll
+        // axis; the grid keeps them now that it is a sliver of the page.
+        final safeArea = MediaQuery.paddingOf(context);
+        Key? cardKey(HostRecord host) =>
+            keyedCards ? ValueKey<String>(host.id) : null;
+        // Runs for the cards near the viewport only (the delegates below
+        // build on demand): keep it free of scans over the Vault.
+        Widget card(HostRecord host, {Key? key}) =>
+            // The card stands for this Host for the MCP ui_* tools (AI
+            // access follows the Host's policy).
+            McpUiScope.host(
+              host.id,
+              key: key,
+              child: _HostCard(
+                host: host,
+                compact: compact,
+                canWrite: canWrite,
+                groupName: groupNames[host.groupId],
+                groupReferenceIssue: hostGroupReferenceIssues[host.id],
+                jumpHostName: host.jumpHostId == null
+                    ? null
+                    : hostNames[host.jumpHostId] ??
+                          context.l10n.unavailableJumpHost,
+                jumpHostRouteIssue: jumpHostRouteIssues[host.id],
+                onConnect: () => _connect(host),
+                onSftp: () => _openHostFiles(host),
+                onScp: () => _openHostFiles(host, SshTransferProtocol.scp),
+                onEdit: () => _editHost(context, host),
+                onDelete: () => _deleteHost(context, host),
+                onFavorite: () => app.saveHostFromEditor(
+                  original: host,
+                  edited: host.copyWith(isFavorite: !host.isFavorite),
+                ),
+                onAttachments: () =>
+                    showHostAttachmentsDialog(context, app: app, host: host),
+                onHistory: app.recordHistorySupported
+                    ? () => showRecordHistoryDialog(
+                        context,
+                        app: app,
+                        recordId: host.id,
+                        recordName: host.name,
+                      )
+                    : null,
+                onShare: shareAvailable
+                    ? () => showCloudShareDialog(context, app: app, host: host)
+                    : null,
+                onPutInVault: putInVaultAvailable
+                    ? () => showPutHostsInVaultDialog(
+                        context,
+                        app: app,
+                        hosts: [host],
+                      )
+                    : null,
+              ),
+            );
+        // One lazy scroll view for the whole page: only the cards near the
+        // viewport are built, laid out and rebuilt, however many Hosts the
+        // Vault has.
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: visible.isEmpty
+                  ? _pagePadding
+                  : _pagePadding.copyWith(bottom: 0),
+              sliver: header,
+            ),
+            if (visible.isNotEmpty)
+              SliverPadding(
+                padding: compact
+                    ? _pagePadding.copyWith(top: 0)
+                    : _pagePadding.copyWith(
+                        top: safeArea.top,
+                        bottom: _pagePadding.bottom + safeArea.bottom,
+                      ),
+                sliver: compact
+                    // One card per row, each followed by the card spacing.
+                    ? SliverFixedExtentList(
+                        key: const ValueKey('cloud_host_list'),
+                        itemExtent:
+                            metrics.extent(withMeta: false) +
+                            HostCardMetrics.spacing,
+                        delegate: SliverChildBuilderDelegate(
+                          (_, index) => Padding(
+                            key: cardKey(visible[index]),
+                            padding: const EdgeInsets.only(
+                              bottom: HostCardMetrics.spacing,
+                            ),
+                            child: card(visible[index]),
+                          ),
+                          childCount: visible.length,
+                          findChildIndexCallback: keyedCards ? findCard : null,
+                        ),
+                      )
+                    : SliverGrid(
+                        key: const ValueKey('cloud_host_grid'),
+                        gridDelegate: metrics.gridDelegate(width),
+                        delegate: SliverChildBuilderDelegate(
+                          (_, index) => card(
+                            visible[index],
+                            key: cardKey(visible[index]),
+                          ),
+                          childCount: visible.length,
+                          findChildIndexCallback: keyedCards ? findCard : null,
+                        ),
+                      ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -4742,33 +4764,13 @@ class _HostsPageState extends State<_HostsPage> {
   }
 
   Future<void> _openHostFiles(
-    HostRecord host, {
-    SshTransferDirection? scpDirection,
-  }) async {
+    HostRecord host, [
+    SshTransferProtocol protocol = SshTransferProtocol.sftp,
+  ]) async {
     if (!_connectingHosts.add(host.id)) return;
     final routeContext = DialogFrames.stableContextOf(context);
     try {
-      if (kIsWeb && scpDirection != null) {
-        final tab = await resolveHostFileSession<TerminalTabSession>(
-          hostId: host.id,
-          sessions: () => app.terminalTabs,
-          sessionId: (s) => s.id,
-          sessionHostId: (s) => s.host?.id,
-          isConnected: (s) =>
-              !s.closed && s.state == 'connected' && s.connection != null,
-          connect: () => app.openTerminalTab(host),
-        );
-        if (routeContext.mounted && tab != null) {
-          await _showSessionScp(routeContext, app, tab.id, scpDirection);
-        }
-        return;
-      }
-      await widget.onOpenFiles(
-        host,
-        scpDirection == null
-            ? SshTransferProtocol.sftp
-            : SshTransferProtocol.scp,
-      );
+      await widget.onOpenFiles(host, protocol);
     } catch (error) {
       if (routeContext.mounted)
         _snack(routeContext, app.friendlyError(error), error: true);
@@ -6672,8 +6674,7 @@ class _HostCard extends StatelessWidget {
     required this.jumpHostRouteIssue,
     required this.onConnect,
     required this.onSftp,
-    required this.onScpUpload,
-    required this.onScpDownload,
+    required this.onScp,
     required this.onEdit,
     required this.onDelete,
     required this.onFavorite,
@@ -6691,8 +6692,7 @@ class _HostCard extends StatelessWidget {
   final String? jumpHostRouteIssue;
   final VoidCallback onConnect;
   final VoidCallback onSftp;
-  final VoidCallback onScpUpload;
-  final VoidCallback onScpDownload;
+  final VoidCallback onScp;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onFavorite;
@@ -6744,20 +6744,12 @@ class _HostCard extends StatelessWidget {
               enabled: host.protocol == HostProtocol.ssh,
             ),
             WorkspaceAction(
-              'host-scp-upload-${host.id}',
-              kIsWeb ? context.l10n.scpUpload : context.l10n.scpFileManager,
+              'host-scp-${host.id}',
+              context.l10n.scpFileManager,
               Icons.folder_open_outlined,
-              onScpUpload,
+              onScp,
               enabled: host.protocol == HostProtocol.ssh,
             ),
-            if (kIsWeb)
-              WorkspaceAction(
-                'host-scp-download-${host.id}',
-                context.l10n.scpDownload,
-                Icons.download_outlined,
-                onScpDownload,
-                enabled: host.protocol == HostProtocol.ssh,
-              ),
             WorkspaceAction(
               'host-properties-${host.id}',
               context.l10n.properties,
@@ -6916,20 +6908,12 @@ class _HostCard extends StatelessWidget {
                             enabled: host.protocol == HostProtocol.ssh,
                           ),
                           WorkspaceAction(
-                            'host-scp-upload-${host.id}',
-                            kIsWeb ? context.l10n.scpUpload : context.l10n.scpFileManager,
+                            'host-scp-${host.id}',
+                            context.l10n.scpFileManager,
                             Icons.folder_open_outlined,
-                            onScpUpload,
+                            onScp,
                             enabled: host.protocol == HostProtocol.ssh,
                           ),
-                          if (kIsWeb)
-                            WorkspaceAction(
-                              'host-scp-download-${host.id}',
-                              context.l10n.scpDownload,
-                              Icons.download_outlined,
-                              onScpDownload,
-                              enabled: host.protocol == HostProtocol.ssh,
-                            ),
                           WorkspaceAction(
                             'host-properties-${host.id}',
                             context.l10n.properties,
@@ -8707,23 +8691,19 @@ class _LibraryChip extends StatelessWidget {
 }
 
 /// The "nothing here yet" panel of the library pages (snippets, saved
-/// workspaces, files): what is missing, how to add it and the action that
-/// does. With [fill] the panel takes the space it is given and centres its
-/// content.
+/// workspaces): what is missing and how to add it.
 class _LibraryEmptyState extends StatelessWidget {
   const _LibraryEmptyState({
     required this.icon,
     required this.title,
     required this.body,
     this.action,
-    this.fill = false,
   });
 
   final IconData icon;
   final String title;
   final String body;
   final Widget? action;
-  final bool fill;
 
   @override
   Widget build(BuildContext context) {
@@ -8774,9 +8754,7 @@ class _LibraryEmptyState extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(_blockRadius(context)),
       ),
-      child: fill
-          ? Center(child: SingleChildScrollView(child: content))
-          : Center(child: content),
+      child: Center(child: content),
     );
   }
 }
@@ -11890,6 +11868,7 @@ class _TerminalPage extends StatefulWidget {
     required this.sessionWorkspace,
     required this.dragScope,
     required this.fileTabs,
+    required this.onSessionFiles,
     required this.onWorkspaceSelect,
     required this.onWorkspaceClose,
     required this.onEndCloudSsh,
@@ -11904,6 +11883,7 @@ class _TerminalPage extends StatefulWidget {
   final String? previewId;
   final SessionWorkspaceController sessionWorkspace;
   final FileWorkspaceTabs fileTabs;
+  final ValueChanged<String> onSessionFiles;
   final ValueChanged<String> onWorkspaceSelect;
   final ValueChanged<String> onWorkspaceClose, onWorkspaceUnsplit, onWorkspaceDuplicate;
   final Future<void> Function(String) onEndCloudSsh;
@@ -12446,10 +12426,7 @@ class _TerminalPageState extends State<_TerminalPage> {
           'terminal-open-files',
           context.l10n.browseFiles2,
           Icons.folder_open_outlined,
-          () {
-            app.activateTerminalTab(tab.id);
-            app.showWorkspacePage(WorkspacePage.sftp);
-          },
+          () => widget.onSessionFiles(tab.id),
         ),
       if (tab.host != null)
         WorkspaceAction(
@@ -12571,6 +12548,14 @@ class _TerminalPageState extends State<_TerminalPage> {
         return RemoteFileWorkspace(
           key: ValueKey(file.id),
           controller: file.controller,
+          onDirectoryChanged: (path) {
+            final owner = app.terminalTabFor(file.sourceSessionId);
+            if (owner != null &&
+                file.controller.protocol == SshTransferProtocol.sftp &&
+                identical(owner.connection, file.controller.connection)) {
+              owner.sftpPath = path;
+            }
+          },
         );
       }
       final pane = ExcludeFocus(
@@ -12771,10 +12756,7 @@ return DesktopView(
             'terminal-files-$id',
             context.l10n.browseFiles,
             Icons.folder_open_outlined,
-            () {
-              app.activateTerminalTab(id);
-              app.showWorkspacePage(WorkspacePage.sftp);
-            },
+            () => widget.onSessionFiles(id),
             enabled: tab.connection != null,
           ),
           ..._cloudSshCloseActions(tab),
@@ -13061,10 +13043,7 @@ return DesktopView(
                     height: 30,
                   ),
                   padding: EdgeInsets.zero,
-                  onPressed: () {
-                    app.activateTerminalTab(tab.id);
-                    app.showWorkspacePage(WorkspacePage.sftp);
-                  },
+                  onPressed: () => widget.onSessionFiles(tab.id),
                   icon: const Icon(Icons.folder_open_outlined, size: 16),
                 ),
                 SizedBox(
@@ -15251,93 +15230,6 @@ class _TerminalWelcome extends StatelessWidget {
       ],
     ),
   );
-}
-
-Future<void> _showSessionScp(
-  BuildContext context,
-  AppController app,
-  String id,
-  SshTransferDirection direction,
-) async {
-  final tab = app.terminalTabFor(id);
-  final connection = tab?.connection;
-  if (tab == null ||
-      tab.closed ||
-      tab.state != 'connected' ||
-      connection == null)
-    return;
-  await showSshTransferDialog(
-    context: context,
-    client: connection.client,
-    direction: direction,
-    remotePath: direction == SshTransferDirection.upload ? tab.sftpPath : '',
-    uploadIntoDirectory: direction == SshTransferDirection.upload,
-    initialProtocol: SshTransferProtocol.scp,
-  );
-}
-
-class _SftpPage extends StatelessWidget {
-  const _SftpPage({required this.app, required this.fileTabs});
-  final AppController app;
-  final FileWorkspaceTabs fileTabs;
-
-  @override
-  Widget build(BuildContext context) {
-    final tab = app.activeTerminalTab;
-    final host = tab?.host;
-    final connection = tab?.connection;
-    final connected = tab != null && host != null && connection != null;
-    final file = connected
-        ? fileTabs.open(
-            sourceSessionId: tab.id,
-            host: host,
-            connection: connection,
-            protocol: SshTransferProtocol.sftp,
-            initialPath: tab.sftpPath,
-            sidebar: true,
-          )
-        : null;
-    return Padding(
-      padding: AppDensity.of(context).pagePadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          PageHeader(
-            title: context.l10n.sftpFileBrowser,
-            subtitle: connected
-                ? context.l10n.remoteFilesEndpoint(host.endpoint)
-                : context.l10n.connectAnSshHostToBrowse,
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: file == null
-                // The empty panel takes the browser's place, so the page
-                // shows where the files appear once a session is connected.
-                ? _LibraryEmptyState(
-                    icon: Icons.folder_open_outlined,
-                    title: context.l10n.noActiveSshSession,
-                    body: context.l10n.openTerminalChooseAHostAnd,
-                    fill: true,
-                    action: FilledButton.icon(
-                      onPressed: () =>
-                          app.showWorkspacePage(WorkspacePage.hosts),
-                      icon: const Icon(Icons.dns_outlined),
-                      label: Text(context.l10n.hosts),
-                    ),
-                  )
-                : Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: RemoteFileWorkspace(
-                      key: ValueKey(file.id),
-                      controller: file.controller,
-                      onDirectoryChanged: (path) => tab!.sftpPath = path,
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _SyncSettingsSection extends StatelessWidget {

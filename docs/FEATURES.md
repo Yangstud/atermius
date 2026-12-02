@@ -24,6 +24,12 @@ SSH host-key decisions use the unlocked device's authenticated local Vault. An u
 
 SSH 主机密钥使用当前设备已解锁、通过完整性验证的本地 Vault 判断信任。同步服务器不可用或版本较旧时，已信任的密钥和新确认的密钥都可立即用于连接；批准记录加密保存在本地，同步可用时再上传。本地撤销、指纹变化、冲突批准、无法验证的记录及账户/Vault 边界仍会检查；其他设备的信任变化在下一次成功同步后生效。原生客户端的直接连接不依赖云端，浏览器的 SSH 传输仍需要服务端 Relay。
 
+## Files / 文件
+
+Open **Home → Files**, choose **SFTP** or **SCP**, then select a saved SSH host. Files reuses a connected session for that host or starts an SSH connection. Session and host menus open the same file tabs. SCP can transfer a file by path even when the host does not provide the SFTP directory listing.
+
+在**首页 → 文件**选择 **SFTP** 或 **SCP**，再点选 SSH 主机。已有连接时复用该主机的会话，首次连接会进行 SSH 认证。主机和会话菜单可直接打开同一个文件标签。主机未启用 SFTP 目录浏览时，仍可在 SCP 标签的文件操作菜单中按路径上传或下载。
+
 ## Cloud SSH windows / 云端 SSH 窗口
 
 Enable `ATERMIUS_CLOUD_SSH_ENABLED=true` with `ATERMIUS_PUBLIC_ORIGIN` on a SQLite server. In a signed-in workspace, open **Settings → Workspace → Connect from cloud by default** to have connections to supported SSH hosts start on the server. The setting is saved on this device for the current account and server. With the setting off, choose a connection method when opening the host. Home groups running cloud windows by host, and devices signed into the same account and Vault can reopen the live terminal. Cloud SSH supports password and private-key login and uses the existing SSH host-key approval. Jump hosts, SSH certificates, interactive MFA, port forwarding and SFTP are outside the scope of cloud SSH windows.

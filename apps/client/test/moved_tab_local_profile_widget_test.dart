@@ -1,3 +1,4 @@
+import 'package:aterm_client/ssh/scp_transfer_types.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -82,7 +83,7 @@ class _FakeMovedClient extends LiveTerminalWindowClient {
   @override
   void confirmReady() => shown.add('confirmReady');
   @override
-  void openFiles() {}
+  void openFiles([SshTransferProtocol protocol = SshTransferProtocol.sftp]) {}
   @override
   Future<void> close() async {
     closeCalls++;

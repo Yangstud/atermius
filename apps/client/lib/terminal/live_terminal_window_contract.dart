@@ -1,3 +1,4 @@
+import '../ssh/scp_transfer_types.dart';
 import '../domain/window_placement.dart';
 
 import 'package:flutter/foundation.dart';
@@ -85,7 +86,7 @@ abstract class LiveTerminalWindowClient extends ChangeNotifier {
 
   /// The tab is on screen: the window it came from hides its own.
   void confirmReady();
-  void openFiles();
+  void openFiles([SshTransferProtocol protocol = SshTransferProtocol.sftp]);
   Future<void> close();
 
   /// The user closed the tab (or its window): the session ends with it.
