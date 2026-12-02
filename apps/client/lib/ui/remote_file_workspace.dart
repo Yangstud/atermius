@@ -18,6 +18,7 @@ import '../ssh/file_workspace_controller.dart';
 import '../ssh/peer_file_copy.dart';
 import 'app_notice.dart';
 import 'file_copy_route_dialog.dart';
+import 'file_drag_out.dart';
 import 'app_motion.dart';
 import 'app_density.dart';
 import 'app_theme.dart';
@@ -1392,8 +1393,9 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
           ),
         ),
       );
-      row = Draggable<_RemoteEntryDrag>(
+      row = FileDragOutDraggable<_RemoteEntryDrag>(
         data: _RemoteEntryDrag(model, model.path, item),
+        outgoing: FileDragOutEntries(model, model.path, [item]),
         feedback: feedback,
         childWhenDragging: Opacity(opacity: .5, child: row),
         child: row,
@@ -1853,6 +1855,7 @@ class _FileManagerBar extends StatelessWidget {
                             Icons.drive_file_move_outline,
                           RemoteFileActivityKind.delete => Icons.delete_outline,
                           RemoteFileActivityKind.upload => Icons.upload,
+                          RemoteFileActivityKind.download => Icons.download,
                         },
                         size: 18,
                         color: colors.onSurfaceVariant,
@@ -1877,6 +1880,8 @@ class _FileManagerBar extends StatelessWidget {
                                     activity.index + 1,
                                     activity.count,
                                   ),
+                                RemoteFileActivityKind.download =>
+                                  l10n.fileManagerDownloading(activity.name),
                               },
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

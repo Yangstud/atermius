@@ -4,11 +4,13 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as paths;
 
+import '../attachments/attachment_file_saver_model.dart';
 import '../domain/sftp_entries.dart';
 import '../domain/models.dart' show HostRecord;
 import 'peer_file_copy.dart';
 import '../sftp/external_edit_manager.dart';
 import '../sftp/external_edit_platform.dart';
+import '../sftp/local_download_target.dart';
 import '../sftp/remote_file_operations.dart';
 import 'local_profile_sftp_controller.dart';
 import 'scp_transfer_activity.dart';
@@ -52,7 +54,7 @@ class RemoteFileClipboard {
   String get parent => paths.posix.dirname(path);
 }
 
-enum RemoteFileActivityKind { copy, move, delete, upload }
+enum RemoteFileActivityKind { copy, move, delete, upload, download }
 
 /// One running file-manager job, shown in the file tab's bottom bar.
 class RemoteFileActivity extends ChangeNotifier {
@@ -117,6 +119,15 @@ typedef RemoteFileUploader = Future<void> Function({
   required void Function(SshTransferProgress progress) onProgress,
 });
 
+/// Streams one remote regular file into a local writer (commits or aborts
+/// it) and returns the byte count.
+typedef RemoteFileDownloader = Future<int> Function({
+  required String remotePath,
+  required AttachmentStreamingSaveWriter destination,
+  required SshTransferCancellation cancellation,
+  required void Function(SshTransferProgress progress) onProgress,
+});
+
 /// A file tab owns its browsing state and SFTP channel, never its SSH owner.
 final class FileWorkspaceController extends ChangeNotifier {
   FileWorkspaceController({
@@ -125,6 +136,7 @@ final class FileWorkspaceController extends ChangeNotifier {
     String initialPath = '/',
     LocalProfileSftpTransportFactory? transportFactory,
     this.uploader,
+    this.downloader,
     this.host,
     RemoteFileExchange? exchange,
     ExternalEditPlatform? externalEditPlatform,
@@ -149,6 +161,10 @@ final class FileWorkspaceController extends ChangeNotifier {
   /// Test seam; defaults to the exclusive-create SFTP streaming upload on
   /// this controller's own SSH connection.
   final RemoteFileUploader? uploader;
+
+  /// Test seam; defaults to the tab's own protocol (SFTP or SCP) on this
+  /// controller's own SSH connection.
+  final RemoteFileDownloader? downloader;
   String _path;
   String get path => _path;
   List<SftpName> entries = const [];
@@ -615,6 +631,120 @@ final class FileWorkspaceController extends ChangeNotifier {
       remotePath: remotePath,
       source: source,
       size: size,
+      cancellation: cancellation,
+      onProgress: onProgress,
+    );
+  }
+
+  // ---------------------------------------------------------------- downloads
+
+  /// Downloads listed [entries] of [parent] into [target] without asking
+  /// anything: files, and folders with everything in them (a drag out of the
+  /// window). Folders are planned like a copy, so links and special files
+  /// stop the download and the copy limits apply. Each file goes through
+  /// the tab's own protocol (SFTP or SCP); shown and cancellable in the
+  /// tab's activity bar; [onActivity] gets it as it starts.
+  Future<void> downloadEntries(
+    String parent,
+    List<SftpName> entries,
+    LocalDownloadTarget target, {
+    void Function(RemoteFileActivity activity)? onActivity,
+  }) async {
+    if (entries.isEmpty) return;
+    if (_closed) throw StateError(currentL10n.theSshSftpSessionIsClosed);
+    if (busy) throw StateError(currentL10n.fileManagerBusy);
+    final operations = await sftp.fileOperations();
+    final plans = <(String, RemoteTreePlan)>[];
+    var total = 0;
+    for (final entry in entries) {
+      if (!isSafeSftpBasename(entry.filename)) {
+        throw RemoteFileOperationException(
+          RemoteFileOperationError.invalidName,
+          name: entry.filename,
+        );
+      }
+      final plan = await operations.planCopy(
+        sftpChildPath(parent, entry.filename),
+      );
+      total += plan.totalBytes;
+      if (total > operations.limits.maxTotalBytes) {
+        throw const RemoteFileOperationException(
+          RemoteFileOperationError.limitExceeded,
+        );
+      }
+      plans.add((entry.filename, plan));
+    }
+    final download =
+        downloader ?? _defaultDownloader(connection.client, protocol);
+    await _runActivity(
+      RemoteFileActivityKind.download,
+      entries.first.filename,
+      (activity) async {
+        onActivity?.call(activity);
+        var done = 0;
+        activity._progress(0, total);
+        for (final (name, plan) in plans) {
+          activity.name = name;
+          final root = sftpChildPath(parent, name);
+          for (final item in plan.entries) {
+            if (_closed || activity.isCancelled) {
+              throw const SshTransferCancelled();
+            }
+            final relative = item.relativePath.isEmpty
+                ? const <String>[]
+                : item.relativePath.split('/');
+            final segments = [name, ...relative];
+            if (item.kind == RemoteTreeEntryKind.directory) {
+              await target.createDirectory(segments);
+              continue;
+            }
+            var remotePath = root;
+            for (final part in relative) {
+              remotePath = sftpChildPath(remotePath, part);
+            }
+            final writer = await target.openFile(segments);
+            final cancellation = SshTransferCancellation();
+            activity._transfer = cancellation;
+            // Cancelled while the file was being opened.
+            if (activity.isCancelled) cancellation.cancel();
+            final job = sshTransferActivity.begin(cancellation);
+            final base = done;
+            try {
+              done =
+                  base +
+                  await download(
+                    remotePath: remotePath,
+                    destination: writer,
+                    cancellation: cancellation,
+                    onProgress: (p) {
+                      sshTransferActivity.update(job, p);
+                      activity._progress(base + p.transferred, total);
+                    },
+                  );
+            } finally {
+              sshTransferActivity.end(job);
+              activity._transfer = null;
+            }
+          }
+        }
+      },
+    );
+  }
+
+  static RemoteFileDownloader _defaultDownloader(
+    SSHClient client,
+    SshTransferProtocol protocol,
+  ) {
+    final service = SshFileTransferService(client);
+    return ({
+      required remotePath,
+      required destination,
+      required cancellation,
+      required onProgress,
+    }) => service.download(
+      protocol: protocol,
+      remotePath: remotePath,
+      destination: destination,
       cancellation: cancellation,
       onProgress: onProgress,
     );

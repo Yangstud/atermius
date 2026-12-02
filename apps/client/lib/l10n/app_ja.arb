@@ -4340,6 +4340,8 @@
   "fileManagerClipboardCopied": "「{name}」をコピーしました — このタブで貼り付けできます",
   "fileManagerPasteHere": "ここに貼り付け",
   "fileManagerUploading": "「{name}」をアップロード中（{index}/{count}）…",
+  "fileManagerDownloading": "「{name}」をダウンロード中…",
+  "fileManagerDragOutFailed": "「{name}」をウィンドウの外へコピーできませんでした。{reason}",
   "fileManagerMoveConfirm": "「{name}」を「{folder}」に移動しますか？",
   "fileManagerDropNeedsSftp": "ドロップしたファイルは SFTP でアップロードされます。このフォルダーを SFTP で開いてください。",
   "fileManagerNameConflictTitle": "名前は既に使われています",

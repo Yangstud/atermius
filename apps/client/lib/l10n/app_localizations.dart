@@ -25822,6 +25822,18 @@ abstract class AppLocalizations {
   /// **'Uploading \"{name}\" ({index}/{count})…'**
   String fileManagerUploading(String name, int index, int count);
 
+  /// File manager activity bar: a file or folder dragged out of the window is being downloaded for the application it was dropped on.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading \"{name}\"…'**
+  String fileManagerDownloading(String name);
+
+  /// File manager notice: a file or folder dropped into another application could not be downloaded. {reason} is a full sentence explaining why.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{name}\" couldn\'t be copied out of the window. {reason}'**
+  String fileManagerDragOutFailed(String name, String reason);
+
   /// File manager UI text.
   ///
   /// In en, this message translates to:

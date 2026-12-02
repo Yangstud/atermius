@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME}
+  "file_drag_out.cc"
   "main.cc"
   "my_application.cc"
   "tray_icon.cc"

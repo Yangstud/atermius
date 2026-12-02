@@ -16401,6 +16401,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String fileManagerDownloading(String name) {
+    return 'Downloading \"$name\"…';
+  }
+
+  @override
+  String fileManagerDragOutFailed(String name, String reason) {
+    return '\"$name\" couldn\'t be copied out of the window. $reason';
+  }
+
+  @override
   String fileManagerMoveConfirm(String name, String folder) {
     return 'Move \"$name\" into \"$folder\"?';
   }
