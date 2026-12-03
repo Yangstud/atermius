@@ -4293,6 +4293,136 @@ def test_pg_http_signed_vault_creation_and_vault_limit_race(
     pg_http_world.assert_secrets_not_in_local_files()
 
 
+def test_pg_http_cli_full_account_approval_and_revocation(pg_http_world: PgHttpWorld) -> None:
+    tenant = pg_http_world.seed_tenant(pg_http_world.root / "keys-cli-full")
+    approver, _ = tenant.actors
+    connection = pg_http_world.database_connection
+
+    source_envelope = {
+        "version": 1,
+        "suite": "crypto_box_seal",
+        "ciphertext": b64url(os.urandom(48)),
+    }
+    pg_http_world.remember_secret(source_envelope["ciphertext"])
+    source_payload = {
+        "vault_id": tenant.vault_id,
+        "recipient_device_id": approver.device_id,
+        "key_epoch": 1,
+        "membership_version": 1,
+        "envelope": source_envelope,
+    }
+    connection.execute(
+        "INSERT INTO vault_key_envelopes("
+        "vault_id,epoch,recipient_user_id,recipient_device_id,envelope,envelope_signature,"
+        "signer_device_id,membership_version) VALUES (%s,1,%s,%s,%s::jsonb,%s,%s,1)",
+        (
+            tenant.vault_id,
+            approver.user_id,
+            approver.device_id,
+            json.dumps(source_envelope, separators=(",", ":")),
+            b64url(approver.signing_key.sign(jcs(source_payload))),
+            approver.device_id,
+        ),
+    )
+
+    new_signer = SigningKey(pg_http_world.root / "keys-cli-full", "approved-device")
+    new_device_id = str(uuid.uuid4())
+    new_device_fields = {
+        "device_id": new_device_id,
+        "encryption_public_key": b64url(os.urandom(32)),
+        "signing_public_key": b64url(new_signer.public_key),
+    }
+    new_device = {
+        **new_device_fields,
+        "name": "CLI full access test",
+        "signature": b64url(
+            new_signer.sign(jcs({"account_id": approver.user_id, **new_device_fields}))
+        ),
+    }
+    new_key_envelope = {
+        "version": 1,
+        "suite": "crypto_box_seal",
+        "ciphertext": b64url(os.urandom(48)),
+    }
+    pg_http_world.remember_secret(new_key_envelope["ciphertext"])
+    key_payload = {
+        "vault_id": tenant.vault_id,
+        "recipient_device_id": new_device_id,
+        "key_epoch": 1,
+        "membership_version": 1,
+        "envelope": new_key_envelope,
+    }
+    signed_key_envelope = {
+        **key_payload,
+        "signature": b64url(approver.signing_key.sign(jcs(key_payload))),
+    }
+    capability_payload = {
+        "account_id": approver.user_id,
+        "device_id": new_device_id,
+        "revision": 1,
+        "max_record_schema": 1,
+        "host_attachment_manifest_versions": [1],
+        "max_attachment_bytes": 0,
+    }
+    capability_report = {
+        **capability_payload,
+        "signature": b64url(new_signer.sign(jcs(capability_payload))),
+    }
+    enrollment = {
+        "device": new_device,
+        "approver_device_id": approver.device_id,
+        "certificate_signature": b64url(
+            approver.signing_key.sign(
+                jcs(
+                    {
+                        "account_id": approver.user_id,
+                        "approver_device_id": approver.device_id,
+                        "device": new_device,
+                    }
+                )
+            )
+        ),
+        "vault_key_envelopes": [signed_key_envelope],
+        "capability_report": capability_report,
+    }
+
+
+    first, second = pg_http_world.clients
+    path = "/api/v1/auth/cli-device"
+    start = first.request("POST", path + "/start", json_body={
+        "device_name": new_device["name"],
+        "encryption_public_key": b64url(os.urandom(32)),
+    })
+    assert start.status == 200
+    grant = start.json()
+    review = second.request("POST", path + "/inspect", token=approver.access_token,
+        json_body={"user_code": grant["user_code"]})
+    assert review.status == 200
+    approved = second.request("POST", path + "/approve", token=approver.access_token,
+        json_body={
+            "login_id": review.json()["login_id"],
+            "user_code": grant["user_code"],
+            "enrollment": enrollment,
+            "cli_bundle": b64url(os.urandom(64)),
+        })
+    assert approved.status == 204
+    time.sleep(grant["interval"])
+    redeemed = first.request("POST", path + "/poll", json_body={"device_code": grant["device_code"]})
+    assert redeemed.status == 200
+    token = redeemed.json()["access_token"]
+    pg_http_world.remember_secret(token)
+    for client in (first, second):
+        profile = client.request("GET", "/api/v1/me", token=token)
+        assert profile.status == 200
+        assert profile.json()["account_id"] == approver.user_id
+        assert profile.json()["device_id"] == new_device_id
+    assert second.request("DELETE", path + "/session", token=token).status == 204
+    assert first.request("GET", "/api/v1/me", token=token).status == 401
+    assert connection.execute(
+        "SELECT status FROM devices WHERE device_id=%s", (new_device_id,),
+    ).fetchone()[0] == "revoked"
+
+
 def test_pg_http_second_device_approval_and_cross_node_sync(pg_http_world: PgHttpWorld) -> None:
     tenant = pg_http_world.seed_tenant(pg_http_world.root / "keys-second-device")
     approver, _ = tenant.actors
