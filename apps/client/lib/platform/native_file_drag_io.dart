@@ -30,9 +30,11 @@ const nativeFileDragKeep = Duration(hours: 1);
 /// the receiving application asks for the files, `ended` when the OS drag
 /// is over and `finished` when a receiver that copied in the background
 /// reported the end of its copy (macOS: when every file promise was
-/// answered). Every drag gets its own folder in an owner-only `drag-out`
-/// folder of the app's cache; only folders this class created there are
-/// ever deleted.
+/// answered). On Android, where receivers read the files through a content
+/// URI for as long as they like, Dart asks `reading` {id} before it removes
+/// produced files the receiver never reported done with. Every drag gets
+/// its own folder in an owner-only `drag-out` folder of the app's cache;
+/// only folders this class created there are ever deleted.
 class ChannelNativeFileDragOut implements NativeFileDragOut {
   ChannelNativeFileDragOut({
     MethodChannel? channel,
@@ -41,6 +43,7 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
     @visibleForTesting this.finishGrace = const Duration(seconds: 15),
     @visibleForTesting this.unclaimedDrop = const Duration(minutes: 10),
     @visibleForTesting this.keep = nativeFileDragKeep,
+    @visibleForTesting bool? tracksReaders,
   }) : _channel = channel ?? const MethodChannel(nativeFileDragChannel),
        _cacheDirectory = cacheDirectory ?? getApplicationCacheDirectory,
        _supported =
@@ -49,13 +52,18 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
                (Platform.isWindows ||
                    Platform.isLinux ||
                    Platform.isMacOS ||
-                   Platform.isAndroid)) {
+                   Platform.isAndroid)),
+       _tracksReaders = tracksReaders ?? (!kIsWeb && Platform.isAndroid) {
     _channel.setMethodCallHandler(_handle);
   }
 
   final MethodChannel _channel;
   final Future<Directory> Function() _cacheDirectory;
   final bool _supported;
+
+  /// The runner knows whether a receiver still reads a drag's files
+  /// (Android: FileDragOut.kt answers `reading`).
+  final bool _tracksReaders;
 
   /// How long a folder stays after the receiver reported the end of its
   /// copy.
@@ -65,7 +73,8 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
   final Duration unclaimedDrop;
 
   /// How long produced files stay when the receiver never reports the end
-  /// of its copy ([nativeFileDragKeep]).
+  /// of its copy ([nativeFileDragKeep]); as long again while it still
+  /// reads them (Android).
   final Duration keep;
 
   bool _missing = false;
@@ -167,6 +176,20 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
     throw MissingPluginException(call.method);
   }
 
+  /// Whether a receiver still has drag [id]'s files open: an Android
+  /// receiver reads a URI from the folder for as long as it likes (and a
+  /// folder is zipped from it while it reads).
+  Future<bool> _reading(int id) async {
+    if (!_tracksReaders) return false;
+    try {
+      return await _channel.invokeMethod<bool>('reading', {'id': id}) ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<Directory> _openRoot() async {
     final root = Directory(p.join((await _cacheDirectory()).path, 'drag-out'));
     await root.create(recursive: true);
@@ -186,7 +209,8 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
   /// Removes this class's own old drag folders: `drag-*` folders (never
   /// links) directly in its cache folder that no running drag uses. A drag
   /// whose files were dropped and produced only waits for its receiver to
-  /// copy them: its folder goes like any other once old enough.
+  /// copy them: its folder goes like any other once old enough, unless the
+  /// receiver still reads it.
   Future<void> _sweep(Directory root) async {
     final live = <String>{};
     final settled = <String, _DragSession>{};
@@ -213,7 +237,7 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
               stat.modified.isBefore(cutoff)) {
             final session = settled[entity.path];
             if (session != null) {
-              await session.discard();
+              await session.expire();
             } else {
               await entity.delete(recursive: true);
             }
@@ -281,8 +305,24 @@ class _DragSession {
     // Kept until the receiver says it copied (see [finish]), or for
     // [ChannelNativeFileDragOut.keep]: most receivers never say.
     _expiry?.cancel();
-    _expiry = Timer(owner.keep, () => unawaited(discard()));
+    _keep();
     return true;
+  }
+
+  void _keep() => _expiry = Timer(owner.keep, () => unawaited(expire()));
+
+  /// The produced files were kept long enough: they go, unless a receiver
+  /// still reads them (then they stay as long again).
+  Future<void> expire() async {
+    if (_gone) return;
+    final reading = await owner._reading(id);
+    if (_gone) return;
+    if (!reading) {
+      await discard();
+    } else if (!(_expiry?.isActive ?? false)) {
+      // Unless [finish] (or the timer the sweep came early for) took over.
+      _keep();
+    }
   }
 
   /// After a drop: a receiver that never asks for the files within
@@ -336,15 +376,31 @@ class _DragSession {
 
 /// A drag's own folder as a [LocalDownloadTarget]. Remote names are mapped
 /// once with [nativeDragLocalName]; names that collide on this device get
-/// " (2)", " (3)"… before the extension.
+/// " (2)", " (3)"… before the extension. Names that differ only in case
+/// collide where the file system ignores case: Windows, and macOS (whose
+/// APFS volumes do by default). A name inside a dragged folder that still
+/// finds its place taken (APFS also treats the composed and decomposed
+/// forms of an accented name as one) gets the next free one when it is
+/// created; the dragged entries themselves keep the paths the runner was
+/// given.
 class DragOutFolderTarget implements LocalDownloadTarget {
-  DragOutFolderTarget(this.folder, {bool? windows})
-    : _windows = windows ?? Platform.isWindows;
+  DragOutFolderTarget(this.folder, {bool? windows, bool? caseInsensitive})
+    : _windows = windows ?? Platform.isWindows,
+      _caseInsensitive =
+          caseInsensitive ??
+          ((windows ?? Platform.isWindows) || Platform.isMacOS);
 
   final Directory folder;
   final bool _windows;
+  final bool _caseInsensitive;
   final _local = <String, List<String>>{};
   final _taken = <String, Set<String>>{};
+
+  /// Remote paths (joined with `/`) this target created.
+  final _created = <String>{};
+
+  /// How often one entry may move on to a further name.
+  static const _maxRenames = 32;
 
   /// Local path segments (below [folder]) of remote [segments].
   List<String> resolve(List<String> segments) {
@@ -368,7 +424,23 @@ class DragOutFolderTarget implements LocalDownloadTarget {
     return _local[key] = [...parent, name];
   }
 
-  String _fold(String name) => _windows ? name.toLowerCase() : name;
+  String _fold(String name) => _caseInsensitive ? name.toLowerCase() : name;
+
+  /// [segments] found their local name taken on disk by another remote
+  /// entry whose name the file system treats as the same (this folder holds
+  /// nothing else): they move on to the next free name, and whatever was
+  /// mapped below them with it. False for the dragged entries themselves,
+  /// whose paths the runner already has, and for an entry that was itself
+  /// created before.
+  bool _moveOn(List<String> segments) {
+    final key = segments.join('/');
+    if (segments.length < 2 || _created.contains(key)) return false;
+    _local.remove(key);
+    _local.removeWhere((known, _) => known.startsWith('$key/'));
+    // The taken name stays taken, so this picks the next one.
+    resolve(segments);
+    return true;
+  }
 
   String _path(List<String> segments) {
     final path = p.joinAll([folder.path, ...resolve(segments)]);
@@ -378,21 +450,42 @@ class DragOutFolderTarget implements LocalDownloadTarget {
     return path;
   }
 
+  static Future<bool> _exists(String path) async =>
+      await FileSystemEntity.type(path, followLinks: false) !=
+      FileSystemEntityType.notFound;
+
   @override
   Future<void> createDirectory(List<String> segments) async {
-    final path = _path(segments);
-    if (await FileSystemEntity.type(path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      throw FileSystemException('Already exists', path);
+    for (var attempt = 0; ; attempt++) {
+      final path = _path(segments);
+      if (!await _exists(path)) {
+        await Directory(path).create();
+        _created.add(segments.join('/'));
+        return;
+      }
+      if (attempt >= _maxRenames || !_moveOn(segments)) {
+        throw FileSystemException('Already exists', path);
+      }
     }
-    await Directory(path).create();
   }
 
   @override
   Future<AttachmentStreamingSaveWriter> openFile(List<String> segments) async {
-    final file = File(_path(segments));
-    await file.create(exclusive: true);
-    return _FileWriter(file, await file.open(mode: FileMode.writeOnly));
+    for (var attempt = 0; ; attempt++) {
+      final file = File(_path(segments));
+      try {
+        await file.create(exclusive: true);
+      } on FileSystemException {
+        if (attempt >= _maxRenames ||
+            !await _exists(file.path) ||
+            !_moveOn(segments)) {
+          rethrow;
+        }
+        continue;
+      }
+      _created.add(segments.join('/'));
+      return _FileWriter(file, await file.open(mode: FileMode.writeOnly));
+    }
   }
 }
 

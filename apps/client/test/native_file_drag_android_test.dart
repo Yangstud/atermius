@@ -12,22 +12,29 @@ import 'package:path/path.dart' as p;
 /// The Android side of the drag-out channel, as FileDragOut.kt drives it:
 /// `start` from the long-press, `produce` from the content provider when the
 /// receiving app opens a URI (possibly before Android reports the drop),
-/// `ended`, and `finished` once the receiver left the URIs alone.
+/// `ended`, and `finished` once the receiver left the URIs alone; Dart asks
+/// `reading` before it removes files the receiver may still be reading.
 class _Android {
   _Android(String name) : channel = MethodChannel(name) {
     _messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
-      return true;
+      return call.method == 'reading' ? reading : true;
     });
   }
 
   final MethodChannel channel;
   final calls = <MethodCall>[];
 
+  /// A receiver has one of the URIs open.
+  bool reading = false;
+
   TestDefaultBinaryMessenger get _messenger =>
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  Map<Object?, Object?> get started => calls.single.arguments as Map;
+  int get readingAsked => calls.where((c) => c.method == 'reading').length;
+
+  Map<Object?, Object?> get started =>
+      calls.lastWhere((call) => call.method == 'start').arguments as Map;
   int get id => started['id']! as int;
   List<String> get paths => (started['paths']! as List).cast<String>();
   Directory get folder => Directory(p.dirname(paths.first));
@@ -82,12 +89,15 @@ void main() {
     await cache.delete(recursive: true);
   });
 
-  ChannelNativeFileDragOut dragOut() => ChannelNativeFileDragOut(
-    channel: android.channel,
-    cacheDirectory: () async => cache,
-    supported: true,
-    finishGrace: Duration.zero,
-  );
+  ChannelNativeFileDragOut dragOut({Duration keep = nativeFileDragKeep}) =>
+      ChannelNativeFileDragOut(
+        channel: android.channel,
+        cacheDirectory: () async => cache,
+        supported: true,
+        finishGrace: Duration.zero,
+        keep: keep,
+        tracksReaders: true,
+      );
 
   NativeFileDragRequest request({
     required Future<bool> Function(LocalDownloadTarget target) produce,
@@ -205,4 +215,86 @@ void main() {
     await android.send('ended', {'result': 'dropped'});
     expect(await result, NativeFileDragResult.dropped);
   });
+
+  test('files a receiver still reads stay past the keep time, then go once '
+      'it stopped', () async {
+    // A folder is zipped from the copy while the receiver reads the URI,
+    // which may take longer than the keep time at upload speed.
+    final result = dragOut(keep: const Duration(milliseconds: 40)).start(
+      request(
+        produce: (target) async {
+          await _write(target, ['report.pdf'], 'pdf');
+          await target.createDirectory(['Project']);
+          await _write(target, ['Project', 'README.md'], '# Project');
+          return true;
+        },
+      ),
+    );
+    await _until(() => android.calls.isNotEmpty);
+    android.reading = true;
+    expect(await android.send('produce'), isTrue);
+    await android.send('ended', {'result': 'dropped'});
+    expect(await result, NativeFileDragResult.dropped);
+    final folder = android.folder;
+
+    await _until(() => android.readingAsked >= 3);
+    expect(folder.existsSync(), isTrue);
+    expect(
+      File(p.join(android.paths.last, 'README.md')).existsSync(),
+      isTrue,
+      reason: 'still being zipped for the receiver',
+    );
+    expect(android.calls.where((c) => c.method == 'reading').first.arguments, {
+      'id': android.id,
+    });
+
+    android.reading = false;
+    await _until(() => !folder.existsSync());
+    expect(await android.send('produce'), isFalse, reason: 'URIs are gone');
+  });
+
+  test('the next drag leaves an old drop alone while its receiver still '
+      'reads it', () async {
+    final drag = dragOut();
+    NativeFileDragRequest one(String name) => NativeFileDragRequest(
+      items: [NativeFileDragItem(name, directory: false)],
+      produce: (target) async {
+        await _write(target, [name], name);
+        return true;
+      },
+    );
+    final first = drag.start(one('a.txt'));
+    await _until(() => android.calls.isNotEmpty);
+    expect(await android.send('produce'), isTrue);
+    await android.send('ended', {'result': 'dropped'});
+    expect(await first, NativeFileDragResult.dropped);
+    final folder = android.folder;
+    final old = DateTime.now().subtract(const Duration(hours: 2));
+    Process.runSync('touch', [
+      '-d',
+      '@${old.millisecondsSinceEpoch ~/ 1000}',
+      folder.path,
+    ]);
+
+    Future<void> another() async {
+      final asked = android.readingAsked;
+      final starts = android.calls.where((c) => c.method == 'start').length;
+      final next = drag.start(one('b.txt'));
+      await _until(
+        () => android.calls.where((c) => c.method == 'start').length > starts,
+      );
+      await _until(() => android.readingAsked > asked || !folder.existsSync());
+      await android.send('ended', {'result': 'cancelled'});
+      expect(await next, NativeFileDragResult.cancelled);
+    }
+
+    android.reading = true;
+    await another();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(folder.existsSync(), isTrue);
+
+    android.reading = false;
+    await another();
+    await _until(() => !folder.existsSync());
+  }, skip: Platform.isWindows ? 'sets times with touch' : false);
 }

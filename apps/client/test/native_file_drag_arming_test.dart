@@ -223,6 +223,104 @@ void main() {
     },
   );
 
+  /// Lifts, drags and drops [armed] on another app.
+  Future<void> drop(NativeFileDragArmed armed) async {
+    await runner.send('lift', {'id': armed.id});
+    await runner.send('began', {'id': armed.id});
+    await runner.send('ended', {
+      'id': armed.id,
+      'result': 'dropped',
+      'began': true,
+    });
+  }
+
+  test(
+    'produced files the runner never reports received go after a while',
+    () async {
+      // UIKit skips sessionDidTransferItems when the receiver cancelled its
+      // copy or went away.
+      final arming = ChannelNativeFileDragArming(
+        cacheDirectory: () async => cache,
+        supported: true,
+        keep: const Duration(milliseconds: 100),
+      );
+      arming.retain();
+      final armed = arming.arm(row, _request('a.txt'), _Events().events)!;
+      await drop(armed);
+      final paths = (await runner.send('produce', {'id': armed.id}))! as List;
+      final folder = Directory(p.dirname(paths.single as String));
+      expect(folder.existsSync(), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(folder.existsSync(), isFalse);
+      expect(
+        await runner.send('produce', {'id': armed.id}),
+        isNull,
+        reason: 'the drag is forgotten with its folder',
+      );
+    },
+  );
+
+  test('a report that the receiver has the files, sent while they still '
+      'download, is not lost to the keep time', () async {
+    final gate = Completer<void>();
+    arming.retain();
+    final armed = arming.arm(
+      row,
+      NativeFileDragRequest(
+        items: const [NativeFileDragItem('a.txt', directory: false)],
+        produce: (target) async {
+          await gate.future;
+          final writer = await target.openFile(['a.txt']);
+          await writer.write(Uint8List.fromList('x'.codeUnits));
+          await writer.commit();
+          return true;
+        },
+      ),
+      _Events().events,
+    )!;
+    await drop(armed);
+    final reply = runner.send('produce', {'id': armed.id});
+    await _settle();
+    await runner.send('finished', {'id': armed.id});
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    gate.complete();
+    final paths = (await reply)! as List;
+    final folder = Directory(p.dirname(paths.single as String));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(
+      folder.existsSync(),
+      isFalse,
+      reason: 'the report is not lost to the keep time (an hour here)',
+    );
+  });
+
+  test('the next drag removes an old produced drop that is still waiting '
+      'for its receiver', () async {
+    arming.retain();
+    final first = arming.arm(row, _request('a.txt'), _Events().events)!;
+    await drop(first);
+    final paths = (await runner.send('produce', {'id': first.id}))! as List;
+    final folder = Directory(p.dirname(paths.single as String));
+    final old = DateTime.now().subtract(const Duration(hours: 2));
+    Process.runSync('touch', [
+      '-d',
+      '@${old.millisecondsSinceEpoch ~/ 1000}',
+      folder.path,
+    ]);
+
+    final second = arming.arm(row, _request('b.txt'), _Events().events)!;
+    await drop(second);
+    final next = (await runner.send('produce', {'id': second.id}))! as List;
+    await _settle();
+    expect(folder.existsSync(), isFalse);
+    expect(File(next.single as String).existsSync(), isTrue);
+    expect(
+      await runner.send('produce', {'id': first.id}),
+      isNull,
+      reason: 'the old drag is forgotten',
+    );
+  }, skip: Platform.isWindows ? 'sets times with touch' : false);
+
   test('a failed download answers null and leaves nothing', () async {
     arming.retain();
     final armed = arming.arm(

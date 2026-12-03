@@ -3,9 +3,11 @@ package com.atermius.aterm_client
 import android.content.ClipDescription
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
@@ -50,6 +52,21 @@ class FileDragOutProvider : ContentProvider() {
         if (mode != "r") throw SecurityException("Read only")
         val (session, item) = resolve(uri) ?: throw FileNotFoundException(uri.toString())
         return session.open(item, signal)
+    }
+
+    // ContentResolver opens every URI through these two. The framework's
+    // versions drop the receiver's CancellationSignal on the way to
+    // openFile, so a receiver could not give up on a read that waits for
+    // the download; these are theirs with the signal passed on.
+    override fun openAssetFile(uri: Uri, mode: String, signal: CancellationSignal?): AssetFileDescriptor? =
+        openFile(uri, mode, signal)?.let { AssetFileDescriptor(it, 0, AssetFileDescriptor.UNKNOWN_LENGTH) }
+
+    override fun openTypedAssetFile(uri: Uri, mimeTypeFilter: String, opts: Bundle?,
+                                    signal: CancellationSignal?): AssetFileDescriptor? {
+        if (mimeTypeFilter != "*/*" && getStreamTypes(uri, mimeTypeFilter) == null) {
+            throw FileNotFoundException("Can't open $uri as type $mimeTypeFilter")
+        }
+        return openAssetFile(uri, "r", signal)
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()

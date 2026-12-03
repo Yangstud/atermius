@@ -399,10 +399,90 @@ void main() {
     });
 
     test('other systems keep every name the server validated', () {
-      final target = DragOutFolderTarget(cache, windows: false);
+      final target = DragOutFolderTarget(
+        cache,
+        windows: false,
+        caseInsensitive: false,
+      );
       expect(target.resolve(['a:b?.txt']), ['a:b?.txt']);
       expect(target.resolve(['Report.TXT']), ['Report.TXT']);
       expect(target.resolve(['report.txt']), ['report.txt']);
+    });
+
+    test('macOS keeps every name but tells apart names that differ only in '
+        'case', () {
+      // APFS ignores case by default: a kernel tree has both of these.
+      final target = DragOutFolderTarget(
+        cache,
+        windows: false,
+        caseInsensitive: true,
+      );
+      expect(target.resolve(['Makefile']), ['Makefile']);
+      expect(target.resolve(['makefile']), ['makefile (2)']);
+      expect(target.resolve(['a:b?.txt']), ['a:b?.txt']);
+      expect(target.resolve(['dir', 'xt_CONNMARK.h']), [
+        'dir',
+        'xt_CONNMARK.h',
+      ]);
+      expect(target.resolve(['dir', 'xt_connmark.h']), [
+        'dir',
+        'xt_connmark (2).h',
+      ]);
+      expect(DragOutFolderTarget(cache, windows: true).resolve(['A']), ['A']);
+    });
+
+    test('an entry inside a dragged folder whose name the file system already '
+        'has for another entry gets the next free name', () async {
+      // As APFS does with the composed and decomposed forms of one accented
+      // name: here the place is simply taken before the entry is created.
+      final target = DragOutFolderTarget(
+        cache,
+        windows: false,
+        caseInsensitive: false,
+      );
+      await target.createDirectory(['dir']);
+      File(p.join(cache.path, 'dir', 'b.txt')).writeAsStringSync('other');
+      Directory(p.join(cache.path, 'dir', 'sub')).createSync();
+
+      final writer = await target.openFile(['dir', 'b.txt']);
+      await writer.write(utf8.encode('mine'));
+      await writer.commit();
+      expect(target.resolve(['dir', 'b.txt']), ['dir', 'b (2).txt']);
+      expect(
+        File(p.join(cache.path, 'dir', 'b (2).txt')).readAsStringSync(),
+        'mine',
+      );
+      expect(
+        File(p.join(cache.path, 'dir', 'b.txt')).readAsStringSync(),
+        'other',
+      );
+
+      await target.createDirectory(['dir', 'sub']);
+      final nested = await target.openFile(['dir', 'sub', 'c.txt']);
+      await nested.write(utf8.encode('c'));
+      await nested.commit();
+      expect(
+        File(p.join(cache.path, 'dir', 'sub (2)', 'c.txt')).readAsStringSync(),
+        'c',
+      );
+      expect(Directory(p.join(cache.path, 'dir', 'sub')).listSync(), isEmpty);
+
+      // Never twice for one entry, and the dragged entries keep the paths
+      // the runner was given.
+      await expectLater(
+        target.openFile(['dir', 'b.txt']),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(
+        target.createDirectory(['dir', 'sub']),
+        throwsA(isA<FileSystemException>()),
+      );
+      File(p.join(cache.path, 'top.txt')).writeAsStringSync('other');
+      await expectLater(
+        target.openFile(['top.txt']),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(target.resolve(['top.txt']), ['top.txt']);
     });
 
     test('writes only new entries inside its folder', () async {

@@ -55,6 +55,9 @@ import java.util.zip.ZipOutputStream
  * - "finished" {id} once the receiver has closed everything it opened and
  *   left the URIs alone for [IDLE_MS] (or never opened them): Dart then
  *   removes the downloaded copy, and the URIs stop working.
+ * - "reading" {id} from Dart, before it removes a downloaded copy it was
+ *   never told the end of: true while the receiver still has one of the
+ *   URIs open (a slow reader, or a folder still being zipped from it).
  */
 class FileDragOut(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, CHANNEL)
@@ -80,6 +83,8 @@ class FileDragOut(private val activity: Activity, messenger: BinaryMessenger) {
             when (call.method) {
                 "start" -> result.success(start(call.argument<Any>("id"), call.argument<Any>("paths"),
                     call.argument<Any>("directories"), call.argument<Any>("sizes")))
+                "reading" -> result.success((call.argument<Any>("id") as? Int)
+                    ?.let { FileDragOutStore.reading(this, it) } ?: false)
                 else -> result.notImplemented()
             }
         }
@@ -252,6 +257,10 @@ internal object FileDragOutStore {
     @Synchronized fun remove(session: DragOutSession) { sessions.remove(session.token)?.forget() }
     @Synchronized fun get(token: String): DragOutSession? = sessions[token]
 
+    /** Whether a receiver still has a URI of [owner]'s drag [id] open. */
+    @Synchronized fun reading(owner: FileDragOut, id: Int): Boolean =
+        sessions.values.any { it.owner === owner && it.id == id && it.reading }
+
     @Synchronized fun removeOwner(owner: FileDragOut) {
         val gone = sessions.values.filter { it.owner === owner }
         for (session in gone) sessions.remove(session.token)
@@ -272,6 +281,9 @@ internal class DragOutSession(
     private var dragEnded = false
     private var done = false
     private val idle = Runnable { expire() }
+
+    /** The receiver has a descriptor (or a zip being written) open. */
+    val reading: Boolean get() = synchronized(lock) { open > 0 }
 
     fun uri(authority: String, item: DragOutItem): Uri = Uri.Builder().scheme("content").authority(authority)
         .appendPath(token).appendPath(item.index.toString()).appendPath(item.name).build()

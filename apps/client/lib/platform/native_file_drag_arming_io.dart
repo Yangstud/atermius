@@ -21,9 +21,11 @@ const nativeFileDragArmingChannel = 'atermius/file_drag_out_ios';
 /// `arm` and `disarm`; the runner reports `lift`, `began` and `ended`, asks
 /// for the files with `produce` once a receiving app wants them (answered
 /// with the local path of every entry, or null) and reports `finished` when
-/// the receiver has them. Every drag that is produced gets its own folder
-/// (created owner-only) in the same cache folder the desktop drags use; only
-/// folders created there are ever deleted.
+/// the receiver has them. UIKit doesn't always say so (a receiver that
+/// cancelled its copy, or went away), so produced files also go after
+/// [keep], like the desktop drags'. Every drag that is produced gets its own
+/// folder (created owner-only) in the same cache folder the desktop drags
+/// use; only folders created there are ever deleted.
 class ChannelNativeFileDragArming implements NativeFileDragArming {
   ChannelNativeFileDragArming({
     MethodChannel? channel,
@@ -31,6 +33,7 @@ class ChannelNativeFileDragArming implements NativeFileDragArming {
     bool? supported,
     @visibleForTesting this.finishGrace = const Duration(seconds: 15),
     @visibleForTesting this.unclaimedDrop = const Duration(minutes: 10),
+    @visibleForTesting this.keep = nativeFileDragKeep,
   }) : _channel = channel ?? const MethodChannel(nativeFileDragArmingChannel),
        _cacheDirectory = cacheDirectory ?? getApplicationCacheDirectory,
        _supported = supported ?? (!kIsWeb && Platform.isIOS) {
@@ -47,6 +50,10 @@ class ChannelNativeFileDragArming implements NativeFileDragArming {
 
   /// How long a drop may wait for the receiver to ask for the files.
   final Duration unclaimedDrop;
+
+  /// How long produced files stay when the runner never reports that the
+  /// receiver has them ([nativeFileDragKeep]).
+  final Duration keep;
 
   bool _missing = false;
   int _holders = 0;
@@ -169,10 +176,23 @@ class ChannelNativeFileDragArming implements NativeFileDragArming {
   }
 
   /// Removes this class's own old drag folders: `drag-*` folders (never
-  /// links) directly in its cache folder that no running drag uses.
+  /// links) directly in its cache folder that no running drag uses. A drag
+  /// whose files were produced only waits for its receiver: its folder goes
+  /// like any other once old enough (its timer may have been held up while
+  /// the app was suspended).
   Future<void> _sweep(Directory root) async {
-    final live = {for (final drag in _drags.values) drag.folder?.path};
-    final cutoff = DateTime.now().subtract(nativeFileDragKeep);
+    final live = <String>{};
+    final settled = <String, _ArmedDrag>{};
+    for (final drag in _drags.values) {
+      final path = drag.folder?.path;
+      if (path == null) continue;
+      if (drag.settled) {
+        settled[path] = drag;
+      } else {
+        live.add(path);
+      }
+    }
+    final cutoff = DateTime.now().subtract(keep);
     try {
       await for (final entity in root.list(followLinks: false)) {
         if (entity is! Directory ||
@@ -184,7 +204,12 @@ class ChannelNativeFileDragArming implements NativeFileDragArming {
           final stat = await entity.stat();
           if (stat.type == FileSystemEntityType.directory &&
               stat.modified.isBefore(cutoff)) {
-            await entity.delete(recursive: true);
+            final drag = settled[entity.path];
+            if (drag != null) {
+              await drag.discard();
+            } else {
+              await entity.delete(recursive: true);
+            }
           }
         } on FileSystemException {
           // Tried again next time.
@@ -197,12 +222,16 @@ class ChannelNativeFileDragArming implements NativeFileDragArming {
 }
 
 class _ArmedDrag implements NativeFileDragArmed {
-  _ArmedDrag(this.owner, this.id, this.request, this.events);
+  _ArmedDrag(this.owner, this.id, NativeFileDragRequest request, this.events)
+    : _request = request;
 
   final ChannelNativeFileDragArming owner;
   @override
   final int id;
-  final NativeFileDragRequest request;
+
+  /// Dropped once the files are complete or the drag is gone: it holds the
+  /// tab's controller (and its connection) through its callbacks.
+  NativeFileDragRequest? _request;
   final NativeFileDragArmingEvents events;
   bool lifted = false;
   bool _ended = false;
@@ -210,6 +239,12 @@ class _ArmedDrag implements NativeFileDragArmed {
   Future<List<String>?>? _produced;
   Timer? _expiry;
   bool _gone = false;
+  bool _complete = false;
+  bool _finished = false;
+
+  /// The drag is over and its files are complete: only the receiver is
+  /// left to wait for.
+  bool get settled => _complete && !_gone && _ended;
 
   @override
   void disarm() => owner._disarm(this);
@@ -239,9 +274,11 @@ class _ArmedDrag implements NativeFileDragArmed {
     _expiry?.cancel();
     _expiry = null;
     try {
-      if (_gone) return null;
+      final request = _request;
+      if (_gone || request == null) return null;
       final root = await (owner._root ??= owner._openRoot());
       final folder = this.folder = await root.createTemp('drag-');
+      unawaited(owner._sweep(root));
       final target = DragOutFolderTarget(folder);
       final paths = [
         for (final item in request.items)
@@ -250,7 +287,16 @@ class _ArmedDrag implements NativeFileDragArmed {
             ...target.resolve([item.name]),
           ]),
       ];
-      if (!_gone && await _keepingAlive(() => request.produce(target))) {
+      if (!_gone &&
+          await _keepingAlive(() => request.produce(target)) &&
+          !_gone) {
+        _complete = true;
+        _request = null;
+        // Kept until the runner reports that the receiver has them (see
+        // [finish]), or for [ChannelNativeFileDragArming.keep].
+        if (!_finished) {
+          _expiry = Timer(owner.keep, () => unawaited(discard()));
+        }
         return paths;
       }
     } catch (_) {
@@ -287,6 +333,7 @@ class _ArmedDrag implements NativeFileDragArmed {
   }
 
   void finish() {
+    _finished = true;
     _expiry?.cancel();
     final produced = _produced;
     if (produced == null) {
@@ -300,6 +347,7 @@ class _ArmedDrag implements NativeFileDragArmed {
 
   Future<void> discard() async {
     _gone = true;
+    _request = null;
     _expiry?.cancel();
     if (identical(owner._drags[id], this)) owner._drags.remove(id);
     final folder = this.folder;
