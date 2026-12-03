@@ -339,12 +339,14 @@ class DesktopViewState extends State<DesktopView>
   /// (muted tickers, or a hidden [IndexedStack] child such as the workspace
   /// behind the Hosts page) never opens a dialog over another one.
   @override
-  bool get canPrompt {
+  bool get canPrompt => _viewVisible;
+
+  bool get _viewVisible {
     if (!mounted) return false;
     try {
       return TickerMode.valuesOf(context).enabled && Visibility.of(context);
     } on Object {
-      // A pane that is being moved cannot be looked up now: do not ask.
+      // A pane being moved cannot be looked up until it is mounted again.
       return false;
     }
   }
@@ -584,6 +586,11 @@ class DesktopViewState extends State<DesktopView>
   void didUpdateWidget(covariant DesktopView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.embeddedMenu != widget.embeddedMenu) _syncPaneSlot();
+    if (!identical(oldWidget.session, session) ||
+        oldWidget.viewport != widget.viewport) {
+      _resizeTimer?.cancel();
+      _lastSize = null;
+    }
     if (!identical(oldWidget.session, session)) {
       _directTouch.reset();
       _mobile.currentState?.releaseInput(notify: false);
@@ -902,18 +909,23 @@ class DesktopViewState extends State<DesktopView>
     return mapped == null ? KeyEventResult.ignored : KeyEventResult.handled;
   }
 
+  bool get _canResize =>
+      _viewVisible &&
+      widget.viewport == null &&
+      session.state == 'connected' &&
+      session.followsWindowSize &&
+      !View.of(context).physicalSize.isEmpty;
+
   void _resize(Size size) {
-    // Monitor windows show a fixed region; fixed or server-chosen sizes are
-    // never replaced by the widget bounds.
-    if (session.state != 'connected' ||
-        widget.viewport != null ||
-        !session.followsWindowSize) {
+    // Hidden panes can still be laid out. Drop their pending resize so a
+    // keyboard or layout change in the foreground tab cannot resize them.
+    if (size.isEmpty || !_canResize) {
+      if (_resizeTimer?.isActive == true) {
+        _resizeTimer!.cancel();
+        _lastSize = null;
+      }
       return;
     }
-    // A minimized window has no area (Windows reports an empty view), which
-    // is not a size the user chose: the remote keeps its resolution, and the
-    // restored window asks for nothing when it comes back unchanged.
-    if (size.isEmpty || View.of(context).physicalSize.isEmpty) return;
     if (_generation != session.displayGeneration) {
       _generation = session.displayGeneration;
       _lastSize = null;
@@ -925,14 +937,14 @@ class DesktopViewState extends State<DesktopView>
     if (_lastSize == requested) return;
     _lastSize = requested;
     _resizeTimer?.cancel();
-    _resizeTimer = Timer(
-      const Duration(milliseconds: 250),
-      () => session.send([
-        'size',
-        requested.width.toInt(),
-        requested.height.toInt(),
-      ]),
-    );
+    final generation = _generation;
+    _resizeTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!_canResize || generation != session.displayGeneration) {
+        _lastSize = null;
+        return;
+      }
+      session.send(['size', requested.width.toInt(), requested.height.toInt()]);
+    });
   }
 
   /// The session menu. A workspace pane shows it in its handle actions

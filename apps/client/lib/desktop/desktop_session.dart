@@ -283,6 +283,7 @@ class DesktopSession extends ChangeNotifier {
 
   /// Bumped when the resize policy changes so views re-send their size.
   int displayGeneration = 0;
+  (int, int, int)? _lastRdpLayout;
   HostProtocol? get protocol => _host?.protocol;
 
   /// A VNC surface on Windows leaves pointer rendering to the operating system.
@@ -751,6 +752,7 @@ class DesktopSession extends ChangeNotifier {
           : _rdp.clipboardText;
       _host = host;
       serverResize = null;
+      _lastRdpLayout = null;
       nativeTouch = false;
       lastResize = null;
       String config = '';
@@ -1092,7 +1094,17 @@ class DesktopSession extends ChangeNotifier {
 
   void send(List<Object> values) {
     if (_direct != null) {
-      if (!_closed) _direct!.send(values);
+      if (_closed) return;
+      if (values case ['size', final int width, final int height, ...]
+          when _host?.protocol == HostProtocol.rdp) {
+        // A remounted view uses the same session framebuffer. Repeating the
+        // layout can make the server repaint it black before sending pixels.
+        // FreeRDP rounds the monitor width down to an even number.
+        final layout = (displayGeneration, width & ~1, height);
+        if (values.length == 3 && _lastRdpLayout == layout) return;
+        _lastRdpLayout = layout;
+      }
+      _direct!.send(values);
       return;
     }
     if (_closed) return;

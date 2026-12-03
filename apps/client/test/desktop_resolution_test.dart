@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:aterm_client/desktop/desktop_resolution.dart';
 import 'package:aterm_client/desktop/desktop_session.dart';
@@ -11,6 +12,7 @@ import 'package:aterm_client/desktop/rdp_settings.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/desktop/desktop_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -217,6 +219,167 @@ void main() {
     });
   });
 
+  testWidgets(
+    'Android RDP keeps receiving frames off tab and returns without renegotiating its viewport',
+    (tester) async {
+      final target = _FakeConnection();
+      var connects = 0;
+      final session = DesktopSession(
+        directConnectionForTesting: (_) {
+          connects++;
+          return target;
+        },
+      );
+      const host = HostRecord(
+        id: 'rdp-tab',
+        name: 'RDP',
+        address: 'localhost',
+        protocol: HostProtocol.rdp,
+      );
+      final surface = GlobalKey();
+      Widget tabs(bool showDesktop) => MaterialApp(
+        home: Scaffold(
+          body: showDesktop
+              ? RepaintBoundary(
+                  key: surface,
+                  child: DesktopView(session: session),
+                )
+              : const Text('Other tab'),
+        ),
+      );
+      Future<void> frame(int blue) async {
+        await tester.runAsync(() async {
+          final consumed = Completer<void>();
+          target.controller.add(
+            DesktopFrame(
+              2,
+              2,
+              Uint8List.fromList([
+                for (var i = 0; i < 4; i++) ...[blue, 0, 0, 255],
+              ]),
+              onConsumed: consumed.complete,
+            ),
+          );
+          await consumed.future.timeout(const Duration(seconds: 5));
+        });
+      }
+
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      try {
+        await tester.runAsync(
+          () => session.connectLocal(host, userStarted: false),
+        );
+        target.controller.add(DesktopResizeStatus(serverResize: true));
+        await frame(20);
+        await tester.pumpWidget(tabs(true));
+        await tester.pump(const Duration(milliseconds: 300));
+        final layouts = target.sent.where((command) => command.first == 'size');
+        expect(layouts, hasLength(1));
+        final first = layouts.single;
+
+        await tester.pumpWidget(tabs(false));
+        await frame(230);
+        expect(session.state, 'connected');
+        await tester.pumpWidget(tabs(true));
+        // Sample the first paint after remount, before any new remote frame.
+        final pixel = await tester.runAsync(() async {
+          final boundary =
+              surface.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final image = await boundary.toImage(pixelRatio: 0.25);
+          try {
+            final pixels = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            return pixels.getUint32(
+              4 * ((image.height ~/ 2) * image.width + image.width ~/ 2),
+            );
+          } finally {
+            image.dispose();
+          }
+        });
+        expect(pixel, 0x0000e6ff);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          layouts,
+          [first],
+          reason:
+              'switching back to the same size must not reset the RDP desktop',
+        );
+        expect(connects, 1);
+        await tester.pumpWidget(tabs(false));
+        tester.view.physicalSize = const Size(600, 800);
+        await tester.pumpWidget(tabs(true));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(layouts, hasLength(2));
+        expect(layouts.last, isNot(first));
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(session.close);
+        session.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+  testWidgets(
+    'a retained hidden RDP pane cannot resize the desktop behind another tab',
+    (tester) async {
+      final target = _FakeConnection();
+      final session = DesktopSession(directConnectionForTesting: (_) => target);
+      await tester.runAsync(
+        () => session.connectLocal(
+          const HostRecord(
+            id: 'rdp',
+            name: 'RDP',
+            address: 'localhost',
+            protocol: HostProtocol.rdp,
+          ),
+          userStarted: false,
+        ),
+      );
+      session.state = 'connected';
+      target.controller.add(DesktopResizeStatus(serverResize: true));
+      Future<void> layout(int tab, double width) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: IndexedStack(
+              index: tab,
+              children: [
+                SizedBox(
+                  width: width,
+                  height: 500,
+                  child: DesktopView(session: session),
+                ),
+                const Text('Other tab'),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      try {
+        await layout(0, 640);
+        // Hide while the initial viewport request is still debouncing.
+        await layout(1, 500);
+        await tester.pump(const Duration(milliseconds: 300));
+        final layouts = target.sent.where((command) => command.first == 'size');
+        expect(layouts, isEmpty);
+        await layout(0, 500);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(layouts, [
+          ['size', 500, 500],
+        ]);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(session.close);
+        session.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('Ctrl+Alt+Home opens the session menu locally', (tester) async {
     final fake = _FakeConnection();
     final session = DesktopSession(directConnectionForTesting: (_) => fake);
@@ -291,6 +454,59 @@ void main() {
       expect((session.rdpSettings.width, session.rdpSettings.height), (1600, 900));
       await session.close();
     });
+
+    test(
+      'RDP viewport deduplication is per connection and resize policy',
+      () async {
+        final targets = <_FakeConnection>[];
+        final session = DesktopSession(
+          directConnectionForTesting: (_) =>
+              (targets..add(_FakeConnection())).last,
+        );
+        const host = HostRecord(
+          id: 'r',
+          name: 'R',
+          address: 'r',
+          protocol: HostProtocol.rdp,
+        );
+        await session.connectLocal(host);
+        final first = targets.single;
+        first.controller.add(DesktopResizeStatus(serverResize: true));
+        await Future<void>.delayed(Duration.zero);
+        session.send(['size', 800, 600]);
+        // FreeRDP sends the same even-width monitor layout for 800 and 801.
+        session.send(['size', 801, 600]);
+        expect(first.sent, [
+          ['size', 800, 600],
+        ]);
+        await session.changeResolution(width: 800, height: 600);
+        expect(first.sent.last, ['size', 800, 600, true]);
+        await session.changeResolution();
+        session.send(['size', 800, 600]);
+        expect(first.sent, [
+          ['size', 800, 600],
+          ['size', 800, 600, true],
+          ['size', 800, 600],
+        ]);
+        first.controller.add(DesktopResizeStatus(serverResize: false));
+        await Future<void>.delayed(Duration.zero);
+        session.send(['size', 800, 600]);
+        first.controller.add(DesktopResizeStatus(serverResize: true));
+        await Future<void>.delayed(Duration.zero);
+        session.send(['size', 800, 600]);
+        expect(first.sent, hasLength(5));
+        await first.controller.close();
+        await Future<void>.delayed(Duration.zero);
+        await session.reconnect();
+        session.send(['size', 800, 600]);
+        expect(targets, hasLength(2));
+        expect(targets.last.sent, [
+          ['size', 800, 600],
+        ]);
+        await session.close();
+        session.dispose();
+      },
+    );
 
     test('in-session change is persisted through the Host callback', () async {
       final fake = _FakeConnection();
