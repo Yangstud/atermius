@@ -14430,6 +14430,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get moveToNewWindow => 'Переместить в новое окно…';
 
   @override
+  String get mergeTabBackToWindow => 'Вернуть вкладку в исходное окно';
+
+  @override
   String get terminalSidebar => 'Боковая панель терминала';
 
   @override
@@ -20689,37 +20692,37 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cloudSshDirect => 'С этого устройства';
 
   @override
-  String get cloudSshStart => 'Из облака';
+  String get cloudSshStart => 'Server Sync';
 
   @override
-  String get cloudSshDefaultTitle => 'Подключаться из облака по умолчанию';
+  String get cloudSshDefaultTitle => 'Использовать Server Sync по умолчанию';
 
   @override
   String get cloudSshDefaultDescription =>
-      'Для поддерживаемых SSH-хостов облачный сервер использует данные SSH и передаёт содержимое терминала на это устройство.';
+      'Сервер сохраняет SSH-соединение, а устройства совместно используют терминал. Закрытие окна отключает только это окно.';
 
   @override
   String get cloudSshTrustNotice =>
       'Облачный сервер использует данные SSH и обрабатывает содержимое терминала. Окно продолжает работать после отключения или выхода.';
 
   @override
-  String get cloudSshCloseTitle => 'Закрыть облачное окно?';
+  String get cloudSshCloseTitle => 'Завершить SSH-сеанс?';
 
   @override
   String get cloudSshCloseNotice =>
-      'Облачный сеанс SSH завершится для всех подключённых устройств.';
+      'SSH-соединение будет завершено для всех подключённых устройств.';
 
   @override
-  String get cloudSshCloseLocalTab => 'Закрыть локальную вкладку';
+  String get cloudSshCloseLocalTab => 'Закрыть это окно';
 
   @override
-  String get cloudSshCloseWindow => 'Закрыть облачное окно';
+  String get cloudSshCloseWindow => 'Завершить SSH';
 
   @override
   String get cloudSshChooseWindow => 'Выберите облачное окно';
 
   @override
-  String get cloudSshNewWindow => 'Новое облачное окно';
+  String get cloudSshNewWindow => 'Новый SSH-сеанс';
 
   @override
   String get cloudSshHostNeedsSync =>
@@ -20730,8 +20733,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Нужен сервер с включённым облачным SSH и сохранённый SSH-хост без промежуточных узлов и проброса портов.';
 
   @override
-  String get cloudSshSyncHint =>
-      'Общий терминал · Ввод и вывод синхронизируются';
+  String get cloudSshSyncHint => 'Server Sync · Общий SSH-сеанс';
 
   @override
   String get deviceCodeSignInTitle => 'Вход по коду устройства';

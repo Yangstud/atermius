@@ -13538,6 +13538,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get moveToNewWindow => '新しいウィンドウに移動…';
 
   @override
+  String get mergeTabBackToWindow => '元のウィンドウにタブを戻す';
+
+  @override
   String get terminalSidebar => 'ターミナルのサイドバー';
 
   @override
@@ -19405,36 +19408,36 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudSshDirect => 'このデバイスから接続';
 
   @override
-  String get cloudSshStart => 'クラウドから接続';
+  String get cloudSshStart => 'Server Sync';
 
   @override
-  String get cloudSshDefaultTitle => 'デフォルトでクラウドから接続';
+  String get cloudSshDefaultTitle => '既定で Server Sync を使用';
 
   @override
   String get cloudSshDefaultDescription =>
-      '対応する SSH ホストへの接続では、クラウドサーバーが SSH 認証情報を使用し、端末の内容をこのデバイスに配信します。';
+      'サーバーが SSH 接続を維持し、各端末が同じ画面を共有します。画面を閉じると、その画面だけが切断されます。';
 
   @override
   String get cloudSshTrustNotice =>
       'クラウドサーバーは SSH 認証情報を使用し、端末の内容を処理します。切断やアプリ終了後もウィンドウは動き続けます。';
 
   @override
-  String get cloudSshCloseTitle => 'クラウドウィンドウを閉じますか？';
+  String get cloudSshCloseTitle => 'SSH セッションを終了しますか？';
 
   @override
-  String get cloudSshCloseNotice => '接続中のすべてのデバイスでクラウド SSH セッションが終了します。';
+  String get cloudSshCloseNotice => '実際の SSH 接続を終了し、接続中のすべての端末を切断します。';
 
   @override
-  String get cloudSshCloseLocalTab => 'このデバイスのタブを閉じる';
+  String get cloudSshCloseLocalTab => 'この画面を閉じる';
 
   @override
-  String get cloudSshCloseWindow => 'クラウドウィンドウを閉じる';
+  String get cloudSshCloseWindow => 'SSH を終了';
 
   @override
   String get cloudSshChooseWindow => 'クラウドウィンドウを選択';
 
   @override
-  String get cloudSshNewWindow => '新しいクラウドウィンドウ';
+  String get cloudSshNewWindow => '新規 SSH セッション';
 
   @override
   String get cloudSshHostNeedsSync =>
@@ -19445,7 +19448,7 @@ class AppLocalizationsJa extends AppLocalizations {
       'クラウド SSH を有効にし、踏み台やポート転送のない保存済み SSH ホストを選択してください。';
 
   @override
-  String get cloudSshSyncHint => '共有端末 · 入出力をデバイス間で同期';
+  String get cloudSshSyncHint => 'Server Sync · SSH セッションを共有';
 
   @override
   String get deviceCodeSignInTitle => 'デバイスコードでログイン';

@@ -983,7 +983,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   WindowCombination? _captureOpenWorkspace() {
     final tabs = _tabOrder.ordered([
       for (final tab in app.terminalTabs)
-        if (!tab.closed && tab.cloudVaultId == null) tab.id,
+        if (!tab.closed) tab.id,
     ]);
     if (tabs.isEmpty) return null;
     return captureWindowCombination(
@@ -998,9 +998,14 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
                 tab.closed ||
                 tab.console != null ||
                 tab.isMoved ||
-                host == null
+                host == null ||
+                (tab.cloudVaultId != null && tab.cloudSession == null)
             ? null
-            : CombinationPane(kind: host.protocol.name, hostId: host.id);
+            : CombinationPane(
+                kind: host.protocol.name,
+                hostId: host.id,
+                cloudSessionId: tab.cloudSession?.id,
+              );
       },
     );
   }
@@ -1425,11 +1430,17 @@ _snack(
           final host = app.hosts.where((h) => h.id == pane.hostId).firstOrNull;
           if (host == null) return null;
           String? opened;
-          final connecting = app.openTerminalTab(
-            host,
-            userStarted: !automatic,
-            onTabOpened: (id) => opened = id,
-          );
+          final connecting = pane.cloudSessionId != null
+              ? app.openServerSyncTab(
+                  host,
+                  resumeSessionId: pane.cloudSessionId,
+                  onTabOpened: (id) => opened = id,
+                )
+              : app.openTerminalTab(
+                  host,
+                  userStarted: !automatic,
+                  onTabOpened: (id) => opened = id,
+                );
           // Refused before a tab existed (tab limit, no credential, ...).
           if (opened == null) await connecting;
           unawaited(connecting.catchError((Object _) {}));
@@ -12225,7 +12236,26 @@ class _TerminalPageState extends State<_TerminalPage> {
           if (activeTab?.cloudSession != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Text(context.l10n.cloudSshSyncHint, style: TextStyle(color: context.palette.muted, fontSize: 12)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.l10n.cloudSshSyncHint,
+                      style: TextStyle(color: context.palette.muted, fontSize: 12),
+                    ),
+                  ),
+                  if (activeTab!.canEndCloudSsh)
+                    TextButton.icon(
+                      key: ValueKey('server-sync-end-${activeTab.id}'),
+                      onPressed: () => widget.onEndCloudSsh(activeTab.id),
+                      icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                      label: Text(context.l10n.cloudSshCloseWindow),
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.palette.red,
+                      ),
+                    ),
+                ],
+              ),
             ),
           if (shareStatus != null)
             Container(
@@ -19195,7 +19225,7 @@ class _SettingsPage extends StatelessWidget {
               const SettingsCard(child: AppLanguageSettings()),
               const ScopedWorkspaceModeSettings(),
               const SettingsCard(child: TabDuplicateSetting()),
-              if (app.cloudSshAvailable)
+              if (app.cloudSshAvailable && !serverHostedClient)
                 SettingsCard(
                   child: CloudSshConnectionSetting(
                     key: ValueKey((app.api?.baseUrl, app.session?.accountId)),

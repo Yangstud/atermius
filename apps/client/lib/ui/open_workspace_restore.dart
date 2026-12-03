@@ -22,7 +22,8 @@ Duration? debugOpenWorkspaceVaultDelay;
 /// (which Hosts, their order, the splits, the active pane) up to date, in the
 /// Vault for the user's other browsers and in this browser for the next
 /// reload, and once per page load opens the tabs of the latest snapshot
-/// again. Each tab connects anew; nothing of the old sessions is kept.
+/// again. Server Sync tabs reattach to their retained server session and receive
+/// its current screen before live output. Direct connections reconnect.
 ///
 /// One keeper lives as long as the unlocked workspace is on screen. What must
 /// outlive a lock ("already brought back since the page was loaded") is kept

@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
 import '../ssh/cloud_ssh.dart';
+import '../platform/server_hosted.dart';
 import 'app_motion.dart';
 import 'app_notice.dart';
 
@@ -16,6 +17,10 @@ Future<void> connectHostWithCloudChoice(
 ) async {
   if (!app.canStartCloudSsh(host)) {
     await app.openTerminalTab(host);
+    return;
+  }
+  if (serverHostedClient) {
+    await app.openServerSyncTab(host);
     return;
   }
   final vaultId = app.currentVaultId;
@@ -30,7 +35,7 @@ Future<void> connectHostWithCloudChoice(
   final preferCloud = await app.prefersCloudSsh();
   if (!context.mounted || !current()) return;
   if (preferCloud && app.canStartCloudSsh(host)) {
-    await app.openCloudSshTab(host);
+    await app.openServerSyncTab(host);
     return;
   }
   final cloud = await showAppDialog<bool>(
@@ -58,7 +63,7 @@ Future<void> connectHostWithCloudChoice(
   );
   if (cloud == null || !context.mounted || !current()) return;
   if (cloud) {
-    await app.openCloudSshTab(host);
+    await app.openServerSyncTab(host);
   } else {
     await app.openTerminalTab(host);
   }

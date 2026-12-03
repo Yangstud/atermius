@@ -11,7 +11,9 @@ import 'workspace_layout.dart';
 ///
 /// It holds what a window set holds and nothing else: Host references, the
 /// kind of each tab, their order, the split tree with its ratios and the
-/// active pane. No terminal output, no credentials, no runtime identifiers.
+/// active pane. Server Sync panes also retain the server's session ID so every
+/// view rejoins the same SSH connection. Terminal output and credentials stay
+/// outside the snapshot.
 class OpenWorkspaceSnapshot {
   OpenWorkspaceSnapshot({required this.savedAtMs, required this.layout}) {
     final layout = this.layout;

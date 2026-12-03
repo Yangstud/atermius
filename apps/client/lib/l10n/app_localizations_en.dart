@@ -14417,6 +14417,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moveToNewWindow => 'Move to new window…';
 
   @override
+  String get mergeTabBackToWindow => 'Merge tab back to original window';
+
+  @override
   String get terminalSidebar => 'Terminal sidebar';
 
   @override
@@ -20600,37 +20603,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudSshDirect => 'Connect from this device';
 
   @override
-  String get cloudSshStart => 'Connect from cloud';
+  String get cloudSshStart => 'Server Sync';
 
   @override
-  String get cloudSshDefaultTitle => 'Connect from cloud by default';
+  String get cloudSshDefaultTitle => 'Use Server Sync by default';
 
   @override
   String get cloudSshDefaultDescription =>
-      'For supported SSH hosts, the cloud server uses your SSH credentials and streams the terminal to this device.';
+      'The server keeps SSH running while devices share its terminal. Closing a view disconnects that view.';
 
   @override
   String get cloudSshTrustNotice =>
       'The cloud server uses your SSH login and processes terminal contents. The window keeps running when you disconnect or exit the app.';
 
   @override
-  String get cloudSshCloseTitle => 'Close cloud window?';
+  String get cloudSshCloseTitle => 'End SSH session?';
 
   @override
   String get cloudSshCloseNotice =>
-      'This ends the cloud SSH session for every connected device.';
+      'This ends the SSH connection for all connected devices.';
 
   @override
-  String get cloudSshCloseLocalTab => 'Close local tab';
+  String get cloudSshCloseLocalTab => 'Close this view';
 
   @override
-  String get cloudSshCloseWindow => 'Close cloud window';
+  String get cloudSshCloseWindow => 'End SSH';
 
   @override
   String get cloudSshChooseWindow => 'Choose a cloud window';
 
   @override
-  String get cloudSshNewWindow => 'New cloud window';
+  String get cloudSshNewWindow => 'New SSH session';
 
   @override
   String get cloudSshHostNeedsSync =>
@@ -20641,8 +20644,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cloud SSH requires an enabled server and a saved SSH host without jump hosts or port forwarding.';
 
   @override
-  String get cloudSshSyncHint =>
-      'Shared terminal · Input and output sync across devices';
+  String get cloudSshSyncHint => 'Server Sync · Live SSH session';
 
   @override
   String get deviceCodeSignInTitle => 'Device code sign-in';

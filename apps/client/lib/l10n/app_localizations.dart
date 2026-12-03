@@ -22689,6 +22689,12 @@ abstract class AppLocalizations {
   /// **'Move to new window…'**
   String get moveToNewWindow;
 
+  /// No description provided for @mergeTabBackToWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge tab back to original window'**
+  String get mergeTabBackToWindow;
+
   /// No description provided for @terminalSidebar.
   ///
   /// In en, this message translates to:
@@ -32467,19 +32473,19 @@ abstract class AppLocalizations {
   /// No description provided for @cloudSshStart.
   ///
   /// In en, this message translates to:
-  /// **'Connect from cloud'**
+  /// **'Server Sync'**
   String get cloudSshStart;
 
   /// No description provided for @cloudSshDefaultTitle.
   ///
   /// In en, this message translates to:
-  /// **'Connect from cloud by default'**
+  /// **'Use Server Sync by default'**
   String get cloudSshDefaultTitle;
 
   /// No description provided for @cloudSshDefaultDescription.
   ///
   /// In en, this message translates to:
-  /// **'For supported SSH hosts, the cloud server uses your SSH credentials and streams the terminal to this device.'**
+  /// **'The server keeps SSH running while devices share its terminal. Closing a view disconnects that view.'**
   String get cloudSshDefaultDescription;
 
   /// No description provided for @cloudSshTrustNotice.
@@ -32491,25 +32497,25 @@ abstract class AppLocalizations {
   /// No description provided for @cloudSshCloseTitle.
   ///
   /// In en, this message translates to:
-  /// **'Close cloud window?'**
+  /// **'End SSH session?'**
   String get cloudSshCloseTitle;
 
   /// No description provided for @cloudSshCloseNotice.
   ///
   /// In en, this message translates to:
-  /// **'This ends the cloud SSH session for every connected device.'**
+  /// **'This ends the SSH connection for all connected devices.'**
   String get cloudSshCloseNotice;
 
   /// No description provided for @cloudSshCloseLocalTab.
   ///
   /// In en, this message translates to:
-  /// **'Close local tab'**
+  /// **'Close this view'**
   String get cloudSshCloseLocalTab;
 
   /// No description provided for @cloudSshCloseWindow.
   ///
   /// In en, this message translates to:
-  /// **'Close cloud window'**
+  /// **'End SSH'**
   String get cloudSshCloseWindow;
 
   /// No description provided for @cloudSshChooseWindow.
@@ -32521,7 +32527,7 @@ abstract class AppLocalizations {
   /// No description provided for @cloudSshNewWindow.
   ///
   /// In en, this message translates to:
-  /// **'New cloud window'**
+  /// **'New SSH session'**
   String get cloudSshNewWindow;
 
   /// No description provided for @cloudSshHostNeedsSync.
@@ -32539,7 +32545,7 @@ abstract class AppLocalizations {
   /// No description provided for @cloudSshSyncHint.
   ///
   /// In en, this message translates to:
-  /// **'Shared terminal · Input and output sync across devices'**
+  /// **'Server Sync · Live SSH session'**
   String get cloudSshSyncHint;
 
   /// No description provided for @deviceCodeSignInTitle.

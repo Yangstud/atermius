@@ -73,6 +73,37 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late SodiumSumo sodium;
 
+  test('Server Sync snapshots preserve the shared SSH room identity', () {
+    final layout = WindowCombination(
+      id: OpenWorkspaceSnapshot.layoutId,
+      name: OpenWorkspaceSnapshot.layoutId,
+      panes: [
+        CombinationPane(
+          kind: 'ssh',
+          hostId: _hostA,
+          cloudSessionId: '11111111-1111-5111-8111-111111111111',
+        ),
+      ],
+      tree: {'pane': 0},
+      activePane: 0,
+    );
+    final stored = _snapshot(layout).encode();
+    final restored = OpenWorkspaceSnapshot.decode(stored).layout!;
+    expect(restored.schemaVersion, 5);
+    expect(
+      restored.panes.single.cloudSessionId,
+      '11111111-1111-5111-8111-111111111111',
+    );
+    expect(
+      () => CombinationPane(
+        kind: 'rdp',
+        hostId: _hostA,
+        cloudSessionId: '11111111-1111-5111-8111-111111111111',
+      ),
+      throwsFormatException,
+    );
+  });
+
   setUpAll(() async {
     sodium = await SodiumSumoInit.init();
   });

@@ -28,7 +28,9 @@ class WindowCombination {
   final SavedWindowPlacement? mainPlacement;
   final List<CombinationWindow> windows;
   final List<CombinationGroup> groups;
-  int get schemaVersion => panes.any((p) => p.ownerPane != null)
+  int get schemaVersion => panes.any((p) => p.cloudSessionId != null)
+      ? 5
+      : panes.any((p) => p.ownerPane != null)
       ? 4
       : groups.isNotEmpty || windows.any((w) => w.independentFile)
       ? 3
@@ -164,7 +166,7 @@ class WindowCombination {
             ? json.length != 6
             : version == 2
             ? json.length != 8
-            : version == 3 || version == 4
+            : version == 3 || version == 4 || version == 5
             ? json.length != 9
             : true) ||
         !json.keys.toSet().containsAll({
@@ -204,6 +206,11 @@ class WindowCombination {
           throw FormatException(
             currentL10n.unexpectedWindowCombinationOwnerField,
           );
+        if (version < 5 && value.containsKey('cloud_session_id')) {
+          throw const FormatException(
+            'Unexpected Server Sync session reference.',
+          );
+        }
         return CombinationPane.fromJson(value);
       }).toList(),
       tree: _map(json['tree']),
@@ -342,13 +349,27 @@ class CombinationPane {
     this.baudRate,
     this.ownerPane,
     this.shell,
+    this.cloudSessionId,
   }) {
-    if ((shell != null && (kind != 'console' || serialPort != null)) ||
+    if ((cloudSessionId != null &&
+            (kind != 'ssh' ||
+                !RegExp(
+                  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+                ).hasMatch(cloudSessionId!))) ||
+        (shell != null && (kind != 'console' || serialPort != null)) ||
         (ownerPane != null &&
             (!{'sftp', 'scp'}.contains(kind) ||
                 ownerPane! < 0 ||
                 ownerPane! >= WindowCombination.maxPanes)) ||
-        !{'ssh', 'sftp', 'scp', 'rdp', 'vnc', 'console', 'telnet'}.contains(kind) ||
+        !{
+          'ssh',
+          'sftp',
+          'scp',
+          'rdp',
+          'vnc',
+          'console',
+          'telnet',
+        }.contains(kind) ||
         (kind == 'console'
             ? hostId != null
             : hostId == null || !_identifier(hostId!)) ||
@@ -367,6 +388,7 @@ class CombinationPane {
   }
   final String kind;
   final String? hostId, remotePath, serialPort;
+  final String? cloudSessionId;
   final int? baudRate, ownerPane;
 
   /// Local shell launch metadata (kind + optional working directory) for a
@@ -380,13 +402,17 @@ class CombinationPane {
     'serial_port': serialPort,
     'baud_rate': baudRate,
     if (ownerPane != null) 'owner': ownerPane,
+    if (cloudSessionId != null) 'cloud_session_id': cloudSessionId,
     if (shell != null && !shell!.isDefault) 'shell': shell!.toJson(),
   };
   factory CombinationPane.fromJson(Map<String, Object?> json) {
     if (json.length !=
             5 +
                 (json.containsKey('owner') ? 1 : 0) +
-                (json.containsKey('shell') ? 1 : 0) ||
+                (json.containsKey('shell') ? 1 : 0) +
+                (json.containsKey('cloud_session_id') ? 1 : 0) ||
+        (json.containsKey('cloud_session_id') &&
+            json['cloud_session_id'] is! String) ||
         (json.containsKey('owner') && json['owner'] is! int) ||
         !json.keys.toSet().containsAll({
           'kind',
@@ -409,9 +435,8 @@ class CombinationPane {
       serialPort: json['serial_port'] as String?,
       baudRate: json['baud_rate'] as int?,
       ownerPane: json['owner'] as int?,
-      shell: json.containsKey('shell')
-          ? _localShell(json['shell'])
-          : null,
+      cloudSessionId: json['cloud_session_id'] as String?,
+      shell: json.containsKey('shell') ? _localShell(json['shell']) : null,
     );
   }
 }

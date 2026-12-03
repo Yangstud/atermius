@@ -21086,26 +21086,39 @@ class AppController extends ChangeNotifier {
     return CloudSshApi(_requireApi(), tab.cloudVaultId!);
   }
 
-  Future<void> openCloudSshTab(HostRecord host, {bool activate = true}) async {
+  Future<void> openCloudSshTab(HostRecord host, {bool activate = true}) =>
+      _openCloudSshTab(host, activate: activate);
+
+  Future<void> openServerSyncTab(
+    HostRecord host, {
+    String? resumeSessionId,
+    void Function(String tabId)? onTabOpened,
+    bool activate = true,
+  }) => _openCloudSshTab(
+    host,
+    activate: activate,
+    reuseHost: true,
+    resumeSessionId: resumeSessionId,
+    onTabOpened: onTabOpened,
+  );
+
+  Future<void> _openCloudSshTab(
+    HostRecord host, {
+    required bool activate,
+    bool reuseHost = false,
+    String? resumeSessionId,
+    void Function(String tabId)? onTabOpened,
+  }) async {
     host = _hostSavedNow(host);
     if (!canStartCloudSsh(host)) {
       throw StateError(currentL10n.cloudSshUnsupported);
     }
-    final resolution = resolveHostCredential(
-      host: host,
-      groupId: host.groupId,
-      hostCredentialId: host.credentialId,
-    );
-    final credential = resolution.credential;
-    if (credential == null) throw StateError(resolution.connectionError);
     final tab = _addDeviceTab(host, activate: activate);
     noteHostRequested(host);
     tab.cloudVaultId = activeVault!.id;
     tab.cloudAccountId = session!.accountId;
     tab.cloudServerUrl = api!.baseUrl;
     final generation = ++tab.connectionGeneration;
-    final hostSnapshot = canonicalJson(host.toJson());
-    final credentialSnapshot = canonicalJson(credential.toJson());
     final cloud = _cloudApiFor(tab);
     final progress = tab.connectProgress.begin(ConnectStage.connecting);
     final scopeCurrent = _captureTerminalConnectScope();
@@ -21114,7 +21127,41 @@ class AppController extends ChangeNotifier {
         tab.connectionGeneration == generation &&
         scopeCurrent();
     notifyListeners();
+    onTabOpened?.call(tab.id);
     try {
+      final cloudId = resumeSessionId ?? (reuseHost
+          ? _uuid.v5(
+              Uuid.NAMESPACE_URL,
+              'atermius-server-sync|${session!.accountId}|${activeVault!.id}|${host.id}',
+            )
+          : tab.id);
+      if (reuseHost || resumeSessionId != null) {
+        final windows = await cloud.list();
+        if (!current()) return;
+        final existing = windows.where((window) =>
+          resumeSessionId != null
+              ? window.id == resumeSessionId && window.hostId == host.id
+              : window.hostId == host.id,
+        ).firstOrNull;
+        if (existing != null) {
+          tab.cloudSession = existing;
+          await _attachCloudSsh(tab);
+          return;
+        }
+        if (resumeSessionId != null) {
+          tab.cloudEnded = true;
+          throw StateError(currentL10n.sshSessionClosed);
+        }
+      }
+      final resolution = resolveHostCredential(
+        host: host,
+        groupId: host.groupId,
+        hostCredentialId: host.credentialId,
+      );
+      final credential = resolution.credential;
+      if (credential == null) throw StateError(resolution.connectionError);
+      final hostSnapshot = canonicalJson(host.toJson());
+      final credentialSnapshot = canonicalJson(credential.toJson());
       // The same synchronized, explicit host-key approval used by direct SSH.
       final description = await _connectWithVerifiedHostKeys<CloudSshSession>(
         tab: tab,
@@ -21149,7 +21196,7 @@ class AppController extends ChangeNotifier {
           }
           try {
             return await cloud.start(
-              id: tab.id,
+              id: cloudId,
               host: host,
               credential: credential,
               fingerprint: fingerprint,
@@ -21157,6 +21204,13 @@ class AppController extends ChangeNotifier {
                   '${host.name} · ${DateTime.now().toLocal().toIso8601String().substring(11, 19)}',
             );
           } on ApiException catch (error) {
+            if (error.code == 'CLOUD_SSH_EXISTS') {
+              final windows = await cloud.list();
+              if (!current()) throw const SshConnectCancelledException();
+              final existing = windows.where((window) =>
+                  window.id == cloudId && window.hostId == host.id).firstOrNull;
+              if (existing != null) return existing;
+            }
             if (error.statusCode != 404) rethrow;
             throw StateError(currentL10n.cloudSshHostNeedsSync);
           }
@@ -21752,12 +21806,18 @@ class AppController extends ChangeNotifier {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
-  }) => _openTerminalTab(
-    _hostSavedNow(host),
-    onTabOpened: onTabOpened,
-    userStarted: userStarted,
-    activate: activate,
-  );
+  }) {
+    host = _hostSavedNow(host);
+    if (serverHostedClient && canStartCloudSsh(host)) {
+      return openServerSyncTab(host, onTabOpened: onTabOpened, activate: activate);
+    }
+    return _openTerminalTab(
+      host,
+      onTabOpened: onTabOpened,
+      userStarted: userStarted,
+      activate: activate,
+    );
+  }
 
   /// [host] as it is saved in the current scope. A Host that is not saved
   /// there (removed since, or never saved) is used as given.

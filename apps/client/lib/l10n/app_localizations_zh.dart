@@ -12761,6 +12761,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moveToNewWindow => '移至新窗口…';
 
   @override
+  String get mergeTabBackToWindow => '合并回原窗口';
+
+  @override
   String get terminalSidebar => '终端侧边栏';
 
   @override
@@ -18459,36 +18462,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudSshDirect => '从本设备连接';
 
   @override
-  String get cloudSshStart => '从云端发起连接';
+  String get cloudSshStart => 'Server Sync 连接';
 
   @override
-  String get cloudSshDefaultTitle => '默认从云端发起连接';
+  String get cloudSshDefaultTitle => '默认使用 Server Sync';
 
   @override
   String get cloudSshDefaultDescription =>
-      '连接受支持的 SSH 主机时，云端服务器会使用 SSH 登录凭据，并将终端内容实时传回本设备。';
+      '由服务端持有 SSH 会话，各窗口实时同步输入输出。关闭窗口只退出当前视图。';
 
   @override
   String get cloudSshTrustNotice =>
       '云端服务器会使用 SSH 登录凭据并处理终端内容。断开连接或退出应用后，窗口仍会保持运行。';
 
   @override
-  String get cloudSshCloseTitle => '关闭云端窗口？';
+  String get cloudSshCloseTitle => '结束 SSH 会话？';
 
   @override
-  String get cloudSshCloseNotice => '此操作会结束所有已连接设备上的云端 SSH 会话。';
+  String get cloudSshCloseNotice => '这将结束真实 SSH 连接，所有已连接的设备都会断开。';
 
   @override
-  String get cloudSshCloseLocalTab => '关闭本地标签页';
+  String get cloudSshCloseLocalTab => '关闭当前视图';
 
   @override
-  String get cloudSshCloseWindow => '关闭云端窗口';
+  String get cloudSshCloseWindow => '结束 SSH';
 
   @override
   String get cloudSshChooseWindow => '选择云端窗口';
 
   @override
-  String get cloudSshNewWindow => '新建云端窗口';
+  String get cloudSshNewWindow => '新建 SSH 会话';
 
   @override
   String get cloudSshHostNeedsSync => '请先将此 SSH 主机同步到服务端，再尝试从云端发起连接。';
@@ -18497,7 +18500,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudSshUnsupported => '云端 SSH 需要服务端启用，并使用不带跳板机或端口转发的已保存 SSH 主机。';
 
   @override
-  String get cloudSshSyncHint => '共享终端 · 输入和输出在各设备实时同步';
+  String get cloudSshSyncHint => 'Server Sync · 多端实时同步';
 
   @override
   String get deviceCodeSignInTitle => '设备码登录';

@@ -7,6 +7,7 @@ import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/ssh/cloud_ssh.dart';
 import 'package:aterm_client/storage/secure_store.dart';
+import 'package:aterm_client/platform/server_hosted.dart';
 import 'package:aterm_client/ui/cloud_ssh.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
 import 'package:flutter/gestures.dart';
@@ -100,6 +101,16 @@ class _App extends Fake implements AppController {
   }
 
   @override
+  Future<void> openServerSyncTab(
+    HostRecord host, {
+    String? resumeSessionId,
+    void Function(String)? onTabOpened,
+    bool activate = true,
+  }) async {
+    actions.add('cloud:${host.id}');
+  }
+
+  @override
   Future<void> openTerminalTab(
     HostRecord host, {
     void Function(String)? onTabOpened,
@@ -160,6 +171,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.actions, ['cloud:host', 'device:host']);
   });
+  testWidgets('hosted Web SSH opens Server Sync without a mode dialog', (
+    tester,
+  ) async {
+    debugServerHostedOverride = true;
+    addTearDown(() => debugServerHostedOverride = null);
+    final app = _App();
+    await mount(tester, (context) {
+      connectHostWithCloudChoice(context, app, _host);
+    });
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(app.actions, ['cloud:host']);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('connection preference starts supported hosts in the cloud', (
     tester,
   ) async {
@@ -249,8 +275,8 @@ void main() {
     );
     await click.up();
     await tester.pumpAndSettle();
-    expect(find.text('Close local tab'), findsOneWidget);
-    await tester.tap(find.text('Close cloud window'));
+    expect(find.text('Close this view'), findsOneWidget);
+    await tester.tap(find.text('End SSH'));
     await tester.pumpAndSettle();
     expect(app.actions, ['detach:tab', 'end:tab']);
   });
