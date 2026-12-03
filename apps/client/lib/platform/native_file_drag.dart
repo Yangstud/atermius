@@ -15,7 +15,9 @@ enum NativeFileDragResult {
   cancelled,
 
   /// The pointer came back into this window with the button still held:
-  /// the in-window drag goes on.
+  /// the in-window drag goes on (on macOS the system drag goes on hidden
+  /// until the next [NativeFileDragOut.start] takes it back or the button
+  /// is released).
   reentered,
 
   /// No OS drag was started (unsupported, the button was already up, or
@@ -67,13 +69,21 @@ class NativeFileDragRequest {
 /// remote file can be dropped into a file manager, the desktop or any
 /// application that accepts files.
 ///
-/// Windows (OLE, `CF_HDROP` rendered on request), Linux (GTK,
-/// `text/uri-list`), macOS (AppKit file promises, asked for once dropped)
-/// and Android (`startDragAndDrop` of `content://` URIs that
-/// FileDragOutProvider serves once the receiver opens one; folders as a
-/// zip; started by a long-press that moves, see file_touch_drag_out.dart).
-/// Not offered on the web (Flutter draws into a canvas, which cannot start
-/// a browser drag of files that don't exist yet) or iOS.
+/// Offered on:
+/// - Windows (OLE, `CF_HDROP` rendered on request) and Linux (GTK,
+///   `text/uri-list`), when the mouse leaves the window mid-drag;
+/// - macOS (AppKit file promises, asked for once dropped), the same way;
+///   an AppKit drag can't be cancelled, so coming back in hides it and the
+///   next [start] takes the same system drag back;
+/// - Android (`startDragAndDrop` of `content://` URIs that
+///   FileDragOutProvider serves once the receiver opens one; folders as a
+///   zip), started by a long-press that moves (file_touch_drag_out.dart).
+///
+/// iOS drags into other apps too, but UIKit starts those itself: rows are
+/// armed ahead of a hold through NativeFileDragArming
+/// (native_file_drag_arming.dart, file_drag_out_ios.dart), not with this
+/// class. Not offered on the web (Flutter draws into a canvas, which cannot
+/// start a browser drag of files that don't exist yet).
 abstract class NativeFileDragOut {
   static NativeFileDragOut? _instance;
 

@@ -19,7 +19,7 @@ import '../ssh/peer_file_copy.dart';
 import 'app_notice.dart';
 import 'file_copy_route_dialog.dart';
 import 'file_drag_out.dart';
-import 'file_touch_drag_out.dart';
+import 'file_row_hold.dart';
 import 'app_motion.dart';
 import 'app_density.dart';
 import 'app_theme.dart';
@@ -1311,7 +1311,10 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
           : model.selected == item
           ? colors.primary.withValues(alpha: .10)
           : Colors.transparent,
-      child: FileLongPressDragOut(
+      // A hold opens the entry menu; on Android and iOS it can also take
+      // the row into another app (the menu then opens on release, never
+      // under a drag).
+      child: FileRowHold(
         outgoing: FileDragOutEntries(model, model.path, [item]),
         onHold: () => model.select(item),
         onMenu: disabled ? null : (at) => _showMenuAt(at, item: item),

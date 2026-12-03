@@ -419,6 +419,7 @@ void main() {
     for (final (platform, editKind) in const [
       (TargetPlatform.windows, ExternalEditPlatformKind.windows),
       (TargetPlatform.android, ExternalEditPlatformKind.android),
+      (TargetPlatform.iOS, ExternalEditPlatformKind.ios),
     ]) {
       testWidgets('$platform: a screen reader opens a row by activating it', (
         tester,
@@ -437,9 +438,9 @@ void main() {
           expect(rowNode('a.txt'), findsOne);
           await tester.tapAt(
             tester.getCenter(row('a.txt')),
-            kind: platform == TargetPlatform.android
-                ? PointerDeviceKind.touch
-                : PointerDeviceKind.mouse,
+            kind: platform == TargetPlatform.windows
+                ? PointerDeviceKind.mouse
+                : PointerDeviceKind.touch,
           );
           await tester.pump(const Duration(milliseconds: 500));
           expect(
@@ -450,6 +451,15 @@ void main() {
             rowNode('dir').evaluate().single.flagsCollection.isSelected,
             Tristate.isFalse,
           );
+
+          // Their long-press opens the entry menu, whatever the row's hold
+          // does with a finger on this platform.
+          tester.semantics.longPress(rowNode('a.txt'));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('file_menu_open')), findsOneWidget);
+          await tester.tapAt(const Offset(5, 5));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('file_menu_open')), findsNothing);
 
           // One activation opens, like a double click: files in their app,
           // folders in place.
