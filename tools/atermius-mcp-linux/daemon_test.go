@@ -20,7 +20,10 @@ func TestConcurrentFirstStartAndBackfill(t *testing.T) {
 		dir := t.TempDir()
 		file := filepath.Join(dir, "config.yaml")
 		if existing {
-			if err := os.WriteFile(file, []byte("# retained\nlisten: 127.0.0.1:9801\nhosts:\n  lab:\n    host: lab.example\n    identity: key\n"), 0640); err != nil {
+			if err := os.Mkdir(filepath.Join(dir, "uploads"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("# retained\nlisten: 127.0.0.1:9801\nlocal_transfer_root: uploads\nhosts:\n  lab:\n    host: lab.example\n    identity: key\n"), 0640); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -36,7 +39,7 @@ func TestConcurrentFirstStartAndBackfill(t *testing.T) {
 					return
 				}
 				tokens <- c.Token
-				if existing && (c.Hosts["lab"].Identity != filepath.Join(dir, "key") || c.Listen != "127.0.0.1:9801") {
+				if existing && (c.Hosts["lab"].Identity != filepath.Join(dir, "key") || c.Listen != "127.0.0.1:9801" || c.LocalTransferRoot != filepath.Join(dir, "uploads")) {
 					t.Error("lost existing settings")
 				}
 			}()
@@ -93,7 +96,7 @@ func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestBearerOnAllMethodsAndSDKClient(t *testing.T) {
 	p := newSessionPool()
 	defer p.close()
-	c := daemonConfig{Token: "fixture-token", Hosts: map[string]sshProfile{"lab": {Host: "lab.invalid"}}}
+	c := daemonConfig{Token: "fixture-token", Hosts: map[string]sshProfile{"lab": {Host: "lab.invalid"}}, LocalTransferRoot: t.TempDir()}
 	server := httptest.NewServer(httpHandler(c, p))
 	defer server.Close()
 	for _, method := range []string{"GET", "POST", "DELETE", "OPTIONS"} {
@@ -140,6 +143,27 @@ func TestBearerOnAllMethodsAndSDKClient(t *testing.T) {
 	res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "ssh_check", Arguments: map[string]any{"session_id": "not-issued"}})
 	if err != nil || !res.IsError {
 		t.Fatal("unregistered session accepted")
+	}
+	list, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transfers := map[string]bool{"sftp_upload": false, "sftp_download": false, "sftp_copy": false}
+	for _, tool := range list.Tools {
+		if _, ok := transfers[tool.Name]; ok {
+			transfers[tool.Name] = true
+		}
+	}
+	for name, available := range transfers {
+		if !available {
+			t.Fatalf("%s unavailable with local transfers configured", name)
+		}
+		res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{
+			"source_path": "/source", "destination_path": "/destination", "session_id": "not-issued",
+		}})
+		if err != nil || !res.IsError {
+			t.Fatalf("%s accepted an unregistered session", name)
+		}
 	}
 }
 

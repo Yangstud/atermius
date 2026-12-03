@@ -1,6 +1,6 @@
 # atermius-mcp-linux
 
-供 AI agent 使用的 Linux SSH 工具包。一个可执行文件提供 Bearer 认证的 HTTP MCP 服务、stdio MCP 服务和交互式 SSH CLI。运行时需要本机的 OpenSSH 客户端。
+供 AI agent 使用的 Linux 工具包。一个可执行文件提供 Bearer 认证的 HTTP MCP 服务、stdio MCP 服务和交互式 SSH CLI。独立 SSH 模式使用本机的 OpenSSH 客户端，桌面模式连接本机 Atermius 的 MCP。
 
 ## 启动 MCP
 
@@ -44,6 +44,29 @@ hosts:
 
 远端 agent 可使用 SSH 隧道访问回环端点。直接监听非回环地址时，在 YAML 中同时配置 `tls_cert` 和 `tls_key`，并让 agent 使用与证书匹配的 HTTPS 地址。
 
+## 通过二进制使用桌面 MCP
+
+在 Atermius 桌面客户端解锁工作区，并打开 **设置 → AI / MCP → 外部 AI 接入**。二进制会转发桌面端提供的全部工具、资源、资源模板和提示词。工具定义由桌面端实时返回。已保存的主机、会话、RDP/VNC 标签和窗口动作都在该工作区内执行，使用桌面现有的机器权限和人工确认流程。
+
+**stdio 模式**使用同一个二进制作为 agent 的 MCP 命令。
+
+```sh
+atermius-mcp-linux bridge --url http://127.0.0.1:8765/mcp \
+  --token-file /path/to/mcp-token-v1.json
+```
+
+也可以通过 MCP 客户端的环境变量配置 `ATERMIUS_MCP_URL` 和 `ATERMIUS_MCP_TOKEN`。省略 URL 时使用桌面默认端口 `8765`。传入 `--token-file` 时，二进制每次读取桌面客户端保存的令牌，轮换令牌后会在下一次调用时生效。
+
+**HTTP 模式**在独立服务的 YAML 中加入桌面连接。原有 `/mcp` 提供独立 SSH 和 SFTP；`/desktop/mcp` 提供桌面完整工具面。桌面连接地址须为本机回环地址。
+
+```yaml
+desktop_mcp:
+  url: http://127.0.0.1:8765/mcp
+  token_file: /path/to/mcp-token-v1.json
+```
+
+重启独立服务后可用 `atermius-mcp-linux http-config --desktop` 生成桌面接入配置。桌面应用须保持 MCP 开启且工作区已解锁。[桌面 MCP 手册](../../docs/MCP.md)
+
 ## 在纯终端登录 Atermius 账户
 
 ```sh
@@ -54,7 +77,7 @@ atermius-mcp-linux account logout
 
 `--server` 也可通过 `ATERMIUS_SERVER_URL` 设置，支持 HTTPS 和本机回环 HTTP。终端显示设备码和验证网址后，在任意浏览器打开该网址，登录同一个 Atermius 实例。也可以在已登录的桌面、移动或 Web 客户端打开 **设置 → 设备码登录**。输入终端显示的八位码，核对终端名称与账户后批准。终端自动完成登录。可用 `--name` 指定待批准的终端名称。
 
-设备码默认有效 10 分钟，兑换一次后失效。实例管理员可在 **Admin → 安全** 中调整有效期或关闭设备码登录。CLI 会话有效期为 30 天，可以在 GUI 的 **终端登录会话** 中撤销，也可以从终端运行 `account logout`。CLI 凭据存放在配置目录 `atermius-mcp-linux/account/session.json` 的仅限当前用户访问的文件内。账户会话用于查询账户身份及注销。连接远程 SSH 主机仍使用下面的 SSH 命令与远端凭据。
+设备码默认有效 10 分钟，兑换一次后失效。实例管理员可在 **Admin → 安全** 中调整有效期或关闭设备码登录。CLI 会话有效期为 30 天，可以在 GUI 的 **终端登录会话** 中撤销，也可以从终端运行 `account logout`。CLI 凭据存放在配置目录 `atermius-mcp-linux/account/session.json` 的仅限当前用户访问的文件内。批准时会通过终端的公钥加密交接新设备身份和 Vault 密钥。登录后，独立 MCP 的 `hosts_list` 会列出账户主机，`ssh_login` 会使用已保存的凭据和主机公钥。`ssh_exec` 和 SFTP 工具直接提供读写操作。可运行 `account hosts` 查看已同步的主机名称。旧版身份会话需要通过新版 `account login` 升级一次。
 
 ## 交互式 CLI 和 stdio 接入
 
@@ -91,6 +114,7 @@ JSON 输出使用 `mcpServers`，TOML 输出使用 `mcp_servers`。省略输出�
 | `--known-hosts` | 已信任主机公钥文件 |
 | `--connect-timeout` | SSH 建连超时，1–120 秒，默认 10 秒 |
 | `--log-source` | 可重复指定允许 agent 读取的 systemd unit 或远端绝对日志文件路径 |
+| `--local-transfer-root` | 为 stdio MCP 开启上传和下载，并限定本地传输目录 |
 
 使用位置参数时，把选项放在目标主机之前。密码、密钥口令或 MFA 由交互式 OpenSSH 读取。配置只记录连接参数和文件路径。退出 CLI shell 后，认证连接默认保留至空闲 10 分钟，MCP 调用可复用它。连接到期后，密钥或 ssh-agent 可重新认证。需要交互认证的账户应再次运行相同连接参数的 `login`。使用相同连接参数的 `logout` 可立即关闭复用连接。
 
@@ -103,8 +127,28 @@ JSON 输出使用 `mcpServers`，TOML 输出使用 `mcp_servers`。省略输出�
 | `ssh_system_overview` | 读取 Linux 主机名、系统、内核、架构、在线 CPU、运行时间、负载、总内存和根分区可用空间 |
 | `ssh_process_snapshot` | 按 `sort_by=cpu\|memory` 返回前 `limit` 个进程，默认 15，最多 50；需要远端 procps |
 | `ssh_service_logs` | 配置 `--log-source` 后出现。`source` 枚举列出可选日志源，`lines` 为 1–500，`contains` 为可选的字面匹配 |
+| `sftp_upload` | 本地文件复制到当前 SSH 主机 |
+| `sftp_download` | 当前 SSH 主机上的文件复制到本地 |
+| `sftp_copy` | 在当前 SSH 主机内复制文件 |
+| `sftp_list` / `sftp_stat` | 分页列目录或查看路径属性 |
+| `sftp_read_text` / `sftp_write_text` | 读取 UTF-8 与 SHA-256，或独占创建、按摘要核对后替换文件，文本上限 64 KiB |
+| `sftp_mkdir` / `sftp_rename` / `sftp_remove` | 创建目录、移动路径、删除单个文件或空目录 |
 
 SSH 工具接受 `timeout_seconds`（1–30，默认 15），以结构化数据返回结果。调用失败时返回 MCP 工具错误。一个返回最多采集 64 KiB 远程标准输出；日志和进程结果带有 `truncated` 字段。stdio 模式由 agent 启动配置中的 `serve` 命令，旧版单主机调用仍可省略 `session_id`。[MCP 工具协议](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
+## 让 agent 复制文件
+
+三个工具使用已认证的 SSH 连接打开 SFTP 通道，适用于日常 `scp` 式单文件复制。告诉 agent 文件在哪、要复制到哪里即可。以下是对应的 MCP 调用，HTTP 模式使用 `ssh_login` 返回的 `session_id`。
+
+| 命令示例 | MCP 调用 |
+| --- | --- |
+| 把本地的 `report.csv` 上传到服务器的 `/tmp/report.csv` | `sftp_upload {"session_id":"…","source_path":"report.csv","destination_path":"/tmp/report.csv"}` |
+| 把服务器的 `/var/tmp/report.csv` 下载到本地 `reports/report.csv` | `sftp_download {"session_id":"…","source_path":"/var/tmp/report.csv","destination_path":"reports/report.csv"}` |
+| 在服务器上把 `/tmp/report.csv` 复制成 `/tmp/report-copy.csv` | `sftp_copy {"session_id":"…","source_path":"/tmp/report.csv","destination_path":"/tmp/report-copy.csv"}` |
+
+HTTP 模式在服务 YAML 中设置 `local_transfer_root: ./transfers` 即可启用上传和下载。相对路径以 YAML 所在目录为基准，目录须已存在。stdio 模式在 `serve`、`mcp-config` 或生成配置的 `login` 命令中加 `--local-transfer-root /path/to/transfers`。本地参数接受该目录内的绝对路径或相对于它的路径。远端参数使用绝对路径，目标的父目录须已存在。
+
+传输支持文本和二进制普通文件。工具完整写入临时文件后才发布目标，成功时返回 `bytes_copied` 和 `sha256`。默认保留已存在的文件，明确需要替换时传 `"overwrite":true`。覆盖远端目标需要 SFTP 服务支持 OpenSSH 的原子重命名扩展。新文件权限为 `0600`。`timeout_seconds` 范围为 1–300，默认 120。断线后可检查目标是否已经发布，再决定是否重试。
 
 ## 源码构建和验证
 

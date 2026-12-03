@@ -33,14 +33,27 @@ func daemonURL(c daemonConfig) string {
 }
 
 func httpHandler(c daemonConfig, pool *sessionPool) http.Handler {
-	server := newServer(nil, c.Hosts, pool)
+	server := newServer(nil, c.Hosts, pool, c.LocalTransferRoot)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20,
 	})
+	var desktop *desktopBridge
+	if c.DesktopMCP != nil {
+		if endpoint, err := desktopEndpoint(c.DesktopMCP.URL); err == nil {
+			desktop = newDesktopBridge(endpoint, c.DesktopMCP.TokenFile, "")
+		}
+	}
+	routes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == desktopMCPPath {
+			desktop.ServeHTTP(w, r)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
 	want := sha256.Sum256([]byte(c.Token))
-	protected := http.NewCrossOriginProtection().Handler(handler)
+	protected := http.NewCrossOriginProtection().Handler(routes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/mcp" {
+		if r.URL.Path != "/mcp" && (r.URL.Path != desktopMCPPath || desktop == nil) {
 			http.NotFound(w, r)
 			return
 		}
@@ -101,9 +114,11 @@ func daemonCommand(action string, args []string) error {
 	flags := flag.NewFlagSet(action, flag.ContinueOnError)
 	path := flags.String("config", def, "YAML configuration path")
 	var output, format string
+	var desktop bool
 	if action == "http-config" {
 		flags.StringVar(&format, "format", "json", "agent configuration format: json or toml")
 		flags.StringVar(&output, "output", "", "save the agent configuration including its Bearer token to a new private file")
+		flags.BoolVar(&desktop, "desktop", false, "generate configuration for the GUI MCP endpoint")
 	}
 	if err = flags.Parse(args); err != nil {
 		return err
@@ -116,17 +131,25 @@ func daemonCommand(action string, args []string) error {
 		return fmt.Errorf("configuration %s: %w", *path, err)
 	}
 	if action == "http-config" {
+		endpointURL, entryName := daemonURL(c), name
+		if desktop {
+			if c.DesktopMCP == nil {
+				return errors.New("configure desktop_mcp before generating a desktop endpoint entry")
+			}
+			endpointURL = strings.TrimSuffix(endpointURL, "/mcp") + desktopMCPPath
+			entryName += "-desktop"
+		}
 		if format == "toml" {
-			endpoint, _ := json.Marshal(daemonURL(c))
+			endpoint, _ := json.Marshal(endpointURL)
 			authorization, _ := json.Marshal("Bearer " + c.Token)
-			data := fmt.Sprintf("[mcp_servers.%s]\nurl = %s\nhttp_headers = { Authorization = %s }\n", name, endpoint, authorization)
+			data := fmt.Sprintf("[mcp_servers.%s]\nurl = %s\nhttp_headers = { Authorization = %s }\n", entryName, endpoint, authorization)
 			return publishConfig(output, []byte(data), os.Stdout)
 		}
 		if format != "json" {
 			return errors.New("format must be json or toml")
 		}
-		entry := map[string]any{"type": "http", "url": daemonURL(c), "headers": map[string]string{"Authorization": "Bearer " + c.Token}}
-		data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{name: entry}}, "", "  ")
+		entry := map[string]any{"type": "http", "url": endpointURL, "headers": map[string]string{"Authorization": "Bearer " + c.Token}}
+		data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{entryName: entry}}, "", "  ")
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,6 +21,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/crypto/nacl/box"
 )
 
 const accountUsage = `atermius-mcp-linux account login --server URL [--name NAME]
@@ -45,11 +49,13 @@ type deviceGrant struct {
 }
 
 type accountSession struct {
-	Server      string `json:"server,omitempty"`
-	AccessToken string `json:"access_token,omitempty"`
-	AccountID   string `json:"account_id"`
-	Username    string `json:"username"`
-	ExpiresAt   int64  `json:"expires_at"`
+	Server      string       `json:"server,omitempty"`
+	AccessToken string       `json:"access_token,omitempty"`
+	AccountID   string       `json:"account_id"`
+	Username    string       `json:"username"`
+	ExpiresAt   int64        `json:"expires_at"`
+	Bundle      string       `json:"cli_bundle,omitempty"`
+	Access      *cloudAccess `json:"access,omitempty"`
 }
 
 type accountResponse struct {
@@ -94,7 +100,7 @@ func accountCommand(args []string, stdout io.Writer) error {
 		}
 		fs.StringVar(&server, "server", os.Getenv("ATERMIUS_SERVER_URL"), "Atermius server URL")
 		fs.StringVar(&deviceName, "name", hostname, "device name displayed for approval")
-	case "status", "logout":
+	case "status", "logout", "hosts":
 	default:
 		return fmt.Errorf("unknown account command %q\n%s", action, accountUsage)
 	}
@@ -159,11 +165,23 @@ func accountCommand(args []string, stdout io.Writer) error {
 		}
 		switch response.status {
 		case http.StatusOK:
-			if action == "login" {
+			if action == "hosts" {
+				records, err := readCloudRecords(ctx, existing)
+				if err != nil {
+					return err
+				}
+				for _, host := range records.hosts() {
+					fmt.Fprintln(stdout, host)
+				}
+				return nil
+			}
+			if action == "login" && existing.Access != nil {
 				return errors.New("already signed in to Atermius; run account logout to switch accounts or servers")
 			}
-			fmt.Fprintf(stdout, "Signed in to %s as %s.\n", existing.Server, strconv.QuoteToGraphic(current.Username))
-			return nil
+			if action != "login" {
+				fmt.Fprintf(stdout, "Signed in to %s as %s.\n", existing.Server, strconv.QuoteToGraphic(current.Username))
+				return nil
+			}
 		case http.StatusUnauthorized:
 			if err := os.Remove(path); err != nil {
 				return err
@@ -187,6 +205,9 @@ func accountCommand(args []string, stdout io.Writer) error {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return errors.Join(err, revokeAccountSession(cleanup, session))
+	}
+	if existing.AccessToken != "" && existing.Access == nil {
+		_ = revokeAccountSession(ctx, existing)
 	}
 	fmt.Fprintf(stdout, "Signed in to %s as %s.\n", session.Server, strconv.QuoteToGraphic(session.Username))
 	return nil
@@ -242,7 +263,7 @@ func callAccountAPI(ctx context.Context, server, method, path, token string, bod
 	if seconds, err := strconv.Atoi(reply.Header.Get("Retry-After")); err == nil && seconds > 0 && seconds <= 86400 {
 		response.retryAfter = time.Duration(seconds) * time.Second
 	}
-	decoder := json.NewDecoder(io.LimitReader(reply.Body, 16*1024))
+	decoder := json.NewDecoder(io.LimitReader(reply.Body, 2*1024*1024))
 	if reply.StatusCode == http.StatusOK && result != nil {
 		if err := decoder.Decode(result); err != nil {
 			return response, errors.New("invalid account response from Atermius server")
@@ -263,8 +284,14 @@ func callAccountAPI(ctx context.Context, server, method, path, token string, bod
 func loginAccount(ctx context.Context, base *url.URL, deviceName string, stdout io.Writer) (accountSession, error) {
 	var grant deviceGrant
 	var session accountSession
+	publicKey, privateKey, err := box.GenerateKey(rand.Reader)
+	if err != nil {
+		return session, err
+	}
+	defer clear(privateKey[:])
 	response, err := callAccountAPI(ctx, base.String(), http.MethodPost, "/start", "", map[string]string{
-		"device_name": deviceName,
+		"device_name":           deviceName,
+		"encryption_public_key": base64.RawURLEncoding.EncodeToString(publicKey[:]),
 	}, &grant)
 	if err != nil {
 		return session, err
@@ -321,6 +348,25 @@ func loginAccount(ctx context.Context, base *url.URL, deviceName string, stdout 
 				return session, errors.New("invalid session response from Atermius server")
 			}
 			session.Server = base.String()
+			if session.Bundle != "" {
+				ciphertext, decodeErr := base64.RawURLEncoding.DecodeString(session.Bundle)
+				if decodeErr != nil {
+					return session, errors.New("invalid encrypted access bundle")
+				}
+				cleartext, valid := box.OpenAnonymous(nil, ciphertext, publicKey, privateKey)
+				if !valid {
+					return session, errors.New("could not decrypt approved account access")
+				}
+				var access cloudAccess
+				decodeErr = json.Unmarshal(cleartext, &access)
+				clear(cleartext)
+				if decodeErr != nil || access.Format != "atermius-cli-access-v1" ||
+					access.AccountID != session.AccountID {
+					return session, errors.New("approved account access does not match this login")
+				}
+				session.Access = &access
+				session.Bundle = ""
+			}
 			return session, nil
 		case response.status == http.StatusAccepted:
 			delay = interval
@@ -361,7 +407,7 @@ func loadAccountSession(path string) (accountSession, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 		return session, errors.New("the account credentials file must be a private regular file (mode 0600)")
 	}
-	if err = json.NewDecoder(io.LimitReader(file, 16*1024)).Decode(&session); err != nil {
+	if err = json.NewDecoder(io.LimitReader(file, 2*1024*1024)).Decode(&session); err != nil {
 		return accountSession{}, errors.New("invalid saved Atermius account credentials")
 	}
 	server, err := accountServerURL(session.Server)

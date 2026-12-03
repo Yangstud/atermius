@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{delete, get, post},
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
 use hmac::{Hmac, Mac};
 use rand::Rng;
@@ -55,7 +56,6 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/cli-device/start", post(start))
         .route("/api/v1/auth/cli-device/inspect", post(inspect))
-        .route("/api/v1/auth/cli-device/approve", post(approve))
         .route("/api/v1/auth/cli-device/poll", post(poll))
         .route(
             "/api/v1/auth/cli-device/session",
@@ -64,12 +64,18 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/auth/cli-device/sessions", get(list))
         .route("/api/v1/auth/cli-device/sessions/{id}", delete(revoke))
         .layer(RequestBodyLimitLayer::new(2048))
+        .merge(
+            Router::new()
+                .route("/api/v1/auth/cli-device/approve", post(approve))
+                .layer(RequestBodyLimitLayer::new(1024 * 1024)),
+        )
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StartRequest {
     device_name: String,
+    encryption_public_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +89,8 @@ struct UserCode {
 struct Approval {
     login_id: Uuid,
     user_code: String,
+    enrollment: Option<auth::AddDeviceRequest>,
+    cli_bundle: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +103,7 @@ struct PollRequest {
 struct LoginReview {
     login_id: String,
     device_name: String,
+    encryption_public_key: Option<String>,
     requested_at: i64,
     expires_at: i64,
 }
@@ -112,6 +121,14 @@ struct CliAccount {
     account_id: String,
     username: String,
     expires_at: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct RedeemedAccount {
+    account_id: String,
+    username: String,
+    expires_at: i64,
+    cli_bundle: Option<String>,
 }
 
 fn display_code() -> String {
@@ -194,6 +211,17 @@ async fn start(
             "Enter a CLI device name of 1 to 100 UTF-8 bytes.",
         ));
     }
+    if let Some(key) = &request.encryption_public_key {
+        if URL_SAFE_NO_PAD
+            .decode(key)
+            .map_or(true, |bytes| bytes.len() != 32)
+        {
+            return Err(ApiError::bad_request(
+                "INVALID_DEVICE",
+                "invalid CLI encryption key",
+            ));
+        }
+    }
     let peer =
         crate::device_activity::client_ip(peer.ip(), &headers, &state.device_trusted_proxies);
     charge(&state, AuthOperation::CliDeviceStart, "cli", peer).await?;
@@ -210,8 +238,8 @@ async fn start(
     };
     let sql = format!(
         "INSERT INTO cli_device_logins(login_id,generation,device_code_hash,user_code_hash,\
-         device_name,requested_at,expires_at,next_poll_at) \
-         SELECT $1,$2,$3,$4,$5,CAST($6 AS BIGINT),$6+device_code_ttl_seconds,$7 \
+         device_name,requested_at,expires_at,next_poll_at,encryption_public_key) \
+         SELECT $1,$2,$3,$4,$5,CAST($6 AS BIGINT),$6+device_code_ttl_seconds,$7,$8 \
          FROM instance_security_policy WHERE policy_id=1 AND cli_device_login_enabled{lock_clause} \
          ON CONFLICT(user_code_hash) DO NOTHING RETURNING expires_at"
     );
@@ -229,6 +257,7 @@ async fn start(
             name,
             now,
             now + POLL_INTERVAL,
+            request.encryption_public_key.as_deref(),
         )?;
         if let Some(expires_at) = expires_at {
             let verification_path = "/settings/device-login";
@@ -267,7 +296,7 @@ async fn inspect(
     let review = db!(
         state,
         query_as::<LoginReview>,
-        "SELECT login_id,device_name,requested_at,expires_at FROM cli_device_logins \
+        "SELECT login_id,device_name,encryption_public_key,requested_at,expires_at FROM cli_device_logins \
          WHERE user_code_hash=$1 AND generation=$2 AND expires_at>$3 AND user_id IS NULL",
         fetch_optional,
         user_code_hash(&state, &request.user_code)?,
@@ -288,6 +317,10 @@ async fn approve(
     let peer =
         crate::device_activity::client_ip(peer.ip(), &headers, &state.device_trusted_proxies);
     charge(&state, AuthOperation::CliDeviceReview, &user.user_id, peer).await?;
+    if request.enrollment.is_some() || request.cli_bundle.is_some() {
+        approve_device_access(&state, &user, &request).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let access_unexpired = if state.pg_sync_pool.is_some() {
         "s.access_expires_at>clock_timestamp()"
     } else {
@@ -297,7 +330,7 @@ async fn approve(
         "UPDATE cli_device_logins SET user_id=$1,approver_device_id=$2,approver_session_id=$3,\
          credential_version=(SELECT credential_version FROM auth_credentials WHERE user_id=$1),\
          user_code_hash=NULL WHERE login_id=$4 AND user_code_hash=$5 AND generation=$6 \
-         AND expires_at>$7 AND user_id IS NULL AND EXISTS (\
+         AND expires_at>$7 AND user_id IS NULL AND encryption_public_key IS NULL AND EXISTS (\
            SELECT 1 FROM sessions s JOIN users u ON u.user_id=s.user_id \
            JOIN devices d ON d.device_id=s.device_id AND d.user_id=s.user_id \
            WHERE s.session_id=$3 AND s.user_id=$1 AND s.device_id=$2 AND s.access_hash=$8 \
@@ -319,6 +352,101 @@ async fn approve(
         return Err(unavailable());
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn approve_device_access(
+    state: &AppState,
+    user: &auth::AuthUser,
+    request: &Approval,
+) -> Result<(), ApiError> {
+    let enrollment = request.enrollment.as_ref().ok_or_else(unavailable)?;
+    let bundle = request.cli_bundle.as_ref().ok_or_else(unavailable)?;
+    if bundle.len() > 768 * 1024
+        || URL_SAFE_NO_PAD
+            .decode(bundle)
+            .map_or(true, |bytes| bytes.len() < 48)
+    {
+        return Err(ApiError::invalid_envelope(
+            "invalid encrypted CLI access bundle",
+        ));
+    }
+    let id = request.login_id.to_string();
+    let code_hash = user_code_hash(state, &request.user_code)?;
+    let now = Utc::now().timestamp();
+    let select = "SELECT device_name FROM cli_device_logins WHERE login_id=$1 \
+                  AND user_code_hash=$2 AND generation=$3 AND expires_at>$4 \
+                  AND user_id IS NULL AND encryption_public_key IS NOT NULL";
+    let update = "UPDATE cli_device_logins SET user_id=$1,approver_device_id=$2,approver_session_id=$3, \
+                  credential_version=(SELECT credential_version FROM auth_credentials WHERE user_id=$1), \
+                  cli_device_id=$4,cli_bundle=$5,user_code_hash=NULL WHERE login_id=$6";
+    if let Some(pool) = &state.pg_sync_pool {
+        let mut tx = pool.begin().await.map_err(ApiError::internal)?;
+        crate::pg_sync_auth::PgSyncAuthRepository::recheck_active_principal_for_sync_tx(
+            &mut tx, user,
+        )
+        .await?;
+        let name: String = sqlx::query_scalar(&format!("{select} FOR UPDATE"))
+            .bind(&id)
+            .bind(&code_hash)
+            .bind(&state.instance.generation)
+            .bind(now)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?
+            .ok_or_else(unavailable)?;
+        if name != enrollment.device.name {
+            return Err(unavailable());
+        }
+        crate::pg_device_enrollment::PgDeviceEnrollmentRepository::new(
+            pool.clone(),
+            *state.auth_rate_key,
+        )
+        .register_device_tx(user, enrollment, &mut tx)
+        .await?;
+        sqlx::query(update)
+            .bind(&user.user_id)
+            .bind(&user.device_id)
+            .bind(&user.session_id)
+            .bind(&enrollment.device.device_id)
+            .bind(bundle)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?;
+        tx.commit().await.map_err(ApiError::internal)?;
+    } else {
+        let mut tx = state
+            .db
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(ApiError::internal)?;
+        crate::require_active_session_device_tx(&mut tx, user).await?;
+        let name: String = sqlx::query_scalar(select)
+            .bind(&id)
+            .bind(&code_hash)
+            .bind(&state.instance.generation)
+            .bind(now)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?
+            .ok_or_else(unavailable)?;
+        if name != enrollment.device.name {
+            return Err(unavailable());
+        }
+        auth::register_device_tx(state, user, enrollment, &mut tx).await?;
+        sqlx::query(update)
+            .bind(&user.user_id)
+            .bind(&user.device_id)
+            .bind(&user.session_id)
+            .bind(&enrollment.device.device_id)
+            .bind(bundle)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?;
+        tx.commit().await.map_err(ApiError::internal)?;
+    }
+    Ok(())
 }
 
 async fn poll(
@@ -370,7 +498,7 @@ async fn poll(
     let token = format!("{TOKEN_PREFIX}{}", auth::random_token());
     let now = Utc::now().timestamp();
     let account = db!(
-        state, query_as::<CliAccount>,
+        state, query_as::<RedeemedAccount>,
         "UPDATE cli_device_logins SET token_hash=$1, signed_in_at=$2, expires_at=$3, \
          device_code_hash=NULL, approver_session_id=NULL \
          WHERE device_code_hash=$4 AND generation=$5 AND expires_at>$2 AND EXISTS (\
@@ -381,7 +509,7 @@ async fn poll(
              AND d.device_id=cli_device_logins.approver_device_id AND d.status='active' \
              AND s.session_id=cli_device_logins.approver_session_id AND s.revoked_at IS NULL \
              AND c.credential_version=cli_device_logins.credential_version) \
-         RETURNING user_id AS account_id, expires_at, \
+         RETURNING user_id AS account_id, expires_at, cli_bundle, \
                    (SELECT u.username FROM users u WHERE u.user_id=cli_device_logins.user_id) AS username",
         fetch_optional, sha256_hex(token.as_bytes()), now, now + SESSION_TTL,
         &device_hash, generation,
@@ -394,6 +522,7 @@ async fn poll(
             "account_id": account.account_id,
             "username": account.username,
             "expires_at": account.expires_at,
+            "cli_bundle": account.cli_bundle,
         })),
     ))
 }
@@ -418,7 +547,11 @@ fn cli_token_hash(headers: &HeaderMap) -> Result<String, ApiError> {
 const ACTIVE_CLI_SESSIONS: &str = "FROM cli_device_logins l JOIN users u ON u.user_id=l.user_id \
      JOIN auth_credentials c ON c.user_id=l.user_id AND c.credential_version=l.credential_version \
      JOIN devices d ON d.device_id=l.approver_device_id AND d.user_id=l.user_id \
-     WHERE u.status='active' AND d.status='active' AND l.token_hash IS NOT NULL";
+     WHERE u.status='active' AND d.status='active' AND l.token_hash IS NOT NULL \
+     AND (l.cli_device_id IS NULL OR EXISTS(SELECT 1 FROM sessions s JOIN devices cd \
+       ON cd.device_id=s.device_id AND cd.user_id=s.user_id \
+       WHERE s.session_id=l.login_id AND s.access_hash=l.token_hash AND s.revoked_at IS NULL \
+       AND cd.status='active'))";
 
 async fn status(
     State(state): State<AppState>,

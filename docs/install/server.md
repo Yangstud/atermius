@@ -146,7 +146,7 @@ PostgreSQL 云端路由仍保持关闭。PostgreSQL 同步核心另有密钥、�
 
 **升级提示：单条记录历史上限。** 服务端现在每条同步记录最多保留 20 个修订，更早的修订在提交时和每小时维护中清理；升级后已有的更长历史会随之缩短。在服务端环境中设置 `ATERMIUS_RECORD_HISTORY_LIMIT`（2 到 1000，默认 20）可修改部署默认值，实例管理员也可在运行时通过 `PUT /api/v1/admin/sync-policy` 修改。PostgreSQL sync-core 部署需在启动本版本前应用 `server/migrations/postgres/0042_instance_sync_policy.sql`。
 
-**升级提示：实例安全防护。** PostgreSQL 部署需在启动新服务端前应用尚未执行的迁移，直至 `server/migrations/postgres/0044_instance_security_policy.sql`。SQLite 会在启动时自动迁移。更新后的 GUI 客户端提供设备码审批和 Admin 安全防护设置。
+**升级提示：实例安全防护。** PostgreSQL 部署需在启动新服务端前应用尚未执行的迁移，直至 `server/migrations/postgres/0045_cli_device_access.sql`。SQLite 会在启动时自动迁移。更新后的 GUI 客户端提供设备码审批和 Admin 安全防护设置。
 
 用 `ps`、`/health/ready`、外部 Web 页面与脱敏日志区分 API、代理、策略及目标问题。直接复制运行中 SQLite 卷不是完整实例备份。MFA、对象存储、推送和监控等高级选项见[部署参考](../../deploy/README.md)。
 

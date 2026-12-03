@@ -135,6 +135,14 @@ self.addEventListener('fetch', (event) => {
 
 async function serve(event, request, relative) {
   try {
+    if (request.mode === 'navigate') {
+      try {
+        const response = await fetch(new Request(request, {cache: 'no-store'}));
+        if (response.ok) return response;
+      } catch (_) {
+        // Offline navigation can still use the last complete verified build.
+      }
+    }
     const state = await readState();
     const buildId = (request.mode !== 'navigate' && clientBuilds.get(event.clientId)) ||
       state.active;

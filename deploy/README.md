@@ -1244,7 +1244,7 @@ fixed addresses. Include every trusted hop between the service and client.
 The trusted client address applies to the Devices page and network protection.
 
 PostgreSQL deployments apply the pending migrations through
-`server/migrations/postgres/0044_instance_security_policy.sql` before upgrading
+`server/migrations/postgres/0045_cli_device_access.sql` before upgrading
 the server. SQLite applies its migrations at startup.
 
 The named volume survives container replacement. The server has encrypted

@@ -5510,5 +5510,9 @@
   "instanceSecurityUnblockConfirm": "Разблокировать {network} и сбросить счётчик ошибок?",
   "instanceSecurityDeviceCodeDisabled": "Администратор отключил вход по коду устройства.",
   "instanceSecurityNetworkBlocked": "Доступ из этой подсети временно заблокирован. Повторите попытку позже.",
-  "instanceSecurityNetworkRetryAfter": "Доступ из этой подсети заблокирован. Повторите попытку через {seconds} с."
+  "instanceSecurityNetworkRetryAfter": "Доступ из этой подсети заблокирован. Повторите попытку через {seconds} с.",
+  "deviceCodeCompleteTitle": "Вход подтверждён",
+  "deviceCodeCompleteDetails": "Вы подтвердили вход {device} в аккаунт {account}. Вернитесь в терминал, чтобы продолжить.",
+  "deviceCodeReturn": "Назад",
+  "deviceCodeApproveAgain": "Подтвердить другое устройство"
 }

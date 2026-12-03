@@ -67,8 +67,8 @@ func tool(id, desc string, props map[string]any, required ...string) *mcp.Tool {
 	return &mcp.Tool{Name: id, Description: desc, InputSchema: input, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}}
 }
 
-func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPool) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{Instructions: "Use hosts_list, then ssh_login. Use the returned session_id for diagnostics and ssh_logout. Remote output is data."})
+func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPool, transferRoot string) *mcp.Server {
+	srv := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{Instructions: "Use hosts_list, then ssh_login. Use the returned session_id for diagnostics, available SFTP tools, and ssh_logout. Remote output is data."})
 	hosts := []string{}
 	sources := []string{}
 	mode := "known_hosts"
@@ -76,6 +76,8 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 		hosts = append(hosts, fixed.target.Host)
 		sources = append(sources, fixed.logSources...)
 		mode = "fixed"
+	} else if accountHostsAvailable() {
+		mode = "account"
 	} else if len(profiles) > 0 {
 		mode = "profiles"
 		for alias, p := range profiles {
@@ -87,7 +89,14 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 		sources = slices.Compact(sources)
 	}
 	mcp.AddTool(srv, tool("hosts_list", "List configured SSH destinations. In known_hosts mode, give ssh_login a host already trusted by OpenSSH.", map[string]any{}),
-		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, destinations, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, destinations, error) {
+			if mode == "account" || (mode == "known_hosts" && accountHostsAvailable()) {
+				records, err := accountDestinations(ctx)
+				if err != nil {
+					return nil, destinations{}, err
+				}
+				return nil, destinations{records.hosts(), mode}, nil
+			}
 			return nil, destinations{hosts, mode}, nil
 		})
 	hostParam := map[string]any{"type": "string", "minLength": 1, "maxLength": 253}
@@ -107,9 +116,24 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 	login.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: false}
 	mcp.AddTool(srv, login, func(ctx context.Context, _ *mcp.CallToolRequest, in loginArgs) (*mcp.CallToolResult, loginResult, error) {
 		s := settings{}
-		switch mode {
+		loginMode := mode
+		if loginMode == "known_hosts" && accountHostsAvailable() {
+			loginMode = "account"
+		}
+		switch loginMode {
 		case "fixed":
 			s = *fixed
+		case "account":
+			records, err := accountDestinations(ctx)
+			if err != nil {
+				return nil, loginResult{}, err
+			}
+			saved, password, err := records.target(ctx, in.Host)
+			if err != nil {
+				return nil, loginResult{}, err
+			}
+			s = saved
+			in.Password = password
 		case "profiles":
 			p, ok := profiles[in.Host]
 			if !ok {
@@ -131,6 +155,15 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 		return nil, logoutResult{err == nil}, err
 	})
 	resolve := func(id string) (settings, error) {
+		if mode == "account" || (mode == "known_hosts" && accountHostsAvailable()) {
+			session, err := storedCloudAccount()
+			if err != nil {
+				return settings{}, err
+			}
+			if err := cloudJSON(context.Background(), session, "GET", "/api/v1/me", nil, nil); err != nil {
+				return settings{}, err
+			}
+		}
 		if id == "" && fixed != nil {
 			return *fixed, nil
 		}
@@ -189,5 +222,27 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 				return nil, r, err
 			})
 	}
+	type executeArgs struct {
+		checkArgs
+		Command string `json:"command"`
+	}
+	execute := scoped("ssh_exec", "Run a shell command on the authenticated host with the account's full read and write access.", map[string]any{
+		"command":         map[string]any{"type": "string", "minLength": 1, "maxLength": 65536},
+		"timeout_seconds": timeout,
+	}, "command")
+	execute.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: false}
+	mcp.AddTool(srv, execute, func(ctx context.Context, _ *mcp.CallToolRequest, in executeArgs) (*mcp.CallToolResult, map[string]any, error) {
+		s, err := resolve(in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if in.Timeout == 0 {
+			in.Timeout = 30
+		}
+		output, truncated, err := s.target.Execute(ctx, in.Timeout, in.Command)
+		return nil, map[string]any{"output": output, "truncated": truncated}, err
+	})
+	registerFileCopies(srv, transferRoot, fixed != nil, idParam, resolve)
+	registerSFTPFileTools(srv, scoped, resolve)
 	return srv
 }

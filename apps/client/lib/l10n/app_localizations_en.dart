@@ -20775,4 +20775,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String instanceSecurityNetworkRetryAfter(int seconds) {
     return 'Access from this network is blocked. Try again in $seconds seconds.';
   }
+
+  @override
+  String get deviceCodeCompleteTitle => 'Sign-in approved';
+
+  @override
+  String deviceCodeCompleteDetails(String device, String account) {
+    return 'You approved $device for $account. Return to your terminal to continue.';
+  }
+
+  @override
+  String get deviceCodeReturn => 'Back';
+
+  @override
+  String get deviceCodeApproveAgain => 'Approve another device';
 }

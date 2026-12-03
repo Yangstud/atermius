@@ -53,7 +53,7 @@ void main() {
                     200,
                   );
                 case 'inspect':
-                  expect(jsonDecode(request.body), {'user_code': 'ABCD-E346'});
+                  expect(jsonDecode(request.body), {'user_code': 'ABCDE346'});
                   if (networkBlocked) {
                     return http.Response(
                       '{"error":{"code":"NETWORK_BLOCKED"}}',
@@ -72,7 +72,7 @@ void main() {
                   approvals++;
                   expect(jsonDecode(request.body), {
                     'login_id': loginId,
-                    'user_code': 'ABCD-E346',
+                    'user_code': 'ABCDE346',
                   });
                   return http.Response('', 204);
                 default:
@@ -107,11 +107,23 @@ void main() {
     await tester.tap(find.text('Approve sign-in'));
     await tester.pumpAndSettle();
     expect(approvals, 1);
-    expect(
-      find.text('Sign-in approved. Return to your terminal.'),
-      findsOneWidget,
-    );
+    expect(find.text('Sign-in approved'), findsOneWidget);
 
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Back'), findsOneWidget);
+    expect(find.text('Approve another device'), findsOneWidget);
+    await tester.tap(find.text('Approve another device'));
+    await tester.pumpAndSettle();
+    expect(approvals, 1);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    await tester.enterText(find.byType(TextField), 'ＡＢＣＤ-Ｅ３４６extra');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'ABCDE346',
+    );
     networkBlocked = true;
     await tester.enterText(find.byType(TextField), 'abcd-e346');
     await tester.tap(find.text('Review request'));
@@ -167,5 +179,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(approvals, 2);
     expect(app.workspaceLocked, isTrue);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(app.page, WorkspacePage.hosts);
   });
 }

@@ -1179,16 +1179,17 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
           // This route approves a CLI sign-in through the verified account
           // session. Vault access and its local unlock are independent.
           if (deviceLogin && controller.session != null) {
+            void returnToWorkspace() {
+              bar.replace(pagePath(WorkspacePage.hosts));
+              controller.showWorkspacePage(WorkspacePage.hosts);
+            }
             return Scaffold(
               appBar: AppBar(
                 title: Text(context.l10n.deviceCodeSignInTitle),
                 leading: IconButton(
                   tooltip: context.l10n.workspace,
                   icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: () {
-                    bar.replace(pagePath(WorkspacePage.hosts));
-                    controller.showWorkspacePage(WorkspacePage.hosts);
-                  },
+                  onPressed: returnToWorkspace,
                 ),
               ),
               body: Center(
@@ -1200,6 +1201,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
                       key: ValueKey(controller.authScopeToken),
                       app: controller,
                       showSessions: false,
+                      onReturn: returnToWorkspace,
                     ),
                   ),
                 ),

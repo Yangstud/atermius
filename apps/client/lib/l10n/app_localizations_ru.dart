@@ -20865,4 +20865,18 @@ class AppLocalizationsRu extends AppLocalizations {
   String instanceSecurityNetworkRetryAfter(int seconds) {
     return 'Доступ из этой подсети заблокирован. Повторите попытку через $seconds с.';
   }
+
+  @override
+  String get deviceCodeCompleteTitle => 'Вход подтверждён';
+
+  @override
+  String deviceCodeCompleteDetails(String device, String account) {
+    return 'Вы подтвердили вход $device в аккаунт $account. Вернитесь в терминал, чтобы продолжить.';
+  }
+
+  @override
+  String get deviceCodeReturn => 'Назад';
+
+  @override
+  String get deviceCodeApproveAgain => 'Подтвердить другое устройство';
 }

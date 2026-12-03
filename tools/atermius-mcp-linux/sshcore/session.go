@@ -44,7 +44,8 @@ const askpassEnv = "ATERMIUS_INTERNAL_ASKPASS_SOCKET"
 
 // AnswerPasswordPrompt is the SSH_ASKPASS entry point of this same binary.
 func AnswerPasswordPrompt(prompt string) error {
-	if !strings.HasSuffix(strings.TrimSpace(prompt), "password:") {
+	if !strings.HasSuffix(strings.TrimSpace(prompt), "password:") &&
+		!strings.HasPrefix(strings.TrimSpace(prompt), "Enter passphrase for key ") {
 		return errors.New("unexpected SSH prompt")
 	}
 	conn, err := net.DialTimeout("unix", os.Getenv(askpassEnv), 2*time.Second)
@@ -119,7 +120,11 @@ func OpenSession(ctx context.Context, target Target, password string) (*Session,
 		}
 		defer stop()
 		env = append(os.Environ(), "LC_ALL=C", "SSH_ASKPASS_REQUIRE=force", "SSH_ASKPASS="+binary, askpassEnv+"="+sock)
-		opts = append(opts, "-o", "BatchMode=no", "-o", "PreferredAuthentications=password", "-o", "NumberOfPasswordPrompts=1")
+		auth := "password"
+		if t.KeyAuthentication && t.Identity != "" {
+			auth = "publickey"
+		}
+		opts = append(opts, "-o", "BatchMode=no", "-o", "PreferredAuthentications="+auth, "-o", "NumberOfPasswordPrompts=1")
 	} else {
 		opts = append(opts, "-o", "BatchMode=yes")
 	}

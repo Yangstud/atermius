@@ -18620,4 +18620,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String instanceSecurityNetworkRetryAfter(int seconds) {
     return '此网段已被封禁。请在 $seconds 秒后重试。';
   }
+
+  @override
+  String get deviceCodeCompleteTitle => '登录已批准';
+
+  @override
+  String deviceCodeCompleteDetails(String device, String account) {
+    return '已批准终端 $device 以 $account 登录。请返回终端继续操作。';
+  }
+
+  @override
+  String get deviceCodeReturn => '返回';
+
+  @override
+  String get deviceCodeApproveAgain => '再次批准';
 }

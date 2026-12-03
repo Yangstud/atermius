@@ -9,6 +9,7 @@ import '../api/instance_security_api.dart';
 import '../app_controller.dart';
 import '../l10n/l10n.dart';
 import 'app_motion.dart';
+import 'ascii_input_formatter.dart';
 import 'settings_scaffold.dart';
 
 class InstanceAdminSecurityPanel extends StatefulWidget {
@@ -228,7 +229,11 @@ class _InstanceAdminSecurityPanelState
     controller: controller,
     enabled: enabled,
     keyboardType: TextInputType.number,
-    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+    inputFormatters: [
+      const AsciiInputFormatter(),
+      FilteringTextInputFormatter.digitsOnly,
+    ],
+    style: const TextStyle(fontFamily: 'monospace', fontSize: 16),
     decoration: InputDecoration(labelText: label),
     validator: (input) {
       final value = int.tryParse(input ?? '');

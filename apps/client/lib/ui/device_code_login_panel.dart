@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../app_controller.dart';
 import '../l10n/l10n.dart';
 import 'settings_scaffold.dart';
+import 'ascii_input_formatter.dart';
 
 const _deviceLoginApi = '/api/v1/auth/cli-device';
 final _deviceCodePattern = RegExp(r'^[2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4}$');
@@ -12,11 +14,13 @@ class DeviceCodeLoginPanel extends StatefulWidget {
   const DeviceCodeLoginPanel({
     required this.app,
     this.showSessions = true,
+    this.onReturn,
     super.key,
   });
 
   final AppController app;
   final bool showSessions;
+  final VoidCallback? onReturn;
 
   @override
   State<DeviceCodeLoginPanel> createState() => _DeviceCodeLoginPanelState();
@@ -24,10 +28,10 @@ class DeviceCodeLoginPanel extends StatefulWidget {
 
 class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
   final _code = TextEditingController();
-  ({String id, String device, String code})? _review;
+  ({String id, String device, String code, String? encryptionKey})? _review;
   List<({String id, String device, DateTime expires})>? _sessions;
   bool _busy = false;
-  bool _approved = false;
+  String? _approvedDevice;
   bool _deviceLoginEnabled = true;
   String? _error;
 
@@ -62,7 +66,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
             error.code == 'CLI_DEVICE_LOGIN_DISABLED') {
           _deviceLoginEnabled = false;
           _review = null;
-          _approved = false;
+          _approvedDevice = null;
           _code.clear();
         } else if (error is ApiException &&
             error.code == 'DEVICE_CODE_UNAVAILABLE') {
@@ -102,7 +106,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
           response['device_code_login_enabled'] as bool? ?? true;
       if (!_deviceLoginEnabled) {
         _review = null;
-        _approved = false;
+        _approvedDevice = null;
         _code.clear();
       }
     });
@@ -114,7 +118,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
       setState(() => _error = context.l10n.deviceCodeInvalid);
       return;
     }
-    setState(() => _approved = false);
+    setState(() => _approvedDevice = null);
     final response = await _app.inspectCliDeviceLogin(code);
     if (!mounted) return;
     setState(() {
@@ -122,6 +126,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
         id: response['login_id'] as String,
         device: response['device_name'] as String,
         code: code,
+        encryptionKey: response['encryption_public_key'] as String?,
       );
     });
   });
@@ -129,12 +134,17 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
   Future<void> _approve() => _run(() async {
     final review = _review;
     if (review == null) return;
-    await _app.approveCliDeviceLogin(loginId: review.id, code: review.code);
+    await _app.approveCliDeviceLogin(
+      loginId: review.id,
+      code: review.code,
+      deviceName: review.device,
+      encryptionPublicKey: review.encryptionKey,
+    );
     if (!mounted) return;
     _code.clear();
     setState(() {
       _review = null;
-      _approved = true;
+      _approvedDevice = review.device;
     });
   });
 
@@ -157,6 +167,69 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
     final theme = Theme.of(context);
     final review = _review;
     final username = _app.authenticatedUsername;
+    final approvedDevice = _approvedDevice;
+    if (approvedDevice != null) {
+      return SettingsCard(
+        semanticContainer: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Icon(
+                Icons.check_circle_outline_rounded,
+                size: 64,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(height: 20),
+              Semantics(
+                liveRegion: true,
+                header: true,
+                child: Text(
+                  l10n.deviceCodeCompleteTitle,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.deviceCodeCompleteDetails(approvedDevice, username ?? ''),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 28),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : widget.onReturn ??
+                              () => _app.showWorkspacePage(WorkspacePage.hosts),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    label: Text(l10n.deviceCodeReturn),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _approvedDevice = null;
+                            _review = null;
+                            _error = null;
+                            _code.clear();
+                          }),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(l10n.deviceCodeApproveAgain),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return SettingsCards(
       children: [
         SettingsCard(
@@ -175,6 +248,25 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
               else if (review == null) ...[
                 TextField(
                   controller: _code,
+                  autofocus: true,
+                  maxLength: 8,
+                  inputFormatters: [
+                    const AsciiInputFormatter(),
+                    TextInputFormatter.withFunction(
+                      (oldValue, newValue) =>
+                          newValue.copyWith(text: newValue.text.toUpperCase()),
+                    ),
+                    FilteringTextInputFormatter.allow(
+                      RegExp(r'[2-9A-HJ-NP-Z]'),
+                    ),
+                    LengthLimitingTextInputFormatter(8),
+                  ],
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 24,
+                    letterSpacing: 4,
+                    fontWeight: FontWeight.w600,
+                  ),
                   enabled: !_busy,
                   autocorrect: false,
                   enableSuggestions: false,
@@ -182,7 +274,8 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
                   textInputAction: TextInputAction.go,
                   decoration: InputDecoration(
                     labelText: l10n.deviceCodeFieldLabel,
-                    hintText: 'XXXX-XXXX',
+                    hintText: 'XXXXXXXX',
+                    counterText: '',
                   ),
                   onSubmitted: (_) => _inspect(),
                 ),
@@ -218,13 +311,6 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
                       child: Text(l10n.cancel),
                     ),
                   ],
-                ),
-              ],
-              if (_approved) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(l10n.deviceCodeApproved),
                 ),
               ],
               if (_error case final error?) ...[

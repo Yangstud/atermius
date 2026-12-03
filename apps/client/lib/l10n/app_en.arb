@@ -17350,5 +17350,19 @@
         "type": "int"
       }
     }
+  },
+  "deviceCodeCompleteTitle": "Sign-in approved",
+  "deviceCodeCompleteDetails": "You approved {device} for {account}. Return to your terminal to continue.",
+  "deviceCodeReturn": "Back",
+  "deviceCodeApproveAgain": "Approve another device",
+  "@deviceCodeCompleteDetails": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
   }
 }

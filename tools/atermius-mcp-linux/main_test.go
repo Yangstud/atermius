@@ -14,7 +14,7 @@ import (
 func TestGeneratedSettingsSurviveDifferentWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	s, err := parse("mcp-config", []string{"-F", "ssh config", "-p", "2200", "-i", "client", "--known-hosts", "pinned", "--jump", "ops@gateway:2201", "--connect-timeout", "20", "--log-source", "ssh.service", "--log-source", "/var/log/agent", "ops@[::1]"})
+	s, err := parse("mcp-config", []string{"-F", "ssh config", "-p", "2200", "-i", "client", "--known-hosts", "pinned", "--jump", "ops@gateway:2201", "--connect-timeout", "20", "--log-source", "ssh.service", "--log-source", "/var/log/agent", "--local-transfer-root", ".", "ops@[::1]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestGeneratedSettingsSurviveDifferentWorkingDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.target != s.target || !filepath.IsAbs(got.target.Identity) || !reflect.DeepEqual(got.logSources, s.logSources) {
+	if got.target != s.target || !filepath.IsAbs(got.target.Identity) || !reflect.DeepEqual(got.logSources, s.logSources) || got.transferRoot != dir {
 		t.Fatalf("lost settings: %+v", got)
 	}
 }
@@ -83,7 +83,7 @@ func TestAgentDiscoveryWithoutLogSources(t *testing.T) {
 	ct, st := mcp.NewInMemoryTransports()
 	pool := newSessionPool()
 	defer pool.close()
-	ss, err := newServer(&s, nil, pool).Connect(ctx, st, nil)
+	ss, err := newServer(&s, nil, pool, s.transferRoot).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +97,11 @@ func TestAgentDiscoveryWithoutLogSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Tools) != 7 {
+	if len(list.Tools) != 16 {
 		t.Fatalf("unexpected tools: %v", list.Tools)
 	}
 	for _, tool := range list.Tools {
-		if tool.Name == "ssh_service_logs" || tool.OutputSchema == nil {
+		if tool.Name == "ssh_service_logs" || tool.Name == "sftp_upload" || tool.Name == "sftp_download" || tool.OutputSchema == nil {
 			t.Errorf("unexpected discovery entry: %s", tool.Name)
 		}
 	}

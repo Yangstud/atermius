@@ -5510,5 +5510,9 @@
   "instanceSecurityUnblockConfirm": "解除 {network} 的封禁并清除失败计数？",
   "instanceSecurityDeviceCodeDisabled": "实例管理员已关闭设备码登录。",
   "instanceSecurityNetworkBlocked": "此网段已被临时封禁。请稍后重试。",
-  "instanceSecurityNetworkRetryAfter": "此网段已被封禁。请在 {seconds} 秒后重试。"
+  "instanceSecurityNetworkRetryAfter": "此网段已被封禁。请在 {seconds} 秒后重试。",
+  "deviceCodeCompleteTitle": "登录已批准",
+  "deviceCodeCompleteDetails": "已批准终端 {device} 以 {account} 登录。请返回终端继续操作。",
+  "deviceCodeReturn": "返回",
+  "deviceCodeApproveAgain": "再次批准"
 }

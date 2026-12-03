@@ -20,6 +20,7 @@ import (
 )
 
 type Target struct {
+	KeyAuthentication                              bool   // A saved key uses the one-shot secret as its passphrase.
 	socket                                         string // private to authenticated MCP sessions
 	Host, User, Identity, KnownHosts, Config, Jump string
 	Port, ConnectTimeout                           int
@@ -170,23 +171,20 @@ func (b *cappedBuffer) Write(data []byte) (int, error) {
 	return n, nil
 }
 
-func (t Target) run(ctx context.Context, timeout int, command string) (string, bool, error) {
-	if timeout < 1 || timeout > 30 {
-		return "", false, errors.New("timeout_seconds must be 1..30")
-	}
-	args, err := t.sshArgs("-T", "-a", "-x", "-o", "ControlMaster=no", "-o", "BatchMode=yes",
-		"-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes", "-o", "RemoteCommand=none")
-	if err != nil {
-		return "", false, err
-	}
+func (t Target) channelArgs(options ...string) ([]string, error) {
+	args := []string{"-T", "-a", "-x", "-o", "ControlMaster=no", "-o", "BatchMode=yes",
+		"-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes", "-o", "RemoteCommand=none"}
 	if t.socket != "" {
 		// If the authenticated master has gone away, fail this call without
 		// falling back to another identity or establishing a new connection.
-		args = []string{"-F", "/dev/null", "-S", t.socket, "-T", "-o", "ControlMaster=no", "-o", "ProxyCommand=/bin/false", "-o", "BatchMode=yes", "--", t.Host}
+		args = append(args, "-F", "/dev/null", "-S", t.socket, "-o", "ProxyCommand=/bin/false")
+		args = append(args, options...)
+		return append(args, "--", t.Host), nil
 	}
-	args = append(args, command)
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
-	defer cancel()
+	return t.sshArgs(append(args, options...)...)
+}
+
+func sshCommand(ctx context.Context, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	// A jump host may start a second ssh process. Cancel the whole batch
 	// process group while leaving a previously authenticated master running.
@@ -199,6 +197,20 @@ func (t Target) run(ctx context.Context, timeout int, command string) (string, b
 		return err
 	}
 	cmd.WaitDelay = time.Second
+	return cmd
+}
+
+func (t Target) run(ctx context.Context, timeout int, command string) (string, bool, error) {
+	if timeout < 1 || timeout > 30 {
+		return "", false, errors.New("timeout_seconds must be 1..30")
+	}
+	args, err := t.channelArgs()
+	if err != nil {
+		return "", false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+	cmd := sshCommand(ctx, append(args, command))
 	var out = cappedBuffer{max: 64 << 10}
 	var diagnostic = cappedBuffer{max: 2048}
 	cmd.Stdout, cmd.Stderr = &out, &diagnostic
@@ -209,4 +221,12 @@ func (t Target) run(ctx context.Context, timeout int, command string) (string, b
 		return "", false, fmt.Errorf("SSH call failed (%v): %s", err, strings.TrimSpace(diagnostic.buf.String()))
 	}
 	return out.buf.String(), out.truncated, nil
+}
+
+// Execute uses the already authenticated control socket for a remote command.
+func (t Target) Execute(ctx context.Context, timeout int, command string) (string, bool, error) {
+	if len(command) == 0 || len(command) > 65536 || strings.ContainsRune(command, 0) {
+		return "", false, errors.New("command must contain 1..65536 bytes and no NUL")
+	}
+	return t.run(ctx, timeout, command)
 }

@@ -128,6 +128,7 @@ paths:
               required: [device_name]
               properties:
                 device_name: {type: string, maxLength: 100, description: Display name limited to 100 UTF-8 bytes}
+                encryption_public_key: {type: string, description: The requesting terminal's base64url Curve25519 key for encrypted account access}
       responses:
         '200':
           description: Show the user_code and verification_uri. Keep the device_code in the requesting terminal.
@@ -167,6 +168,7 @@ paths:
                 properties:
                   login_id: {type: string, format: uuid}
                   device_name: {type: string}
+                  encryption_public_key: {type: [string, 'null']}
                   requested_at: {type: integer, description: Unix seconds}
                   expires_at: {type: integer, description: Unix seconds}
         '401': {description: Active GUI session required}
@@ -186,6 +188,8 @@ paths:
               properties:
                 login_id: {type: string, format: uuid}
                 user_code: {type: string}
+                enrollment: {type: object, description: Standard signed device enrollment with the approving device's complete encrypted Vault envelopes}
+                cli_bundle: {type: string, description: Account device identity and Vault keys sealed to the requesting terminal key}
       responses:
         '204': {description: Approved for the requesting terminal to redeem}
         '401': {description: Active GUI session required}
@@ -207,7 +211,7 @@ paths:
                 device_code: {type: string}
       responses:
         '200':
-          description: Single-use redemption. The bearer is scoped to CLI account status and logout.
+          description: Single-use redemption. Current clients receive a normal account device session and the encrypted Vault access bundle. Legacy clients receive their existing identity session.
           content:
             application/json:
               schema:
@@ -217,6 +221,7 @@ paths:
                     required: [access_token]
                     properties:
                       access_token: {type: string}
+                      cli_bundle: {type: [string, 'null'], description: Sealed account access for the requesting terminal}
         '202': {description: Approval pending. Retry after the stated polling interval.}
         '403': {description: CLI_DEVICE_LOGIN_DISABLED}
         '404': {description: DEVICE_CODE_UNAVAILABLE}

@@ -68,6 +68,7 @@ const MIGRATIONS: &[&str] = &[
     "0042_instance_sync_policy.sql",
     "0043_cli_device_login.sql",
     "0044_instance_security_policy.sql",
+    "0045_cli_device_access.sql",
 ];
 
 struct TestDatabase {

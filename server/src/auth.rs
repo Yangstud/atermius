@@ -2194,13 +2194,25 @@ pub async fn register_device(
     if let Some(repository) = state.pg_account_onboarding.as_ref() {
         return Ok(Json(repository.register_device(&user, &request).await?));
     }
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await.map_err(ApiError::internal)?;
+    let result = register_device_tx(&state, &user, &request, &mut tx).await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(result))
+}
+
+pub(crate) async fn register_device_tx(
+    state: &AppState,
+    user: &AuthUser,
+    request: &AddDeviceRequest,
+    tx: &mut Transaction<'_, Sqlite>,
+) -> Result<Value, ApiError> {
     if request.approver_device_id != user.device_id {
         return Err(ApiError::forbidden(
             "DEVICE_REVOKED",
             "approver device does not match current session",
         ));
     }
-    let signer: Option<String> = sqlx::query_scalar("SELECT signing_public_key FROM devices WHERE device_id=? AND user_id=? AND status='active'").bind(&request.approver_device_id).bind(&user.user_id).fetch_optional(&state.db).await.map_err(ApiError::internal)?;
+    let signer: Option<String> = sqlx::query_scalar("SELECT signing_public_key FROM devices WHERE device_id=? AND user_id=? AND status='active'").bind(&request.approver_device_id).bind(&user.user_id).fetch_optional(&mut **tx).await.map_err(ApiError::internal)?;
     let signer = signer
         .ok_or_else(|| ApiError::forbidden("DEVICE_REVOKED", "approving device is unavailable"))?;
     let device = &request.device;
@@ -2227,8 +2239,7 @@ pub async fn register_device(
             "too many vault key envelopes",
         ));
     }
-    let mut tx = state.db.begin().await.map_err(ApiError::internal)?;
-    crate::require_active_session_device_tx(&mut tx, &user).await?;
+    crate::require_active_session_device_tx(tx, &user).await?;
     let now = now_rfc3339();
     // Serialize device enrollment against vault deletion. A new device must
     // receive every key available to the approving device for active vaults;
@@ -2238,14 +2249,14 @@ pub async fn register_device(
         "UPDATE vaults SET state=state WHERE vault_id IN (SELECT vault_id FROM vault_members WHERE user_id=? AND state='active')",
     )
     .bind(&user.user_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(ApiError::internal)?;
     let deleting_vault: Option<String> = sqlx::query_scalar(
         "SELECT v.vault_id FROM vaults v JOIN vault_members vm ON vm.vault_id=v.vault_id WHERE vm.user_id=? AND vm.state='active' AND v.state='deleting' LIMIT 1",
     )
     .bind(&user.user_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(ApiError::internal)?;
     if deleting_vault.is_some() {
@@ -2253,7 +2264,7 @@ pub async fn register_device(
     }
     let active_vault_rows=sqlx::query("SELECT v.vault_id,v.active_epoch,v.membership_version FROM vaults v JOIN vault_members vm ON vm.vault_id=v.vault_id WHERE vm.user_id=? AND vm.state='active' AND NOT EXISTS(SELECT 1 FROM cloud_member_restrictions cr WHERE cr.vault_id=vm.vault_id AND cr.user_id=vm.user_id AND cr.max_role='none') AND v.state='active' ORDER BY v.vault_id")
         .bind(&user.user_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await
         .map_err(ApiError::internal)?;
     let mut active_vault_contexts =
@@ -2274,7 +2285,7 @@ pub async fn register_device(
          WHERE vm.user_id=? AND vm.state='active' AND v.required_record_schema>=2)"#,
     )
     .bind(&user.user_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(ApiError::internal)?;
     if has_v2_floor != 0
@@ -2288,12 +2299,12 @@ pub async fn register_device(
             "active vault memberships require schema 2, attachment manifest v2, and 1 GiB attachment support",
         ));
     }
-    insert_device(&mut tx, device, &user.user_id, &now).await?;
+    insert_device(tx, device, &user.user_id, &now).await?;
     if let Some(report) = request.capability_report.as_ref() {
-        crate::device_capabilities::insert_report_tx(&mut tx, report, &now).await?;
+        crate::device_capabilities::insert_report_tx(tx, report, &now).await?;
     }
     let source_rows=sqlx::query("SELECT e.vault_id,e.epoch,e.membership_version FROM vault_key_envelopes e JOIN vault_members vm ON vm.vault_id=e.vault_id AND vm.user_id=e.recipient_user_id JOIN vaults v ON v.vault_id=e.vault_id WHERE e.recipient_user_id=? AND e.recipient_device_id=? AND vm.state='active' AND NOT EXISTS(SELECT 1 FROM cloud_member_restrictions cr WHERE cr.vault_id=vm.vault_id AND cr.user_id=vm.user_id AND cr.max_role='none') AND v.state='active' ORDER BY e.vault_id,e.epoch,e.membership_version LIMIT 1001")
-        .bind(&user.user_id).bind(&request.approver_device_id).fetch_all(&mut *tx).await.map_err(ApiError::internal)?;
+        .bind(&user.user_id).bind(&request.approver_device_id).fetch_all(&mut **tx).await.map_err(ApiError::internal)?;
     if source_rows.len() > MAX_DEVICE_VAULT_ENVELOPES {
         return Err(ApiError::bad_request(
             "INVALID_KEY_ENVELOPES",
@@ -2403,7 +2414,7 @@ pub async fn register_device(
         let membership = as_counter(&key.membership_version)
             .ok_or_else(|| ApiError::invalid_envelope("vault membership version is invalid"))?;
         let signer_row=sqlx::query("SELECT d.user_id,d.signing_public_key,d.status FROM devices d JOIN vault_members vm ON vm.user_id=d.user_id JOIN vaults v ON v.vault_id=vm.vault_id WHERE d.device_id=? AND vm.vault_id=? AND vm.state='active' AND v.state='active'")
-            .bind(&request.approver_device_id).bind(&key.vault_id).fetch_optional(&mut *tx).await.map_err(ApiError::internal)?.ok_or_else(||ApiError::forbidden("VAULT_ACCESS_REVOKED","approver no longer has access to this vault"))?;
+            .bind(&request.approver_device_id).bind(&key.vault_id).fetch_optional(&mut **tx).await.map_err(ApiError::internal)?.ok_or_else(||ApiError::forbidden("VAULT_ACCESS_REVOKED","approver no longer has access to this vault"))?;
         let signer_status: String = signer_row.get("status");
         let signer_pub: String = signer_row.get("signing_public_key");
         if signer_status != "active" {
@@ -2415,10 +2426,10 @@ pub async fn register_device(
         let payload = json!({"vault_id":key.vault_id,"recipient_device_id":key.recipient_device_id,"key_epoch":key.key_epoch,"membership_version":key.membership_version,"envelope":key.envelope});
         verify_key_signature(&signer_pub, &key.signature, &jcs(&payload)?)?;
         sqlx::query("INSERT INTO vault_key_envelopes(vault_id,epoch,recipient_user_id,recipient_device_id,envelope,envelope_signature,signer_device_id,membership_version) VALUES(?,?,?,?,?,?,?,?)")
-            .bind(&key.vault_id).bind(epoch).bind(&user.user_id).bind(&device.device_id).bind(key.envelope.to_string()).bind(&key.signature).bind(&request.approver_device_id).bind(membership).execute(&mut *tx).await.map_err(|_|ApiError::conflict("KEY_ENVELOPE_EXISTS","key envelope already exists for this device"))?;
+            .bind(&key.vault_id).bind(epoch).bind(&user.user_id).bind(&device.device_id).bind(key.envelope.to_string()).bind(&key.signature).bind(&request.approver_device_id).bind(membership).execute(&mut **tx).await.map_err(|_|ApiError::conflict("KEY_ENVELOPE_EXISTS","key envelope already exists for this device"))?;
     }
     crate::audit::record_account_event_tx(
-        &mut tx,
+        tx,
         &state,
         &user.user_id,
         Some(&user.device_id),
@@ -2429,10 +2440,9 @@ pub async fn register_device(
         Utc::now().timestamp(),
     )
     .await?;
-    tx.commit().await.map_err(ApiError::internal)?;
-    Ok(Json(
+    Ok(
         json!({"device_id":device.device_id,"status":"active","vault_key_envelope_count":request.vault_key_envelopes.len()}),
-    ))
+    )
 }
 
 pub async fn list_devices(

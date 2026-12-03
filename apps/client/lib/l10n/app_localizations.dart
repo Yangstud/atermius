@@ -32757,6 +32757,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Access from this network is blocked. Try again in {seconds} seconds.'**
   String instanceSecurityNetworkRetryAfter(int seconds);
+
+  /// No description provided for @deviceCodeCompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in approved'**
+  String get deviceCodeCompleteTitle;
+
+  /// No description provided for @deviceCodeCompleteDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'You approved {device} for {account}. Return to your terminal to continue.'**
+  String deviceCodeCompleteDetails(String device, String account);
+
+  /// No description provided for @deviceCodeReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get deviceCodeReturn;
+
+  /// No description provided for @deviceCodeApproveAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve another device'**
+  String get deviceCodeApproveAgain;
 }
 
 class _AppLocalizationsDelegate

@@ -167,7 +167,7 @@ struct SourceFile {
     memory: Option<Zeroizing<Vec<u8>>>,
 }
 
-pub(crate) const PG_BACKUP_SCHEMA_VERSION: i64 = 44;
+pub(crate) const PG_BACKUP_SCHEMA_VERSION: i64 = 45;
 const MIN_SUPPORTED_PG_ARCHIVE_SCHEMA_VERSION: i64 = 25;
 const PG_BACKUP_SCHEDULE_MIGRATION: &str =
     include_str!("../migrations/postgres/0026_instance_backup_schedule.sql");
@@ -207,6 +207,7 @@ const PG_INSTANCE_SECURITY_POLICY_MIGRATION: &str =
     include_str!("../migrations/postgres/0044_instance_security_policy.sql");
 const PG_PUSH_DELIVERY_DAILY_MIGRATION: &str =
     include_str!("../migrations/postgres/0039_mobile_push_delivery_daily.sql");
+const PG_CLI_DEVICE_ACCESS_MIGRATION: &str = include_str!("../migrations/postgres/0045_cli_device_access.sql");
 const PG_RESTORE_CONTROL_SCHEMA: &str = "atermius_restore_control";
 const PG_RESTORE_CONTROL_TABLE: &str = "stage_binding";
 
@@ -2664,6 +2665,14 @@ async fn upgrade_restored_postgres_archive(
                 "the restored PostgreSQL archive could not be upgraded safely",
             )
         })?;
+    }
+    let marker_after_security: i64 = sqlx::query_scalar(&marker_sql)
+        .fetch_one(pool).await.map_err(ApiError::internal)?;
+    if marker_after_security == 44 {
+        let migration = format!(
+            "BEGIN; SET LOCAL search_path TO {quoted_schema}; {PG_CLI_DEVICE_ACCESS_MIGRATION}; COMMIT;"
+        );
+        sqlx::raw_sql(&migration).execute(pool).await.map_err(ApiError::internal)?;
     }
     let upgraded_marker: i64 = sqlx::query_scalar(&marker_sql)
         .fetch_one(pool)
@@ -8128,7 +8137,8 @@ mod tests {
         assert!(supported_pg_archive_schema_version(42));
         assert!(supported_pg_archive_schema_version(43));
         assert!(supported_pg_archive_schema_version(44));
-        assert!(!supported_pg_archive_schema_version(45));
+        assert!(supported_pg_archive_schema_version(45));
+        assert!(!supported_pg_archive_schema_version(46));
     }
 
     #[test]

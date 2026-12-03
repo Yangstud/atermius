@@ -19573,4 +19573,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String instanceSecurityNetworkRetryAfter(int seconds) {
     return 'このネットワークからのアクセスはブロックされています。$seconds 秒後に再試行してください。';
   }
+
+  @override
+  String get deviceCodeCompleteTitle => 'ログインを承認しました';
+
+  @override
+  String deviceCodeCompleteDetails(String device, String account) {
+    return '$device の $account へのログインを承認しました。ターミナルに戻って続けてください。';
+  }
+
+  @override
+  String get deviceCodeReturn => '戻る';
+
+  @override
+  String get deviceCodeApproveAgain => '別のデバイスを承認';
 }

@@ -22,7 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const version = "0.2.1"
+const version = "0.4.0"
 const name = "atermius-mcp-linux"
 const usage = `atermius-mcp-linux                                  Start the authenticated HTTP MCP service
 atermius-mcp-linux start [--config path]             Start with an optional YAML file
@@ -31,6 +31,8 @@ atermius-mcp-linux account [login|status|logout]    Manage the Atermius account 
 atermius-mcp-linux login [options] [user@]host       Open an interactive SSH login
 atermius-mcp-linux mcp-config [options] [user@]host  Generate the agent's MCP configuration
 atermius-mcp-linux serve [options] [user@]host       Serve MCP on stdin/stdout
+atermius-mcp-linux bridge [--url URL] [--token-file path]
+                                                   Serve the GUI MCP over stdin/stdout
 atermius-mcp-linux logout [options] [user@]host      Close the shared SSH connection
 
 Run a subcommand with --help to list its connection parameters.`
@@ -43,6 +45,7 @@ type entry struct {
 type settings struct {
 	target               sshcore.Target
 	logSources           []string
+	transferRoot         string
 	name, format, output string
 }
 
@@ -64,6 +67,7 @@ func parse(action string, args []string) (settings, error) {
 	fs.StringVar(&t.KnownHosts, "known-hosts", "", "known_hosts file (default from OpenSSH)")
 	fs.IntVar(&t.ConnectTimeout, "connect-timeout", 10, "SSH connection timeout in seconds (1..120)")
 	if action != "logout" {
+		fs.StringVar(&s.transferRoot, "local-transfer-root", "", "directory exposed to MCP uploads and downloads")
 		fs.Func("log-source", "systemd unit or absolute remote log path to expose (repeatable)", func(v string) error {
 			if !sshcore.ValidLogSource(v) {
 				return errors.New("invalid log source")
@@ -112,6 +116,9 @@ func parse(action string, args []string) (settings, error) {
 		return s, err
 	}
 	s.target, err = t.Normalize()
+	if err == nil {
+		s.transferRoot, err = normalizeTransferRoot(s.transferRoot)
+	}
 	return s, err
 }
 
@@ -128,6 +135,9 @@ func config(s settings, binary string) ([]byte, error) {
 	}
 	for _, v := range s.logSources {
 		args = append(args, "--log-source", v)
+	}
+	if s.transferRoot != "" {
+		args = append(args, "--local-transfer-root", s.transferRoot)
 	}
 	if s.format == "toml" {
 		cmd, err := json.Marshal(binary)
@@ -205,6 +215,8 @@ func run(args []string) error {
 		return nil
 	case "account":
 		return accountCommand(args[1:], os.Stdout)
+	case "bridge":
+		return bridgeCommand(args[1:])
 	case "start", "http-config":
 		return daemonCommand(args[0], args[1:])
 	case "--config", "-config":
@@ -232,7 +244,7 @@ func run(args []string) error {
 		defer stop()
 		pool := newSessionPool()
 		defer pool.close()
-		return newServer(&s, nil, pool).Run(ctx, &mcp.StdioTransport{})
+		return newServer(&s, nil, pool, s.transferRoot).Run(ctx, &mcp.StdioTransport{})
 	}
 }
 

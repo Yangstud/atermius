@@ -5510,5 +5510,9 @@
   "instanceSecurityUnblockConfirm": "{network} のブロックを解除し、認証失敗回数をリセットしますか？",
   "instanceSecurityDeviceCodeDisabled": "インスタンス管理者がデバイスコードでのログインを無効にしました。",
   "instanceSecurityNetworkBlocked": "このネットワークからのアクセスは一時的にブロックされています。しばらくしてから再試行してください。",
-  "instanceSecurityNetworkRetryAfter": "このネットワークからのアクセスはブロックされています。{seconds} 秒後に再試行してください。"
+  "instanceSecurityNetworkRetryAfter": "このネットワークからのアクセスはブロックされています。{seconds} 秒後に再試行してください。",
+  "deviceCodeCompleteTitle": "ログインを承認しました",
+  "deviceCodeCompleteDetails": "{device} の {account} へのログインを承認しました。ターミナルに戻って続けてください。",
+  "deviceCodeReturn": "戻る",
+  "deviceCodeApproveAgain": "別のデバイスを承認"
 }

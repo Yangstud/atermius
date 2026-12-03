@@ -18075,13 +18075,107 @@ class AppController extends ChangeNotifier {
   Future<void> approveCliDeviceLogin({
     required String loginId,
     required String code,
+    String? deviceName,
+    String? encryptionPublicKey,
   }) async {
+    Map<String, Object?>? enrollment;
+    String? bundle;
+    if (encryptionPublicKey != null) {
+      final profile = account;
+      final approver = identity;
+      if (workspaceLocked || profile == null || approver == null) {
+        throw StateError(currentL10n.unlockTheVaultFirst);
+      }
+      final recipient = decodeBase64Url(encryptionPublicKey);
+      if (recipient.length != 32) {
+        throw const FormatException('Invalid terminal encryption key.');
+      }
+      final device = DeviceIdentity.create(sodium);
+      try {
+        final proof = device.registrationProof(
+          sodium,
+          accountId: profile.accountId,
+          name: deviceName ?? 'Linux CLI',
+        )..remove('account_id');
+        final certificate = sodium.crypto.sign.detached(
+          message: Uint8List.fromList(utf8.encode(canonicalJson({
+            'account_id': profile.accountId,
+            'approver_device_id': approver.deviceId,
+            'device': proof,
+          }))),
+          secretKey: approver.signing.secretKey,
+        );
+        final envelopes = <Map<String, Object?>>[];
+        final vaults = <Map<String, Object?>>[];
+        for (final vault in _vaultDescriptors.where((item) => item.status == 'active')) {
+          final keys = <Map<String, Object?>>[];
+          for (final held in vault.keyEnvelopes.where(
+            (item) => item['recipient_device_id'] == approver.deviceId,
+          )) {
+            final epoch = held['key_epoch'].toString();
+            final membership = held['membership_version'].toString();
+            final key = _vaultEpochKeys[vault.id]?[_vaultVersionKey(epoch, membership)];
+            if (key == null) throw StateError(currentL10n.thisDeviceDoesntHaveKeysFor);
+            envelopes.add(crypto.createDeviceKeyEnvelope(
+              vaultId: vault.id,
+              vaultKey: key,
+              keyEpoch: int.parse(epoch),
+              membershipVersion: int.parse(membership),
+              recipientDeviceId: device.deviceId,
+              recipientEncryptionPublicKey: device.encryption.publicKey,
+              signer: approver,
+            ));
+            keys.add({
+              'key_epoch': epoch,
+              'membership_version': membership,
+              'key': encodeBase64Url(key),
+            });
+          }
+          vaults.add({'vault_id': vault.id, 'keys': keys});
+        }
+        final capability = _signDeviceCapabilityReport({
+          'account_id': profile.accountId,
+          'device_id': device.deviceId,
+          'revision': 1,
+          'max_record_schema': _clientMaxRecordSchema,
+          'host_attachment_manifest_versions': _clientAttachmentManifestVersions,
+          'max_attachment_bytes': _clientMaxAttachmentBytes,
+        }, device);
+        enrollment = {
+          'device': proof,
+          'approver_device_id': approver.deviceId,
+          'certificate_signature': encodeBase64Url(certificate),
+          'vault_key_envelopes': envelopes,
+          'capability_report': capability,
+        };
+        final clear = Uint8List.fromList(utf8.encode(canonicalJson({
+          'format': 'atermius-cli-access-v1',
+          'login_id': loginId,
+          'account_id': profile.accountId,
+          'server_space_id': instance!.serverSpaceId,
+          'device': device.toStorageJson(),
+          'vaults': vaults,
+        })));
+        try {
+          bundle = encodeBase64Url(sodium.crypto.box.seal(
+            message: clear,
+            publicKey: recipient,
+          ));
+        } finally {
+          clear.fillRange(0, clear.length, 0);
+        }
+      } finally {
+        device.dispose();
+      }
+    }
     await _withActiveAccountRequest(
       (api) => api.post('/api/v1/auth/cli-device/approve', {
         'login_id': loginId,
         'user_code': code,
+        if (enrollment != null) 'enrollment': enrollment,
+        if (bundle != null) 'cli_bundle': bundle,
       }),
-      allowLockedWorkspace: true,
+      allowLockedWorkspace: encryptionPublicKey == null,
     );
   }
 

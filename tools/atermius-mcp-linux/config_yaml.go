@@ -32,11 +32,13 @@ type sshProfile struct {
 	LogSources []string `yaml:"log_sources,omitempty"`
 }
 type daemonConfig struct {
-	Token  string                `yaml:"bearer_token"`
-	Listen string                `yaml:"listen"`
-	Cert   string                `yaml:"tls_cert,omitempty"`
-	Key    string                `yaml:"tls_key,omitempty"`
-	Hosts  map[string]sshProfile `yaml:"hosts"`
+	Token             string                `yaml:"bearer_token"`
+	Listen            string                `yaml:"listen"`
+	Cert              string                `yaml:"tls_cert,omitempty"`
+	Key               string                `yaml:"tls_key,omitempty"`
+	Hosts             map[string]sshProfile `yaml:"hosts"`
+	LocalTransferRoot string                `yaml:"local_transfer_root,omitempty"`
+	DesktopMCP        *desktopConfig        `yaml:"desktop_mcp,omitempty"`
 }
 
 func (p sshProfile) target() sshcore.Target {
@@ -76,6 +78,29 @@ func validateDaemonConfig(c *daemonConfig, dir string) error {
 		return filepath.Join(dir, path)
 	}
 	c.Cert, c.Key = relative(c.Cert), relative(c.Key)
+	c.LocalTransferRoot, err = normalizeTransferRoot(relative(c.LocalTransferRoot))
+	if err != nil {
+		return err
+	}
+	if c.DesktopMCP != nil {
+		endpoint, err := desktopEndpoint(c.DesktopMCP.URL)
+		if err != nil {
+			return err
+		}
+		c.DesktopMCP.URL = endpoint.String()
+		file := c.DesktopMCP.TokenFile
+		if file == "" {
+			return errors.New("desktop_mcp requires token_file")
+		}
+		if rest, ok := strings.CutPrefix(file, "~/"); ok {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			file = filepath.Join(home, rest)
+		}
+		c.DesktopMCP.TokenFile = relative(file)
+	}
 	for alias, p := range c.Hosts {
 		if len(alias) == 0 || len(alias) > 253 || strings.TrimSpace(alias) != alias {
 			return errors.New("invalid SSH profile name")

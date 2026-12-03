@@ -32,6 +32,18 @@ impl PgDeviceEnrollmentRepository {
         user: &auth::AuthUser,
         request: &auth::AddDeviceRequest,
     ) -> Result<Value, ApiError> {
+        let mut tx = self.pool.begin().await.map_err(ApiError::internal)?;
+        let result = self.register_device_tx(user, request, &mut tx).await?;
+        tx.commit().await.map_err(ApiError::internal)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn register_device_tx(
+        &self,
+        user: &auth::AuthUser,
+        request: &auth::AddDeviceRequest,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Value, ApiError> {
         if request.approver_device_id != user.device_id {
             return Err(ApiError::forbidden(
                 "DEVICE_REVOKED",
@@ -45,8 +57,7 @@ impl PgDeviceEnrollmentRepository {
             ));
         }
 
-        let mut tx = self.pool.begin().await.map_err(ApiError::internal)?;
-        self.lock_active_principal(&mut tx, user).await?;
+        self.lock_active_principal(tx, user).await?;
 
         // Session-first ordering matches the shared PostgreSQL auth/write
         // fences. The account lock then makes the active-device limit atomic
@@ -54,7 +65,7 @@ impl PgDeviceEnrollmentRepository {
         let account_status: Option<String> =
             sqlx::query_scalar("SELECT status FROM users WHERE user_id=$1 FOR UPDATE")
                 .bind(&user.user_id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await
                 .map_err(ApiError::internal)?;
         if account_status.as_deref() != Some("active") {
@@ -67,7 +78,7 @@ impl PgDeviceEnrollmentRepository {
         )
         .bind(&user.device_id)
         .bind(&user.user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::forbidden("DEVICE_REVOKED", "approving device is unavailable"))?;
@@ -114,7 +125,7 @@ impl PgDeviceEnrollmentRepository {
              ORDER BY v.vault_id FOR UPDATE OF v,vm",
         )
         .bind(&user.user_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await
         .map_err(ApiError::internal)?;
         let mut active_vault_ids = HashSet::with_capacity(active_vault_rows.len());
@@ -141,7 +152,7 @@ impl PgDeviceEnrollmentRepository {
         let active_devices: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM devices WHERE user_id=$1 AND status='active'")
                 .bind(&user.user_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(ApiError::internal)?;
         if active_devices >= auth::MAX_ACTIVE_DEVICES_PER_ACCOUNT {
@@ -157,7 +168,7 @@ impl PgDeviceEnrollmentRepository {
              WHERE vm.user_id=$1 AND vm.state='active' AND v.required_record_schema>=2)",
         )
         .bind(&user.user_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(ApiError::internal)?;
         if has_v2_floor
@@ -184,7 +195,7 @@ impl PgDeviceEnrollmentRepository {
         )
         .bind(&user.user_id)
         .bind(&user.device_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await
         .map_err(ApiError::internal)?;
         if source_rows.len() > MAX_DEVICE_VAULT_ENVELOPES {
@@ -319,7 +330,7 @@ impl PgDeviceEnrollmentRepository {
         .bind(&device.name)
         .bind(&device.signing_public_key)
         .bind(&device.encryption_public_key)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|error| match error {
             sqlx::Error::Database(database) if database.is_unique_violation() => {
@@ -329,7 +340,7 @@ impl PgDeviceEnrollmentRepository {
         })?;
 
         if let Some(report) = request.capability_report.as_ref() {
-            insert_capability_report(&mut tx, report).await?;
+            insert_capability_report(tx, report).await?;
         }
         for key in &request.vault_key_envelopes {
             let epoch = auth::as_counter(&key.key_epoch)
@@ -352,7 +363,7 @@ impl PgDeviceEnrollmentRepository {
             .bind(&key.signature)
             .bind(&request.approver_device_id)
             .bind(membership_version)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(|error| match error {
                 sqlx::Error::Database(database) if database.is_unique_violation() => {
@@ -365,9 +376,8 @@ impl PgDeviceEnrollmentRepository {
             })?;
         }
 
-        self.record_device_registered(&mut tx, user, &device.device_id)
+        self.record_device_registered(tx, user, &device.device_id)
             .await?;
-        tx.commit().await.map_err(ApiError::internal)?;
         Ok(json!({
             "device_id": device.device_id,
             "status": "active",

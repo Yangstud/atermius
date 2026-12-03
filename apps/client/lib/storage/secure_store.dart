@@ -180,14 +180,13 @@ class ClientSecureStore {
     return 'atermius.v1.${Uri.encodeComponent(origin)}.$kind';
   }
 
-  /// Account keys are retained only by native OS secure storage, never by the
-  /// web plugin (whose storage is accessible to same-origin scripts).
+  /// Retains the account key in the platform's encrypted credential store.
+  /// Explicit lock and logout revoke it before another workspace can resume.
   Future<void> saveRememberedAccountKey(
     String baseUrl, {
     required Map<String, Object> binding,
     required Uint8List accountKey,
   }) async {
-    if (kIsWeb) return;
     if (accountKey.length != 32) {
       throw const FormatException('Invalid account key.');
     }
@@ -213,14 +212,13 @@ class ClientSecureStore {
     String baseUrl, {
     required Map<String, Object> binding,
   }) async {
-    if (kIsWeb ||
-        await revocation.isRevoked(
-          _rememberedKeyRevocationScope(
-            baseUrl,
-            binding['account_id'] as String,
-            binding['device_id'] as String,
-          ),
-        )) {
+    if (await revocation.isRevoked(
+      _rememberedKeyRevocationScope(
+        baseUrl,
+        binding['account_id'] as String,
+        binding['device_id'] as String,
+      ),
+    )) {
       return null;
     }
     final value = await _storage.read(
@@ -262,7 +260,6 @@ class ClientSecureStore {
     String? accountId,
     String? deviceId,
   }) async {
-    if (kIsWeb) return;
     final storageKey = _key(baseUrl, 'remembered-account-key.v1');
     String? value;
     try {
@@ -529,7 +526,9 @@ class ClientSecureStore {
   );
 
   Future<bool> prefersCloudSsh(String baseUrl, String accountId) async =>
-      await _storage.read(key: _key(baseUrl, 'cloud-ssh-default.v1.$accountId')) ==
+      await _storage.read(
+        key: _key(baseUrl, 'cloud-ssh-default.v1.$accountId'),
+      ) ==
       'true';
 
   Future<void> setPrefersCloudSsh(
