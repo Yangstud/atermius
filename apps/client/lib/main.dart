@@ -64,6 +64,7 @@ import 'ui/apple_hig.dart';
 import 'ui/ios_native/ios_native.dart';
 import 'ui/auth_flow.dart';
 import 'ui/browser_storage_status_card.dart';
+import 'ui/device_code_login_panel.dart';
 import 'ui/local_profile_flow.dart';
 import 'ui/local_vault_import_card.dart';
 import 'ui/locked_workspace_screen.dart';
@@ -1163,16 +1164,48 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
         if (controller.restoringStoredSession) {
           return _serverStartupSurface;
         }
+        final bar = kIsWeb ? browserPageAddressBar() : null;
+        final deviceLogin = bar != null && isDeviceLoginPath(bar.path);
         if (kIsWeb) {
           // One-shot bridge for the entry-layer splash: the first resolved
           // page (login vs workspace vs locked) decides how it releases.
           reportSplashAuthResolution(
-            controller.stage == ClientStage.workspace
+            controller.stage == ClientStage.workspace && !deviceLogin
                 ? (controller.workspaceLocked ? 'locked' : 'workspace')
                 : 'anon',
           );
         }
         if (controller.stage == ClientStage.workspace) {
+          // This route approves a CLI sign-in through the verified account
+          // session. Vault access and its local unlock are independent.
+          if (deviceLogin && controller.session != null) {
+            return Scaffold(
+              appBar: AppBar(
+                title: Text(context.l10n.deviceCodeSignInTitle),
+                leading: IconButton(
+                  tooltip: context.l10n.workspace,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: () {
+                    bar.replace(pagePath(WorkspacePage.hosts));
+                    controller.showWorkspacePage(WorkspacePage.hosts);
+                  },
+                ),
+              ),
+              body: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: DeviceCodeLoginPanel(
+                      key: ValueKey(controller.authScopeToken),
+                      app: controller,
+                      showSessions: false,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
           if (controller.workspaceLocked) {
             return _withModeSettings(
               LockedWorkspaceScreen(controller: controller),

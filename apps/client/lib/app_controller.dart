@@ -18066,9 +18066,37 @@ class AppController extends ChangeNotifier {
     _setNotice(currentL10n.deviceRevoked2);
   }
 
+  Future<Map<String, dynamic>> inspectCliDeviceLogin(String code) =>
+      _withActiveAccountRequest(
+        (api) => api.post('/api/v1/auth/cli-device/inspect', {'user_code': code}),
+        allowLockedWorkspace: true,
+      );
+
+  Future<void> approveCliDeviceLogin({
+    required String loginId,
+    required String code,
+  }) async {
+    await _withActiveAccountRequest(
+      (api) => api.post('/api/v1/auth/cli-device/approve', {
+        'login_id': loginId,
+        'user_code': code,
+      }),
+      allowLockedWorkspace: true,
+    );
+  }
+
   Future<T> withActiveAccountRequest<T>(
     Future<T> Function(ApiClient client) request, {
     bool requiresInstanceAdmin = false,
+  }) => _withActiveAccountRequest(
+    request,
+    requiresInstanceAdmin: requiresInstanceAdmin,
+  );
+
+  Future<T> _withActiveAccountRequest<T>(
+    Future<T> Function(ApiClient client) request, {
+    bool requiresInstanceAdmin = false,
+    bool allowLockedWorkspace = false,
   }) async {
     final client = _requireApi();
     final current = session;
@@ -18080,7 +18108,7 @@ class AppController extends ChangeNotifier {
           session?.accountId != current.accountId ||
           session?.deviceId != current.deviceId ||
           stage != ClientStage.workspace ||
-          workspaceLocked) {
+          (workspaceLocked && !allowLockedWorkspace)) {
         throw StateError(currentL10n.theSignInStateExpiredSign);
       }
       if (requiresInstanceAdmin && !isInstanceAdmin) {

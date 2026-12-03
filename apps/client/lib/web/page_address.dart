@@ -7,6 +7,12 @@ import 'page_address_stub.dart'
 
 const deviceLoginSettingsSectionId = 'device-login';
 
+/// The HTML alias also works when a browser still has an older cache worker.
+bool isDeviceLoginPath(String path) =>
+    path == '/settings/device-login' ||
+    path == '/settings/device-login/' ||
+    path == '/settings/device-login.html';
+
 /// The address-bar path of each workspace page, so a page can be bookmarked
 /// or its link sent to someone else on the same server.
 ///

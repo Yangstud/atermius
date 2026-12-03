@@ -23,12 +23,12 @@ const MANIFEST_KEY = SCOPE + '__atermius/manifest';
 const COMPLETE_KEY = SCOPE + '__atermius/complete';
 
 // Server-side routes and guest pages: always the network.
-const NETWORK_ONLY = /^(?:api|relay|desktop|collaboration|gateway|health|s)\/|^join\/?$/;
+const NETWORK_ONLY = /^(?:api|relay|desktop|collaboration|gateway|health|s)\/|^join\/?$|^settings\/device-login(?:\.html)?\/?$/;
 // Listed in the manifest but only stored once this browser actually asks
 // for them (each browser loads one of several renderer variants).
 const LAZY = /^canvaskit\//;
 // Never stored.
-const SKIP = /(?:\.map|\.dart|\.symbols)$|^flutter_service_worker\.js$|^atermius-sw\.js$|^atermius-cache-manifest\.json$/;
+const SKIP = /(?:\.map|\.dart|\.symbols)$|^flutter_service_worker\.js$|^atermius-sw(?:\.[A-Za-z0-9_-]+)?\.js$|^atermius-cache-manifest\.json$/;
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));

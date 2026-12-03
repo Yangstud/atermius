@@ -29,6 +29,8 @@ void main(List<String> arguments) {
     exitCode = 2;
     return;
   }
+  final buildId = match.group(1)!;
+  _versionBrowserEntrypoints(root, bootstrap, buildId);
   final prefix = root.absolute.path.endsWith(Platform.pathSeparator)
       ? root.absolute.path
       : '${root.absolute.path}${Platform.pathSeparator}';
@@ -45,9 +47,54 @@ void main(List<String> arguments) {
     for (final key in files.keys.toList()..sort()) key: files[key],
   };
   File('${root.path}/$manifestName').writeAsStringSync(
-    jsonEncode({'version': 1, 'build_id': match.group(1), 'files': sorted}),
+    jsonEncode({'version': 1, 'build_id': buildId, 'files': sorted}),
   );
   stdout.writeln(
-    'Wrote $manifestName: build ${match.group(1)}, ${sorted.length} files.',
+    'Wrote $manifestName: build $buildId, ${sorted.length} files.',
   );
+}
+
+/// CDN cache rules can key by path while ignoring query parameters. Serve the
+/// executable entrypoints at build-specific paths while retaining the stable
+/// filenames for clients preparing an update from an older build.
+void _versionBrowserEntrypoints(
+  Directory root,
+  File bootstrap,
+  String buildId,
+) {
+  final mainScript = File('${root.path}/main.dart.js');
+  final index = File('${root.path}/index.html');
+  if (!mainScript.existsSync() || !index.existsSync()) return;
+
+  final bootstrapSource = bootstrap.readAsStringSync();
+  final mainPath = RegExp(r'("mainJsPath"\s*:\s*")main\.dart\.js(")');
+  if (!mainPath.hasMatch(bootstrapSource)) return;
+
+  final mainName = 'main.dart.$buildId.js';
+  final bootstrapName = 'flutter_bootstrap.$buildId.js';
+  final worker = File('${root.path}/atermius-sw.js');
+  var versionedBootstrap = bootstrapSource.replaceAllMapped(
+    mainPath,
+    (match) => '${match[1]}$mainName${match[2]}',
+  );
+  if (worker.existsSync()) {
+    final workerName = 'atermius-sw.$buildId.js';
+    worker.copySync('${root.path}/$workerName');
+    versionedBootstrap = versionedBootstrap.replaceFirst(
+      "const atermiusCacheWorkerUrl = 'atermius-sw.js'",
+      "const atermiusCacheWorkerUrl = '$workerName'",
+    );
+  }
+  mainScript.copySync('${root.path}/$mainName');
+  File('${root.path}/$bootstrapName').writeAsStringSync(versionedBootstrap);
+  final indexHtml = index.readAsStringSync().replaceFirst(
+    'src="flutter_bootstrap.js"',
+    'src="$bootstrapName"',
+  );
+  index.writeAsStringSync(indexHtml);
+  // Older workers fall back to a cached index on client routes. Their fetch
+  // handler treats an explicit HTML file as a regular network resource.
+  final devicePage = File('${root.path}/settings/device-login.html');
+  devicePage.parent.createSync(recursive: true);
+  devicePage.writeAsStringSync(indexHtml);
 }

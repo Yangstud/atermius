@@ -9,9 +9,14 @@ const _deviceLoginApi = '/api/v1/auth/cli-device';
 final _deviceCodePattern = RegExp(r'^[2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4}$');
 
 class DeviceCodeLoginPanel extends StatefulWidget {
-  const DeviceCodeLoginPanel({required this.app, super.key});
+  const DeviceCodeLoginPanel({
+    required this.app,
+    this.showSessions = true,
+    super.key,
+  });
 
   final AppController app;
+  final bool showSessions;
 
   @override
   State<DeviceCodeLoginPanel> createState() => _DeviceCodeLoginPanelState();
@@ -32,7 +37,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadSessions();
+      if (mounted && widget.showSessions) _loadSessions();
     });
   }
 
@@ -110,9 +115,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
       return;
     }
     setState(() => _approved = false);
-    final response = await _app.withActiveAccountRequest(
-      (api) => api.post('$_deviceLoginApi/inspect', {'user_code': code}),
-    );
+    final response = await _app.inspectCliDeviceLogin(code);
     if (!mounted) return;
     setState(() {
       _review = (
@@ -126,12 +129,7 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
   Future<void> _approve() => _run(() async {
     final review = _review;
     if (review == null) return;
-    await _app.withActiveAccountRequest(
-      (api) => api.post('$_deviceLoginApi/approve', {
-        'login_id': review.id,
-        'user_code': review.code,
-      }),
-    );
+    await _app.approveCliDeviceLogin(loginId: review.id, code: review.code);
     if (!mounted) return;
     _code.clear();
     setState(() {
@@ -246,46 +244,47 @@ class _DeviceCodeLoginPanelState extends State<DeviceCodeLoginPanel> {
             ],
           ),
         ),
-        SettingsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.deviceCodeSessionsTitle,
-                      style: theme.textTheme.titleMedium,
+        if (widget.showSessions)
+          SettingsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.deviceCodeSessionsTitle,
+                        style: theme.textTheme.titleMedium,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: l10n.refreshAccountSessions,
-                    onPressed: _busy ? null : _loadSessions,
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
-              ),
-              if (_sessions?.isEmpty == true) Text(l10n.deviceCodeNoSessions),
-              for (final session in _sessions ?? [])
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.terminal_outlined),
-                  title: Text(session.device),
-                  subtitle: Text(
-                    l10n.deviceCodeSessionExpiry(
-                      MaterialLocalizations.of(context)
-                          .formatMediumDate(session.expires),
+                    IconButton(
+                      tooltip: l10n.refreshAccountSessions,
+                      onPressed: _busy ? null : _loadSessions,
+                      icon: const Icon(Icons.refresh_rounded),
                     ),
-                  ),
-                  trailing: IconButton(
-                    tooltip: l10n.deviceCodeRevokeSession,
-                    onPressed: _busy ? null : () => _revoke(session.id),
-                    icon: const Icon(Icons.logout_rounded),
-                  ),
+                  ],
                 ),
-            ],
+                if (_sessions?.isEmpty == true) Text(l10n.deviceCodeNoSessions),
+                for (final session in _sessions ?? [])
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.terminal_outlined),
+                    title: Text(session.device),
+                    subtitle: Text(
+                      l10n.deviceCodeSessionExpiry(
+                        MaterialLocalizations.of(context)
+                            .formatMediumDate(session.expires),
+                      ),
+                    ),
+                    trailing: IconButton(
+                      tooltip: l10n.deviceCodeRevokeSession,
+                      onPressed: _busy ? null : () => _revoke(session.id),
+                      icon: const Icon(Icons.logout_rounded),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

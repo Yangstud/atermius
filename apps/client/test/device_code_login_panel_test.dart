@@ -134,5 +134,38 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('No active terminal sessions.'), findsOneWidget);
+
+    // A restored account can approve from the direct browser route while
+    // ordinary account actions still require the unlocked workspace.
+    app.workspaceLocked = true;
+    networkBlocked = false;
+    deviceLoginEnabled = true;
+    await expectLater(
+      app.withActiveAccountRequest((_) async {}),
+      throwsStateError,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: DeviceCodeLoginPanel(
+            key: const ValueKey('direct-device-approval'),
+            app: app,
+            showSessions: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Refresh account sessions'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'abcd-e346');
+    await tester.tap(find.text('Review request'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Approve sign-in'));
+    await tester.pumpAndSettle();
+    expect(approvals, 2);
+    expect(app.workspaceLocked, isTrue);
   });
 }
