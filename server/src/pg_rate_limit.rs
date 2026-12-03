@@ -88,8 +88,8 @@ impl PgAuthRateLimitRepository {
             .saturating_add(window)
             .saturating_sub(now)
             .max(1) as u64;
-        let endpoint = operation_label(operation);
-        let (user_limit, pair_limit, ip_limit) = operation_limits(operation, &self.limits);
+        let endpoint = operation.label();
+        let (user_limit, pair_limit, ip_limit) = operation.limits(&self.limits);
         let peer_text = peer
             .map(|address| address.to_string())
             .unwrap_or_else(|| "unknown".into());
@@ -321,47 +321,6 @@ async fn bump_bucket(
     .await
     .map(Some)
     .map_err(ApiError::internal)
-}
-
-fn operation_label(operation: AuthOperation) -> &'static str {
-    match operation {
-        AuthOperation::Prelogin => "prelogin",
-        AuthOperation::Login => "login",
-        AuthOperation::MfaLogin => "mfa_login",
-        AuthOperation::Register => "register",
-        AuthOperation::RecoveryStart => "recovery_start",
-        AuthOperation::RecoveryComplete => "recovery_complete",
-    }
-}
-
-fn operation_limits(operation: AuthOperation, limits: &AuthRateLimits) -> (i64, i64, i64) {
-    match operation {
-        AuthOperation::Prelogin => (
-            limits.prelogin_user_limit,
-            limits.prelogin_pair_limit,
-            limits.prelogin_ip_limit,
-        ),
-        AuthOperation::Login | AuthOperation::MfaLogin => (
-            limits.login_user_limit,
-            limits.login_pair_limit,
-            limits.login_ip_limit,
-        ),
-        AuthOperation::Register => (
-            limits.register_user_limit,
-            limits.register_pair_limit,
-            limits.register_ip_limit,
-        ),
-        AuthOperation::RecoveryStart => (
-            limits.recovery_start_user_limit,
-            limits.recovery_start_pair_limit,
-            limits.recovery_start_ip_limit,
-        ),
-        AuthOperation::RecoveryComplete => (
-            limits.recovery_complete_user_limit,
-            limits.recovery_complete_pair_limit,
-            limits.recovery_complete_ip_limit,
-        ),
-    }
 }
 
 fn subject_hash(

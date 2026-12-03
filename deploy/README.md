@@ -1223,17 +1223,29 @@ with the private `auth-rate-limit.key` stored in `/data`; include that file
 alongside the database and instance signing key in backups. The server creates
 it with owner-only permissions and refuses unsafe key-file permissions.
 
-For the account Devices page, the server records the browser's socket peer IP
-by default. When behind a reverse proxy, set `ATERMIUS_DEVICE_TRUSTED_PROXIES`
-to the comma-separated CIDRs of the proxies that set or append
-`X-Forwarded-For`. Use exact `/32` or `/128` entries when the addresses are
-fixed. Include every trusted hop between the service and the browser, such as
-both Nginx and Caddy in a separate Web deployment. This setting applies only
-to IPs displayed in the account device list.
+### Instance security policy
 
-PostgreSQL deployments apply `server/migrations/postgres/0041_device_activity.sql`
-and `server/migrations/postgres/0042_instance_sync_policy.sql` before upgrading
-the server. SQLite applies its migration at startup.
+The **Admin → Security** page controls CLI device-code sign-in and
+the instance's authentication-failure protection. Device codes default to
+600 seconds and a new lifetime applies to newly issued codes. Switching off
+device-code sign-in invalidates codes awaiting approval or redemption.
+
+Network protection groups clients by IPv4 /24 or IPv6 /48. By default, 30
+authentication failures within 900 seconds block new requests from that
+network to the application API and gateway connections for 900 seconds.
+Administrators can change the threshold and ban duration, view active bans,
+and unblock a network. Health probes and the authenticated security-control
+routes remain available during a ban.
+
+The server uses the socket peer IP by default. Behind a reverse proxy, set
+`ATERMIUS_DEVICE_TRUSTED_PROXIES` to the comma-separated CIDRs of the proxies
+that set or append `X-Forwarded-For`. Use exact `/32` or `/128` entries for
+fixed addresses. Include every trusted hop between the service and client.
+The trusted client address applies to the Devices page and network protection.
+
+PostgreSQL deployments apply the pending migrations through
+`server/migrations/postgres/0044_instance_security_policy.sql` before upgrading
+the server. SQLite applies its migrations at startup.
 
 The named volume survives container replacement. The server has encrypted
 backup and staged restore commands. Create a separate 32-byte operator key and

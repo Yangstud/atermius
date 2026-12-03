@@ -22,11 +22,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const version = "0.2.0"
+const version = "0.2.1"
 const name = "atermius-mcp-linux"
 const usage = `atermius-mcp-linux                                  Start the authenticated HTTP MCP service
 atermius-mcp-linux start [--config path]             Start with an optional YAML file
 atermius-mcp-linux http-config [--output path]       Generate agent HTTP config with the Bearer token
+atermius-mcp-linux account [login|status|logout]    Manage the Atermius account on this terminal
 atermius-mcp-linux login [options] [user@]host       Open an interactive SSH login
 atermius-mcp-linux mcp-config [options] [user@]host  Generate the agent's MCP configuration
 atermius-mcp-linux serve [options] [user@]host       Serve MCP on stdin/stdout
@@ -202,6 +203,8 @@ func run(args []string) error {
 	case "--version", "version":
 		fmt.Println(version)
 		return nil
+	case "account":
+		return accountCommand(args[1:], os.Stdout)
 	case "start", "http-config":
 		return daemonCommand(args[0], args[1:])
 	case "--config", "-config":

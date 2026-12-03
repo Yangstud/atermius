@@ -44,6 +44,18 @@ hosts:
 
 远端 agent 可使用 SSH 隧道访问回环端点。直接监听非回环地址时，在 YAML 中同时配置 `tls_cert` 和 `tls_key`，并让 agent 使用与证书匹配的 HTTPS 地址。
 
+## 在纯终端登录 Atermius 账户
+
+```sh
+atermius-mcp-linux account login --server https://atermius.example.com
+atermius-mcp-linux account status
+atermius-mcp-linux account logout
+```
+
+`--server` 也可通过 `ATERMIUS_SERVER_URL` 设置，支持 HTTPS 和本机回环 HTTP。终端显示设备码和验证网址后，在任意浏览器打开该网址，登录同一个 Atermius 实例。也可以在已登录的桌面、移动或 Web 客户端打开 **设置 → 设备码登录**。输入终端显示的八位码，核对终端名称与账户后批准。终端自动完成登录。可用 `--name` 指定待批准的终端名称。
+
+设备码默认有效 10 分钟，兑换一次后失效。实例管理员可在 **Admin → 安全** 中调整有效期或关闭设备码登录。CLI 会话有效期为 30 天，可以在 GUI 的 **终端登录会话** 中撤销，也可以从终端运行 `account logout`。CLI 凭据存放在配置目录 `atermius-mcp-linux/account/session.json` 的仅限当前用户访问的文件内。账户会话用于查询账户身份及注销。连接远程 SSH 主机仍使用下面的 SSH 命令与远端凭据。
+
 ## 交互式 CLI 和 stdio 接入
 
 

@@ -25,6 +25,7 @@ class ApiException implements Exception {
     required this.code,
     required this.message,
     this.requestId,
+    this.retryAfterSeconds,
     this.details = const {},
   });
 
@@ -32,6 +33,7 @@ class ApiException implements Exception {
   final String code;
   final String message;
   final String? requestId;
+  final int? retryAfterSeconds;
   final Map<String, dynamic> details;
 
   bool get isRetryable =>
@@ -4244,8 +4246,12 @@ class ApiClient {
       final error = value['error'] is Map
           ? Map<String, dynamic>.from(value['error'] as Map)
           : <String, dynamic>{};
+      final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
       throw ApiException(
         statusCode: response.statusCode,
+        retryAfterSeconds: retryAfter != null && retryAfter > 0
+            ? retryAfter
+            : null,
         code: error['code'] as String? ?? 'HTTP_${response.statusCode}',
         message: error['message'] as String? ?? currentL10n.requestFailed,
         requestId: error['request_id'] as String?,

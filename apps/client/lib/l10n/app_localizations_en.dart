@@ -20643,4 +20643,136 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get cloudSshSyncHint =>
       'Shared terminal · Input and output sync across devices';
+
+  @override
+  String get deviceCodeSignInTitle => 'Device code sign-in';
+
+  @override
+  String get deviceCodeSignInHelp =>
+      'Enter the code from a terminal where you started Atermius sign-in. Approve requests only for terminals you control.';
+
+  @override
+  String get deviceCodeFieldLabel => 'Device code';
+
+  @override
+  String get deviceCodeReviewButton => 'Review request';
+
+  @override
+  String get deviceCodeApproveTitle => 'Approve terminal sign-in?';
+
+  @override
+  String deviceCodeApproveDetails(String device, String account) {
+    return '$device will sign in as $account.';
+  }
+
+  @override
+  String get deviceCodeApproveButton => 'Approve sign-in';
+
+  @override
+  String get deviceCodeApproved => 'Sign-in approved. Return to your terminal.';
+
+  @override
+  String get deviceCodeInvalid =>
+      'Enter the eight-character code shown in your terminal.';
+
+  @override
+  String get deviceCodeUnavailable =>
+      'This code is invalid, has expired, or has already been used.';
+
+  @override
+  String get deviceCodeSessionsTitle => 'Terminal sessions';
+
+  @override
+  String get deviceCodeNoSessions => 'No active terminal sessions.';
+
+  @override
+  String deviceCodeSessionExpiry(String date) {
+    return 'Expires $date';
+  }
+
+  @override
+  String get deviceCodeRevokeSession => 'Sign out this terminal';
+
+  @override
+  String get instanceSecurityTitle => 'Security';
+
+  @override
+  String get instanceSecurityPolicyTitle => 'Instance security policy';
+
+  @override
+  String get instanceSecurityDeviceCodeHelp =>
+      'Turning this off invalidates pending codes. Approved terminal sessions can still sign out.';
+
+  @override
+  String get instanceSecurityDeviceCodeLifetime =>
+      'Device code lifetime (seconds)';
+
+  @override
+  String get instanceSecurityNetworkProtection => 'Automatic network bans';
+
+  @override
+  String instanceSecurityNetworkHelp(int seconds) {
+    return 'Counts authentication failures over $seconds seconds per IPv4 /24 or IPv6 /48 network.';
+  }
+
+  @override
+  String get instanceSecurityFailureThreshold => 'Failed attempts before a ban';
+
+  @override
+  String get instanceSecurityBanDuration => 'Ban duration (seconds)';
+
+  @override
+  String instanceSecurityNumberRange(int min, int max) {
+    return 'Enter a value from $min to $max.';
+  }
+
+  @override
+  String get instanceSecuritySaved => 'Security policy saved.';
+
+  @override
+  String get instanceSecurityConflict =>
+      'Another administrator changed the policy. Review the current settings before saving.';
+
+  @override
+  String get instanceSecurityReloadRequired =>
+      'The policy changed. Refresh it before saving again.';
+
+  @override
+  String get instanceSecurityNotAvailable =>
+      'This server does not offer instance security settings.';
+
+  @override
+  String get instanceSecurityBansTitle => 'Active network bans';
+
+  @override
+  String get instanceSecurityNoBans => 'No active network bans.';
+
+  @override
+  String instanceSecurityBanDetails(int failures, String until) {
+    return 'Failed attempts: $failures. Ends $until.';
+  }
+
+  @override
+  String get instanceSecurityBansTruncated => 'Showing the first 100 bans.';
+
+  @override
+  String get instanceSecurityUnblock => 'Unblock network';
+
+  @override
+  String instanceSecurityUnblockConfirm(String network) {
+    return 'Unblock $network and reset its failed attempts?';
+  }
+
+  @override
+  String get instanceSecurityDeviceCodeDisabled =>
+      'An instance administrator has turned off device code sign-in.';
+
+  @override
+  String get instanceSecurityNetworkBlocked =>
+      'Access from this network is temporarily blocked. Try again later.';
+
+  @override
+  String instanceSecurityNetworkRetryAfter(int seconds) {
+    return 'Access from this network is blocked. Try again in $seconds seconds.';
+  }
 }

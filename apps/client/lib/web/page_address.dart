@@ -1,10 +1,11 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 
 import '../app_controller.dart';
 import 'page_address_stub.dart'
     if (dart.library.js_interop) 'page_address_web.dart'
     as platform;
+
+const deviceLoginSettingsSectionId = 'device-login';
 
 /// The address-bar path of each workspace page, so a page can be bookmarked
 /// or its link sent to someone else on the same server.
@@ -63,14 +64,18 @@ class PageLocation {
 /// The page and section a path names, or null when it names none (`/`,
 /// `/join`, a second segment under a page that has no sections, …).
 PageLocation? locationForPath(String path) {
-  final match = RegExp(
-    r'^/([a-z]+)(?:/([a-z0-9]+(?:-[a-z0-9]+)*))?/?$',
-  ).firstMatch(path);
+  final match = RegExp(r'^/([a-z]+)(?:/([a-z0-9]+(?:-[a-z0-9]+)*))?/?$')
+      .firstMatch(path);
   if (match == null) return null;
   final section = match.group(2);
   for (final entry in _pageNames.entries) {
     if (entry.value != match.group(1)) continue;
-    if (section != null && entry.key != WorkspacePage.admin) return null;
+    if (section != null &&
+        entry.key != WorkspacePage.admin &&
+        !(entry.key == WorkspacePage.settings &&
+            section == deviceLoginSettingsSectionId)) {
+      return null;
+    }
     return PageLocation(entry.key, section);
   }
   return null;
@@ -118,6 +123,7 @@ class PageAddressBinding {
     this.bar, {
     this.adminSection,
     this.openAdminSection,
+    this.openSettingsSection,
     this.adminHome,
     this.hasFileTabs,
   });
@@ -127,6 +133,7 @@ class PageAddressBinding {
   final ValueListenable<String?>? adminSection;
   final bool Function(String section)? openAdminSection;
   final String? adminHome;
+  final ValueChanged<String>? openSettingsSection;
 
   /// Whether file tabs are open on the terminal page; they are not the
   /// controller's to know.
@@ -181,6 +188,9 @@ class PageAddressBinding {
   /// a session cannot be sent back to the hosts.
   PageLocation? _landing(String path) {
     final location = locationForPath(path);
+    if (location?.page == WorkspacePage.settings && location?.section != null) {
+      bar.replace(pagePath(WorkspacePage.settings));
+    }
     if (location?.page != WorkspacePage.terminal ||
         app.visibleTerminalTabs.any((tab) => !tab.closed) ||
         app.activeSavedWorkspaceId != null ||
@@ -201,6 +211,9 @@ class PageAddressBinding {
             ? section
             : null;
       }
+    }
+    if (location.page == WorkspacePage.settings && location.section != null) {
+      openSettingsSection?.call(location.section!);
     }
     if (location.page != app.page) app.showWorkspacePage(location.page);
     return app.page == location.page;

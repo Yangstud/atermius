@@ -87,6 +87,27 @@ void main() {
     return app;
   }
 
+  test('a device login link opens its section after workspace unlock', () async {
+    final app = await workspace();
+    app.workspaceLocked = true;
+    final bar = _FakeBar('/settings/device-login');
+    final sections = <String>[];
+    final binding = PageAddressBinding(
+      app,
+      bar,
+      openSettingsSection: sections.add,
+    )..attach();
+    addTearDown(binding.detach);
+
+    expect(sections, isEmpty);
+    expect(bar.path, '/settings/device-login');
+    app.workspaceLocked = false;
+    app.showWorkspacePage(WorkspacePage.hosts);
+    expect(sections, [deviceLoginSettingsSectionId]);
+    expect(app.page, WorkspacePage.settings);
+    expect(bar.path, '/settings');
+  });
+
   test('a link opens its page once; later pages add history', () async {
     final app = await workspace();
     final bar = _FakeBar('/settings');

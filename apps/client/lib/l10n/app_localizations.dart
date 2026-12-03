@@ -32541,6 +32541,222 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Shared terminal · Input and output sync across devices'**
   String get cloudSshSyncHint;
+
+  /// No description provided for @deviceCodeSignInTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Device code sign-in'**
+  String get deviceCodeSignInTitle;
+
+  /// No description provided for @deviceCodeSignInHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the code from a terminal where you started Atermius sign-in. Approve requests only for terminals you control.'**
+  String get deviceCodeSignInHelp;
+
+  /// No description provided for @deviceCodeFieldLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Device code'**
+  String get deviceCodeFieldLabel;
+
+  /// No description provided for @deviceCodeReviewButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Review request'**
+  String get deviceCodeReviewButton;
+
+  /// No description provided for @deviceCodeApproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve terminal sign-in?'**
+  String get deviceCodeApproveTitle;
+
+  /// No description provided for @deviceCodeApproveDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} will sign in as {account}.'**
+  String deviceCodeApproveDetails(String device, String account);
+
+  /// No description provided for @deviceCodeApproveButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve sign-in'**
+  String get deviceCodeApproveButton;
+
+  /// No description provided for @deviceCodeApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in approved. Return to your terminal.'**
+  String get deviceCodeApproved;
+
+  /// No description provided for @deviceCodeInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the eight-character code shown in your terminal.'**
+  String get deviceCodeInvalid;
+
+  /// No description provided for @deviceCodeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This code is invalid, has expired, or has already been used.'**
+  String get deviceCodeUnavailable;
+
+  /// No description provided for @deviceCodeSessionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal sessions'**
+  String get deviceCodeSessionsTitle;
+
+  /// No description provided for @deviceCodeNoSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'No active terminal sessions.'**
+  String get deviceCodeNoSessions;
+
+  /// No description provided for @deviceCodeSessionExpiry.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires {date}'**
+  String deviceCodeSessionExpiry(String date);
+
+  /// No description provided for @deviceCodeRevokeSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out this terminal'**
+  String get deviceCodeRevokeSession;
+
+  /// No description provided for @instanceSecurityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Security'**
+  String get instanceSecurityTitle;
+
+  /// No description provided for @instanceSecurityPolicyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Instance security policy'**
+  String get instanceSecurityPolicyTitle;
+
+  /// No description provided for @instanceSecurityDeviceCodeHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Turning this off invalidates pending codes. Approved terminal sessions can still sign out.'**
+  String get instanceSecurityDeviceCodeHelp;
+
+  /// No description provided for @instanceSecurityDeviceCodeLifetime.
+  ///
+  /// In en, this message translates to:
+  /// **'Device code lifetime (seconds)'**
+  String get instanceSecurityDeviceCodeLifetime;
+
+  /// No description provided for @instanceSecurityNetworkProtection.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic network bans'**
+  String get instanceSecurityNetworkProtection;
+
+  /// No description provided for @instanceSecurityNetworkHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Counts authentication failures over {seconds} seconds per IPv4 /24 or IPv6 /48 network.'**
+  String instanceSecurityNetworkHelp(int seconds);
+
+  /// No description provided for @instanceSecurityFailureThreshold.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed attempts before a ban'**
+  String get instanceSecurityFailureThreshold;
+
+  /// No description provided for @instanceSecurityBanDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Ban duration (seconds)'**
+  String get instanceSecurityBanDuration;
+
+  /// No description provided for @instanceSecurityNumberRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a value from {min} to {max}.'**
+  String instanceSecurityNumberRange(int min, int max);
+
+  /// No description provided for @instanceSecuritySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Security policy saved.'**
+  String get instanceSecuritySaved;
+
+  /// No description provided for @instanceSecurityConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Another administrator changed the policy. Review the current settings before saving.'**
+  String get instanceSecurityConflict;
+
+  /// No description provided for @instanceSecurityReloadRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'The policy changed. Refresh it before saving again.'**
+  String get instanceSecurityReloadRequired;
+
+  /// No description provided for @instanceSecurityNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This server does not offer instance security settings.'**
+  String get instanceSecurityNotAvailable;
+
+  /// No description provided for @instanceSecurityBansTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Active network bans'**
+  String get instanceSecurityBansTitle;
+
+  /// No description provided for @instanceSecurityNoBans.
+  ///
+  /// In en, this message translates to:
+  /// **'No active network bans.'**
+  String get instanceSecurityNoBans;
+
+  /// No description provided for @instanceSecurityBanDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed attempts: {failures}. Ends {until}.'**
+  String instanceSecurityBanDetails(int failures, String until);
+
+  /// No description provided for @instanceSecurityBansTruncated.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing the first 100 bans.'**
+  String get instanceSecurityBansTruncated;
+
+  /// No description provided for @instanceSecurityUnblock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock network'**
+  String get instanceSecurityUnblock;
+
+  /// No description provided for @instanceSecurityUnblockConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock {network} and reset its failed attempts?'**
+  String instanceSecurityUnblockConfirm(String network);
+
+  /// No description provided for @instanceSecurityDeviceCodeDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'An instance administrator has turned off device code sign-in.'**
+  String get instanceSecurityDeviceCodeDisabled;
+
+  /// No description provided for @instanceSecurityNetworkBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Access from this network is temporarily blocked. Try again later.'**
+  String get instanceSecurityNetworkBlocked;
+
+  /// No description provided for @instanceSecurityNetworkRetryAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'Access from this network is blocked. Try again in {seconds} seconds.'**
+  String instanceSecurityNetworkRetryAfter(int seconds);
 }
 
 class _AppLocalizationsDelegate

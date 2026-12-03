@@ -17256,5 +17256,99 @@
   "cloudSshNewWindow": "New cloud window",
   "cloudSshHostNeedsSync": "Sync this SSH host to the server, then try connecting from cloud again.",
   "cloudSshUnsupported": "Cloud SSH requires an enabled server and a saved SSH host without jump hosts or port forwarding.",
-  "cloudSshSyncHint": "Shared terminal · Input and output sync across devices"
+  "cloudSshSyncHint": "Shared terminal · Input and output sync across devices",
+  "deviceCodeSignInTitle": "Device code sign-in",
+  "deviceCodeSignInHelp": "Enter the code from a terminal where you started Atermius sign-in. Approve requests only for terminals you control.",
+  "deviceCodeFieldLabel": "Device code",
+  "deviceCodeReviewButton": "Review request",
+  "deviceCodeApproveTitle": "Approve terminal sign-in?",
+  "deviceCodeApproveDetails": "{device} will sign in as {account}.",
+  "deviceCodeApproveButton": "Approve sign-in",
+  "deviceCodeApproved": "Sign-in approved. Return to your terminal.",
+  "deviceCodeInvalid": "Enter the eight-character code shown in your terminal.",
+  "deviceCodeUnavailable": "This code is invalid, has expired, or has already been used.",
+  "deviceCodeSessionsTitle": "Terminal sessions",
+  "deviceCodeNoSessions": "No active terminal sessions.",
+  "deviceCodeSessionExpiry": "Expires {date}",
+  "deviceCodeRevokeSession": "Sign out this terminal",
+  "@deviceCodeApproveDetails": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "@deviceCodeSessionExpiry": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "instanceSecurityTitle": "Security",
+  "instanceSecurityPolicyTitle": "Instance security policy",
+  "instanceSecurityDeviceCodeHelp": "Turning this off invalidates pending codes. Approved terminal sessions can still sign out.",
+  "instanceSecurityDeviceCodeLifetime": "Device code lifetime (seconds)",
+  "instanceSecurityNetworkProtection": "Automatic network bans",
+  "instanceSecurityNetworkHelp": "Counts authentication failures over {seconds} seconds per IPv4 /24 or IPv6 /48 network.",
+  "@instanceSecurityNetworkHelp": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "instanceSecurityFailureThreshold": "Failed attempts before a ban",
+  "instanceSecurityBanDuration": "Ban duration (seconds)",
+  "instanceSecurityNumberRange": "Enter a value from {min} to {max}.",
+  "@instanceSecurityNumberRange": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "instanceSecuritySaved": "Security policy saved.",
+  "instanceSecurityConflict": "Another administrator changed the policy. Review the current settings before saving.",
+  "instanceSecurityReloadRequired": "The policy changed. Refresh it before saving again.",
+  "instanceSecurityNotAvailable": "This server does not offer instance security settings.",
+  "instanceSecurityBansTitle": "Active network bans",
+  "instanceSecurityNoBans": "No active network bans.",
+  "instanceSecurityBanDetails": "Failed attempts: {failures}. Ends {until}.",
+  "@instanceSecurityBanDetails": {
+    "placeholders": {
+      "failures": {
+        "type": "int"
+      },
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "instanceSecurityBansTruncated": "Showing the first 100 bans.",
+  "instanceSecurityUnblock": "Unblock network",
+  "instanceSecurityUnblockConfirm": "Unblock {network} and reset its failed attempts?",
+  "@instanceSecurityUnblockConfirm": {
+    "placeholders": {
+      "network": {
+        "type": "String"
+      }
+    }
+  },
+  "instanceSecurityDeviceCodeDisabled": "An instance administrator has turned off device code sign-in.",
+  "instanceSecurityNetworkBlocked": "Access from this network is temporarily blocked. Try again later.",
+  "instanceSecurityNetworkRetryAfter": "Access from this network is blocked. Try again in {seconds} seconds.",
+  "@instanceSecurityNetworkRetryAfter": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  }
 }

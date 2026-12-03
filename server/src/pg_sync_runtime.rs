@@ -19,7 +19,7 @@
 //! bounded read-only listing route. The shared PostgreSQL admin-job ledger
 //! supports maintenance, manual and scheduled instance backup, and isolated restore; other admin APIs,
 //! collaboration APIs, and general PG/HA parity remain outside this runtime
-//! slice. Operators apply migrations `0001` through `0042` before starting a
+//! slice. Operators apply migrations `0001` through `0044` before starting a
 //! node; startup validates the dedicated schema, including durable object pins,
 //! and fails closed if it is incomplete. Serving nodes hold a database-scoped shared
 //! advisory lock for their full lifetime; the offline MFA key rotator requires
@@ -340,6 +340,9 @@ impl PgSyncRuntimeConfig {
             "vault_presence_heartbeat_limits",
             "auth_rate_limit_meta",
             "auth_rate_limits",
+            "cli_device_logins",
+            "instance_security_policy",
+            "auth_network_failures",
             "conflicts",
             "snapshots",
             "snapshot_items",
@@ -358,7 +361,7 @@ impl PgSyncRuntimeConfig {
                 .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
             if relation.is_none() {
                 return Err(ApiError::internal(
-                    "PostgreSQL shared schema is incomplete; apply migrations 0001 through 0042",
+                    "PostgreSQL shared schema is incomplete; apply migrations 0001 through 0044",
                 ));
             }
         }
@@ -483,7 +486,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !relay_columns_ready {
             return Err(ApiError::internal(
-                "PostgreSQL SSH Relay schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL SSH Relay schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let relay_indexes_ready: bool = sqlx::query_scalar(
@@ -506,7 +509,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !relay_indexes_ready {
             return Err(ApiError::internal(
-                "PostgreSQL SSH Relay indexes are missing or invalid; apply migrations 0001 through 0042",
+                "PostgreSQL SSH Relay indexes are missing or invalid; apply migrations 0001 through 0044",
             ));
         }
         let audit_sequence_ready: bool = sqlx::query_scalar(
@@ -533,7 +536,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !audit_sequence_ready {
             return Err(ApiError::internal(
-                "PostgreSQL audit identity sequence is not ready; apply migrations 0001 through 0042",
+                "PostgreSQL audit identity sequence is not ready; apply migrations 0001 through 0044",
             ));
         }
         for (table, column) in [
@@ -557,7 +560,7 @@ impl PgSyncRuntimeConfig {
             .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
             if !present {
                 return Err(ApiError::internal(
-                    "PostgreSQL shared schema is incomplete; apply migrations 0001 through 0042",
+                    "PostgreSQL shared schema is incomplete; apply migrations 0001 through 0044",
                 ));
             }
         }
@@ -579,7 +582,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !challenge_mfa_cascade {
             return Err(ApiError::internal(
-                "PostgreSQL MFA challenge cascade is missing; apply migrations 0001 through 0042",
+                "PostgreSQL MFA challenge cascade is missing; apply migrations 0001 through 0044",
             ));
         }
         let push_due_index_ready: bool = sqlx::query_scalar(
@@ -598,7 +601,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !push_due_index_ready {
             return Err(ApiError::internal(
-                "PostgreSQL mobile push outbox index is missing; apply migrations 0001 through 0042",
+                "PostgreSQL mobile push outbox index is missing; apply migrations 0001 through 0044",
             ));
         }
         let push_token_envelope_constraint_ready: bool = sqlx::query_scalar(
@@ -617,7 +620,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !push_token_envelope_constraint_ready {
             return Err(ApiError::internal(
-                "PostgreSQL mobile push token constraint is missing; apply migrations 0001 through 0042",
+                "PostgreSQL mobile push token constraint is missing; apply migrations 0001 through 0044",
             ));
         }
         let push_delivery_schema_ready: bool = sqlx::query_scalar(
@@ -634,7 +637,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !push_delivery_schema_ready {
             return Err(ApiError::internal(
-                "PostgreSQL mobile push delivery aggregate schema is missing; apply migrations 0001 through 0042",
+                "PostgreSQL mobile push delivery aggregate schema is missing; apply migrations 0001 through 0044",
             ));
         }
         let instance_audit_index_ready: bool = sqlx::query_scalar(
@@ -653,7 +656,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !instance_audit_index_ready {
             return Err(ApiError::internal(
-                "PostgreSQL instance audit index is missing or invalid; apply migrations 0001 through 0042",
+                "PostgreSQL instance audit index is missing or invalid; apply migrations 0001 through 0044",
             ));
         }
         let presence_indexes_ready: bool = sqlx::query_scalar(
@@ -684,7 +687,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !presence_indexes_ready {
             return Err(ApiError::internal(
-                "PostgreSQL Vault presence indexes are missing or invalid; apply migrations 0001 through 0042",
+                "PostgreSQL Vault presence indexes are missing or invalid; apply migrations 0001 through 0044",
             ));
         }
         let admin_job_indexes_ready: bool = sqlx::query_scalar(
@@ -711,7 +714,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !admin_job_indexes_ready {
             return Err(ApiError::internal(
-                "PostgreSQL instance-admin job indexes are missing or invalid; apply migrations 0001 through 0042",
+                "PostgreSQL instance-admin job indexes are missing or invalid; apply migrations 0001 through 0044",
             ));
         }
         let backup_restore_job_columns_ready: bool = sqlx::query_scalar(
@@ -735,7 +738,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_restore_job_columns_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup/restore job schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL backup/restore job schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let backup_restore_job_constraints_ready: bool = sqlx::query_scalar(
@@ -770,12 +773,12 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_restore_job_constraints_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup/restore job constraints are missing; apply migrations 0001 through 0042",
+                "PostgreSQL backup/restore job constraints are missing; apply migrations 0001 through 0044",
             ));
         }
         if !postgres_restore_archive_source_constraint_is_exact(pool).await? {
             return Err(ApiError::internal(
-                "PostgreSQL restore source constraint is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL restore source constraint is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let notification_ticket_columns_ready: bool = sqlx::query_scalar(
@@ -791,7 +794,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !notification_ticket_columns_ready {
             return Err(ApiError::internal(
-                "PostgreSQL notification ticket schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL notification ticket schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let notification_ticket_constraints_ready: bool = sqlx::query_scalar(
@@ -826,7 +829,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !notification_ticket_constraints_ready {
             return Err(ApiError::internal(
-                "PostgreSQL notification ticket constraints are missing; apply migrations 0001 through 0042",
+                "PostgreSQL notification ticket constraints are missing; apply migrations 0001 through 0044",
             ));
         }
         let notification_ticket_indexes_ready: bool = sqlx::query_scalar(
@@ -848,12 +851,13 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !notification_ticket_indexes_ready {
             return Err(ApiError::internal(
-                "PostgreSQL notification ticket indexes are missing or invalid; apply migrations 0001 through 0042",
+                "PostgreSQL notification ticket indexes are missing or invalid; apply migrations 0001 through 0044",
             ));
         }
         let backup_schema_marker_ready: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM atermius_instance_schema \
-             WHERE singleton=1 AND schema_version=42) AND to_regclass('device_activity') IS NOT NULL \
+             WHERE singleton=1 AND schema_version=44) AND to_regclass('device_activity') IS NOT NULL
+             AND EXISTS(SELECT 1 FROM instance_security_policy WHERE policy_id=1) \
              AND (SELECT COUNT(DISTINCT column_name)=4 FROM information_schema.columns \
                   WHERE table_schema=current_schema() AND table_name='instance_sync_policy' \
                     AND column_name=ANY(ARRAY['policy_id','record_history_limit','revision','updated_at']::text[]))",
@@ -863,7 +867,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_schema_marker_ready {
             return Err(ApiError::internal(
-                "PostgreSQL device activity, sync policy schema, or instance marker is missing; apply migrations 0001 through 0042",
+                "PostgreSQL instance policy, device activity, or migration marker is missing; apply migrations 0001 through 0044",
             ));
         }
         let metrics_credential_schema_ready: bool = sqlx::query_scalar(
@@ -903,14 +907,14 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !metrics_credential_schema_ready {
             return Err(ApiError::internal(
-                "PostgreSQL metrics credential schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL metrics credential schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let backup_replication_constraints_ready =
             postgres_backup_replication_constraints_are_exact(pool).await?;
         if !backup_replication_constraints_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup replication schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL backup replication schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let backup_replication_schema_ready: bool = sqlx::query_scalar(
@@ -992,7 +996,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_replication_schema_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup replication schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL backup replication schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let restore_deadline_column_ready: bool = sqlx::query_scalar(
@@ -1005,7 +1009,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !restore_deadline_column_ready {
             return Err(ApiError::internal(
-                "PostgreSQL restore deadline schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL restore deadline schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let auto_purge_schema_ready: bool = sqlx::query_scalar(
@@ -1046,7 +1050,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !auto_purge_schema_ready {
             return Err(ApiError::internal(
-                "PostgreSQL automatic tombstone purge schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL automatic tombstone purge schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let auto_purge_scan_schema_ready: bool = sqlx::query_scalar(
@@ -1089,7 +1093,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !auto_purge_scan_schema_ready {
             return Err(ApiError::internal(
-                "PostgreSQL automatic tombstone scan schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL automatic tombstone scan schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let redaction_schema_ready: bool = sqlx::query_scalar(
@@ -1132,7 +1136,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL redaction schema validation failed"))?;
         if !redaction_schema_ready {
             return Err(ApiError::internal(
-                "PostgreSQL record redaction schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL record redaction schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let backup_schedule_ready: bool = sqlx::query_scalar(
@@ -1156,7 +1160,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_schedule_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup schedule schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL backup schedule schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let backup_pin_columns_ready: bool = sqlx::query_scalar(
@@ -1179,7 +1183,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_pin_columns_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup object pin schema is incomplete; apply migrations 0001 through 0042",
+                "PostgreSQL backup object pin schema is incomplete; apply migrations 0001 through 0044",
             ));
         }
         let backup_pin_constraints_ready: bool = sqlx::query_scalar(
@@ -1210,7 +1214,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_pin_constraints_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup object pin constraints are missing; apply migrations 0001 through 0042",
+                "PostgreSQL backup object pin constraints are missing; apply migrations 0001 through 0044",
             ));
         }
         let backup_pin_indexes_ready: bool = sqlx::query_scalar(
@@ -1231,7 +1235,7 @@ impl PgSyncRuntimeConfig {
         .map_err(|_| ApiError::internal("PostgreSQL sync schema validation failed"))?;
         if !backup_pin_indexes_ready {
             return Err(ApiError::internal(
-                "PostgreSQL backup object pin indexes are missing or invalid; apply migrations 0001 through 0042",
+                "PostgreSQL backup object pin indexes are missing or invalid; apply migrations 0001 through 0044",
             ));
         }
         Ok(())

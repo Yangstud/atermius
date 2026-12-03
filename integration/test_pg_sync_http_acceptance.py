@@ -71,7 +71,7 @@ from conftest import ROOT, SigningKey, b64url, initial_vault, jcs, redact_secret
 
 
 POSTGRES_MIGRATIONS = ROOT / "server" / "migrations" / "postgres"
-PG_CURRENT_SCHEMA_VERSION = 41
+PG_CURRENT_SCHEMA_VERSION = max(int(path.name.split("_", 1)[0]) for path in POSTGRES_MIGRATIONS.glob("*.sql"))
 PG_ACCEPTANCE_TIMEOUT_SECONDS = 45
 PG_NOTIFICATION_FAST_WAKE_SECONDS = 1.5
 PG_NOTIFICATION_NO_EVENT_SECONDS = 2.25
@@ -102,6 +102,7 @@ PG_REPLICA_ACCESS_KEY_ID = "pg-test-access-key-id-123"
 PG_REPLICA_SECRET_ACCESS_KEY = "pg-test-secret-access-key-abcdefghijklmnopqrstuvwxyz"
 PG_ADMIN_PUSH_HEALTH_USERNAME = "pg-http-admin-push-health@example.test"
 PG_ADMIN_ACCOUNTS_USERNAME = "pg-http-admin-accounts@example.test"
+PG_ADMIN_SECURITY_USERNAME = "pg-http-admin-security@example.test"
 PG_ADMIN_ACCOUNT_INVITATIONS_USERNAME = "pg-http-admin-invitations@example.test"
 PG_ADMIN_VAULT_QUOTA_USERNAME = "pg-http-admin-vault-quota@example.test"
 PG_ADMIN_ACCOUNT_CONTROLS_USERNAME = "pg-http-admin-controls@example.test"
@@ -2039,6 +2040,11 @@ def pg_http_world(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixt
                 env["ATERMIUS_AUTH_PRELOGIN_PAIR_LIMIT"] = "20"
                 env["ATERMIUS_AUTH_LOGIN_USER_LIMIT"] = "30"
                 env["ATERMIUS_AUTH_LOGIN_PAIR_LIMIT"] = "30"
+            elif fixture_param == PG_ADMIN_SECURITY_USERNAME:
+                from test_instance_security import TRUSTED_PROXIES
+
+                env["ATERMIUS_ADMIN_USERNAMES"] = PG_ADMIN_SECURITY_USERNAME
+                env["ATERMIUS_DEVICE_TRUSTED_PROXIES"] = TRUSTED_PROXIES
             elif fixture_param:
                 env["ATERMIUS_ADMIN_USERNAMES"] = str(fixture_param)
                 env["ATERMIUS_WEB_DIR"] = str(ROOT / "apps" / "client" / "build" / "web")
@@ -5932,6 +5938,65 @@ def test_pg_http_invitation_expiry_and_retention(pg_http_world: PgHttpWorld) -> 
         stale_remaining == 0 and retained == 2,
         "PG invitation cleanup must remove terminal rows beyond retention and preserve recent or pending rows",
     )
+
+
+def test_pg_http_cli_device_login_cross_node(pg_http_world: PgHttpWorld) -> None:
+    from test_cli_device_login import exercise_login
+
+    world = pg_http_world
+    first, second = world.clients
+    actor = world.seed_tenant(world.root / "cli-approval").actors[0]
+    other = world.seed_tenant(world.root / "cli-other-account").actors[0]
+    exercise_login(first, second, actor.user_id, actor.username, actor.access_token, other.access_token)
+
+
+@pytest.mark.parametrize("pg_http_world", [PG_ADMIN_SECURITY_USERNAME], indirect=True, scope="module")
+def test_pg_http_security_policy_and_network_blocks_cross_node(pg_http_world: PgHttpWorld) -> None:
+    from test_instance_security import (
+        DEVICE,
+        POLICY,
+        exercise_trusted_network_blocks,
+        policy_body,
+        require_error,
+        update_policy,
+        wrong_password,
+    )
+
+    world = pg_http_world
+    first, second = world.clients
+    actor = world.seed_tenant(world.root / "security-admin").actors[0]
+    world.database_connection.execute(
+        "UPDATE users SET username=%s WHERE user_id=%s",
+        (PG_ADMIN_SECURITY_USERNAME, actor.user_id),
+    )
+    token = actor.access_token
+    stale = second.request("GET", POLICY, token=token)
+    assert stale.status == 200
+    updated = update_policy(first.request, token, failure_threshold=2, ban_duration_seconds=60)
+    assert second.request("GET", POLICY, token=token).json() == updated
+    require_error(second.request(
+        "PUT", POLICY, token=token, json_body=policy_body(stale.json(), failure_threshold=50),
+    ), 409, "SECURITY_POLICY_CONFLICT")
+
+    def proxied(client):
+        def request(method, path, *, extra_headers=None, **kwargs):
+            return client.request(method, path, additional_headers=extra_headers, **kwargs)
+        return request
+
+    exercise_trusted_network_blocks(
+        proxied(first), proxied(second), token,
+        wrong_password(PG_ADMIN_SECURITY_USERNAME, actor.device_id),
+    )
+
+    issued = first.request("POST", DEVICE + "/start", json_body={"device_name": "Pending code"})
+    assert issued.status == 200
+    device_code = {"device_code": issued.json()["device_code"]}
+    update_policy(second.request, token, cli_device_login_enabled=False)
+    require_error(first.request("POST", DEVICE + "/poll", json_body=device_code),
+                  403, "CLI_DEVICE_LOGIN_DISABLED")
+    update_policy(first.request, token, cli_device_login_enabled=True)
+    require_error(second.request("POST", DEVICE + "/poll", json_body=device_code),
+                  404, "DEVICE_CODE_UNAVAILABLE")
 
 
 def test_pg_http_shared_session_auth_and_push_pull(pg_http_world: PgHttpWorld) -> None:

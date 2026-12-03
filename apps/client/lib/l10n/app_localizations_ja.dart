@@ -19446,4 +19446,131 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get cloudSshSyncHint => '共有端末 · 入出力をデバイス間で同期';
+
+  @override
+  String get deviceCodeSignInTitle => 'デバイスコードでログイン';
+
+  @override
+  String get deviceCodeSignInHelp =>
+      'Atermius のログインを開始したターミナルに表示されたコードを入力します。ご自身が管理するターミナルのリクエストだけを承認してください。';
+
+  @override
+  String get deviceCodeFieldLabel => 'デバイスコード';
+
+  @override
+  String get deviceCodeReviewButton => 'リクエストを確認';
+
+  @override
+  String get deviceCodeApproveTitle => 'ターミナルのログインを承認しますか？';
+
+  @override
+  String deviceCodeApproveDetails(String device, String account) {
+    return '$device は $account としてログインします。';
+  }
+
+  @override
+  String get deviceCodeApproveButton => 'ログインを承認';
+
+  @override
+  String get deviceCodeApproved => 'ログインを承認しました。ターミナルに戻ってください。';
+
+  @override
+  String get deviceCodeInvalid => 'ターミナルに表示された8文字のコードを入力してください。';
+
+  @override
+  String get deviceCodeUnavailable => 'このコードは無効か、期限切れか、すでに使用されています。';
+
+  @override
+  String get deviceCodeSessionsTitle => 'ターミナルのログインセッション';
+
+  @override
+  String get deviceCodeNoSessions => '有効なターミナルセッションはありません。';
+
+  @override
+  String deviceCodeSessionExpiry(String date) {
+    return '有効期限 $date';
+  }
+
+  @override
+  String get deviceCodeRevokeSession => 'このターミナルからログアウト';
+
+  @override
+  String get instanceSecurityTitle => 'セキュリティ';
+
+  @override
+  String get instanceSecurityPolicyTitle => 'インスタンスのセキュリティポリシー';
+
+  @override
+  String get instanceSecurityDeviceCodeHelp =>
+      '無効にすると、未使用のコードは失効します。ログイン済みのターミナルは引き続きログアウトできます。';
+
+  @override
+  String get instanceSecurityDeviceCodeLifetime => 'デバイスコードの有効期間（秒）';
+
+  @override
+  String get instanceSecurityNetworkProtection => 'ネットワークの自動ブロック';
+
+  @override
+  String instanceSecurityNetworkHelp(int seconds) {
+    return 'IPv4 の /24 または IPv6 の /48 ネットワークごとに、$seconds 秒間の認証失敗回数を数えます。';
+  }
+
+  @override
+  String get instanceSecurityFailureThreshold => 'ブロックまでの認証失敗回数';
+
+  @override
+  String get instanceSecurityBanDuration => 'ブロック期間（秒）';
+
+  @override
+  String instanceSecurityNumberRange(int min, int max) {
+    return '$min から $max までの値を入力してください。';
+  }
+
+  @override
+  String get instanceSecuritySaved => 'セキュリティポリシーを保存しました。';
+
+  @override
+  String get instanceSecurityConflict =>
+      '別の管理者がポリシーを変更しました。現在の設定を確認してから保存してください。';
+
+  @override
+  String get instanceSecurityReloadRequired => 'ポリシーが変更されました。更新してから保存してください。';
+
+  @override
+  String get instanceSecurityNotAvailable => 'このサーバーではインスタンスのセキュリティ設定を利用できません。';
+
+  @override
+  String get instanceSecurityBansTitle => '有効なネットワークブロック';
+
+  @override
+  String get instanceSecurityNoBans => '有効なネットワークブロックはありません。';
+
+  @override
+  String instanceSecurityBanDetails(int failures, String until) {
+    return '認証失敗 $failures 回。$until に解除されます。';
+  }
+
+  @override
+  String get instanceSecurityBansTruncated => '先頭の 100 件のブロックを表示しています。';
+
+  @override
+  String get instanceSecurityUnblock => 'ネットワークのブロックを解除';
+
+  @override
+  String instanceSecurityUnblockConfirm(String network) {
+    return '$network のブロックを解除し、認証失敗回数をリセットしますか？';
+  }
+
+  @override
+  String get instanceSecurityDeviceCodeDisabled =>
+      'インスタンス管理者がデバイスコードでのログインを無効にしました。';
+
+  @override
+  String get instanceSecurityNetworkBlocked =>
+      'このネットワークからのアクセスは一時的にブロックされています。しばらくしてから再試行してください。';
+
+  @override
+  String instanceSecurityNetworkRetryAfter(int seconds) {
+    return 'このネットワークからのアクセスはブロックされています。$seconds 秒後に再試行してください。';
+  }
 }

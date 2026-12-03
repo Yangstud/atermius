@@ -275,6 +275,15 @@ pub(crate) async fn revoke_account_sessions(
             .await
             .map_err(ApiError::internal)?
             .rows_affected();
+    let revoked_cli_sessions = sqlx::query(
+        "DELETE FROM cli_device_logins WHERE user_id=$1 AND token_hash IS NOT NULL",
+    )
+    .bind(target_user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?
+    .rows_affected();
+    let revoked_sessions = revoked_sessions + revoked_cli_sessions;
     if revoked_sessions > 0 {
         record_admin_account_event_tx(
             &mut tx,

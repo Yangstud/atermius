@@ -167,6 +167,9 @@ impl std::fmt::Display for ApiError {
 }
 impl std::error::Error for ApiError {}
 
+#[derive(Clone)]
+pub(crate) struct ErrorCode(pub(crate) String);
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         if let Some(context) = current_request_context()
@@ -180,7 +183,9 @@ impl IntoResponse for ApiError {
             );
         }
         let retry_after_secs = self.retry_after_secs;
+        let code = ErrorCode(self.body.code.clone());
         let mut response = (self.status, Json(ErrorEnvelope { error: self.body })).into_response();
+        response.extensions_mut().insert(code);
         if let Some(seconds) = retry_after_secs
             && let Ok(value) = axum::http::HeaderValue::from_str(&seconds.to_string())
         {

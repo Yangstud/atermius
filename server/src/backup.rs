@@ -167,7 +167,7 @@ struct SourceFile {
     memory: Option<Zeroizing<Vec<u8>>>,
 }
 
-pub(crate) const PG_BACKUP_SCHEMA_VERSION: i64 = 42;
+pub(crate) const PG_BACKUP_SCHEMA_VERSION: i64 = 44;
 const MIN_SUPPORTED_PG_ARCHIVE_SCHEMA_VERSION: i64 = 25;
 const PG_BACKUP_SCHEDULE_MIGRATION: &str =
     include_str!("../migrations/postgres/0026_instance_backup_schedule.sql");
@@ -201,6 +201,10 @@ const PG_DEVICE_ACTIVITY_MIGRATION: &str =
     include_str!("../migrations/postgres/0041_device_activity.sql");
 const PG_SYNC_POLICY_MIGRATION: &str =
     include_str!("../migrations/postgres/0042_instance_sync_policy.sql");
+const PG_CLI_DEVICE_LOGIN_MIGRATION: &str =
+    include_str!("../migrations/postgres/0043_cli_device_login.sql");
+const PG_INSTANCE_SECURITY_POLICY_MIGRATION: &str =
+    include_str!("../migrations/postgres/0044_instance_security_policy.sql");
 const PG_PUSH_DELIVERY_DAILY_MIGRATION: &str =
     include_str!("../migrations/postgres/0039_mobile_push_delivery_daily.sql");
 const PG_RESTORE_CONTROL_SCHEMA: &str = "atermius_restore_control";
@@ -2635,6 +2639,31 @@ async fn upgrade_restored_postgres_archive(
             "BEGIN; SET LOCAL search_path TO {quoted_schema}; {PG_SYNC_POLICY_MIGRATION}; COMMIT;"
         );
         sqlx::raw_sql(&migration).execute(pool).await.map_err(ApiError::internal)?;
+    }
+    let marker_after_sync_policy: i64 = sqlx::query_scalar(&marker_sql)
+        .fetch_one(pool)
+        .await
+        .map_err(ApiError::internal)?;
+    if marker_after_sync_policy == 42 {
+        let migration = format!(
+            "BEGIN; SET LOCAL search_path TO {quoted_schema}; {PG_CLI_DEVICE_LOGIN_MIGRATION}; COMMIT;"
+        );
+        sqlx::raw_sql(&migration).execute(pool).await.map_err(ApiError::internal)?;
+    }
+    let marker_after_cli_login: i64 = sqlx::query_scalar(&marker_sql)
+        .fetch_one(pool)
+        .await
+        .map_err(ApiError::internal)?;
+    if marker_after_cli_login == 43 {
+        let migration = format!(
+            "BEGIN; SET LOCAL search_path TO {quoted_schema}; {PG_INSTANCE_SECURITY_POLICY_MIGRATION}; COMMIT;"
+        );
+        sqlx::raw_sql(&migration).execute(pool).await.map_err(|_| {
+            ApiError::conflict(
+                "BACKUP_SCHEMA_UNSUPPORTED",
+                "the restored PostgreSQL archive could not be upgraded safely",
+            )
+        })?;
     }
     let upgraded_marker: i64 = sqlx::query_scalar(&marker_sql)
         .fetch_one(pool)
@@ -8097,7 +8126,9 @@ mod tests {
         assert!(supported_pg_archive_schema_version(40));
         assert!(supported_pg_archive_schema_version(41));
         assert!(supported_pg_archive_schema_version(42));
-        assert!(!supported_pg_archive_schema_version(43));
+        assert!(supported_pg_archive_schema_version(43));
+        assert!(supported_pg_archive_schema_version(44));
+        assert!(!supported_pg_archive_schema_version(45));
     }
 
     #[test]

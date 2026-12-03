@@ -18066,6 +18066,45 @@ class AppController extends ChangeNotifier {
     _setNotice(currentL10n.deviceRevoked2);
   }
 
+  Future<T> withActiveAccountRequest<T>(
+    Future<T> Function(ApiClient client) request, {
+    bool requiresInstanceAdmin = false,
+  }) async {
+    final client = _requireApi();
+    final current = session;
+    final scope = authScopeToken;
+    void requireActiveAccount() {
+      if (current == null ||
+          !identical(api, client) ||
+          authScopeToken != scope ||
+          session?.accountId != current.accountId ||
+          session?.deviceId != current.deviceId ||
+          stage != ClientStage.workspace ||
+          workspaceLocked) {
+        throw StateError(currentL10n.theSignInStateExpiredSign);
+      }
+      if (requiresInstanceAdmin && !isInstanceAdmin) {
+        throw StateError(currentL10n.theCurrentAccountDoesntHaveInstance);
+      }
+    }
+
+    requireActiveAccount();
+    late final T result;
+    try {
+      result = await request(client);
+    } on ApiException catch (error) {
+      if (error.statusCode != 401 || error.code != 'AUTH_REQUIRED') rethrow;
+      requireActiveAccount();
+      if (!await _refreshSessionForSyncHint(force: false)) rethrow;
+      requireActiveAccount();
+      final retried = await request(client);
+      requireActiveAccount();
+      return retried;
+    }
+    requireActiveAccount();
+    return result;
+  }
+
   Future<void> signOutDevice(String deviceId) async {
     await _requireApi().signOutDevice(deviceId);
     await refreshDevices();
@@ -24781,6 +24820,13 @@ class AppController extends ChangeNotifier {
           return currentL10n.theServerSyncCursorExpiredA;
         case 'RATE_LIMITED':
           return currentL10n.tooManyRequestsTryAgainLater;
+        case 'CLI_DEVICE_LOGIN_DISABLED':
+          return currentL10n.instanceSecurityDeviceCodeDisabled;
+        case 'NETWORK_BLOCKED':
+          final seconds = error.retryAfterSeconds;
+          return seconds == null
+              ? currentL10n.instanceSecurityNetworkBlocked
+              : currentL10n.instanceSecurityNetworkRetryAfter(seconds);
         case 'PG_ADMIN_ACTION_UNSUPPORTED':
           return currentL10n.theCurrentPostgresqlModeSupportsInstance;
       }

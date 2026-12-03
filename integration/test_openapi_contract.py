@@ -22,6 +22,22 @@ PATH_PARAMETER = re.compile(r"\{([^{}]+)\}")
 
 BODY_CONTRACTS: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("/auth/prelogin", "post"): ("application/json", {"username"}),
+    ("/auth/cli-device/start", "post"): ("application/json", {"device_name"}),
+    ("/auth/cli-device/inspect", "post"): ("application/json", {"user_code"}),
+    ("/auth/cli-device/approve", "post"): ("application/json", {"login_id", "user_code"}),
+    ("/auth/cli-device/poll", "post"): ("application/json", {"device_code"}),
+    ("/admin/security-policy", "put"): (
+        "application/json",
+        {
+            "cli_device_login_enabled",
+            "device_code_ttl_seconds",
+            "network_protection_enabled",
+            "failure_threshold",
+            "ban_duration_seconds",
+            "expected_revision",
+        },
+    ),
+    ("/admin/security-policy/bans/unblock", "post"): ("application/json", {"network"}),
     ("/auth/register", "post"): (
         "application/json",
         {"account_id", "username", "kdf", "login_verifier", "account_key_envelope", "device", "initial_vault"},
@@ -528,7 +544,10 @@ def test_device_capability_reports_and_server_limits_are_separate_contracts() ->
         "max_object_bytes",
         "max_upload_chunk_bytes",
         "max_record_object_refs",
+        "record_history_limit",
     }
+    history = limits["properties"]["record_history_limit"]
+    assert (history["minimum"], history["maximum"]) == (2, 1000)
     assert "device_capability_reports" in instance["properties"]["capabilities"]["items"]["enum"]
     assert "current verified capability report" in OPENAPI["paths"]["/vaults/{vault_id}/sync/push"]["post"]["description"]
     assert "membership_status" in OPENAPI["paths"]["/vaults/{vault_id}/devices"]["get"]["description"]

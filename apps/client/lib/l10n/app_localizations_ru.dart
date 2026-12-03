@@ -20732,4 +20732,137 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get cloudSshSyncHint =>
       'Общий терминал · Ввод и вывод синхронизируются';
+
+  @override
+  String get deviceCodeSignInTitle => 'Вход по коду устройства';
+
+  @override
+  String get deviceCodeSignInHelp =>
+      'Введите код из терминала, где вы начали вход в Atermius. Подтверждайте запросы только для терминалов, которыми вы управляете.';
+
+  @override
+  String get deviceCodeFieldLabel => 'Код устройства';
+
+  @override
+  String get deviceCodeReviewButton => 'Проверить запрос';
+
+  @override
+  String get deviceCodeApproveTitle => 'Подтвердить вход в терминале?';
+
+  @override
+  String deviceCodeApproveDetails(String device, String account) {
+    return 'Устройство $device войдёт в аккаунт $account.';
+  }
+
+  @override
+  String get deviceCodeApproveButton => 'Подтвердить вход';
+
+  @override
+  String get deviceCodeApproved => 'Вход подтверждён. Вернитесь в терминал.';
+
+  @override
+  String get deviceCodeInvalid =>
+      'Введите восьмизначный код, показанный в терминале.';
+
+  @override
+  String get deviceCodeUnavailable =>
+      'Код недействителен, просрочен или уже использован.';
+
+  @override
+  String get deviceCodeSessionsTitle => 'Сеансы входа в терминалах';
+
+  @override
+  String get deviceCodeNoSessions => 'Активных сеансов в терминалах нет.';
+
+  @override
+  String deviceCodeSessionExpiry(String date) {
+    return 'Истекает $date';
+  }
+
+  @override
+  String get deviceCodeRevokeSession => 'Выйти из аккаунта в этом терминале';
+
+  @override
+  String get instanceSecurityTitle => 'Безопасность';
+
+  @override
+  String get instanceSecurityPolicyTitle => 'Политика безопасности экземпляра';
+
+  @override
+  String get instanceSecurityDeviceCodeHelp =>
+      'После отключения неиспользованные коды аннулируются. Подключённые терминалы по-прежнему могут выйти из аккаунта.';
+
+  @override
+  String get instanceSecurityDeviceCodeLifetime =>
+      'Срок действия кода устройства (секунды)';
+
+  @override
+  String get instanceSecurityNetworkProtection =>
+      'Автоматическая блокировка подсетей';
+
+  @override
+  String instanceSecurityNetworkHelp(int seconds) {
+    return 'Ошибки аутентификации за $seconds с подсчитываются отдельно для каждой подсети IPv4 /24 или IPv6 /48.';
+  }
+
+  @override
+  String get instanceSecurityFailureThreshold => 'Число ошибок до блокировки';
+
+  @override
+  String get instanceSecurityBanDuration => 'Длительность блокировки (секунды)';
+
+  @override
+  String instanceSecurityNumberRange(int min, int max) {
+    return 'Введите значение от $min до $max.';
+  }
+
+  @override
+  String get instanceSecuritySaved => 'Политика безопасности сохранена.';
+
+  @override
+  String get instanceSecurityConflict =>
+      'Другой администратор изменил политику. Перед сохранением проверьте текущие настройки.';
+
+  @override
+  String get instanceSecurityReloadRequired =>
+      'Политика изменилась. Обновите настройки перед сохранением.';
+
+  @override
+  String get instanceSecurityNotAvailable =>
+      'На этом сервере настройки безопасности экземпляра недоступны.';
+
+  @override
+  String get instanceSecurityBansTitle => 'Заблокированные подсети';
+
+  @override
+  String get instanceSecurityNoBans => 'Заблокированных подсетей нет.';
+
+  @override
+  String instanceSecurityBanDetails(int failures, String until) {
+    return 'Ошибок: $failures. Окончание блокировки: $until.';
+  }
+
+  @override
+  String get instanceSecurityBansTruncated => 'Показаны первые 100 блокировок.';
+
+  @override
+  String get instanceSecurityUnblock => 'Разблокировать подсеть';
+
+  @override
+  String instanceSecurityUnblockConfirm(String network) {
+    return 'Разблокировать $network и сбросить счётчик ошибок?';
+  }
+
+  @override
+  String get instanceSecurityDeviceCodeDisabled =>
+      'Администратор отключил вход по коду устройства.';
+
+  @override
+  String get instanceSecurityNetworkBlocked =>
+      'Доступ из этой подсети временно заблокирован. Повторите попытку позже.';
+
+  @override
+  String instanceSecurityNetworkRetryAfter(int seconds) {
+    return 'Доступ из этой подсети заблокирован. Повторите попытку через $seconds с.';
+  }
 }

@@ -146,6 +146,8 @@ Keep the same data-volume name. Back up through the [instance backup/restore run
 
 **Upgrade note: per-record history limit.** The server now keeps at most 20 revisions of each synced record and prunes older ones at commit time and during hourly maintenance; existing longer histories shrink after the upgrade. Set `ATERMIUS_RECORD_HISTORY_LIMIT` (2 through 1000, default 20) in the server environment to change the deployment default, or change the value at runtime as an instance administrator with `PUT /api/v1/admin/sync-policy`. PostgreSQL sync-core deployments apply `server/migrations/postgres/0042_instance_sync_policy.sql` before starting this release.
 
+**Upgrade note for instance security.** PostgreSQL deployments apply pending migrations through `server/migrations/postgres/0044_instance_security_policy.sql` before starting the new server. SQLite applies its migrations at startup. The updated GUI supplies device-code approval and the Admin security settings.
+
 Use `ps`, `/health/ready`, the external Web page and sanitized server logs to separate API, proxy, policy and target failures. Copying files out of a running SQLite volume is not a complete instance-backup procedure. Optional MFA, object storage, provider push and monitoring remain in the [deployment reference](../../deploy/README.md).
 
 To move from the pre-merge side-by-side `server` + `web` checkouts: take a backup with the runbook first, copy the old `deploy/.env` into the new clone's `deploy/.env` (keep `chmod 600`), keep the same data-volume name, Compose project name (if you set one explicitly) and complete overlay list, then rebuild the same stack from the new clone. Do not run bootstrap again on an existing instance.

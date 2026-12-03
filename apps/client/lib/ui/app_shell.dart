@@ -118,6 +118,8 @@ import 'ssh_forwarding_cloud_source.dart';
 import 'ssh_forwarding_page.dart';
 import 'ssh_port_forwarding_dialog.dart';
 import 'account_mfa_panel.dart';
+import 'device_code_login_panel.dart';
+import 'admin_security_panel.dart';
 import 'admin_sync_policy_card.dart';
 import 'record_history_dialog.dart';
 import 'browser_storage_status_card.dart';
@@ -480,6 +482,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
         adminSection: AdminPanel.shownSection,
         adminHome: _adminHomeSection,
         openAdminSection: _requestAdminSection,
+        openSettingsSection: SettingsScaffold.requestSection,
         hasFileTabs: () => _fileTabs.entries.isNotEmpty,
       );
       // After the frame: following a link notifies listeners.
@@ -19322,6 +19325,15 @@ class _SettingsPage extends StatelessWidget {
           ),
         ),
         SettingsSection(
+          id: deviceLoginSettingsSectionId,
+          title: context.l10n.deviceCodeSignInTitle,
+          icon: Icons.phonelink_lock_outlined,
+          builder: (_) => DeviceCodeLoginPanel(
+            key: ValueKey((app.api?.baseUrl, app.session?.accountId)),
+            app: app,
+          ),
+        ),
+        SettingsSection(
           id: 'vaults',
           title: context.l10n.vaultsAndMembers,
           icon: Icons.folder_shared_outlined,
@@ -19656,6 +19668,15 @@ List<AdminPanelSection> _adminPanelSections(
         // credential-visibility: default mode, escrow key, viewer.
         CredentialVisibilityAdminCard(app: app),
       ],
+    ),
+  ),
+  AdminPanelSection(
+    id: 'security',
+    icon: Icons.shield_outlined,
+    title: (l10n) => l10n.instanceSecurityTitle,
+    builder: (_, app) => InstanceAdminSecurityPanel(
+      key: ValueKey((app, app.authScopeToken)),
+      app: app,
     ),
   ),
   AdminPanelSection(

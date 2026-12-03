@@ -9,6 +9,7 @@ mod auth;
 mod backup;
 mod backup_replication;
 mod backup_status;
+mod cli_device_login;
 mod cloud;
 mod cloud_orgs;
 #[cfg(test)]
@@ -32,6 +33,7 @@ mod maintenance_repository;
 mod mfa;
 mod mfa_key_rotation;
 mod mobile_push;
+mod network_protection;
 mod notifications;
 mod object_store;
 mod object_store_migration;
@@ -147,6 +149,7 @@ mod password_keyring;
 mod relay;
 mod workspace_admin;
 mod secure_file;
+mod security_policy;
 mod share_gateway;
 mod share_guest;
 mod share_links;
@@ -1206,6 +1209,8 @@ pub async fn run_maintenance(state: &AppState) -> Result<(), ApiError> {
         // (such as MFA key rotation) cannot start in the middle of the pass.
         let runtime_lock = pg_sync_runtime::acquire_server_lifetime_lock(pool).await?;
         let result = async {
+            cli_device_login::prune(state).await?;
+            network_protection::prune(state).await?;
             pg_maintenance::PgMaintenanceRepository::new(pool.clone())
                 .run_one_pass(state.config.history_retention_days, rate_limits)
                 .await?;
@@ -1237,6 +1242,8 @@ pub async fn run_maintenance(state: &AppState) -> Result<(), ApiError> {
         };
     }
     let _guard = acquire_instance_maintenance_lock(state).await?;
+    cli_device_login::prune(state).await?;
+    network_protection::prune(state).await?;
     let retention_count = state
         .config
         .validated_backup_retention_count()
@@ -1273,6 +1280,7 @@ pub async fn run_maintenance(state: &AppState) -> Result<(), ApiError> {
 pub async fn router(state: AppState) -> Router {
     let mut app = Router::new()
         .merge(workspace_admin::routes())
+        .merge(security_policy::routes())
         .route("/health/live", get(health_live))
         .route("/health/ready", get(health_ready))
         .route("/api/v1/instance", get(instance_info))
@@ -1280,6 +1288,7 @@ pub async fn router(state: AppState) -> Router {
         .route("/api/v1/auth/prelogin", post(auth::prelogin))
         .route("/api/v1/auth/register", post(auth::register))
         .route("/api/v1/auth/login", post(auth::login))
+        .merge(cli_device_login::routes())
         .route("/api/v1/auth/password-device", post(auth::password_device))
         .route("/api/v1/auth/password-keyring", get(password_keyring::get).put(password_keyring::put).post(password_keyring::install))
         .route("/api/v1/auth/login/mfa", post(mfa::login))
@@ -1565,6 +1574,10 @@ pub async fn router(state: AppState) -> Router {
         state.clone(),
         guard_pg_sync_scope,
     ));
+    app = app.layer(middleware::from_fn_with_state(
+        state.clone(),
+        network_protection::guard,
+    ));
     // Browser clients may use a separately hosted Web origin. Keep CORS
     // restricted to the configured exact origin and explicitly allow the
     // authenticated capability marker plus bounded object/range headers.
@@ -1833,6 +1846,24 @@ fn pg_sync_route_is_supported(method: &Method, path: &str) -> bool {
         return path == "/api/v1/admin/backup-schedule"
             && (method == Method::GET || method == Method::PUT);
     }
+    if network_protection::admin_path(path) {
+        return match path {
+            "/api/v1/admin/security-policy" => method == Method::GET || method == Method::PUT,
+            "/api/v1/admin/security-policy/bans" => method == Method::GET,
+            "/api/v1/admin/security-policy/bans/unblock" => method == Method::POST,
+            _ => false,
+        };
+    }
+    if let Some(operation) = path.strip_prefix("/api/v1/auth/cli-device/") {
+        return match (method, operation) {
+            (&Method::POST, "start" | "inspect" | "approve" | "poll") => true,
+            (&Method::GET, "session" | "sessions") | (&Method::DELETE, "session") => true,
+            (&Method::DELETE, path) => path
+                .strip_prefix("sessions/")
+                .is_some_and(|id| Uuid::parse_str(id).is_ok()),
+            _ => false,
+        };
+    }
     if path == "/api/v1/auth/password-device" { return method == Method::POST; }
     if path == "/api/v1/auth/password-keyring" {
         return method == Method::GET || method == Method::PUT || method == Method::POST;
@@ -1977,6 +2008,14 @@ mod pg_sync_scope_tests {
             (Method::POST, "/api/v1/auth/prelogin"),
             (Method::POST, "/api/v1/auth/register"),
             (Method::POST, "/api/v1/auth/login"),
+            (Method::POST, "/api/v1/auth/cli-device/start"),
+            (Method::POST, "/api/v1/auth/cli-device/inspect"),
+            (Method::POST, "/api/v1/auth/cli-device/approve"),
+            (Method::POST, "/api/v1/auth/cli-device/poll"),
+            (Method::GET, "/api/v1/auth/cli-device/session"),
+            (Method::DELETE, "/api/v1/auth/cli-device/session"),
+            (Method::GET, "/api/v1/auth/cli-device/sessions"),
+            (Method::DELETE, "/api/v1/auth/cli-device/sessions/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
             (Method::POST, "/api/v1/auth/login/mfa"),
             (Method::GET, "/api/v1/auth/mfa"),
             (Method::POST, "/api/v1/auth/mfa/totp/setup"),
@@ -2436,6 +2475,7 @@ fn api_cors_layer(public_origin: Option<&str>) -> Option<CorsLayer> {
                 axum::http::header::ACCEPT_RANGES,
                 axum::http::header::CONTENT_RANGE,
                 axum::http::header::ETAG,
+                axum::http::header::RETRY_AFTER,
                 HeaderName::from_static("x-request-id"),
             ]),
     )

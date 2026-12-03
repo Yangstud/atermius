@@ -5,7 +5,7 @@ info:
   description: >-
     Ciphertext-only account, vault sync, object storage, and optional SSH relay API.
     Vault-scoped routes use the same generic 404 for unknown vault IDs and IDs without caller membership.
-    Every bearer-authenticated HTTP request sends exactly one X-Atermius-Capability-Marker: v1 or v2.
+    Every GUI bearer-authenticated HTTP request sends exactly one X-Atermius-Capability-Marker: v1 or v2.
     Missing, duplicate, malformed, or unknown markers are treated as v1. The marker is an unsigned current-client
     read hint only; schema-2 writes still require a current signed device capability report. When a device next
     contacts the server with a missing/v1 marker, a stored report asserting complete v2 support is atomically
@@ -20,6 +20,12 @@ info:
     independently verifies every active Vault device report and emits a signed redaction proof. Owners can also
     persist default-off automatic-purge consent for an exact tombstone; no automatic purge worker or scheduler runs.
     Unreferenced object bytes use the existing delayed object collector.
+    The instance security policy applies temporary network blocks to application API requests and new gateway
+    connections. Failed authentication attempts, invalid device codes, and authentication rate-limit errors count by
+    IPv4 /24 or IPv6 /48. Normal device-code polling delays do not count. The server derives the network from the
+    TCP peer and uses X-Forwarded-For only through configured trusted proxies. A blocked request
+    returns 429 NETWORK_BLOCKED and Retry-After in seconds. The health probes and the instance-admin security
+    endpoints remain reachable. The security endpoints require an active instance-admin session.
 servers:
   - url: /api/v1
 security:
@@ -108,6 +114,165 @@ paths:
         '401': {description: Invalid bootstrap or account invitation}
         '403': {description: Later account registration requires an operator invitation}
         '429': {description: Rate limited; Retry-After is seconds to reset}
+  /auth/cli-device/start:
+    post:
+      summary: Request a one-time CLI device code
+      description: Newly issued codes use the device-code lifetime in the instance security policy.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_name]
+              properties:
+                device_name: {type: string, maxLength: 100, description: Display name limited to 100 UTF-8 bytes}
+      responses:
+        '200':
+          description: Show the user_code and verification_uri. Keep the device_code in the requesting terminal.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_code, user_code, verification_uri, expires_in, interval]
+                properties:
+                  device_code: {type: string}
+                  user_code: {type: string, example: ABCD-EFGH}
+                  verification_uri: {type: string, format: uri-reference}
+                  expires_in: {type: integer, minimum: 30, maximum: 3600, description: Lifetime in seconds}
+                  interval: {type: integer, description: Minimum polling interval in seconds}
+        '403': {description: CLI_DEVICE_LOGIN_DISABLED}
+        '429': {description: Rate limited or NETWORK_BLOCKED with Retry-After}
+  /auth/cli-device/inspect:
+    post:
+      summary: Review a terminal sign-in request with an active GUI session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_code]
+              properties:
+                user_code: {type: string}
+      responses:
+        '200':
+          description: Login request and device name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [login_id, device_name, requested_at, expires_at]
+                properties:
+                  login_id: {type: string, format: uuid}
+                  device_name: {type: string}
+                  requested_at: {type: integer, description: Unix seconds}
+                  expires_at: {type: integer, description: Unix seconds}
+        '401': {description: Active GUI session required}
+        '403': {description: CLI_DEVICE_LOGIN_DISABLED}
+        '404': {description: DEVICE_CODE_UNAVAILABLE}
+        '429': {description: Rate limited or NETWORK_BLOCKED with Retry-After}
+  /auth/cli-device/approve:
+    post:
+      summary: Approve a reviewed terminal sign-in for the current GUI account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login_id, user_code]
+              properties:
+                login_id: {type: string, format: uuid}
+                user_code: {type: string}
+      responses:
+        '204': {description: Approved for the requesting terminal to redeem}
+        '401': {description: Active GUI session required}
+        '403': {description: CLI_DEVICE_LOGIN_DISABLED}
+        '404': {description: DEVICE_CODE_UNAVAILABLE}
+        '429': {description: Rate limited or NETWORK_BLOCKED with Retry-After}
+  /auth/cli-device/poll:
+    post:
+      summary: Exchange the private terminal code for a CLI account session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_code]
+              properties:
+                device_code: {type: string}
+      responses:
+        '200':
+          description: Single-use redemption. The bearer is scoped to CLI account status and logout.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/CliDeviceAccount'}
+                  - type: object
+                    required: [access_token]
+                    properties:
+                      access_token: {type: string}
+        '202': {description: Approval pending. Retry after the stated polling interval.}
+        '403': {description: CLI_DEVICE_LOGIN_DISABLED}
+        '404': {description: DEVICE_CODE_UNAVAILABLE}
+        '429': {description: DEVICE_LOGIN_SLOW_DOWN or NETWORK_BLOCKED with Retry-After}
+  /auth/cli-device/session:
+    get:
+      summary: Check the signed-in CLI account
+      security:
+        - cliBearerAuth: []
+      responses:
+        '200':
+          description: Signed-in CLI account
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CliDeviceAccount'}
+        '401': {description: Active CLI session required}
+    delete:
+      summary: Sign out the CLI session
+      security:
+        - cliBearerAuth: []
+      responses:
+        '204': {description: CLI session removed or already absent}
+        '401': {description: A CLI bearer is required}
+  /auth/cli-device/sessions:
+    get:
+      summary: List active CLI sessions for the current GUI account
+      responses:
+        '200':
+          description: The account's CLI sessions and current device-code availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, device_code_login_enabled]
+                properties:
+                  device_code_login_enabled: {type: boolean}
+                  sessions:
+                    type: array
+                    items:
+                      type: object
+                      required: [login_id, device_name, signed_in_at, expires_at]
+                      properties:
+                        login_id: {type: string, format: uuid}
+                        device_name: {type: string}
+                        signed_in_at: {type: integer, description: Unix seconds}
+                        expires_at: {type: integer, description: Unix seconds}
+        '401': {description: Active GUI session required}
+  /auth/cli-device/sessions/{id}:
+    delete:
+      summary: Revoke a CLI session belonging to the current GUI account
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: CLI session removed}
+        '401': {description: Active GUI session required}
+        '404': {description: Session absent or not owned by this account}
   /auth/password-device:
     post:
       summary: Enroll a fresh device using the account password verifier
@@ -1256,6 +1421,81 @@ paths:
         '409': {description: Stale revision or generation, incompatible destination, occupied port or conflicting identity}
         '413': {description: Request exceeds 32 KiB}
         '503': {description: Hub unavailable or outcome unconfirmed; refresh before retrying}
+  /admin/security-policy:
+    get:
+      summary: Read the instance security policy
+      description: Available to instance administrators on SQLite and PostgreSQL.
+      responses:
+        '200':
+          description: Current device-code and network protection settings
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSecurityPolicy'}
+        '401': {description: AUTH_REQUIRED}
+        '403': {description: INSTANCE_ADMIN_REQUIRED}
+    put:
+      summary: Replace the instance security policy
+      description: >-
+        Submit the revision from the last read. Disabling device-code sign-in discards
+        outstanding requests, including approved requests awaiting redemption. Established
+        CLI sessions keep their lifetime. A changed device-code lifetime applies to new codes.
+        Disabling network protection suspends failure counting and block enforcement.
+        The failure window lasts 900 seconds from the first counted failure. A changed
+        policy writes the instance audit event admin.security_policy_updated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminSecurityPolicyRequest'}
+      responses:
+        '200':
+          description: Updated settings and revision
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSecurityPolicy'}
+        '400': {description: INVALID_SECURITY_POLICY for invalid fields or values outside the supported ranges}
+        '401': {description: AUTH_REQUIRED}
+        '403': {description: INSTANCE_ADMIN_REQUIRED}
+        '409': {description: SECURITY_POLICY_CONFLICT when expected_revision is stale}
+  /admin/security-policy/bans:
+    get:
+      summary: List current network blocks
+      description: Shows up to 100 unexpired network blocks and whether additional entries exist.
+      responses:
+        '200':
+          description: Active blocks and their deadlines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bans, truncated]
+                properties:
+                  bans:
+                    type: array
+                    maxItems: 100
+                    items: {$ref: '#/components/schemas/AdminNetworkBan'}
+                  truncated: {type: boolean}
+        '401': {description: AUTH_REQUIRED}
+        '403': {description: INSTANCE_ADMIN_REQUIRED}
+  /admin/security-policy/bans/unblock:
+    post:
+      summary: Clear a network block and its failure counter
+      description: Clearing a stored counter writes the instance audit event admin.security_network_unblocked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [network]
+              properties:
+                network: {type: string, description: Canonical IPv4 /24 or IPv6 /48 CIDR}
+      responses:
+        '204': {description: Network block and failure counter cleared}
+        '400': {description: INVALID_SECURITY_NETWORK for an invalid or noncanonical network}
+        '401': {description: AUTH_REQUIRED}
+        '403': {description: INSTANCE_ADMIN_REQUIRED}
   /admin/sync-policy:
     get:
       summary: Read the instance sync policy
@@ -3560,6 +3800,42 @@ paths:
         '429': {description: Outstanding ticket capacity full}
 components:
   schemas:
+    AdminSecurityPolicy:
+      type: object
+      required: [cli_device_login_enabled, device_code_ttl_seconds, network_protection_enabled, failure_threshold, ban_duration_seconds, revision, failure_window_seconds]
+      properties:
+        cli_device_login_enabled: {type: boolean, default: true}
+        device_code_ttl_seconds: {type: integer, minimum: 30, maximum: 3600, default: 600}
+        network_protection_enabled: {type: boolean, default: true}
+        failure_threshold: {type: integer, minimum: 1, maximum: 1000, default: 30}
+        ban_duration_seconds: {type: integer, minimum: 60, maximum: 86400, default: 900}
+        revision: {type: integer, minimum: 0, maximum: 9007199254740991}
+        failure_window_seconds: {type: integer, const: 900}
+    AdminSecurityPolicyRequest:
+      type: object
+      additionalProperties: false
+      required: [cli_device_login_enabled, device_code_ttl_seconds, network_protection_enabled, failure_threshold, ban_duration_seconds, expected_revision]
+      properties:
+        cli_device_login_enabled: {type: boolean}
+        device_code_ttl_seconds: {type: integer, minimum: 30, maximum: 3600}
+        network_protection_enabled: {type: boolean}
+        failure_threshold: {type: integer, minimum: 1, maximum: 1000}
+        ban_duration_seconds: {type: integer, minimum: 60, maximum: 86400}
+        expected_revision: {type: integer, minimum: 0, maximum: 9007199254740991}
+    AdminNetworkBan:
+      type: object
+      required: [network, failures, blocked_until]
+      properties:
+        network: {type: string, description: Canonical IPv4 /24 or IPv6 /48 CIDR}
+        failures: {type: integer, minimum: 1}
+        blocked_until: {type: integer, description: Unix seconds}
+    CliDeviceAccount:
+      type: object
+      required: [account_id, username, expires_at]
+      properties:
+        account_id: {type: string, format: uuid}
+        username: {type: string}
+        expires_at: {type: integer, description: Unix seconds}
     WorkspaceAdminName:
       type: string
       pattern: '^[a-z][a-z0-9-]{0,39}$'
@@ -5447,3 +5723,4 @@ components:
       schema: {type: integer, minimum: 1, maximum: 500, default: 500}
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
+    cliBearerAuth: {type: http, scheme: bearer}

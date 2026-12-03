@@ -18498,4 +18498,126 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cloudSshSyncHint => '共享终端 · 输入和输出在各设备实时同步';
+
+  @override
+  String get deviceCodeSignInTitle => '设备码登录';
+
+  @override
+  String get deviceCodeSignInHelp => '输入你在终端发起 Atermius 登录后显示的设备码。只批准你自己控制的终端。';
+
+  @override
+  String get deviceCodeFieldLabel => '设备码';
+
+  @override
+  String get deviceCodeReviewButton => '核对请求';
+
+  @override
+  String get deviceCodeApproveTitle => '批准终端登录？';
+
+  @override
+  String deviceCodeApproveDetails(String device, String account) {
+    return '终端 $device 将以 $account 登录。';
+  }
+
+  @override
+  String get deviceCodeApproveButton => '批准登录';
+
+  @override
+  String get deviceCodeApproved => '已批准登录，请返回终端。';
+
+  @override
+  String get deviceCodeInvalid => '请输入终端显示的八位设备码。';
+
+  @override
+  String get deviceCodeUnavailable => '设备码无效、已过期或已使用。';
+
+  @override
+  String get deviceCodeSessionsTitle => '终端登录会话';
+
+  @override
+  String get deviceCodeNoSessions => '暂无终端登录会话。';
+
+  @override
+  String deviceCodeSessionExpiry(String date) {
+    return '$date 到期';
+  }
+
+  @override
+  String get deviceCodeRevokeSession => '退出此终端登录';
+
+  @override
+  String get instanceSecurityTitle => '安全';
+
+  @override
+  String get instanceSecurityPolicyTitle => '实例安全策略';
+
+  @override
+  String get instanceSecurityDeviceCodeHelp => '关闭后，尚未兑换的设备码会失效。已登录的终端仍可注销。';
+
+  @override
+  String get instanceSecurityDeviceCodeLifetime => '设备码有效期（秒）';
+
+  @override
+  String get instanceSecurityNetworkProtection => '自动网段封禁';
+
+  @override
+  String instanceSecurityNetworkHelp(int seconds) {
+    return '按 IPv4 /24 或 IPv6 /48 网段统计 $seconds 秒内的认证失败次数。';
+  }
+
+  @override
+  String get instanceSecurityFailureThreshold => '触发封禁的失败次数';
+
+  @override
+  String get instanceSecurityBanDuration => '封禁时长（秒）';
+
+  @override
+  String instanceSecurityNumberRange(int min, int max) {
+    return '请输入 $min 到 $max 之间的数值。';
+  }
+
+  @override
+  String get instanceSecuritySaved => '安全策略已保存。';
+
+  @override
+  String get instanceSecurityConflict => '其他管理员已修改策略。请核对当前设置后再保存。';
+
+  @override
+  String get instanceSecurityReloadRequired => '策略已变更。请刷新后再保存。';
+
+  @override
+  String get instanceSecurityNotAvailable => '此服务器暂不支持实例安全设置。';
+
+  @override
+  String get instanceSecurityBansTitle => '生效中的网段封禁';
+
+  @override
+  String get instanceSecurityNoBans => '暂无生效中的网段封禁。';
+
+  @override
+  String instanceSecurityBanDetails(int failures, String until) {
+    return '失败 $failures 次。$until 解封。';
+  }
+
+  @override
+  String get instanceSecurityBansTruncated => '当前显示前 100 条封禁。';
+
+  @override
+  String get instanceSecurityUnblock => '解除网段封禁';
+
+  @override
+  String instanceSecurityUnblockConfirm(String network) {
+    return '解除 $network 的封禁并清除失败计数？';
+  }
+
+  @override
+  String get instanceSecurityDeviceCodeDisabled => '实例管理员已关闭设备码登录。';
+
+  @override
+  String get instanceSecurityNetworkBlocked => '此网段已被临时封禁。请稍后重试。';
+
+  @override
+  String instanceSecurityNetworkRetryAfter(int seconds) {
+    return '此网段已被封禁。请在 $seconds 秒后重试。';
+  }
 }

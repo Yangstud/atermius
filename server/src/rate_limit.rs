@@ -21,10 +21,12 @@ pub(crate) enum AuthOperation {
     Register,
     RecoveryStart,
     RecoveryComplete,
+    CliDeviceStart,
+    CliDeviceReview,
 }
 
 impl AuthOperation {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Prelogin => "prelogin",
             Self::Login => "login",
@@ -32,11 +34,12 @@ impl AuthOperation {
             Self::Register => "register",
             Self::RecoveryStart => "recovery_start",
             Self::RecoveryComplete => "recovery_complete",
+            Self::CliDeviceStart => "cli_device_start",
+            Self::CliDeviceReview => "cli_device_review",
         }
     }
 
-    fn limits(self, state: &AppState) -> (i64, i64, i64) {
-        let limits = &state.config.auth_rate_limits;
+    pub(crate) fn limits(self, limits: &crate::AuthRateLimits) -> (i64, i64, i64) {
         match self {
             Self::Prelogin => (
                 limits.prelogin_user_limit,
@@ -68,6 +71,8 @@ impl AuthOperation {
                 limits.recovery_complete_pair_limit,
                 limits.recovery_complete_ip_limit,
             ),
+            Self::CliDeviceStart => (2000, 120, 120),
+            Self::CliDeviceReview => (30, 30, 300),
         }
     }
 }
@@ -107,7 +112,7 @@ async fn consume_at(
     let window_started = now.div_euclid(window) * window;
     let retry_after = (window_started + window - now).max(1) as u64;
     let endpoint = operation.label();
-    let (user_limit, pair_limit, ip_limit) = operation.limits(state);
+    let (user_limit, pair_limit, ip_limit) = operation.limits(&state.config.auth_rate_limits);
     let peer_text = peer
         .map(|address| address.to_string())
         .unwrap_or_else(|| "unknown".into());

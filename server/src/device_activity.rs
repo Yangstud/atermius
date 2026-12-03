@@ -61,7 +61,7 @@ pub(crate) fn trusted_proxies_from_env() -> Vec<IpNet> {
     }
 }
 
-fn browser_ip(peer: IpAddr, headers: &HeaderMap, trusted_proxies: &[IpNet]) -> IpAddr {
+pub(crate) fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted_proxies: &[IpNet]) -> IpAddr {
     let peer = peer.to_canonical();
     let is_trusted = |ip: &IpAddr| trusted_proxies.iter().any(|network| network.contains(ip));
     if !is_trusted(&peer) {
@@ -102,7 +102,7 @@ pub(crate) async fn report(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| value.chars().take(1024).collect::<String>());
-        let ip = browser_ip(peer.ip(), &headers, &state.device_trusted_proxies);
+        let ip = client_ip(peer.ip(), &headers, &state.device_trusted_proxies);
         (None, agent, Some(ip.to_string()))
     } else {
         let name = request.device_name.as_deref().map(str::trim);
