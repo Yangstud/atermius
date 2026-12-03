@@ -302,6 +302,14 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
   Timer? _springTimer;
   String? _springName;
 
+  /// Where files dragged in from outside the app were last held over the
+  /// listing (null when none are).
+  Offset? _fileHoverPoint;
+
+  /// The last move of a pointer still held down (any in-window drag, also
+  /// one that started in another tab).
+  PointerMoveEvent? _heldMove;
+
   @override
   void initState() {
     super.initState();
@@ -309,6 +317,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
     _shownOwner = model;
     _shownPath = model.path;
     _pathFocus.addListener(_pathFocusChanged);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_trackHeldPointer);
     model.addListener(_changed);
     if (model.entries.isEmpty && !model.loading) model.refresh();
   }
@@ -356,6 +365,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
   @override
   void dispose() {
     model.removeListener(_changed);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackHeldPointer);
     _tapTimer?.cancel();
     _springTimer?.cancel();
     _pathFocus.dispose();
@@ -588,8 +598,44 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
         _dragTargetName = null;
         _fileDropName = null;
       });
-      owner.enter(folder);
+      owner.enter(folder).whenComplete(() {
+        if (mounted && identical(owner, model) && owner.path != parent) {
+          _retargetHeldDrag();
+        }
+      });
     });
+  }
+
+  void _trackHeldPointer(PointerEvent event) {
+    if (event is PointerMoveEvent) {
+      _heldMove = event;
+    } else if ((event is PointerUpEvent || event is PointerCancelEvent) &&
+        event.pointer == _heldMove?.pointer) {
+      _heldMove = null;
+    }
+  }
+
+  /// A drag held still over a folder that just sprang open: the target is
+  /// what lies under the pointer in the new listing, as soon as it is laid
+  /// out. Neither kind of drag finds it alone until the pointer moves (an
+  /// in-window drag would drop on the row that is gone; Linux sends files
+  /// from outside no new position), so the highlight and the drop would
+  /// disagree. Holding on over a subfolder opens that one in turn.
+  void _retargetHeldDrag() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final hover = _fileHoverPoint;
+      if (hover != null) _fileDragHover(hover);
+      final held = _heldMove;
+      if (held != null) {
+        // The same position again: the in-window drag looks for its target
+        // under the pointer now (a zero move changes nothing else).
+        GestureBinding.instance.pointerRouter.route(
+          held.copyWith(delta: Offset.zero, synthesized: true),
+        );
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _disarmSpring([String? name]) {
@@ -625,6 +671,7 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
   /// pointer is the target (and springs open); elsewhere the listing is.
   void _fileDragHover(Offset? global) {
     if (!mounted) return;
+    _fileHoverPoint = global;
     final folder = global == null ? null : _folderRowAt(global);
     final name = folder?.filename;
     if (name == _fileDropName) return;
@@ -1267,53 +1314,71 @@ class _RemoteFileWorkspaceState extends State<RemoteFileWorkspace> {
         onLongPressStart: disabled
             ? null
             : (details) => _showMenuAt(details.globalPosition, item: item),
-        child: InkWell(
-          // Single click / tap selects, double click / tap opens, on every
-          // platform and pointer (see _rowTapped).
-          onTapUp: disabled ? null : (details) => _rowTapped(item, details),
-          onSecondaryTapUp: disabled
+        // Screen readers (and the MCP tools for a row out of view) activate
+        // a row to open it, the way a double click does: an activation is
+        // one tap to them. The selection shows as their "selected" state.
+        child: Semantics(
+          selected: model.selected == item,
+          onTap: disabled
               ? null
-              : (details) => _showMenuAt(details.globalPosition, item: item),
-          child: _FileDetailsRow(
-            name: Row(
-              children: [
-                Icon(
-                  remoteFileIcon(
-                    item.filename,
-                    directory: directory,
-                    link: item.attr.mode?.type == SftpFileType.symbolicLink,
-                  ),
-                  size: 18,
-                  color: directory ? colors.primary : colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Tooltip(
-                    message: item.filename,
-                    // Touch long-press belongs to the entry menu.
-                    triggerMode: _pointerDragPlatform
-                        ? null
-                        : TooltipTriggerMode.manual,
-                    child: Text(
+              : () {
+                  model.select(item);
+                  _openEntry(item);
+                },
+          child: InkWell(
+            // Single click / tap selects, double click / tap opens, on every
+            // platform and pointer (see _rowTapped).
+            onTapUp: disabled ? null : (details) => _rowTapped(item, details),
+            onSecondaryTapUp: disabled
+                ? null
+                : (details) => _showMenuAt(details.globalPosition, item: item),
+            // A row reached with Tab is selected, so Enter opens that row.
+            onFocusChange: disabled
+                ? null
+                : (focused) {
+                    if (focused && model.selected != item) model.select(item);
+                  },
+            child: _FileDetailsRow(
+              name: Row(
+                children: [
+                  Icon(
+                    remoteFileIcon(
                       item.filename,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: nameColor),
+                      directory: directory,
+                      link: item.attr.mode?.type == SftpFileType.symbolicLink,
+                    ),
+                    size: 18,
+                    color: directory ? colors.primary : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Tooltip(
+                      message: item.filename,
+                      // Touch long-press belongs to the entry menu.
+                      triggerMode: _pointerDragPlatform
+                          ? null
+                          : TooltipTriggerMode.manual,
+                      child: Text(
+                        item.filename,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: nameColor),
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            modified: _modifiedTime(item.attr.modifyTime),
-            size: directory ? '—' : _fileSize(item.attr.size),
-            trailing: PopupMenuButton<_FileAction>(
-              popUpAnimationStyle: AppMotion.menuStyle(context),
-              enabled: !disabled,
-              tooltip: context.l10n.filenameActions(item.filename),
-              icon: Icon(appMoreIcon(context)),
-              onOpened: () => model.select(item),
-              onSelected: (action) => _perform(action, item),
-              itemBuilder: (_) => _entryMenuItems(item),
+                ],
+              ),
+              modified: _modifiedTime(item.attr.modifyTime),
+              size: directory ? '—' : _fileSize(item.attr.size),
+              trailing: PopupMenuButton<_FileAction>(
+                popUpAnimationStyle: AppMotion.menuStyle(context),
+                enabled: !disabled,
+                tooltip: context.l10n.filenameActions(item.filename),
+                icon: Icon(appMoreIcon(context)),
+                onOpened: () => model.select(item),
+                onSelected: (action) => _perform(action, item),
+                itemBuilder: (_) => _entryMenuItems(item),
+              ),
             ),
           ),
         ),

@@ -16,9 +16,12 @@ NativeFileDragOut createNativeFileDragOut() => ChannelNativeFileDragOut();
 /// linux/runner/file_drag_out.cc.
 const nativeFileDragChannel = 'atermius/file_drag_out';
 
-/// Dragged-out copies older than this are removed when the next drag starts
-/// (and on the first drag view of a run). Receivers copy long before; a
-/// receiver that copies in the background gives no sign when it is done.
+/// How long a dragged-out copy stays after the receiver got it, unless the
+/// receiver reports the end of its copy sooner (only Windows receivers that
+/// copy in the background do; most never say). Folders older than this that
+/// no running drag uses (an earlier run's, or ones whose timer was held up
+/// while the device slept) are removed when the next drag starts and on the
+/// first drag view of a run. Receivers copy long before.
 const nativeFileDragKeep = Duration(hours: 1);
 
 /// The OS drag of one request: Dart asks the runner to `start` it with the
@@ -35,6 +38,7 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
     bool? supported,
     @visibleForTesting this.finishGrace = const Duration(seconds: 15),
     @visibleForTesting this.unclaimedDrop = const Duration(minutes: 10),
+    @visibleForTesting this.keep = nativeFileDragKeep,
   }) : _channel = channel ?? const MethodChannel(nativeFileDragChannel),
        _cacheDirectory = cacheDirectory ?? getApplicationCacheDirectory,
        _supported =
@@ -52,6 +56,10 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
 
   /// How long a drop may wait for the receiver to ask for the files.
   final Duration unclaimedDrop;
+
+  /// How long produced files stay when the receiver never reports the end
+  /// of its copy ([nativeFileDragKeep]).
+  final Duration keep;
 
   bool _missing = false;
   int _nextId = 0;
@@ -168,10 +176,22 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
   }
 
   /// Removes this class's own old drag folders: `drag-*` folders (never
-  /// links) directly in its cache folder that no running drag uses.
+  /// links) directly in its cache folder that no running drag uses. A drag
+  /// whose files were dropped and produced only waits for its receiver to
+  /// copy them: its folder goes like any other once old enough.
   Future<void> _sweep(Directory root) async {
-    final live = {for (final session in _sessions.values) session.folder?.path};
-    final cutoff = DateTime.now().subtract(nativeFileDragKeep);
+    final live = <String>{};
+    final settled = <String, _DragSession>{};
+    for (final session in _sessions.values) {
+      final path = session.folder?.path;
+      if (path == null) continue;
+      if (session.settled) {
+        settled[path] = session;
+      } else {
+        live.add(path);
+      }
+    }
+    final cutoff = DateTime.now().subtract(keep);
     try {
       await for (final entity in root.list(followLinks: false)) {
         if (entity is! Directory ||
@@ -183,7 +203,12 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
           final stat = await entity.stat();
           if (stat.type == FileSystemEntityType.directory &&
               stat.modified.isBefore(cutoff)) {
-            await entity.delete(recursive: true);
+            final session = settled[entity.path];
+            if (session != null) {
+              await session.discard();
+            } else {
+              await entity.delete(recursive: true);
+            }
           }
         } on FileSystemException {
           // A copy still open elsewhere is tried again next time.
@@ -196,20 +221,29 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
 }
 
 class _DragSession {
-  _DragSession(this.owner, this.id, this.request);
+  _DragSession(this.owner, this.id, NativeFileDragRequest request)
+    : _request = request;
 
   final ChannelNativeFileDragOut owner;
   final int id;
-  final NativeFileDragRequest request;
+
+  /// Dropped once the files are complete or the drag is gone: it holds the
+  /// tab's controller (and its connection) through its callbacks.
+  NativeFileDragRequest? _request;
   final ended = Completer<NativeFileDragResult>();
   Directory? folder;
   late final DragOutFolderTarget target;
   Future<bool>? _produced;
+  bool _complete = false;
   Timer? _expiry;
   bool _gone = false;
 
   bool get producing => _produced != null;
   bool get gone => _gone;
+
+  /// The drag is over and its files are complete: only the receiver's copy
+  /// is left to wait for.
+  bool get settled => _complete && !_gone && ended.isCompleted;
 
   void attach(Directory folder) {
     this.folder = folder;
@@ -223,20 +257,24 @@ class _DragSession {
   Future<bool> produce() => _produced ??= _produce();
 
   Future<bool> _produce() async {
+    final request = _request;
     var complete = false;
     try {
-      complete = !_gone && await request.produce(target);
+      complete = !_gone && request != null && await request.produce(target);
     } catch (_) {
       complete = false;
     }
-    if (!complete) {
+    if (!complete || _gone) {
       await discard();
-    } else {
-      // Kept until the receiver says it copied, or until the next sweep.
-      _expiry?.cancel();
-      _expiry = null;
+      return false;
     }
-    return complete;
+    _complete = true;
+    _request = null;
+    // Kept until the receiver says it copied (see [finish]), or for
+    // [ChannelNativeFileDragOut.keep]: most receivers never say.
+    _expiry?.cancel();
+    _expiry = Timer(owner.keep, () => unawaited(discard()));
+    return true;
   }
 
   /// After a drop: a receiver that never asks for the files within
@@ -254,7 +292,7 @@ class _DragSession {
     final produced = _produced;
     _gone = true;
     if (produced != null) {
-      request.abandon?.call();
+      _request?.abandon?.call();
       await produced;
     }
     await discard();
@@ -274,6 +312,7 @@ class _DragSession {
 
   Future<void> discard() async {
     _gone = true;
+    _request = null;
     _expiry?.cancel();
     // Until then the runner's "ended" still has to reach [start].
     if (ended.isCompleted) owner._sessions.remove(id);

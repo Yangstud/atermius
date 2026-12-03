@@ -47,7 +47,7 @@ You can also enter `ssh alice@192.0.2.10` in the Home search box and press Enter
 | Run commands | Move files |
 | --- | --- |
 | ![An SSH terminal with errors, warnings, and addresses highlighted in different colors](site/src/assets/shots/terminal.png) | ![The SFTP file manager listing folders and files on a server](site/src/assets/shots/files.png) |
-| Run commands and search their output. Color helps you spot errors, warnings, addresses, and links in a long log. | Open **Home → Files**, choose **SFTP** or **SCP**, then select a host. The host menu opens the same file tab. |
+| Run commands and search their output. Color helps you spot errors, warnings, addresses, and links in a long log. | Open **Home → Files**, click a host, then choose **SFTP** or **SCP**. The host menu opens the same file tab. In the tab, a click selects an entry and a double click opens it. |
 | **Keep sessions side by side** | **Save commands you repeat** |
 | ![Four terminal panes visible at once in one window](site/src/assets/shots/split.png) | ![Saved command snippets for checking disk space and viewing logs](site/src/assets/shots/snippets.png) |
 | Watch a log in one pane and type in another. Save the layout if you want to use it again. | Save a command as a snippet. Pick it later to fill the terminal input, then run it when you’re ready. |

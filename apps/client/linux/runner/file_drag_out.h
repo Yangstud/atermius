@@ -21,10 +21,11 @@
 // only once they have them (GNOME Files, any GTK4 drop target that
 // preloads): those get them downloaded while the pointer hovers, and a drag
 // that then ends without a drop is reported as such, so Dart stops the
-// download. Coming back over this window with the button held cancels the
-// GTK drag and hands the pointer back to the view, so the in-window drag
-// goes on. After a drop or a cancel the view is sent a release far away
-// from everything, which ends its drag (GTK took the real release).
+// download. Coming back over this window's view with the button held
+// cancels the GTK drag and hands the pointer back to the view, so the
+// in-window drag goes on. After a drop or a cancel the view is sent a
+// release far away from everything, which ends its drag (GTK took the real
+// release).
 class FileDragOut {
  public:
   FileDragOut(FlView* view, FlBinaryMessenger* messenger);
@@ -55,6 +56,9 @@ class FileDragOut {
   void Notify(const char* method, int64_t id, const char* result);
   bool ButtonHeld();
   bool IsOwnWindow(GdkWindow* window);
+  // Whether the pointer is over the Flutter view (not the title bar or the
+  // borders of its window).
+  bool PointerOverView();
   GdkWindow* EventWindow();
   GdkDevice* Pointer();
   void ReleaseView();

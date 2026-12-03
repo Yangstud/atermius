@@ -83,12 +83,14 @@ void main() {
   ChannelNativeFileDragOut dragOut({
     Duration finishGrace = Duration.zero,
     Duration unclaimedDrop = const Duration(minutes: 10),
+    Duration keep = nativeFileDragKeep,
   }) => ChannelNativeFileDragOut(
     channel: runner.channel,
     cacheDirectory: () async => cache,
     supported: true,
     finishGrace: finishGrace,
     unclaimedDrop: unclaimedDrop,
+    keep: keep,
   );
 
   group('ChannelNativeFileDragOut', () {
@@ -197,6 +199,84 @@ void main() {
         await _until(() => !runner.folder.existsSync());
       });
     }
+
+    test('a produced drop whose receiver never reports the end of its copy '
+        'is removed after a while', () async {
+      // Linux receivers, and Windows ones that copy at once, never send
+      // "finished".
+      final result = dragOut(keep: const Duration(milliseconds: 50)).start(
+        NativeFileDragRequest(
+          items: const [NativeFileDragItem('a.txt', directory: false)],
+          produce: (target) async {
+            await _write(target, 'a.txt', 'copy');
+            return true;
+          },
+        ),
+      );
+      await _until(() => runner.calls.isNotEmpty);
+      expect(await runner.send('produce'), isTrue);
+      await runner.send('ended', {'result': 'dropped'});
+      expect(await result, NativeFileDragResult.dropped);
+      expect(File(runner.paths.first).readAsStringSync(), 'copy');
+      await _until(() => !runner.folder.existsSync());
+      expect(
+        await runner.send('produce'),
+        isFalse,
+        reason: 'the drag is forgotten with its folder',
+      );
+    });
+
+    test('the next drag removes an old produced drop that is still waiting '
+        'for its receiver', () async {
+      final drag = dragOut();
+      final first = drag.start(
+        NativeFileDragRequest(
+          items: const [NativeFileDragItem('a.txt', directory: false)],
+          produce: (target) async {
+            await _write(target, 'a.txt', 'copy');
+            return true;
+          },
+        ),
+      );
+      await _until(() => runner.calls.isNotEmpty);
+      final folder = runner.folder;
+      final firstId = runner.id;
+      expect(await runner.send('produce'), isTrue);
+      await runner.send('ended', {'result': 'dropped'});
+      expect(await first, NativeFileDragResult.dropped);
+      final old = DateTime.now().subtract(const Duration(hours: 2));
+      Process.runSync('touch', [
+        '-d',
+        '@${old.millisecondsSinceEpoch ~/ 1000}',
+        folder.path,
+      ]);
+
+      runner.calls.clear();
+      final second = drag.start(
+        NativeFileDragRequest(
+          items: const [NativeFileDragItem('b.txt', directory: false)],
+          produce: (_) async => true,
+        ),
+      );
+      await _until(() => runner.calls.isNotEmpty);
+      await _until(() => !folder.existsSync());
+      expect(runner.folder.existsSync(), isTrue, reason: 'the running drag');
+      await runner.send('ended', {'result': 'cancelled'});
+      expect(await second, NativeFileDragResult.cancelled);
+      final reply = Completer<Object?>();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.handlePlatformMessage(
+        runner.channel.name,
+        runner.channel.codec.encodeMethodCall(
+          MethodCall('produce', {'id': firstId}),
+        ),
+        (data) => reply.complete(
+          data == null ? null : runner.channel.codec.decodeEnvelope(data),
+        ),
+      );
+      expect(await reply.future, isFalse, reason: 'the old drag is forgotten');
+    }, skip: Platform.isWindows ? 'sets times with touch' : false);
 
     test('a drop nobody claims is removed after a while', () async {
       final result = dragOut(unclaimedDrop: const Duration(milliseconds: 20))

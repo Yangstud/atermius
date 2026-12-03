@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:aterm_client/platform/file_drop_region.dart';
 import 'package:aterm_client/sftp/external_edit_policy.dart';
@@ -415,6 +416,103 @@ void main() {
       }
     });
 
+    for (final (platform, editKind) in const [
+      (TargetPlatform.windows, ExternalEditPlatformKind.windows),
+      (TargetPlatform.android, ExternalEditPlatformKind.android),
+    ]) {
+      testWidgets('$platform: a screen reader opens a row by activating it', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final semantics = tester.ensureSemantics();
+        final edits = MemoryExternalEditPlatform(kind: editKind);
+        final model = controller(platform: edits);
+        try {
+          await pumpWorkspace(tester, model, size: const Size(800, 600));
+          SemanticsFinder rowNode(String name) => find.semantics.byPredicate(
+            (node) =>
+                node.tooltip == name &&
+                node.getSemanticsData().hasAction(SemanticsAction.tap),
+          );
+          expect(rowNode('a.txt'), findsOne);
+          await tester.tapAt(
+            tester.getCenter(row('a.txt')),
+            kind: platform == TargetPlatform.android
+                ? PointerDeviceKind.touch
+                : PointerDeviceKind.mouse,
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(
+            rowNode('a.txt').evaluate().single.flagsCollection.isSelected,
+            Tristate.isTrue,
+          );
+          expect(
+            rowNode('dir').evaluate().single.flagsCollection.isSelected,
+            Tristate.isFalse,
+          );
+
+          // One activation opens, like a double click: files in their app,
+          // folders in place.
+          tester.semantics.tap(rowNode('a.txt'));
+          await tester.pumpAndSettle();
+          expect(edits.launches, hasLength(1));
+          tester.semantics.tap(rowNode('dir'));
+          await tester.pumpAndSettle();
+          expect(model.path, '/srv/dir');
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+          await tearDownWorkspace(tester, model);
+        }
+      });
+    }
+
+    testWidgets('a row reached with Tab is selected, so Enter opens it', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final model = controller();
+      try {
+        await pumpWorkspace(tester, model);
+        await tester.tap(row('a.txt'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(model.selected?.filename, 'a.txt');
+        // The row's own focus (not its ⋯ button's) sits in its InkWell.
+        bool onLogs() {
+          Element? inkWell;
+          FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+            element,
+          ) {
+            if (element.widget is! InkWell) return true;
+            inkWell = element;
+            return false;
+          });
+          return inkWell != null &&
+              inkWell ==
+                  find
+                      .descendant(
+                        of: row('logs'),
+                        matching: find.byType(InkWell),
+                      )
+                      .evaluate()
+                      .first;
+        }
+
+        for (var i = 0; i < 12 && !onLogs(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(onLogs(), isTrue, reason: 'Tab reaches the row');
+        expect(model.selected?.filename, 'logs');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(model.path, '/srv/logs');
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tearDownWorkspace(tester, model);
+      }
+    });
+
     testWidgets('the entry menu offers Open for files and folders', (
       tester,
     ) async {
@@ -751,6 +849,115 @@ void main() {
         await tearDownWorkspace(tester, model);
       }
     });
+
+    testWidgets('files held still over a folder that springs open go to '
+        'what is under the pointer in it, which is marked', (tester) async {
+      // Linux sends no new position while the pointer rests.
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      fs
+        ..addDirectory('/srv/dir/deep')
+        ..addFile('/srv/logs/x.txt', 'X')
+        ..addFile('/srv/logs/y.txt', 'Y');
+      final model = controller();
+      final directory = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('atermius-drop-spring-'),
+      );
+      final one = File('${directory!.path}/one.txt');
+      final two = File('${directory.path}/two.txt');
+      await tester.runAsync(() async {
+        await one.writeAsString('local');
+        await two.writeAsString('local');
+      });
+      final accent = buildAppTheme().colorScheme.primary.withValues(alpha: .18);
+      final regionTint = find.byKey(const ValueKey('file_drop_highlight'));
+      try {
+        await pumpWorkspace(tester, model);
+        final dirRow = tester.getCenter(row('dir'));
+        await hover(tester, dirRow, first: true);
+        await tester.pump(const Duration(milliseconds: 1100));
+        await tester.pump();
+        expect(model.path, '/srv/dir');
+        expect(
+          tester.getCenter(row('deep')),
+          dirRow,
+          reason: 'the subfolder now lies under the pointer',
+        );
+        expect(rowColor(tester, 'deep'), accent);
+        expect(regionTint, findsNothing);
+        await send(tester, 'performOperation', [one.path], real: true);
+        await waitForUpload(tester, model, 1);
+        expect(uploads, ['/srv/dir/deep/one.txt']);
+        AppNotices.of(tester.element(find.byType(RemoteFileWorkspace))).clear();
+
+        // Resting where a file row of the opened folder comes: the folder
+        // itself.
+        await model.navigate('/srv');
+        await tester.pumpAndSettle();
+        final logsRow = tester.getCenter(row('logs'));
+        await hover(tester, logsRow, first: true);
+        await tester.pump(const Duration(milliseconds: 1100));
+        await tester.pump();
+        expect(model.path, '/srv/logs');
+        expect(tester.getCenter(row('y.txt')), logsRow);
+        expect(regionTint, findsOneWidget);
+        await send(tester, 'performOperation', [two.path], real: true);
+        await waitForUpload(tester, model, 2);
+        expect(uploads.last, '/srv/logs/two.txt');
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tearDownWorkspace(tester, model);
+        await tester.runAsync(() => directory.delete(recursive: true));
+      }
+    });
+
+    for (final deep in [false, true]) {
+      testWidgets('an entry held still until a folder springs open drops '
+          '${deep ? 'into the subfolder now under it' : 'into that folder'}', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        if (deep) fs.addDirectory('/srv/dir/deep');
+        final model = controller();
+        try {
+          await pumpWorkspace(tester, model);
+          final from = tester.getCenter(row('a.txt'));
+          final to = tester.getCenter(row('dir'));
+          final gesture = await tester.startGesture(
+            from,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          for (var i = 1; i <= 10; i++) {
+            await gesture.moveTo(Offset.lerp(from, to, i / 10)!);
+            await tester.pump();
+          }
+          await tester.pump(const Duration(milliseconds: 1100));
+          await tester.pump();
+          expect(model.path, '/srv/dir');
+          if (deep) {
+            expect(
+              rowColor(tester, 'deep'),
+              buildAppTheme().colorScheme.primary.withValues(alpha: .18),
+            );
+          }
+          // Released without moving.
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(find.text('Move item'), findsOneWidget);
+          expect(
+            find.textContaining('into "${deep ? 'deep' : 'dir'}"'),
+            findsOneWidget,
+          );
+          await tester.tap(find.widgetWithText(FilledButton, 'Move'));
+          await tester.pumpAndSettle();
+          expect(fs.nodes.containsKey('/srv/a.txt'), isFalse);
+          expect(fs.text(deep ? '/srv/dir/deep/a.txt' : '/srv/dir/a.txt'), 'A');
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tearDownWorkspace(tester, model);
+        }
+      });
+    }
 
     testWidgets('an entry dropped on Up moves to the parent folder', (
       tester,

@@ -119,6 +119,24 @@ bool FileDragOut::IsOwnWindow(GdkWindow* window) {
   return own && gdk_window_get_toplevel(window) == own;
 }
 
+bool FileDragOut::PointerOverView() {
+  if (!view_) return false;
+  GtkWidget* widget = GTK_WIDGET(view_);
+  GdkWindow* window = gtk_widget_get_window(widget);
+  GdkDevice* pointer = Pointer();
+  if (!window || !pointer) return false;
+  gdouble x = 0;
+  gdouble y = 0;
+  gdk_window_get_device_position_double(window, pointer, &x, &y, nullptr);
+  // The allocation is in the coordinates of the window the view draws in:
+  // its own (from 0, 0) or, without one, its parent's.
+  GtkAllocation area;
+  gtk_widget_get_allocation(widget, &area);
+  if (gtk_widget_get_has_window(widget)) area.x = area.y = 0;
+  return x >= area.x && y >= area.y && x < area.x + area.width &&
+         y < area.y + area.height;
+}
+
 bool FileDragOut::Start(FlValue* args) {
   if (drag_ || !view_ || !gtk_widget_get_realized(GTK_WIDGET(view_)) ||
       !args || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
@@ -188,12 +206,15 @@ gboolean FileDragOut::OnWatch(gpointer user_data) {
     self->watch_ = 0;
     return G_SOURCE_REMOVE;
   }
-  // Back over this window with the button held: the in-window drag goes
-  // on (a download a receiver started while the pointer hovered over it is
-  // stopped). The receiving window is the one GTK found under the pointer,
-  // so a window covering this one is not mistaken for it.
+  // Back over this window's view with the button held: the in-window drag
+  // goes on (a download a receiver started while the pointer hovered over it
+  // is stopped). The receiving window is the one GTK found under the
+  // pointer, so a window covering this one is not mistaken for it. Its
+  // title bar (a GTK header bar, or the window manager's frame) and borders
+  // belong to the same toplevel but not to the view: Dart only takes the
+  // drag back inside the view, and over them the OS drag goes on.
   if (self->IsOwnWindow(gdk_drag_context_get_dest_window(drag->context)) &&
-      self->ButtonHeld()) {
+      self->PointerOverView() && self->ButtonHeld()) {
     g_debug("file drag %" G_GINT64_FORMAT " came back", drag->id);
     drag->reentered = true;
     self->watch_ = 0;
