@@ -46,7 +46,10 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
        _supported =
            supported ??
            (!kIsWeb &&
-               (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+               (Platform.isWindows ||
+                   Platform.isLinux ||
+                   Platform.isMacOS ||
+                   Platform.isAndroid)) {
     _channel.setMethodCallHandler(_handle);
   }
 
@@ -112,6 +115,7 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
             'id': id,
             'paths': paths,
             'directories': [for (final item in request.items) item.directory],
+            'sizes': [for (final item in request.items) item.size],
           }) ??
           false;
     } on MissingPluginException {

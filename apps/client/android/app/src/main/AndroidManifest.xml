@@ -74,6 +74,14 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/external_edit_paths" />
         </provider>
+        <!-- Remote files dragged out of a file tab: readable only by the app
+             they are dropped on (the system grants that drop's URIs), and
+             only downloaded once that app opens one (FileDragOut.kt). -->
+        <provider
+            android:name=".FileDragOutProvider"
+            android:authorities="${applicationId}.dragout"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <service
             android:name=".TransferForegroundService"
             android:exported="false"

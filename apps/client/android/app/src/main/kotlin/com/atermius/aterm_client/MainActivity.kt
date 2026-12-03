@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private var rdpStorage: RdpStorageAccess? = null
     private var rdpPermissions: RdpDevicePermissions? = null
     private var externalFileOpener: ExternalFileOpener? = null
+    private var fileDragOut: FileDragOut? = null
     private var keyboardCapture: KeyboardCapture? = null
     private var clipboardBridge: ClipboardBridge? = null
     private var usbSerial: UsbSerialBridge? = null
@@ -142,6 +143,7 @@ class MainActivity : FlutterActivity() {
         rdpStorage = RdpStorageAccess(this, flutterEngine.dartExecutor.binaryMessenger) { resumed }
         rdpPermissions = RdpDevicePermissions(this, flutterEngine.dartExecutor.binaryMessenger) { resumed }
         externalFileOpener = ExternalFileOpener(this, flutterEngine.dartExecutor.binaryMessenger)
+        fileDragOut = FileDragOut(this, flutterEngine.dartExecutor.binaryMessenger)
         appUpdate = AppUpdateInstaller(this, flutterEngine.dartExecutor.binaryMessenger)
         keyboardCapture = KeyboardCapture(this, flutterEngine.dartExecutor.binaryMessenger, firstWindow())
         clipboardBridge = ClipboardBridge(this, flutterEngine.dartExecutor.binaryMessenger).also {
@@ -351,6 +353,9 @@ class MainActivity : FlutterActivity() {
         appUpdate = null
         externalFileOpener?.close()
         externalFileOpener = null
+        // Reads still waiting for a download fail; the copies are Dart's.
+        fileDragOut?.close()
+        fileDragOut = null
         rdpStorage?.close()
         rdpStorage = null
         rdpPermissions?.close()

@@ -40,7 +40,11 @@ class FileDragOutEntries {
     return NativeFileDragRequest(
       items: [
         for (final entry in entries)
-          NativeFileDragItem(entry.filename, directory: entry.attr.isDirectory),
+          NativeFileDragItem(
+            entry.filename,
+            directory: entry.attr.isDirectory,
+            size: entry.attr.isDirectory ? null : entry.attr.size,
+          ),
       ],
       produce: (target) async {
         try {

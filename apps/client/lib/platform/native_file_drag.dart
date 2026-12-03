@@ -26,12 +26,16 @@ enum NativeFileDragResult {
 /// One remote entry offered to other applications.
 @immutable
 class NativeFileDragItem {
-  const NativeFileDragItem(this.name, {required this.directory});
+  const NativeFileDragItem(this.name, {required this.directory, this.size});
 
   /// Validated remote basename; the local name may differ where this
   /// device forbids characters (see [nativeDragLocalName]).
   final String name;
   final bool directory;
+
+  /// A file's size as listed, told to a receiver that asks before the file
+  /// is downloaded (Android); null where unknown and for folders.
+  final int? size;
 }
 
 /// What leaves the window, and how to produce it.
@@ -64,10 +68,12 @@ class NativeFileDragRequest {
 /// application that accepts files.
 ///
 /// Windows (OLE, `CF_HDROP` rendered on request), Linux (GTK,
-/// `text/uri-list`) and macOS (AppKit file promises, asked for once dropped)
-/// only. Not offered on the web (Flutter draws into a canvas, which cannot
-/// start a browser drag of files that don't exist yet) or phones (no drag
-/// between applications in this app's file tabs).
+/// `text/uri-list`), macOS (AppKit file promises, asked for once dropped)
+/// and Android (`startDragAndDrop` of `content://` URIs that
+/// FileDragOutProvider serves once the receiver opens one; folders as a
+/// zip; started by a long-press that moves, see file_touch_drag_out.dart).
+/// Not offered on the web (Flutter draws into a canvas, which cannot start
+/// a browser drag of files that don't exist yet) or iOS.
 abstract class NativeFileDragOut {
   static NativeFileDragOut? _instance;
 
