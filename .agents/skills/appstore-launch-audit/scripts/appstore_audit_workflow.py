@@ -18,8 +18,13 @@ Stages:
 """
 
 import json
+import os
+from pathlib import Path
 
-ROOT = "/Users/yang/Downloads/aterm-project"
+ROOT = os.environ.get(
+    "ATERMIUS_WORKSPACE_ROOT",
+    str(Path(__file__).resolve().parents[4]) if "__file__" in globals() else os.getcwd(),
+)
 GUIDELINES = f"{ROOT}/.agents/skills/appstore-launch-audit/references/appstore_review_guidelines.md"
 TOOL_PATH = (
     f"{ROOT}/.tooling/flutter-sdk/flutter/bin:"

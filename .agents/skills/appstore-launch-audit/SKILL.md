@@ -23,7 +23,7 @@ description: Apple App Store 新 App 上架合规审计与自动整备工作流�
 
 ```python
 run_workflow(
-    ScriptPath="/Users/yang/Downloads/aterm-project/.agents/skills/appstore-launch-audit/scripts/appstore_audit_workflow.py",
+    ScriptPath="<WORKSPACE_ROOT>/.agents/skills/appstore-launch-audit/scripts/appstore_audit_workflow.py",
     Description="Apple App Store 新 App 上架 4 阶段多智能体合规审计、自动整备与门禁验证流水线",
 )
 ```

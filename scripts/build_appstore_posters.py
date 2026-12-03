@@ -657,14 +657,15 @@ def build_all(
 
 
 def main() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description="Atermius App Store 精装海报合成器")
     parser.add_argument(
         "--raw-dir",
-        default="/Users/yang/Downloads/aterm-project/ios/build/appstore_raw_shots",
+        default=str(repo_root / "build" / "appstore_raw_shots"),
     )
     parser.add_argument(
         "--out-dir",
-        default="/Users/yang/Downloads/aterm-project/ios/build/appstore_posters",
+        default=str(repo_root / "build" / "appstore_posters"),
     )
     parser.add_argument(
         "--bg-dir",

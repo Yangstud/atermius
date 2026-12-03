@@ -10,8 +10,13 @@ Orchestrates 4 stages:
 """
 
 import json
+import os
+from pathlib import Path
 
-ROOT = "/Users/yang/Downloads/aterm-project"
+ROOT = os.environ.get(
+    "ATERMIUS_WORKSPACE_ROOT",
+    str(Path(__file__).resolve().parents[4]) if "__file__" in globals() else os.getcwd(),
+)
 CHECKLIST = f"{ROOT}/.agents/skills/apple-native-refactor/references/apple_hig_checklist.md"
 TOOL_PATH = (
     f"{ROOT}/.tooling/flutter-sdk/flutter/bin:"

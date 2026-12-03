@@ -23,7 +23,7 @@ description: Apple Human Interface Guidelines (HIG) 原生体验审计与重构�
 
 ```python
 run_workflow(
-    ScriptPath="/Users/yang/Downloads/aterm-project/.agents/skills/apple-native-refactor/scripts/apple_hig_workflow.py",
+    ScriptPath="<WORKSPACE_ROOT>/.agents/skills/apple-native-refactor/scripts/apple_hig_workflow.py",
     Description="Apple HIG 原生规范多智能体审计、分片重构与双仓回归门禁流水线",
 )
 ```

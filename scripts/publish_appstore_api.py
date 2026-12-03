@@ -43,9 +43,9 @@ COPYRIGHT_TEXT = "2026 Zenwalk LLC"
 LOCALIZED_METADATA: dict[str, dict[str, str]] = {
     "zh-Hans": {
         "name": "Atermius - SSH 终端与远程桌面",
-        "subtitle": "SFTP、Mosh 与本地加密钥匙串",
+        "subtitle": "SFTP、Mosh 与本地加密密钥库",
         "promotionalText": (
-            "1.0.1 重磅升级！全面适配折叠屏与多窗口自适应；免注册开箱即用，支持 48+ 服务器系统图标、SSH/SFTP/RDP/VNC、端口转发与本机加密钥匙串。"
+            "1.0.1 重磅升级！全面适配折叠屏与多窗口自适应；免注册开箱即用，支持 48+ 服务器系统图标、SSH/SFTP/RDP/VNC、端口转发与本机加密密钥库。"
         ),
         "keywords": "ssh,sftp,mosh,rdp,vnc,telnet,terminal,linux,devops,tunnel,ed25519,keygen,tmux,终端,远程桌面,端口转发,运维",
         "whatsNew": """• 全面适配折叠屏 iPhone 与 iPad 动态窗口调整：展开/合盖与分屏拖拽实时自适应，活跃 SSH 会话零中断、零缓冲丢失，横屏非对称安全区全面加固。
@@ -54,11 +54,11 @@ LOCALIZED_METADATA: dict[str, dict[str, str]] = {
 • 修复 SSH 断线重连后 PTY 终端网格尺寸未重放的问题，优化 xterm 解析与四语展示体验。""",
         "description": """专为系统工程师、DevOps 与开发者打造的安全远程终端与服务器管理工作区。在一个原生应用内统一管理 SSH、SFTP/SCP、Telnet、RDP 与 VNC 连接，兼顾开箱即用的本机离线体验与端到端零知识加密架构。
 
-【免注册开箱即用 · 本机钥匙串保护】
+【免注册开箱即用 · 本机加密保护】
 • 首次打开即可直接使用，无强制账号注册墙。
-• 自动创建受 iOS / iPadOS 系统钥匙串（Keychain）与生物识别（Face ID / Touch ID）保护的本地加密配置库，所有服务器地址、登录凭证与私钥默认仅加密存储在您的设备本地。
+• 自动创建受系统安全加密存储与生物识别（Face ID / Touch ID）保护的本地加密配置库，所有服务器地址、登录凭证与私钥默认仅加密存储在您的设备本地。
 
-【纯正原生 Liquid Glass · 折叠屏与分屏自适应】
+【原生自适应界面 · 折叠屏与分屏支持】
 • 深度适配 iPhone、折叠屏自适应视口与 iPad 多任务分屏，运行时尺寸切换不断连、不丢滚动历史。
 • 顶部毛玻璃会话控制栏与底部翡翠实时会话胶囊，一键切回任意活跃终端。
 
@@ -77,9 +77,9 @@ LOCALIZED_METADATA: dict[str, dict[str, str]] = {
     },
     "en-US": {
         "name": "Atermius: SSH, SFTP & RDP",
-        "subtitle": "Encrypted Terminal & Keychain",
+        "subtitle": "Encrypted Terminal & Vault",
         "promotionalText": (
-            "New in 1.0.1: Seamless foldable & resizable window support, 48+ OS marks, SSH PTY reconnect size fix, SFTP, RDP/VNC, tunnels & local Keychain—no sign-up needed."
+            "New in 1.0.1: Seamless foldable & resizable window support, 48+ OS marks, SSH PTY reconnect size fix, SFTP, RDP/VNC, tunnels & local encrypted vault—no sign-up."
         ),
         "keywords": "mosh,vnc,telnet,devops,linux,shell,tunnel,ed25519,keygen,bastion,tmux,sysadmin,cli,scp,it,server",
         "whatsNew": """• Foldable & Resizable Window Ready: Dynamically adapts between compact and unfolded / Split View layouts without disconnecting active SSH sessions or losing scrollback history, with asymmetric horizontal Safe Area support.
@@ -89,9 +89,9 @@ LOCALIZED_METADATA: dict[str, dict[str, str]] = {
 
 INSTANT OFFLINE ACCESS — NO SIGN-UP REQUIRED
 • Launch and connect immediately with zero mandatory registration or login walls.
-• Your local encrypted profile is automatically protected by the iOS / iPadOS Keychain and Face ID / Touch ID. Host profiles, credentials, and private keys remain encrypted on your device by default.
+• Your local encrypted vault is protected on-device with system secure storage and Face ID / Touch ID. Host profiles, credentials, and private keys remain encrypted on your device by default.
 
-NATIVE LIQUID GLASS & RESIZABLE WORKSPACE
+ADAPTIVE & RESIZABLE WORKSPACE
 • Adaptive layout built for iPhone, foldable displays, and iPad Split View / Stage Manager—resizing mid-session without dropping SSH connections or terminal scrollback.
 • Tinted emerald Live Session Pill lets you jump back into active shells from anywhere in the app.
 
@@ -101,15 +101,15 @@ ALL-IN-ONE MULTI-PROTOCOL CONNECTIONS
 • RDP, VNC & Telnet Clients: Connect to Windows (NLA OS detection), Linux desktops, and serial/network gear with SHA-256 certificate verification and touch/trackpad pointer modes.
 
 KEYS, TUNNELS & SNIPPETS
-• On-Device Keychain: Generate, import, and manage Ed25519 and RSA SSH keys offline.
+• On-Device Encrypted Vault: Generate, import, and manage Ed25519 and RSA SSH keys offline.
 • Port Forwarding & Jump Hosts: Configure Local, Remote, and SOCKS5 tunnels alongside multi-hop SSH bastions.
 • Optional Self-Hosted Zero-Knowledge Sync: Teams running their own server can optionally sync encrypted vaults using client-side AEAD cryptography—servers never see plaintext secrets.""",
     },
     "ja": {
         "name": "Atermius - SSH・SFTP・リモートデスクトップ",
-        "subtitle": "ローカル暗号化キーチェーン搭載",
+        "subtitle": "ローカル暗号化保管庫を搭載",
         "promotionalText": (
-            "1.0.1登場：可変ウィンドウと折りたたみ画面に完全対応。48種以上のOSアイコン自動判別、SSH再接続時のPTYサイズ復元、ポート転送・Keychain保護を登録不要で。"
+            "1.0.1登場：可変ウィンドウと折りたたみ画面に完全対応。48種以上のOSアイコン自動判別、SSH再接続時のPTYサイズ復元、ポート転送・ローカル暗号化保管庫を登録不要で。"
         ),
         "keywords": "ssh,sftp,mosh,rdp,vnc,telnet,terminal,devops,linux,tunnel,ed25519,keygen,ターミナル,サーバー,リモート,転送",
         "whatsNew": """• 折りたたみiPhone・可変ウィンドウ対応：コンパクト表示と大画面間の切替時にSSHセッションやスクロール履歴を破棄せず適応し、非対称セーフエリアにも対応。
@@ -119,7 +119,7 @@ KEYS, TUNNELS & SNIPPETS
 
 【アカウント登録不要・すぐに利用開始】
 • 初回起動時からログイン不要で全機能を利用可能。
-• iOS / iPadOS キーチェーンと Face ID / Touch ID で保護されたローカル暗号化プロファイルを自動作成し、接続先や秘密鍵を端末内で安全に管理します。
+• 端末のセキュアストレージと Face ID / Touch ID で保護されたローカル暗号化プロファイルを自動作成し、接続先や秘密鍵を端末内で安全に管理します。
 
 【進化したネイティブ操作感と適応レイアウト】
 • 折りたたみディスプレイや iPad 分割表示でのリアルタイムサイズ変更に完全対応。作業中のターミナルを切らずにレイアウトをシームレス切替。
@@ -128,14 +128,14 @@ KEYS, TUNNELS & SNIPPETS
 【主な機能】
 • SSH ターミナル & SFTP/SCP ファイル転送：48種類以上のOSディストリビューション自動認識、再接続時のPTYサイズ自動復元、画面分割、外付けキーボード＆修飾キーバー対応。
 • RDP / VNC / Telnet 対応：NLA サーバーOS検出、SHA-256 証明書フィンガープリント検証、タッチ／トラックパッド操作モード切替をサポート。
-• 鍵管理・ポート転送・スニペット：端末内での Ed25519 / RSA 鍵生成、Local / Remote / SOCKS5 転送、多段踏み台ホスト、コマンドスニペット保存に対応。
+• 鍵保管庫・ポート転送・スニペット：端末内での Ed25519 / RSA 鍵生成、Local / Remote / SOCKS5 転送、多段踏み台ホスト、コマンドスニペット保存に対応。
 • 任意のセルフホスト型ゼロ知識同期：独自サーバーを利用する場合のみオプションで有効化でき、全データはクライアント側で AEAD 暗号化・署名されます。""",
     },
     "ru": {
         "name": "Atermius — SSH, SFTP и RDP",
         "subtitle": "Терминал и локальный сейф",
         "promotionalText": (
-            "Версия 1.0.1: адаптация к складным и изменяемым экранам без разрыва SSH, 48+ иконок ОС, исправление размера PTY при переподключении, туннели и локальный Keychain."
+            "Версия 1.0.1: адаптация к складным и изменяемым экранам без разрыва SSH, 48+ иконок ОС, исправление размера PTY при переподключении, туннели и локальный сейф."
         ),
         "keywords": "ssh,sftp,mosh,rdp,vnc,telnet,terminal,devops,linux,tunnel,ed25519,keygen,сервер,консоль,ключи",
         "whatsNew": """• Адаптация для складных экранов и гибких окон: бесшовное переключение режимов без разрыва активных SSH-сессий и потери истории прокрутки, с поддержкой асимметричных Safe Area.
@@ -145,7 +145,7 @@ KEYS, TUNNELS & SNIPPETS
 
 【РАБОТА БЕЗ РЕГИСТРАЦИИ С ПЕРВОГО ЗАПУСКА】
 • Не требует создания учётной записи — запускайте и подключайтесь сразу.
-• Локальное зашифрованное хранилище защищено системной связкой ключей iOS / iPadOS Keychain и биометрией Face ID / Touch ID.
+• Локальное зашифрованное хранилище защищено системным защищённым хранилищем устройства и биометрией Face ID / Touch ID.
 
 【АДАПТИВНЫЙ НАТИВНЫЙ ИНТЕРФЕЙС】
 • Поддержка складных дисплеев, Split View и асимметричных вырезов: при изменении размера окна активные терминалы и прокрутка полностью сохраняются.
@@ -959,6 +959,7 @@ def _self_test_jwt() -> None:
         assert len(parts) == 3, "JWT must have 3 segments"
         raw_sig = base64.urlsafe_b64decode(parts[2] + "==")
         assert len(raw_sig) == 64, f"ES256 raw signature must be 64 bytes, got {len(raw_sig)}"
+    forbidden_525_terms = ("keychain", "钥匙串", "キーチェーン", "связка ключей", "связкой ключей")
     for locale, meta in LOCALIZED_METADATA.items():
         assert len(meta["name"]) <= 30, f"[{locale}] name > 30 chars"
         assert len(meta["subtitle"]) <= 30, f"[{locale}] subtitle > 30 chars"
@@ -966,6 +967,10 @@ def _self_test_jwt() -> None:
         assert len(meta["promotionalText"]) <= 170, f"[{locale}] promotionalText > 170 chars"
         assert "termius" not in meta["keywords"].lower(), f"[{locale}] competitor word in keywords"
         assert "termius" not in meta["description"].lower(), f"[{locale}] competitor word in description"
+        for field in ("name", "subtitle", "keywords", "promotionalText", "description"):
+            low = meta[field].lower()
+            for term in forbidden_525_terms:
+                assert term not in low, f"[{locale}] Guideline 5.2.5 restricted term '{term}' in {field}"
     print("[SELF-TEST OK] JWT signer (64-byte r||s) and 4-locale ASO length/compliance guards passed.")
 
 
@@ -979,14 +984,15 @@ def main() -> None:
     parser.add_argument("--version", default="1.0.1", help="目标上架版本号")
     parser.add_argument("--build-number", help="精准绑定目标 Build 号（如 2）")
     parser.add_argument("--create-version", action="store_true", help="目标版本不存在时自动创建 iOS 版本")
+    repo_root = Path(__file__).resolve().parents[1]
     parser.add_argument(
         "--ipa",
-        default="/Users/yang/Downloads/aterm-project/ios/build/appstore/export/Atermius-1.0.1-build2.ipa",
+        default=str(repo_root / "build" / "appstore" / "export" / "Atermius-1.0.1-build2.ipa"),
         help="待上传的正式 IPA 路径",
     )
     parser.add_argument(
         "--screenshots-dir",
-        default="/Users/yang/Downloads/aterm-project/ios/build/appstore_posters",
+        default=str(repo_root / "build" / "appstore_posters"),
         help="海报根目录（支持按语种 <locale>/{iphone_69,ipad_13} 或单套目录）",
     )
     parser.add_argument(

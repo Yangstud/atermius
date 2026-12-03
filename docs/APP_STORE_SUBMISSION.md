@@ -167,49 +167,49 @@ SSH, SFTP и удалённый доступ
 
 - **简体中文 (`zh-Hans`)**（108 字符）：
 ```text
-开箱即用的专业 SSH、SFTP、Telnet、RDP 与 VNC 客户端。免注册即可创建受本机钥匙串保护的加密工作区，支持端口转发、Ed25519 密钥生成、分屏终端与代码片段，并可按需接入自托管零知识加密同步。
+开箱即用的专业 SSH、SFTP、Telnet、RDP 与 VNC 客户端。免注册即可创建本地加密密钥库与工作区，支持端口转发、Ed25519 密钥生成、分屏终端与代码片段，并可按需接入自托管零知识加密同步。
 ```
 
-- **English (`en-US`)**（156 字符）：
+- **English (`en-US`)**（152 字符）：
 ```text
-Modern SSH, SFTP, Telnet, RDP & VNC client. Start instantly with a Keychain-protected local vault, port forwarding, snippets & optional zero-knowledge sync.
+Modern SSH, SFTP, Telnet, RDP & VNC client. Start instantly with a local encrypted vault, port forwarding, snippets & optional zero-knowledge sync.
 ```
 
-- **日本語 (`ja`)**（101 字符）：
+- **日本語 (`ja`)**（98 字符）：
 ```text
-登録不要ですぐ使える暗号化SSH・SFTP・Telnet・RDP・VNCクライアント。Keychain保護のローカル保管庫、ポート転送、鍵生成、スニペット管理を備え、ゼロ知識E2E暗号化同期にも対応。
+登録不要ですぐ使える暗号化SSH・SFTP・Telnet・RDP・VNCクライアント。ローカル暗号化保管庫、ポート転送、鍵生成、スニペット管理を備え、ゼロ知識E2E暗号化同期にも対応。
 ```
 
-- **Русский (`ru`)**（163 字符）：
+- **Русский (`ru`)**（160 字符）：
 ```text
-Клиент SSH, SFTP, Telnet, RDP и VNC без обязательной регистрации. Локальное хранилище под защитой Keychain, проброс портов, генерация ключей и сквозное шифрование.
+Клиент SSH, SFTP, Telnet, RDP и VNC без обязательной регистрации. Локальное зашифрованное хранилище, проброс портов, генерация ключей и сквозное шифрование.
 ```
 
 ### 3.4 关键词（Keywords，严格 <= 100 字符，半角逗号分隔、逗号后不加空格）
 
-- **核心高权重词组（通用 / `en-US` 首选，67 字符）**：
+- **核心高权重词组（通用 / `en-US` 首选，64 字符）**：
 ```text
-ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,keychain
+ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,vault
 ```
 
-- **`en-US` 满额高转化扩展词组（98 字符，前段完整保留全部核心高权重词）**：
+- **`en-US` 满额高转化扩展词组（95 字符，前段完整保留全部核心高权重词）**：
 ```text
-ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,keychain,scp,tunnel,ed25519,sysadmin,it
+ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,vault,scp,tunnel,ed25519,sysadmin,it
 ```
 
-- **简体中文 (`zh-Hans`) 本地化词组（94 字符，融合英文高频协议词与中文搜索词）**：
+- **简体中文 (`zh-Hans`) 本地化词组（91 字符，融合英文高频协议词与中文搜索词）**：
 ```text
-ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,keychain,终端,远程桌面,服务器,运维,端口转发,密钥,文件传输
+ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,vault,终端,远程桌面,服务器,运维,端口转发,密钥,文件传输
 ```
 
-- **日本語 (`ja`) 本地化词组（96 字符）**：
+- **日本語 (`ja`) 本地化词组（93 字符）**：
 ```text
-ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,keychain,ターミナル,リモートデスクトップ,サーバー,鍵管理,転送
+ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,vault,ターミナル,リモートデスクトップ,サーバー,鍵管理,転送
 ```
 
-- **Русский (`ru`) 本地化词组（98 字符）**：
+- **Русский (`ru`) 本地化词组（95 字符）**：
 ```text
-ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,keychain,терминал,сервер,консоль,ключи
+ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,vault,терминал,сервер,консоль,ключи
 ```
 
 ### 3.5 完整应用描述（Description，中/英详尽版 + 日/俄本地化版，直接复制）
@@ -219,9 +219,9 @@ ssh,sftp,terminal,rdp,vnc,telnet,devops,linux,server,shell,keychain,термин
 ```text
 专为系统工程师、DevOps 与开发者打造的安全远程终端与服务器管理工作区。在一个原生应用内统一管理 SSH、SFTP/SCP、Telnet、RDP 与 VNC 连接，兼顾开箱即用的本机离线体验与端到端零知识加密架构。
 
-【免注册开箱即用 · 本机钥匙串保护】
+【免注册开箱即用 · 本机加密保护】
 • 首次打开即可直接使用，无强制账号注册墙。
-• 自动创建受 iOS / iPadOS 系统钥匙串（Keychain）与生物识别（Face ID / Touch ID）保护的本地加密配置库，所有服务器地址、登录凭证与私钥默认仅加密存储在您的设备本地。
+• 自动创建受系统安全加密存储与生物识别（Face ID / Touch ID）保护的本地加密配置库，所有服务器地址、登录凭证与私钥默认仅加密存储在您的设备本地。
 
 【多协议一体化远程连接】
 • SSH 终端：高速流畅的终端渲染，支持多标签页、工作区分屏（Split Panes）、断线重连恢复、外接硬件键盘快捷键与移动端专属修饰键扩展栏（Ctrl / Alt / Shift / Esc / Tab）。
@@ -249,7 +249,7 @@ A secure, native remote operations workspace built for developers, sysadmins, an
 
 INSTANT OFFLINE ACCESS — NO SIGN-UP REQUIRED
 • Launch and connect immediately with zero mandatory registration or login walls.
-• Your local encrypted profile is automatically protected by the iOS / iPadOS Keychain and optional Face ID / Touch ID authentication. All host profiles, credentials, and private keys stay encrypted on your device by default.
+• Your local encrypted vault is protected on-device with system secure storage and optional Face ID / Touch ID authentication. All host profiles, credentials, and private keys stay encrypted on your device by default.
 
 ALL-IN-ONE MULTI-PROTOCOL WORKSPACE
 • SSH Terminal: Responsive terminal emulation with multi-tab sessions, split panes, session reconnect controls, hardware keyboard shortcuts, and an ergonomic on-screen modifier bar (Ctrl, Alt, Shift, Esc, Tab).
@@ -257,7 +257,7 @@ ALL-IN-ONE MULTI-PROTOCOL WORKSPACE
 • RDP, VNC & Telnet Clients: Connect to remote desktops and network gear with SHA-256 certificate fingerprint verification, flexible display scaling, and switchable direct-touch or relative trackpad pointer modes.
 
 BUILT FOR SERIOUS INFRASTRUCTURE WORKFLOWS
-• On-Device Keychain & Key Generator: Generate, import, and manage Ed25519 and RSA SSH keys directly on your device.
+• On-Device Encrypted Vault & Key Generator: Generate, import, and manage Ed25519 and RSA SSH keys directly on your device.
 • Port Forwarding & Jump Hosts: Configure local, remote, and dynamic port forwarding tunnels alongside multi-hop SSH bastion hosts.
 • Snippets & Host Organization: Group servers with tags and folders, and save frequently used shell commands as reusable snippets.
 • Encrypted Import & Export: Easily back up or migrate configurations via encrypted archives and standard SSH config imports.
@@ -277,7 +277,7 @@ DESIGNED FOR iPHONE & iPAD
 
 【アカウント登録不要・すぐに利用開始】
 • 初回起動時からログイン不要で全機能を利用可能。
-• iOS / iPadOS キーチェーンと Face ID / Touch ID で保護されたローカル暗号化プロファイルを自動作成し、接続先や秘密鍵を端末内で安全に管理します。
+• 端末のセキュアストレージと Face ID / Touch ID で保護されたローカル暗号化プロファイルを自動作成し、接続先や秘密鍵を端末内で安全に管理します。
 
 【主な機能】
 • SSH ターミナル & SFTP/SCP ファイル転送：タブ管理、画面分割（Split Panes）、自動再接続、ハードウェアキーボードおよび専用修飾キーバーに対応。
@@ -293,7 +293,7 @@ DESIGNED FOR iPHONE & iPAD
 
 【РАБОТА БЕЗ РЕГИСТРАЦИИ С ПЕРВОГО ЗАПУСКА】
 • Не требует создания учётной записи для работы.
-• Локальное зашифрованное хранилище защищено системной связкой ключей iOS / iPadOS Keychain и биометрией Face ID / Touch ID.
+• Локальное зашифрованное хранилище защищено системным защищённым хранилищем устройства и биометрией Face ID / Touch ID.
 
 【ОСНОВНЫЕ ВОЗМОЖНОСТИ】
 • Терминал SSH и файловый менеджер SFTP/SCP: вкладки, разделение экрана (Split Panes), быстрое переподключение, поддержка внешних клавиатур и панели клавиш-модификаторов.
