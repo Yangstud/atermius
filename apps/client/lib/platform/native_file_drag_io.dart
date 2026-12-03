@@ -12,25 +12,27 @@ import 'native_file_drag.dart';
 
 NativeFileDragOut createNativeFileDragOut() => ChannelNativeFileDragOut();
 
-/// The runners' side: windows/runner/file_drag_out.cpp and
-/// linux/runner/file_drag_out.cc.
+/// The runners' side: windows/runner/file_drag_out.cpp,
+/// linux/runner/file_drag_out.cc and macos/Runner/FileDragOutChannel.swift.
 const nativeFileDragChannel = 'atermius/file_drag_out';
 
 /// How long a dragged-out copy stays after the receiver got it, unless the
-/// receiver reports the end of its copy sooner (only Windows receivers that
-/// copy in the background do; most never say). Folders older than this that
-/// no running drag uses (an earlier run's, or ones whose timer was held up
-/// while the device slept) are removed when the next drag starts and on the
-/// first drag view of a run. Receivers copy long before.
+/// receiver reports the end of its copy sooner (Windows receivers that copy
+/// in the background do, and macOS once every promised item was moved where
+/// the receiver wanted it; most others never say). Folders older than this
+/// that no running drag uses (an earlier run's, or ones whose timer was held
+/// up while the device slept) are removed when the next drag starts and on
+/// the first drag view of a run. Receivers copy long before.
 const nativeFileDragKeep = Duration(hours: 1);
 
 /// The OS drag of one request: Dart asks the runner to `start` it with the
 /// local paths the items will have; the runner calls back `produce` once
 /// the receiving application asks for the files, `ended` when the OS drag
 /// is over and `finished` when a receiver that copied in the background
-/// reported the end of its copy. Every drag gets its own folder in an
-/// owner-only `drag-out` folder of the app's cache; only folders this class
-/// created there are ever deleted.
+/// reported the end of its copy (macOS: when every file promise was
+/// answered). Every drag gets its own folder in an owner-only `drag-out`
+/// folder of the app's cache; only folders this class created there are
+/// ever deleted.
 class ChannelNativeFileDragOut implements NativeFileDragOut {
   ChannelNativeFileDragOut({
     MethodChannel? channel,
@@ -42,7 +44,9 @@ class ChannelNativeFileDragOut implements NativeFileDragOut {
   }) : _channel = channel ?? const MethodChannel(nativeFileDragChannel),
        _cacheDirectory = cacheDirectory ?? getApplicationCacheDirectory,
        _supported =
-           supported ?? (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+           supported ??
+           (!kIsWeb &&
+               (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     _channel.setMethodCallHandler(_handle);
   }
 
