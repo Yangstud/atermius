@@ -66,6 +66,25 @@ void _versionBrowserEntrypoints(
   final index = File('${root.path}/index.html');
   if (!mainScript.existsSync() || !index.existsSync()) return;
 
+  final fontManifest = File('${root.path}/assets/FontManifest.json');
+  if (fontManifest.existsSync()) {
+    final families = jsonDecode(fontManifest.readAsStringSync()) as List;
+    final roboto = families
+        .cast<Map<String, dynamic>>()
+        .where((family) => family['family'] == 'Roboto')
+        .firstOrNull;
+    if (roboto == null) {
+      throw StateError(
+        'Build Web with --no-web-resources-cdn to include Roboto.',
+      );
+    }
+    for (final font in roboto['fonts'] as List) {
+      final file = File('${root.path}/assets/${font['asset']}');
+      if (!file.existsSync() || file.lengthSync() < 1024) {
+        throw StateError('The bundled Roboto font is missing.');
+      }
+    }
+  }
   final bootstrapSource = bootstrap.readAsStringSync();
   final mainPath = RegExp(r'("mainJsPath"\s*:\s*")main\.dart\.js(")');
   if (!mainPath.hasMatch(bootstrapSource)) return;
@@ -83,6 +102,25 @@ void _versionBrowserEntrypoints(
     versionedBootstrap = versionedBootstrap.replaceFirst(
       "const atermiusCacheWorkerUrl = 'atermius-sw.js'",
       "const atermiusCacheWorkerUrl = '$workerName'",
+    );
+  }
+  // Keep each font/asset manifest on the same immutable build path as its
+  // files. A CDN may retain an earlier manifest at the stable assets URL.
+  final assets = Directory('${root.path}/assets');
+  if (assets.existsSync()) {
+    final prefix = '${assets.path}/';
+    final versioned = Directory('${root.path}/builds/$buildId/assets');
+    for (final entity in assets.listSync(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final target = File(
+        '${versioned.path}/${entity.path.substring(prefix.length)}',
+      );
+      target.parent.createSync(recursive: true);
+      entity.copySync(target.path);
+    }
+    versionedBootstrap = versionedBootstrap.replaceFirst(
+      'const config = {',
+      "const config = {\n    assetBase: 'builds/$buildId/',",
     );
   }
   mainScript.copySync('${root.path}/$mainName');

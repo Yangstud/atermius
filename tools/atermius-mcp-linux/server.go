@@ -76,8 +76,6 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 		hosts = append(hosts, fixed.target.Host)
 		sources = append(sources, fixed.logSources...)
 		mode = "fixed"
-	} else if accountHostsAvailable() {
-		mode = "account"
 	} else if len(profiles) > 0 {
 		mode = "profiles"
 		for alias, p := range profiles {
@@ -87,6 +85,8 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 		sort.Strings(hosts)
 		sort.Strings(sources)
 		sources = slices.Compact(sources)
+	} else if accountHostsAvailable() {
+		mode = "account"
 	}
 	mcp.AddTool(srv, tool("hosts_list", "List configured SSH destinations. In known_hosts mode, give ssh_login a host already trusted by OpenSSH.", map[string]any{}),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, destinations, error) {
@@ -95,7 +95,7 @@ func newServer(fixed *settings, profiles map[string]sshProfile, pool *sessionPoo
 				if err != nil {
 					return nil, destinations{}, err
 				}
-				return nil, destinations{records.hosts(), mode}, nil
+				return nil, destinations{records.hosts(), "account"}, nil
 			}
 			return nil, destinations{hosts, mode}, nil
 		})

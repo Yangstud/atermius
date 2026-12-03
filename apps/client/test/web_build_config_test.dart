@@ -59,10 +59,27 @@ void main() {
         expect(File(path).existsSync(), isTrue, reason: 'Missing $path.');
       }
 
+      final fontManifest = jsonDecode(
+        File('build/web/assets/FontManifest.json').readAsStringSync(),
+      ) as List;
+      final roboto = fontManifest.cast<Map<String, dynamic>>().singleWhere(
+        (entry) => entry['family'] == 'Roboto',
+      );
+      for (final font in roboto['fonts'] as List) {
+        final path = 'build/web/assets/${font['asset']}';
+        expect(
+          File(path).existsSync(),
+          isTrue,
+          reason: 'Missing UI font $path',
+        );
+        expect(File(path).readAsBytesSync().take(4), [0, 1, 0, 0]);
+      }
+
       final compiledJs = File('build/web/main.dart.js').readAsStringSync();
-      final fallbackPaths = RegExp(
-        r'"([^"]+\.woff2)"',
-      ).allMatches(compiledJs).map((match) => match.group(1)!).toSet();
+      final fallbackPaths = RegExp(r'"([^"]+\.woff2)"')
+          .allMatches(compiledJs)
+          .map((match) => match.group(1)!)
+          .toSet();
       expect(fallbackPaths, isNotEmpty);
       for (final path in fallbackPaths) {
         expect(
@@ -80,13 +97,13 @@ void main() {
   test('the Web terminal font is served by the application itself', () {
     // CanvasKit has no browser fonts: without these files 'monospace' is the
     // proportional UI font and terminal glyphs are spread over wide cells.
-    final loader = File(
-      'lib/platform/web_monospace_font_web.dart',
-    ).readAsStringSync();
+    final loader = File('lib/platform/web_monospace_font_web.dart')
+        .readAsStringSync();
     expect(loader, contains("FontLoader('monospace')"));
-    final files = RegExp(
-      r"'(fonts/[^']+\.ttf)'",
-    ).allMatches(loader).map((match) => match.group(1)!).toList();
+    final files = RegExp(r"'(fonts/[^']+\.ttf)'")
+        .allMatches(loader)
+        .map((match) => match.group(1)!)
+        .toList();
     expect(files, hasLength(2));
     for (final file in files) {
       final font = File('web/$file');

@@ -92,6 +92,7 @@ func accountCommand(args []string, stdout io.Writer) error {
 	action := args[0]
 	fs := flag.NewFlagSet("account "+action, flag.ContinueOnError)
 	var server, deviceName string
+	var describeHosts bool
 	switch action {
 	case "login":
 		hostname, _ := os.Hostname()
@@ -100,7 +101,9 @@ func accountCommand(args []string, stdout io.Writer) error {
 		}
 		fs.StringVar(&server, "server", os.Getenv("ATERMIUS_SERVER_URL"), "Atermius server URL")
 		fs.StringVar(&deviceName, "name", hostname, "device name displayed for approval")
-	case "status", "logout", "hosts":
+	case "hosts":
+		fs.BoolVar(&describeHosts, "json", false, "show host addresses and saved trust metadata")
+	case "status", "logout":
 	default:
 		return fmt.Errorf("unknown account command %q\n%s", action, accountUsage)
 	}
@@ -169,6 +172,9 @@ func accountCommand(args []string, stdout io.Writer) error {
 				records, err := readCloudRecords(ctx, existing)
 				if err != nil {
 					return err
+				}
+				if describeHosts {
+					return json.NewEncoder(stdout).Encode(records.hostDescriptions())
 				}
 				for _, host := range records.hosts() {
 					fmt.Fprintln(stdout, host)

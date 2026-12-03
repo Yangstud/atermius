@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 type cloudAccess struct {
@@ -262,10 +264,23 @@ func readCloudRecords(ctx context.Context, session accountSession) (cloudRecords
 
 func (records cloudRecords) hosts() []string {
 	var result []string
+	counts := map[string]int{}
 	for _, record := range records {
-		if stringField(record, "type") == "host" && (stringField(record, "protocol") == "" || stringField(record, "protocol") == "ssh") {
-			result = append(result, stringField(record, "name"))
+		if stringField(record, "type") == "host" &&
+			(stringField(record, "protocol") == "" || stringField(record, "protocol") == "ssh") {
+			counts[stringField(record, "name")]++
 		}
+	}
+	for id, record := range records {
+		name := stringField(record, "name")
+		if stringField(record, "type") != "host" ||
+			(stringField(record, "protocol") != "" && stringField(record, "protocol") != "ssh") {
+			continue
+		}
+		if counts[name] > 1 {
+			name += " [" + id + "]"
+		}
+		result = append(result, name)
 	}
 	sort.Strings(result)
 	return result
@@ -275,7 +290,9 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 	var host map[string]any
 	var scope string
 	for key, record := range records {
-		if stringField(record, "type") == "host" && (stringField(record, "name") == hostName || stringField(record, "id") == hostName) {
+		matches := stringField(record, "name") == hostName ||
+			key == hostName || stringField(record, "name")+" ["+key+"]" == hostName
+		if stringField(record, "type") == "host" && matches {
 			if host != nil {
 				return settings{}, "", errors.New("host name is ambiguous; use its record ID")
 			}
@@ -325,6 +342,12 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 	if err != nil {
 		return settings{}, "", errors.New("could not obtain the saved host public key")
 	}
+	var localTrust ssh.HostKeyCallback
+	if userHome, err := os.UserHomeDir(); err == nil {
+		localTrust, _ = knownhosts.New(filepath.Join(userHome, ".ssh", "known_hosts"))
+	}
+	hostPort := net.JoinHostPort(target.Host, strconv.Itoa(port))
+	remote := &net.TCPAddr{IP: net.ParseIP(target.Host), Port: port}
 	var trusted []string
 	for _, line := range strings.Split(string(scanned), "\n") {
 		fields := strings.Fields(line)
@@ -337,6 +360,7 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		}
 		fingerprint := ssh.FingerprintSHA256(public)
 		approved := false
+		hasVaultDecision := false
 		for key, known := range records {
 			if !strings.HasPrefix(key, scope) || stringField(known, "type") != "knownHost" ||
 				stringField(known, "host") != target.Host || fmt.Sprint(known["port"]) != strconv.Itoa(port) ||
@@ -348,6 +372,9 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 				break
 			}
 			approved = stringField(known, "state") == "trusted"
+		}
+		if !approved && !hasVaultDecision && localTrust != nil {
+			approved = localTrust(hostPort, remote, public) == nil
 		}
 		if approved {
 			trusted = append(trusted, line)
@@ -386,4 +413,27 @@ func accountDestinations(ctx context.Context) (cloudRecords, error) {
 func accountHostsAvailable() bool {
 	session, err := storedCloudAccount()
 	return err == nil && session.Access != nil
+}
+
+func (records cloudRecords) hostDescriptions() []map[string]any {
+	var hosts []map[string]any
+	for id, host := range records {
+		if stringField(host, "type") != "host" {
+			continue
+		}
+		scope := strings.SplitN(id, "/", 2)[0] + "/"
+		var pins []string
+		for key, known := range records {
+			if strings.HasPrefix(key, scope) && stringField(known, "type") == "knownHost" &&
+				stringField(known, "host") == stringField(host, "address") &&
+				fmt.Sprint(known["port"]) == fmt.Sprint(host["port"]) {
+				pins = append(pins, stringField(known, "state")+" "+stringField(known, "fingerprint"))
+			}
+		}
+		hosts = append(hosts, map[string]any{
+			"id": id, "name": host["name"], "address": host["address"],
+			"port": host["port"], "username": host["username"], "host_keys": pins,
+		})
+	}
+	return hosts
 }
