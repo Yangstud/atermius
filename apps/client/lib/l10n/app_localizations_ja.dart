@@ -19590,4 +19590,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get deviceCodeApproveAgain => '別のデバイスを承認';
+
+  @override
+  String get connectViaCloud => 'クラウド経由で接続';
+
+  @override
+  String get saveAndConnectViaCloud => '変更を保存してサーバーから接続します。';
 }

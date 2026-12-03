@@ -20881,4 +20881,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deviceCodeApproveAgain => 'Подтвердить другое устройство';
+
+  @override
+  String get connectViaCloud => 'Подключиться через облако';
+
+  @override
+  String get saveAndConnectViaCloud =>
+      'Сохранить изменения и подключиться с сервера.';
 }

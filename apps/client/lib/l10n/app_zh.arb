@@ -5515,5 +5515,7 @@
   "deviceCodeCompleteTitle": "登录已批准",
   "deviceCodeCompleteDetails": "已批准终端 {device} 以 {account} 登录。请返回终端继续操作。",
   "deviceCodeReturn": "返回",
-  "deviceCodeApproveAgain": "再次批准"
+  "deviceCodeApproveAgain": "再次批准",
+  "connectViaCloud": "通过云端连接",
+  "saveAndConnectViaCloud": "保存修改并由服务端发起连接。"
 }

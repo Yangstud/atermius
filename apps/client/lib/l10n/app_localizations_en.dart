@@ -20791,4 +20791,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceCodeApproveAgain => 'Approve another device';
+
+  @override
+  String get connectViaCloud => 'Connect via cloud';
+
+  @override
+  String get saveAndConnectViaCloud =>
+      'Save changes and connect from the server.';
 }

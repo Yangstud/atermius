@@ -18637,4 +18637,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get deviceCodeApproveAgain => '再次批准';
+
+  @override
+  String get connectViaCloud => '通过云端连接';
+
+  @override
+  String get saveAndConnectViaCloud => '保存修改并由服务端发起连接。';
 }

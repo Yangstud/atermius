@@ -32787,6 +32787,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Approve another device'**
   String get deviceCodeApproveAgain;
+
+  /// No description provided for @connectViaCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect via cloud'**
+  String get connectViaCloud;
+
+  /// No description provided for @saveAndConnectViaCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes and connect from the server.'**
+  String get saveAndConnectViaCloud;
 }
 
 class _AppLocalizationsDelegate

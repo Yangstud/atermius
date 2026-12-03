@@ -5515,5 +5515,7 @@
   "deviceCodeCompleteTitle": "Вход подтверждён",
   "deviceCodeCompleteDetails": "Вы подтвердили вход {device} в аккаунт {account}. Вернитесь в терминал, чтобы продолжить.",
   "deviceCodeReturn": "Назад",
-  "deviceCodeApproveAgain": "Подтвердить другое устройство"
+  "deviceCodeApproveAgain": "Подтвердить другое устройство",
+  "connectViaCloud": "Подключиться через облако",
+  "saveAndConnectViaCloud": "Сохранить изменения и подключиться с сервера."
 }

@@ -5515,5 +5515,7 @@
   "deviceCodeCompleteTitle": "ログインを承認しました",
   "deviceCodeCompleteDetails": "{device} の {account} へのログインを承認しました。ターミナルに戻って続けてください。",
   "deviceCodeReturn": "戻る",
-  "deviceCodeApproveAgain": "別のデバイスを承認"
+  "deviceCodeApproveAgain": "別のデバイスを承認",
+  "connectViaCloud": "クラウド経由で接続",
+  "saveAndConnectViaCloud": "変更を保存してサーバーから接続します。"
 }

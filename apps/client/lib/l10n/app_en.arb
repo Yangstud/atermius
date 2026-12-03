@@ -17365,5 +17365,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "connectViaCloud": "Connect via cloud",
+  "saveAndConnectViaCloud": "Save changes and connect from the server."
 }

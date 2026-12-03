@@ -4729,6 +4729,9 @@ class _HostsPageState extends State<_HostsPage> {
                           context.l10n.unavailableJumpHost,
                 jumpHostRouteIssue: jumpHostRouteIssues[host.id],
                 onConnect: () => _connect(host),
+                onConnectViaCloud: app.canStartCloudSsh(host)
+                    ? () => _connect(host, viaCloud: true)
+                    : null,
                 onTap: files ? () => _chooseFiles(host) : null,
                 onSftp: () => _openHostFiles(host),
                 onScp: () => _openHostFiles(host, SshTransferProtocol.scp),
@@ -4821,10 +4824,14 @@ class _HostsPageState extends State<_HostsPage> {
     );
   }
 
-  Future<void> _connect(HostRecord host) async {
+  Future<void> _connect(HostRecord host, {bool viaCloud = false}) async {
     if (!_connectingHosts.add(host.id)) return;
     try {
-      await connectHostWithCloudChoice(context, app, host);
+      if (viaCloud) {
+        await app.openServerSyncTab(host);
+      } else {
+        await connectHostWithCloudChoice(context, app, host);
+      }
     } catch (error) {
       if (mounted) _snack(context, app.friendlyError(error), error: true);
     } finally {
@@ -6756,6 +6763,7 @@ class _HostCard extends StatelessWidget {
     required this.jumpHostName,
     required this.jumpHostRouteIssue,
     required this.onConnect,
+    this.onConnectViaCloud,
     this.onTap,
     required this.onSftp,
     required this.onScp,
@@ -6775,6 +6783,7 @@ class _HostCard extends StatelessWidget {
   final String? jumpHostName;
   final String? jumpHostRouteIssue;
   final VoidCallback onConnect;
+  final VoidCallback? onConnectViaCloud;
 
   /// What a tap on the card does; [onConnect] when null. The menus keep
   /// their Connect entry either way.
@@ -6795,6 +6804,84 @@ class _HostCard extends StatelessWidget {
   /// "Put in Vault…": copy or move the Host into another (team) Vault. Null
   /// when there is neither another Vault nor a way to create a team Vault.
   final VoidCallback? onPutInVault;
+
+  List<WorkspaceAction> _actions(BuildContext context) => [
+    WorkspaceAction(
+      'host-connect-${host.id}',
+      context.l10n.connect2,
+      hostSessionIcon(host.protocol),
+      onConnect,
+    ),
+    if (onConnectViaCloud != null)
+      WorkspaceAction(
+        'host-connect-cloud-${host.id}',
+        context.l10n.connectViaCloud,
+        Icons.cloud_outlined,
+        onConnectViaCloud!,
+      ),
+    WorkspaceAction(
+      'host-sftp-${host.id}',
+      context.l10n.sftpFileManager,
+      Icons.folder_open_outlined,
+      onSftp,
+      enabled: host.protocol == HostProtocol.ssh,
+    ),
+    WorkspaceAction(
+      'host-scp-${host.id}',
+      context.l10n.scpFileManager,
+      Icons.folder_open_outlined,
+      onScp,
+      enabled: host.protocol == HostProtocol.ssh,
+    ),
+    WorkspaceAction(
+      'host-properties-${host.id}',
+      context.l10n.properties,
+      Icons.info_outline,
+      () => showHostProperties(context, host),
+    ),
+    WorkspaceAction(
+      'host-edit-${host.id}',
+      context.l10n.edit,
+      Icons.edit_outlined,
+      onEdit,
+      enabled: canWrite,
+    ),
+    WorkspaceAction(
+      'host-attachments-${host.id}',
+      context.l10n.attachments,
+      Icons.attach_file,
+      onAttachments,
+    ),
+    if (onHistory != null)
+      WorkspaceAction(
+        'host-history-${host.id}',
+        context.l10n.recordHistoryTitle,
+        Icons.history_rounded,
+        onHistory!,
+      ),
+    if (onShare != null)
+      WorkspaceAction(
+        'host-share-${host.id}',
+        context.l10n.cloudAccessShareMenu,
+        Icons.ios_share,
+        onShare!,
+      ),
+    if (onPutInVault != null)
+      WorkspaceAction(
+        'host-put-in-vault-${host.id}',
+        context.l10n.teamVaultPutMenu,
+        Icons.drive_file_move_outlined,
+        onPutInVault!,
+      ),
+    WorkspaceAction(
+      'host-delete-${host.id}',
+      context.l10n.delete,
+      Icons.delete_outline,
+      onDelete,
+      enabled: canWrite,
+      destructive: true,
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -6817,76 +6904,14 @@ class _HostCard extends StatelessWidget {
           context.l10n.hostNameUsernameEndpointValuevalue(host.name, host.username, host.endpoint, groupName == null ? '' : '; ${context.l10n.groupGroupname('$groupName')}'),
       child: GestureDetector(
         onSecondaryTapDown: (event) => unawaited(
-          showWorkspaceContextMenu(context, event.globalPosition, [
-            WorkspaceAction(
-              'host-connect-${host.id}',
-              context.l10n.connect2,
-              hostSessionIcon(host.protocol),
-              onConnect,
-            ),
-            WorkspaceAction(
-              'host-sftp-${host.id}',
-              context.l10n.sftpFileManager,
-              Icons.folder_open_outlined,
-              onSftp,
-              enabled: host.protocol == HostProtocol.ssh,
-            ),
-            WorkspaceAction(
-              'host-scp-${host.id}',
-              context.l10n.scpFileManager,
-              Icons.folder_open_outlined,
-              onScp,
-              enabled: host.protocol == HostProtocol.ssh,
-            ),
-            WorkspaceAction(
-              'host-properties-${host.id}',
-              context.l10n.properties,
-              Icons.info_outline,
-              () => showHostProperties(context, host),
-            ),
-            WorkspaceAction(
-              'host-edit-${host.id}',
-              context.l10n.edit,
-              Icons.edit_outlined,
-              onEdit,
-              enabled: canWrite,
-            ),
-            WorkspaceAction(
-              'host-attachments-${host.id}',
-              context.l10n.attachments,
-              Icons.attach_file,
-              onAttachments,
-            ),
-            if (onHistory != null)
-              WorkspaceAction(
-                'host-history-${host.id}',
-                context.l10n.recordHistoryTitle,
-                Icons.history_rounded,
-                onHistory!,
-              ),
-            if (onShare != null)
-              WorkspaceAction(
-                'host-share-${host.id}',
-                context.l10n.cloudAccessShareMenu,
-                Icons.ios_share,
-                onShare!,
-              ),
-            if (onPutInVault != null)
-              WorkspaceAction(
-                'host-put-in-vault-${host.id}',
-                context.l10n.teamVaultPutMenu,
-                Icons.drive_file_move_outlined,
-                onPutInVault!,
-              ),
-            WorkspaceAction(
-              'host-delete-${host.id}',
-              context.l10n.delete,
-              Icons.delete_outline,
-              onDelete,
-              enabled: canWrite,
-              destructive: true,
-            ),
-          ]),
+          showWorkspaceContextMenu(context, event.globalPosition, _actions(context)),
+        ),
+        onLongPressStart: (event) => unawaited(
+          showWorkspaceContextMenu(
+            context,
+            event.globalPosition,
+            _actions(context),
+          ),
         ),
         child: Card(
           clipBehavior: Clip.antiAlias,
@@ -6981,76 +7006,7 @@ class _HostCard extends StatelessWidget {
                           ),
                         ),
                       WorkspaceOverflowMenu(
-                        actions: [
-                          WorkspaceAction(
-                            'host-connect-${host.id}',
-                            context.l10n.connect2,
-                            hostSessionIcon(host.protocol),
-                            onConnect,
-                          ),
-                          WorkspaceAction(
-                            'host-sftp-${host.id}',
-                            context.l10n.sftpFileManager,
-                            Icons.folder_open_outlined,
-                            onSftp,
-                            enabled: host.protocol == HostProtocol.ssh,
-                          ),
-                          WorkspaceAction(
-                            'host-scp-${host.id}',
-                            context.l10n.scpFileManager,
-                            Icons.folder_open_outlined,
-                            onScp,
-                            enabled: host.protocol == HostProtocol.ssh,
-                          ),
-                          WorkspaceAction(
-                            'host-properties-${host.id}',
-                            context.l10n.properties,
-                            Icons.info_outline,
-                            () => showHostProperties(context, host),
-                          ),
-                          WorkspaceAction(
-                            'host-edit-${host.id}',
-                            context.l10n.edit,
-                            Icons.edit_outlined,
-                            onEdit,
-                            enabled: canWrite,
-                          ),
-                          WorkspaceAction(
-                            'host-attachments-${host.id}',
-                            context.l10n.attachments,
-                            Icons.attach_file,
-                            onAttachments,
-                          ),
-                          if (onHistory != null)
-                            WorkspaceAction(
-                              'host-history-${host.id}',
-                              context.l10n.recordHistoryTitle,
-                              Icons.history_rounded,
-                              onHistory!,
-                            ),
-                          if (onShare != null)
-                            WorkspaceAction(
-                              'host-share-${host.id}',
-                              context.l10n.cloudAccessShareMenu,
-                              Icons.ios_share,
-                              onShare!,
-                            ),
-                          if (onPutInVault != null)
-                            WorkspaceAction(
-                              'host-put-in-vault-${host.id}',
-                              context.l10n.teamVaultPutMenu,
-                              Icons.drive_file_move_outlined,
-                              onPutInVault!,
-                            ),
-                          WorkspaceAction(
-                            'host-delete-${host.id}',
-                            context.l10n.delete,
-                            Icons.delete_outline,
-                            onDelete,
-                            enabled: canWrite,
-                            destructive: true,
-                          ),
-                        ],
+                        actions: _actions(context),
                         child: SizedBox.square(
                           dimension: metrics.buttonExtent,
                           child: const Icon(Icons.more_horiz, size: 18),
@@ -28767,6 +28723,7 @@ Future<bool> _showCloudHostEditor(
               icon: teamVaultIcon(app, vault.id),
             ),
         ];
+  var connectViaCloud = false;
   final result = await showHostEditorPanel(
     context,
     existing: existing,
@@ -28790,6 +28747,9 @@ Future<bool> _showCloudHostEditor(
     canEdit: app.activeVault?.canWrite == true,
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
+    onConnectViaCloudRequested: existing != null && app.canStartCloudSsh(existing)
+        ? () => connectViaCloud = true
+        : null,
     onShowHistory: existing != null && app.recordHistorySupported
         ? () => showRecordHistoryDialog(
             context,
@@ -28831,6 +28791,21 @@ Future<bool> _showCloudHostEditor(
       await app.saveHost(result);
     } else {
       await app.saveHostFromEditor(original: original, edited: result);
+    }
+    if (connectViaCloud &&
+        context.mounted &&
+        !app.workspaceLocked &&
+        app.activeVault?.id == vaultId &&
+        app.session?.accountId == accountId &&
+        identical(app.api, api) &&
+        app.vaultSelectionGeneration == selectionGeneration) {
+      try {
+        await app.openServerSyncTab(result);
+      } catch (error) {
+        if (context.mounted) {
+          _snack(context, app.friendlyError(error), error: true);
+        }
+      }
     }
     return true;
   } catch (error) {

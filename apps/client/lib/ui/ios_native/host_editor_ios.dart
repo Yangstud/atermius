@@ -51,14 +51,16 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
     final prefix = widget.keyPrefix;
     final lang = Localizations.localeOf(context).languageCode;
 
-    final eligibleJumpHosts = jumpHostCandidates(widget.hosts, targetId: widget.existing?.id);
+    final eligibleJumpHosts = jumpHostCandidates(
+      widget.hosts,
+      targetId: widget.existing?.id,
+    );
     final hasEligibleJumpHost = eligibleJumpHosts.any(
       (host) => host.id == _jumpHostId,
     );
     final unavailableJumpHost = _jumpHostId != null && !hasEligibleJumpHost;
     final unavailableGroup =
-        _groupId != null &&
-        !widget.groups.any((group) => group.id == _groupId);
+        _groupId != null && !widget.groups.any((group) => group.id == _groupId);
 
     final showSourcePicker =
         _protocol == HostProtocol.ssh &&
@@ -79,10 +81,7 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
 
     final advancedSummaryParts = <String>[
       if (_jumpHostId != null)
-        eligibleJumpHosts
-                .where((h) => h.id == _jumpHostId)
-                .firstOrNull
-                ?.name ??
+        eligibleJumpHosts.where((h) => h.id == _jumpHostId).firstOrNull?.name ??
             l10n.unavailableJumpHost,
       if (_tags.text.trim().isNotEmpty) _tags.text.trim(),
     ];
@@ -305,15 +304,27 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
                     label: l10n.noGroup,
                   ),
                   for (final group in widget.groups)
-                    IosPickerOption<String>(
-                      value: group.id,
-                      label: group.name,
-                    ),
+                    IosPickerOption<String>(value: group.id, label: group.name),
                 ],
                 onChanged: (value) => _iosSetState(() {
                   _groupId = value == _kIosNoneSelection ? null : value;
                   _lastKnownIosDirty = _hasIosUnsavedChanges();
                 }),
+              ),
+            ],
+          ),
+
+        if (widget.onConnectViaCloudRequested != null &&
+            _protocol == HostProtocol.ssh &&
+            _jumpHostId == null)
+          IosListSection(
+            footer: l10n.saveAndConnectViaCloud,
+            children: [
+              IosListRow(
+                key: ValueKey('${prefix}_connect_cloud'),
+                leading: const Icon(Icons.cloud_outlined),
+                title: Text(l10n.connectViaCloud),
+                onTap: canEdit ? () => _save(connectViaCloud: true) : null,
               ),
             ],
           ),
@@ -471,9 +482,8 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
             ),
           ),
           onTap: canEdit
-              ? () => _iosSetState(
-                  () => _editingPrivateKey = !_editingPrivateKey,
-                )
+              ? () =>
+                    _iosSetState(() => _editingPrivateKey = !_editingPrivateKey)
               : null,
         ),
         if (_editingPrivateKey)

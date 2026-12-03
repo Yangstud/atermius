@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart' show CupertinoTextField, OverlayVisibilityMode;
+import 'package:flutter/cupertino.dart'
+    show CupertinoTextField, OverlayVisibilityMode;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -68,6 +69,7 @@ Future<HostRecord?> showHostEditorPanel(
   ValueNotifier<String>? saveVault,
   List<HostSaveVaultChoice> saveVaultChoices = const [],
   VoidCallback? onShowHistory,
+  VoidCallback? onConnectViaCloudRequested,
 }) => showAppDialog<HostRecord>(
   context: context,
   motion: AppDialogMotion.sideSheet,
@@ -86,6 +88,7 @@ Future<HostRecord?> showHostEditorPanel(
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
     onShowHistory: onShowHistory,
+    onConnectViaCloudRequested: onConnectViaCloudRequested,
   ),
 );
 
@@ -107,11 +110,16 @@ class HostEditorPanel extends StatefulWidget {
     this.saveVault,
     this.saveVaultChoices = const [],
     this.onShowHistory,
+    this.onConnectViaCloudRequested,
   });
 
   /// Opens the version history of the [existing] Host (null hides the
   /// button: a new Host, or no history on this workspace).
   final VoidCallback? onShowHistory;
+
+  /// Selects the save-and-connect action. The caller receives the validated
+  /// Host through the normal dialog result before establishing a connection.
+  final VoidCallback? onConnectViaCloudRequested;
 
   /// For a NEW Host: the Vault to save into, chosen from [saveVaultChoices]
   /// (shown only when there is more than one). The caller reads the value
@@ -321,7 +329,10 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
   Widget build(BuildContext context) {
     if (isIosPhone(context)) return _buildIos(context);
     final canEdit = widget.canEdit;
-    final eligibleJumpHosts = jumpHostCandidates(widget.hosts, targetId: widget.existing?.id);
+    final eligibleJumpHosts = jumpHostCandidates(
+      widget.hosts,
+      targetId: widget.existing?.id,
+    );
     final density = AppDensity.of(context);
     final fieldGap = SizedBox(height: density.space4 + density.space1);
     return Dialog(
@@ -645,9 +656,8 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                             ),
                             value: _legacySshEnabled,
                             onChanged: canEdit
-                                ? (value) => setState(
-                                    () => _legacySshEnabled = value,
-                                  )
+                                ? (value) =>
+                                      setState(() => _legacySshEnabled = value)
                                 : null,
                           ),
                         if (_groupId != null || widget.groups.isNotEmpty) ...[
@@ -718,6 +728,20 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                     onPressed: () => Navigator.pop(context),
                     child: Text(context.l10n.cancel2),
                   ),
+                  if (widget.onConnectViaCloudRequested != null &&
+                      _protocol == HostProtocol.ssh &&
+                      _jumpHostId == null)
+                    Tooltip(
+                      message: context.l10n.saveAndConnectViaCloud,
+                      child: OutlinedButton.icon(
+                        key: ValueKey('${widget.keyPrefix}_connect_cloud'),
+                        onPressed: canEdit
+                            ? () => _save(connectViaCloud: true)
+                            : null,
+                        icon: const Icon(Icons.cloud_outlined),
+                        label: Text(context.l10n.connectViaCloud),
+                      ),
+                    ),
                   FilledButton(
                     key: ValueKey('${widget.keyPrefix}_save'),
                     onPressed: canEdit ? _save : null,
@@ -736,9 +760,13 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
 
   Widget _jumpHostField(List<HostRecord> eligible) {
     final l10n = context.l10n;
-    final selected = eligible.where((host) => host.id == _jumpHostId).firstOrNull;
+    final selected = eligible
+        .where((host) => host.id == _jumpHostId)
+        .firstOrNull;
     final unavailable = _jumpHostId != null && selected == null;
-    final fallback = unavailable ? l10n.unavailableJumpHost : l10n.directConnection;
+    final fallback = unavailable
+        ? l10n.unavailableJumpHost
+        : l10n.directConnection;
     final prefix = '${widget.keyPrefix}_jump_host';
     Future<void> choose() async {
       final choice = await showJumpHostPicker(
@@ -765,8 +793,12 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
         onTap: widget.canEdit ? choose : null,
       );
     }
-    final label = selected == null ? fallback : '${selected.name} · ${selected.endpoint}';
-    final hint = unavailable ? l10n.thisSavedJumpHostIsUnavailable : l10n.routeThroughUpTo8Hosts;
+    final label = selected == null
+        ? fallback
+        : '${selected.name} · ${selected.endpoint}';
+    final hint = unavailable
+        ? l10n.thisSavedJumpHostIsUnavailable
+        : l10n.routeThroughUpTo8Hosts;
     return Semantics(
       key: ValueKey(prefix),
       button: true,
@@ -960,7 +992,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     return manifest;
   }
 
-  void _save() {
+  void _save({bool connectViaCloud = false}) {
     final port = int.tryParse(_port.text.trim());
     final initialHost = widget.existing ?? widget.initialDraft;
     final username = switch (_protocol) {
@@ -1043,6 +1075,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
         RdpLocalDrivesController.instance.setEnabled(host.id, _mapLocalDisks),
       );
     }
+    if (connectViaCloud) widget.onConnectViaCloudRequested?.call();
     Navigator.pop(context, host);
   }
 }
