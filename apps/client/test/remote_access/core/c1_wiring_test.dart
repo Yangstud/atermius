@@ -155,10 +155,14 @@ void main() {
       await waitUntil(
         () => server.controlsOf(a.id.deviceId).isEmpty,
         timeout: const Duration(milliseconds: 1500),
+        reason: 'control socket closed after lock',
       );
       expect(server.adverts[a.id.deviceId]!['locked'], isTrue);
       a.host.unlock();
-      await waitUntil(() => server.accepting(a.id.deviceId));
+      await waitUntil(
+        () => server.accepting(a.id.deviceId),
+        reason: 'accepting after unlock',
+      );
     });
 
     test('a denied requester is refused by the real handshake', () async {

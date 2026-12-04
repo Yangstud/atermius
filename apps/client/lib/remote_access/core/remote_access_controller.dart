@@ -198,6 +198,9 @@ class RemoteAccessController extends ChangeNotifier
       scope.registry.changed();
     } finally {
       _suspending--;
+      // Unlocked again while the suspend was still running: resume() could
+      // not reconcile then, so do it now.
+      if (!_suspended && _suspending == 0) _reconcile();
       _notify();
     }
   }

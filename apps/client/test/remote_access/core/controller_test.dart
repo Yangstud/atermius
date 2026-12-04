@@ -562,6 +562,25 @@ void main() {
       );
     });
 
+    test('unlocking while the suspend is still running reconnects '
+        'afterwards', () async {
+      final a = await target();
+      server.dropRequest = (_, frame) =>
+          frame['type'] == 'advertise' &&
+          (frame['advert'] as Map)['locked'] == true;
+      final hellos = server.helloCount;
+      a.host.lock();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      a.host.unlock();
+      server.dropRequest = null;
+      await waitUntil(
+        () => server.helloCount > hellos && server.accepting('dev-a'),
+        timeout: const Duration(seconds: 3),
+        reason: 'accepting again after the 1 s budget',
+      );
+      expect(server.adverts['dev-a']!['locked'], isFalse);
+    });
+
     test('requests while locked fail with DEVICE_LOCKED', () async {
       final a = await target();
       final b = await requester();
