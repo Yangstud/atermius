@@ -106,7 +106,7 @@ void main() {
       await rejoin();
       final tab = app.activeTerminalTab!;
       await openTerminalAction(tester, 'terminal-close-cloud-${tab.id}');
-      expect(find.text('Close cloud window?'), findsOneWidget);
+      expect(find.text('End SSH session?'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('cloud-ssh-end')));
       await tester.pumpAndSettle();
       expect(ended, ['/api/v1/vaults/$vaultId/cloud-ssh/window']);
