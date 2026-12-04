@@ -39,6 +39,7 @@ mod object_store;
 mod object_store_migration;
 mod objects;
 mod redaction_capabilities;
+mod remote_contracts;
 // Shared object transfer and bounded GC for the restricted PostgreSQL runtime.
 mod pg_objects;
 // Shared administrator maintenance jobs for the restricted PostgreSQL runtime.
