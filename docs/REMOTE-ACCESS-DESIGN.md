@@ -1,6 +1,6 @@
 # Remote Access, Connection Sources and Device PIN — Design
 
-Status: design for implementation, 2026-12-04, base `f7adb4c`.
+Status: design for implementation, 2026-12-04, base `f7adb4c`. Revised after review the same day; every review finding and its resolution is listed in §26.
 Wire format: [`protocol/REMOTE-ACCESS-PROTOCOL.md`](../protocol/REMOTE-ACCESS-PROTOCOL.md). If the two disagree,
 the protocol document wins for bytes on the wire and this document wins for
 behaviour.
@@ -11,7 +11,7 @@ an implementable design. It covers:
 - an account-scoped registry of online clients;
 - a "Remote Client" connection source;
 - on-demand end-to-end encrypted data links between devices of one account;
-- a device-local PIN that the server can neither learn nor bypass;
+- a device-local PIN that the server can neither learn nor bypass (except when the user types it into the Web client, whose code the server serves: I5);
 - a "Remote Access & Security" settings section;
 - auto start and background running on every platform.
 
@@ -23,7 +23,7 @@ The core principles, restated as engineering rules:
 | No request, no transfer | When nothing is being accessed, a device holds at most one control WebSocket and sends no state that has not changed. |
 | Channels are built on demand | A data link exists only while at least one channel is open on it, plus a 15 s linger. |
 | The target decides | Remote Access and the PIN are local to the target device. The server routes, but it cannot authorize. |
-| Authentication cannot be bypassed | Every data channel runs inside a handshake that the target verifies with device signatures, and with the PIN when one is set. |
+| Authentication cannot be bypassed | Every data channel runs inside a handshake that the target verifies with device signatures, and with the PIN when one is set. Without a PIN, a requester needs the target user's explicit local allowance. |
 | Frugal | Event-driven state updates, sparse heartbeats, bounded buffers, credit-based flow control and prompt teardown. |
 
 ---
@@ -33,18 +33,20 @@ The core principles, restated as engineering rules:
 ### 1.1 Goals
 
 - **G1.** The server keeps a live registry of the account's devices that have Remote Access enabled. For each it knows online status, platform, name and signed capabilities, and offline status is detected within 100 s.
-- **G2.** A device-local "Allow remote access" switch, off by default. When it is off, the device is never offered link requests and never reports session state. When it is turned off, every existing link is closed within 3 s.
+- **G2.** A device-local "Allow remote access" switch, off by default. When it is off, or while the workspace is locked, the device is never offered link requests and never reports session state. When it is turned off or the workspace locks, every existing link is closed within 3 s.
 - **G3.** A per-host **Connection Source** for SSH, Telnet, RDP and VNC hosts: Local, Server, or Remote Client (a named device). SFTP and SCP follow their SSH host. CONSOLE and serial are reached through a separate "Console on device" entry point.
 - **G4.** Through a remote client A, device C can:
   - open a **new connection**: A acts as the network egress, while the protocol engine and the credentials stay on C;
   - start a **console or serial session on A** (A owns the hardware);
-  - **attach** to a session that is already running on A, view-only or with control, without ending it on detach.
+  - **attach** to a terminal or desktop session that is already running on A, view-only or with control, without ending it on detach;
+  - open **files** (SFTP or SCP) for a host that A is connected to, through A's network, with C's own credentials (I33).
 - **G5.** A state plane that carries session metadata only, never terminal output, frames or file contents.
 - **G6.** Data is end-to-end encrypted between C and A, with replay protection. The server forwards opaque frames. Server-terminated paths (the "Server" source, or a server-side engine going through A) are labelled as visible to the server.
 - **G7.** An optional, strongly recommended PIN:
-  - verified only on A, through an SRP-6a PAKE, so the server never sees the PIN or a verifier;
-  - protected by lockout and backoff;
-  - unlocks a grant with a TTL that A can revoke.
+  - verified only on A, through an SRP-6a PAKE, so the server never sees the PIN or a verifier when it is typed into a native client (a PIN typed into the Web client is only as safe as the server: I5);
+  - protected by lockout and backoff that hold across every window of A;
+  - unlocks a grant with a TTL that A can revoke from any window, with revocations that persist (I9).
+- **G7a.** Without a PIN, a requester device needs an explicit, persisted local allowance on A (§7.13). Revoking a device persists a deny entry on A that the server cannot override.
 - **G8.** Auto Start and Background Service on every platform where the OS allows it, decoupled from MCP. Auto Start never grants Remote Access.
 - **G9.** A Settings section "Remote Access & Security" with the ten items from the spec and explicit dependency rules (§12).
 - **G10.** The core security gates ship with the feature, each with a negative test (§20).
@@ -53,6 +55,9 @@ The core principles, restated as engineering rules:
 
 - Multi-node PostgreSQL runtime support. In v1 the capability is not advertised and the routes fail closed (§15).
 - Re-encoding desktops with video codecs. Desktop attach uses deflate-compressed dirty rectangles at a reduced frame rate (§9).
+- Sharing A's existing SSH connection for SFTP or SCP (`attach.files`). v1 opens files through A with C's own SSH connection (I33); the kind name is reserved.
+- Folding the notification socket into the control socket (formerly "Phase B"). Future work; v1 adds no `sync.watch`.
+- Desktop attach to sessions that run through guacd (Linux without the RDP engine); they are reported as not attachable.
 - Persistent server-held sessions (Server Sync / cloud SSH) whose TCP egress is a remote client. Only the guacd desktop path may egress through a remote client.
 - Remote access for LocalVault (no-server) profiles.
 - Waking an offline device with mobile push.
@@ -67,19 +72,19 @@ These decisions were made without asking, so each is recorded here.
 
 - **I1 — "Server directly requests the target Client".**
   - The server never has standing authority over a device.
-  - The only server-originated request is a **server-terminated link**: a server-side engine (guacd) asks A to dial a target on behalf of the user's device C.
+  - The only server-originated request is a **server-terminated link**: a server-side engine (guacd) asks A to dial a target on behalf of the user's Web device C. Native requesters never need it (I34).
   - It needs a one-use, 60 s **server grant token**. A issues the token to C inside an E2E link that C has already authenticated, with the PIN when one is set. C then hands the token to the server.
-  - The server cannot mint, widen or replay the token. A shows these sessions as "via Server" in Active Remote Sessions.
-  - The PIN therefore gates server-originated requests too, and the server never learns it.
+  - The server cannot mint, widen or replay the token, and the link it opens can do exactly one thing: one `egress.tcp` to the host and port in the token. A's link dispatcher enforces that for the whole link (§7.9b, protocol §10.6). A shows these sessions as "via Server" in Active Remote Sessions.
+  - The PIN therefore gates server-originated requests too. Because only Web requesters use the bridge, the I5 caveat applies: the server can learn a PIN typed into the browser.
 - **I2 — "New connection through a remote client" means egress mode.**
   - C runs the protocol engine (SSH, Telnet, RFB, FreeRDP) and uses its own vault credentials. A only opens the TCP connection from its own network and pipes bytes.
   - SSH and RDP-TLS therefore stay end-to-end to the target. Credentials never travel to A or the server. CPU on A stays negligible.
   - "Client A is responsible for the actual connection" is satisfied: A makes the network connection.
   - CONSOLE and serial are the exception. The resource exists only on A, so A **spawns** the session and C attaches to it.
 - **I3 — "Access a session already established on A".**
-  - **Terminals** (SSH, Telnet, local shell, serial): fully supported. A sends the history snapshot and then streams output live. Input follows a controller lease.
-  - **Desktops** (RDP, VNC): the best achievable is a mirror. A re-encodes `DesktopSession.frameUpdates` as deflate-compressed BGRA dirty rectangles, at 8 fps by default and at most 15, with input relayed. The native engine's own stream cannot be shared. This is stated in the UI as "reduced frame rate".
-  - **SFTP and SCP**: "attach" opens a *new* `sftp` subsystem or `scp` exec channel on A's existing, authenticated SSH connection. C runs its SFTP client over the bridged channel bytes. A's terminal is untouched and no re-authentication is needed.
+  - **Terminals** (SSH, Telnet, local shell, serial): fully supported. A sends the history snapshot and then streams output live. Input follows a controller lease. Serial sessions are byte-exact through a raw byte ring (`LocalConsoleRawBytes`, §21.4).
+  - **Desktops** (RDP, VNC): the best achievable is a mirror. A sends a full RGBA snapshot taken like the existing desktop-window broker, then re-encodes `DesktopSession.frameUpdates` as deflate-compressed BGRA dirty rectangles, at 8 fps by default and at most 15, with input relayed. The native engine's own stream cannot be shared. This is stated in the UI as "reduced frame rate". Only sessions driven by the direct engine emit `frameUpdates`; guacd-path sessions are reported with `attachable: false`.
+  - **SFTP and SCP**: not an attach in v1 (I33). C opens files for the same host through A with its own SSH connection.
   - **Server Sync (cloud SSH) tabs on A** are reported as not attachable with `via: server`. C joins those rooms directly through the server, as it does today.
 - **I4 — "Empty selection / Local".**
   - An unset source behaves as Local. The one exception: for SSH hosts, the existing account preference "Use Server Sync by default" still applies to unset hosts, because the user configured it explicitly.
@@ -89,6 +94,12 @@ These decisions were made without asking, so each is recorded here.
   - The browser has no local network. Its "Local" source keeps today's behaviour, which is the server relay or Server Sync, unchanged.
   - The browser can be a **requester only**: SSH and Telnet run E2E in the browser through A; RDP and VNC need the server-terminated desktop bridge.
   - The browser is never a target.
+  - **Trust.** The Web client runs JavaScript that the server serves, and keeps its device signing secret where that code can read it. A PIN typed into the Web client, and anything a Web device is authorized to do, are therefore **only as trustworthy as the server**: a malicious or compromised server could exfiltrate the PIN and the Web device key and then pass A's handshake whenever it likes. A therefore limits what Web requesters can do:
+    - Active Remote Sessions labels their links "Web";
+    - A never issues resumable grants to them, so every Web link needs the PIN (or, with the PIN off, A's local allowance) again;
+    - they get the `limited` tier (§7.13) unless A's user allowed the device locally: egress and view-only attach, but no console spawn, no serial, no control;
+    - the deny list blocks them like any device.
+  - The Settings PIN row, the Web PIN prompt and the D1 docs state this in one line each.
 - **I6 — Device Name.**
   - A device-local display name, stored on the device.
   - It is reported as `device_activity.device_name` and inside the signed advert.
@@ -101,9 +112,11 @@ These decisions were made without asking, so each is recorded here.
   - It governs both *reporting* session metadata and *accepting attach requests*.
   - Egress and console spawn need only Remote Access.
   - Turning Remote Access off also turns Session Sync off and stores it as off, so re-enabling Remote Access never silently resumes reporting.
-- **I9 — Revoke Remote Access vs turning it off.**
-  - "Revoke Remote Access" revokes every grant and closes every link and channel. Requesters must authenticate again, with the PIN if set. The switch stays on.
-  - Turning Remote Access off does the same and also stops advertising and reporting.
+- **I9 — Disconnect, Revoke, Revoke Remote Access, and turning it off.** All of them act on every window of A (I15) and persist where noted.
+  - **Disconnect** (one link): closes that link through `DELETE /api/v1/remote/links/{id}` and locally in the owning window. The grant survives, so the requester may reconnect.
+  - **Revoke** (one requester device, from a session row or the devices list): closes its links, drops its grants and puts the device on A's **persisted deny list**, shown with "Allow again". A denied device is refused at `client_hello` whatever the PIN state, so revocation holds without a PIN too.
+  - **Revoke Remote Access** (all): revokes every grant, closes every link and channel, and denies **every requester A knows so far**. Each needs "Allow again" before it can connect. The switch stays on.
+  - **Turning Remote Access off** revokes every grant, closes everything and stops advertising and reporting, but does not deny anyone: nobody can connect while it is off anyway.
 - **I10 — PIN.**
   - A PIN is 6 to 32 characters after Unicode NFKC normalisation. The numeric keypad is the default input. Setting a PIN where every character is identical is refused.
   - Setting, changing, disabling or resetting the PIN revokes every grant.
@@ -111,19 +124,28 @@ These decisions were made without asking, so each is recorded here.
   - The account password is verified **locally**, by unwrapping the account-key envelope on the device. This is the same check as unlocking the workspace, and the server is not asked.
   - On a device without a usable envelope, the user must sign in again first.
   - Reset also clears a hard lockout.
-- **I12 — Authorization validity.** A grant lasts at most 8 h, and lapses after 30 min with no link. Grants live in memory only, on both sides, so restarting either app requires a new handshake.
+- **I12 — Authorization validity.**
+  - A grant lasts at most 8 h, and lapses after 30 min with no link. A Web requester's grant is never sent to it and lapses 60 s after its last link closes; it exists only to bind server grant tokens.
+  - Grants live in memory only, on both sides, so restarting either app requires a new handshake.
+  - A grant is valid only in the target instance that issued it. Attaching to a session hosted by another window of A therefore needs a new handshake with that instance, with a PIN prompt when a PIN is set.
+  - Revocation reaches every instance through persisted state (I15): a revocation epoch, the deny list and the PIN record generation.
 - **I13 — The egress floor on the target client.**
   - A refuses non-unicast destinations (unspecified, multicast, broadcast), port 0, and the cloud metadata addresses (`169.254.169.254`, `100.100.100.200`, `fd00:ec2::254`, including IPv4-mapped forms).
-  - A **allows** loopback and link-local destinations. Reaching services on A itself (local VNC or RDP, SSH to `127.0.0.1`) and LAN gear on link-local addresses is a primary use case. The requester is an authenticated device of the same account and, with a PIN, has proved knowledge of it.
+  - A **allows** loopback and link-local destinations. Reaching services on A itself (local VNC or RDP, SSH to `127.0.0.1`) and LAN gear on link-local addresses is a primary use case. The requester is an authenticated device of the same account that either proved knowledge of the PIN or was allowed by A's user (§7.13).
   - The server's own fixed floor (`relay::is_forbidden_ip`) is unchanged and still applies to server-originated TCP.
   - There is no configurable policy, in keeping with the relay-no-policy decision.
 - **I14 — Session metadata visible to the server.**
   - The server sees session id, protocol, kind, state, whether the session is attachable, viewer count, start time and the opaque `vault_id`/`host_id` record ids, which it already stores as ciphertext record heads.
-  - Host labels, addresses and usernames are never reported. Requesters resolve `host_id` in their own vault.
+  - Host labels, addresses and usernames are never reported in plaintext. Requesters resolve `host_id` in their own vault.
+  - Spec 4.1 "the node currently being connected" also covers quick-connect and console sessions, which have no `host_id`. Every entry therefore carries an optional `label_ct`: the node label sealed with a key derived from the account key, which every device of the account holds and the server does not (protocol §8).
 - **I15 — Several windows on one device.**
   - Each app process is an *instance* with its own random `instance_id`.
-  - One instance per device is the elected **primary**, through a cross-process lock. It advertises, serves egress and spawn requests, and keeps the device online.
+  - One instance per device is the elected **primary**, through a held cross-process try-lock (the MCP `owner.lock` pattern, §21.4). It advertises, serves egress and spawn requests, and keeps the device online.
   - Other instances open a control socket only while they host attachable sessions with Session Sync on, or while a remote-device UI is open. The idle device has one socket.
+  - **Security state is shared, not per process.** Every instance reads and writes the same files under one `ProcessFileLock` (§16) and watches them, applying changes within 1 s:
+    - `settings.json`: Remote Access, Session Sync, device name, advert `seq`, `revocation_epoch`, the requester allow and deny lists, and links to close;
+    - `pin.json` and `guard.json`: the PIN record with its `generation`, lockout counters, handshake rate counters and the `client_hello` replay guard. Instances never keep the verifier in memory; they re-read the record at every handshake, and revoke all their grants when the `generation` changes;
+    - `instances/<instance_id>.json`: each instance's inbound link views, which Settings aggregates so links in any window can be seen, disconnected and revoked.
 - **I16 — Conflicts on one session.**
   - The local user on A can always type.
   - At most one *remote* controller lease exists per session. Other remote viewers are view-only, and taking over requires an explicit choice.
@@ -136,9 +158,11 @@ These decisions were made without asking, so each is recorded here.
   - SRP-6a: RFC 5054 2048-bit group, SHA-256, with an Argon2id-stretched password (64 MiB, 3 passes).
   - pointycastle 4.0.0 is already a dependency and ships SRP-6a. The installed sodium package exposes no ristretto255 or hash-to-curve, so CPace or SPAKE2 would need new crypto code.
   - The SRP session key is mixed into the link keys and the Finished MACs. A server that substitutes device keys (MITM) still has to guess the PIN online against A's lockout.
-- **I19 — Key authenticity without a PIN.**
-  - Device signing keys come from `GET /api/v1/devices` and are pinned trust-on-first-use per `device_id`; keys never change for a device id. A changed key fails closed with `PEER_KEY_CHANGED`.
-  - Without a PIN, the first contact trusts the server's directory, as terminal collaboration does today. The PIN closes that gap.
+- **I19 — Key authenticity.**
+  - Device signing keys are pinned per `device_id` and never unpinned (protocol §10.9). Pins are seeded from device enrollment where possible: the approver pins the new device's key and the new device pins the approver's key, both from the material verified during approval. Every other key is trusted on first use from `GET /api/v1/devices`. A changed key fails closed with `PEER_KEY_CHANGED`.
+  - **C authenticates to A** with its device signature plus, when A has a PIN, knowledge of the PIN (SRP). When A has no PIN, A accepts only requesters its user allowed locally (§7.13), so a device row the server injects with its own key gets nowhere without someone at A clicking Allow.
+  - **A authenticates to C** through A's pinned key. A successful PIN handshake also proves A holds the verifier (`M2`). But at a *first contact* that A answers with `auth: none` or `approval`, A's key is only as authentic as the server's directory, **even if A really has a PIN**: a malicious server could substitute the key and a forged advert. C therefore asks the user to confirm an "Unverified device <name> · <fingerprint>", keeps `pin_seen` sticky so a later downgrade needs confirmation, ignores adverts older than the highest `seq` it has verified, and never caches the PIN, so an impostor gets at most one PIN guess per user-typed attempt (and C stops after 5 failures in 15 min).
+  - Settings and the Remote devices page show short key fingerprints of both devices so users can compare them out of band.
 - **I20 — Multi-node PostgreSQL.** v1 is single-process (the SQLite runtime). The PostgreSQL runtime does not advertise `remote_access` and keeps the routes fail-closed. §15 sketches the v2 path.
 - **I21 — iOS** is a full requester. It is a target only while the app is in the foreground: the OS closes the socket in the background and the device shows as offline. Auto Start and Background Service are shown as unsupported.
 - **I22 — Android Background Service.** It is the existing MCP foreground service, generalized into one "background agent" service. Its `specialUse` type carries the reasons `mcp` and `remote_access`. It is started at boot only when Auto Start and Background are both on, and it stops itself when there is no reason to stay.
@@ -148,17 +172,23 @@ These decisions were made without asking, so each is recorded here.
 - **I24 — Live device list.**
   - "Dynamically update the client list" is met by `device.changed` push events on the control socket.
   - Only clients showing a remote-device UI (editor dropdown, remote devices page, settings) subscribe. Other clients read `GET /api/v1/remote/devices` once, when needed.
-- **I25 — Frugality side effects.**
-  - While a control socket is connected, the 15 s `PUT /api/v1/devices/activity` loop is suppressed; the server records activity from the control `hello`.
-  - When the server advertises `remote_access_sync_hints`, the per-vault notification socket is folded into the control socket (Phase B).
+- **I25 — Frugality side effect.** While a control socket is connected, the 15 s `PUT /api/v1/devices/activity` loop is suppressed; the server records the same activity (platform, name) from the control `hello` (`device_activity` has no timestamp column, so nothing is lost). Folding the notification socket into the control socket is future work: it would bring back a per-socket database poll on the server and serve only clients with Remote Access on.
 - **I26 — CONSOLE in the Connection Source.** CONSOLE is not a host protocol, so it has no dropdown. Remote consoles start from "Remote devices → New console / Serial port" or from the Add menu's "Console on another device…". They always run on the device that owns the hardware.
 - **I27 — Saving a host with an offline remote client** is allowed, with an inline warning. Connecting while the device is unavailable shows an explicit error naming the device and the reason. The app never falls back to Local or Server.
 - **I28 — A host whose source names the current device** connects locally. That is the identity case, not a fallback: the manifest syncs to every device, including the source device itself.
 - **I29 — MCP.**
-  - MCP-driven connections follow host sources like any other connection.
-  - PIN prompts are never answerable through MCP (`session_answer_prompt`).
+  - MCP-driven connections follow host sources like any other connection, through the same `openTerminalTab` dispatch (§13.3).
+  - PIN prompts, unverified-device and PIN-turned-off confirmations, A's Allow/Deny prompt and every PIN dialog are never answerable through MCP: they are not `session_answer_prompt` prompts and their widgets are wrapped in `McpUiProtected`.
   - The settings section is wrapped in `McpUiProtected`.
-- **I30 — Platform notes for SFTP and SCP via Server.** Server Sync has no SFTP. With source Server, an SSH host's terminal uses Server Sync (when `cloud_ssh` is available) and its file tab uses the server relay. Both are "connections initiated from the server environment".
+  - On the Remote devices page, "New console", "Serial port", "Control" and "Take control" are wrapped in `McpUiProtected`, so `ui_*` tools cannot spawn a shell on another device or take control of its sessions even while a grant exists. "View" stays reachable.
+- **I30 — SFTP and SCP via Server.** Server Sync has no SFTP, and a Server Sync tab has no client-side SSH connection, so Files stays unavailable on Server Sync tabs, as today. Without `cloud_ssh`, a Server-source SSH host runs over the server relay and Files works on it as today. No new relay-files path is added in v1.
+- **I31 — A locked workspace suspends remote access.** Locking leaves `stage == workspace` but disposes the device signing key, disconnects tabs and refuses new device tabs, so A cannot serve anything. On lock, before the identity is disposed, A runs the §7.3 teardown without changing the stored setting: it signs and sends an advert with `locked: true`, closes every inbound and outbound link with `DEVICE_LOCKED`, revokes its grants, drops requester resumption secrets, declines offers and closes the control socket. Unlocking restarts remote access. Auto Start and `--background` bring the device online only when the workspace unlocks through the remembered key (`_restoreRememberedWorkspace`); after an explicit Lock, which forgets that key, the device stays offline and Settings shows "Locked: unlock to allow remote access".
+- **I32 — Requester authorization on A** (spec 5.1 "permission controlled by the target"): A keeps a persisted allow list and deny list of requester devices (§7.13). With the PIN off, only allowed requesters are accepted; a first contact asks A's user to Allow or Deny (pane-scoped, 60 s, refused when nobody answers). With the PIN on, the PIN suffices for `strong` access from native devices; Web devices stay `limited` unless allowed (I5).
+- **I33 — Files through a remote client.** SFTP and SCP to a host whose source is `device:A` run over C's own SSH connection through A's egress; the file tab reuses that SSH tab's connection, exactly as file tabs work today. For an SSH session listed under A on the Remote devices page whose `host_id` resolves in C's vault, "Files" opens that host's files through A. A's existing SSH connection is not shared, so sessions whose credentials exist only on A (quick connect) offer no Files. This removes the scp-command execution surface of an `attach.files` channel.
+- **I34 — Linux RDP without the bundled engine** uses the local guacd at `127.0.0.1:4822` through the same loopback route tunnel as the native engine, so it stays end-to-end and never needs the server bridge. The server bridge is for Web only.
+- **I35 — Server source acknowledgement.** The host manifest is synced and field-merged, so another vault member or device can switch a host to Server, which then sends credentials to Server Sync or guacd. Before an explicit Server source sends credentials, this device must have acknowledged Server for that host: its own editor saved it, the user confirmed a one-time dialog showing `cloudSshTrustNotice`, or the host was already Server when this version first ran (seeding). Acknowledgements are device-local, keyed by host id. MCP-started connections to an unacknowledged Server host fail with that message instead of prompting.
+- **I36 — The current device in the dropdown** is listed as "<name> (this device)" and keeps the I28 semantics (connects locally), so a synced `device:<self>` never shows as unknown.
+- **I37 — Older clients and `device:X`.** Writing `device:X` also writes `ssh_connection_mode = device`, so old native clients connect locally, never through the server, and an old editor's save (which writes `device` while the cloud choice is shown) leaves `device:X` intact. Old Web clients use Server Sync for SSH, which is their "Local" anyway.
 
 ---
 
@@ -173,11 +203,13 @@ These decisions were made without asking, so each is recorded here.
 | **Control socket** | `/remote/v1/control`: device registration, heartbeat, adverts, state, link offers, device events. |
 | **Advert** | A target-signed statement: remote access on or off, session sync, PIN required, features. The server stores it, verifies it and routes on it, but cannot forge it. |
 | **Link** | A pair of WebSockets (`/remote/v1/link`), requester side and target side, that the server joins by `link_id`. It multiplexes channels and is E2E encrypted after the handshake. |
-| **Channel** | One stream inside a link (`channel_id`), with its own credit window. Kinds: `egress.tcp`, `attach.terminal`, `attach.desktop`, `attach.files`, `spawn.console`, `list.serial_ports`, `session.end`. |
+| **Channel** | One stream inside a link (`channel_id`), with its own credit window. Kinds: `egress.tcp`, `attach.terminal`, `attach.desktop`, `spawn.console`, `list.serial_ports`, `session.end` (`attach.files` is reserved). |
 | **Handshake** | Runs at the start of each link: signed ephemeral X25519, an optional SRP-6a PIN, and Finished MACs. |
-| **Grant** | The authorization that results from a full handshake. A holds it with a TTL, C holds a resumption secret, and later links resume without the PIN. |
-| **Server grant token** | A one-use token from A that lets the server open one server-terminated egress channel on behalf of C (I1). |
-| **Terminator** | `device`: the link is E2E from C to A. `server`: the server is the requester endpoint, as for the guacd bridge, and frames are not E2E. |
+| **Grant** | The authorization that results from a full handshake, held by one target instance with a TTL and a tier. Native requesters hold a resumption secret, so later links to that instance resume without the PIN; Web requesters do not. |
+| **Tier** | `strong` (requester allowed locally on A, or PIN-verified and not Web) or `limited` (PIN-verified Web requester not allowed locally): egress and view-only attach only (§7.13). |
+| **Allow list / deny list** | A's persisted per-requester decisions (§7.13). Allowed requesters may connect without a PIN; denied ones are refused before any PIN check. |
+| **Server grant token** | A one-use token from A that lets the server open one server-terminated egress channel on behalf of a Web requester C (I1). |
+| **Terminator** | `device`: the link is E2E from C to A. `server`: the server is the requester endpoint, as for the guacd bridge, and frames are not E2E. A server-terminated link may carry exactly one `egress.tcp` channel. |
 
 ---
 
@@ -201,6 +233,7 @@ These decisions were made without asking, so each is recorded here.
 
 - **Transport.** One WebSocket per instance (`/remote/v1/control`).
   - The ticket comes from `POST /api/v1/remote/control-tickets`: one use, 30 s, stored as a hash in memory, sent in the first frame and never in a URL.
+  - Until the first frame is processed, a socket holds only a **pre-auth permit** from a small separate pool (64 global, 8 per client network for control; 128 and 8 for link and desktop sockets). The 512/32/8 control permits are taken only after a valid ticket is consumed, and link and bridge capacity is reserved by the authenticated `POST` that issued the ticket. Unauthenticated sockets therefore cannot exhaust authenticated capacity (protocol §3).
   - The socket binds to the **login session** (`session_id`), not to the access token, so it survives access-token refresh (unlike notifications).
 - **Session revalidation.** One batched sweeper runs every 2 s over every bound session: `SELECT … FROM sessions JOIN users JOIN devices WHERE session_id IN (…)`. It checks the session is not revoked, refresh has not expired, and the user and device are active.
   - Invalid sessions get `RevocationEvent::SessionInvalid`, and their control and link sockets close within 3 s.
@@ -209,7 +242,7 @@ These decisions were made without asking, so each is recorded here.
 - **Reconnect.** Full-jitter backoff `1 + rand(min(60, 2^min(n,6)))` s. On a connectivity change it reconnects immediately. A `4401` close refreshes the session first, through the existing `_refreshSessionForSyncHint` path.
 - **Authorization.**
   - Every request is scoped to the user taken from the token; device ids from another account return a uniform 404.
-  - A target is accepting only when its latest advert says `remote_access: true` **and** its primary instance has sent that advert on its *current* connection. This avoids stale enabled states after a reconnect.
+  - A target is accepting only when its latest advert says `remote_access: true` and `locked: false`, **and** its primary instance has sent that advert on its *current* connection. This avoids stale enabled states after a reconnect.
   - The server never sends a frame that changes device settings, and a client ignores unknown frame types.
 
 ### 4.3 State plane
@@ -232,15 +265,16 @@ These decisions were made without asking, so each is recorded here.
   - Both sides connect `/remote/v1/link` within 20 s and the server pairs them.
 - **Framing.** Binary frames with a 14-byte cleartext header (version, type, channel id, sequence) and an AEAD body. The server enforces:
   - header sanity and the per-direction sequence;
-  - channel state (OPEN only from the requester; ACCEPT and REJECT only from the target);
+  - channel state (OPEN only from the requester; ACCEPT and REJECT only from the target; the half-close state machine of protocol §9.3);
   - at most 16 open channels, the size cap, the lifetime and the byte cap.
-  It never sees plaintext on device-terminated links.
+  It forwards every frame it accepts and never drops one; anything else closes the link. It never sees plaintext on device-terminated links.
+- **Server-terminated links** are restricted by **A**, not by the server: A's link dispatcher accepts only `server_open` and then exactly one `egress.tcp` OPEN on channel 1, and closes the link on anything else (protocol §10.6). This is a dispatcher invariant in C2, checked again by every handler.
 - **Forwarding.** Two tasks per link, one per direction. Each reads a frame from one socket and awaits the write to the other, with a 30 s write timeout. There is no queue beyond the frame in flight, so TCP backpressure propagates end to end.
 - **Fairness and flow control.**
   - Credits are per channel and end to end (§8.3), so one stalled channel cannot block the others in its link.
   - The server holds no per-channel buffers.
 - **Teardown.**
-  - A link closes when it has had no open channel for 15 s (client linger) or 120 s (server-enforced).
+  - A link closes when it has had no open channel for 15 s (client linger) or 120 s (server-enforced; the server's timer starts only after both sides have left the handshake phase, which is itself capped at 150 s).
   - It also closes on a lifetime of 24 h, a byte cap of 16 GiB, revocation, or either socket closing.
   - Either side closing tears down the pair immediately.
 
@@ -251,8 +285,8 @@ These decisions were made without asking, so each is recorded here.
 | Module | Slice | Contents |
 |---|---|---|
 | `src/remote_contracts.rs` | S1, S2 (identical copy) | Shared types and the `TargetRouter` trait (§21.1). |
-| `src/remote_access/` | S1 | `mod.rs`, `config.rs`, `registry.rs` (`RemoteHub`), `tickets.rs`, `control.rs` (WS), `advert.rs`, `state.rs`, `api.rs` (REST), `sweeper.rs`, `audit.rs`, `limits.rs`, `sync_watch.rs` (Phase B). |
-| `src/remote_link/` | S2 | `mod.rs` (`LinkRegistry`), `api.rs` (links and desktop-ticket REST), `frame.rs` (header codec and channel state machine), `pump.rs`, `desktop_bridge.rs`, `limits.rs`. |
+| `src/remote_access/` | S1 | `mod.rs`, `config.rs` (`RemoteAccessConfig::from_env`), `registry.rs` (`RemoteHub`), `tickets.rs`, `control.rs` (WS), `advert.rs`, `state.rs`, `api.rs` (REST), `sweeper.rs`, `audit.rs`, `limits.rs` (rate limits and the control pre-auth pool). |
+| `src/remote_link/` | S2 | `mod.rs` (`LinkRegistry`), `api.rs` (links and desktop-ticket REST), `frame.rs` (header codec and channel state machine), `pump.rs`, `desktop_bridge.rs`, `bridge_floor.rs`, `limits.rs` (including the link/desktop pre-auth pool). |
 | `migrations/0062_remote_access.sql` | S1 | The `remote_access_devices` table. |
 
 These existing server modules are reused rather than duplicated:
@@ -273,11 +307,11 @@ These existing server modules are reused rather than duplicated:
 |---|---|---|
 | `remote_access/contracts.dart` | all client slices (identical copy) | §21.2 |
 | `domain/connection_source.dart` | C3, C7 (identical copy) | §21.3 |
-| `remote_access/crypto/*`, `remote_access/pin/*` | C1 | Handshake, SRP, key schedule, frame cipher, grant book, peer key pins, PIN store and lockout. |
-| `remote_access/core/*` | C2 | `RemoteAccessController`, control client, link pool and multiplexer, directory, settings store, owner election, API wrapper, error strings. |
-| `remote_access/egress/*` | C3 | `RemoteEgressSocket` (an `SSHSocket`), target egress handler, loopback bridge. Routing lives in the openers. |
-| `remote_access/attach/*` | C4, C5 | Session reporter, terminal, files and console handlers and clients (C4); desktop attach (C5). |
-| `ui/remote_access_*.dart` | C6 | Settings section, PIN dialogs, requester PIN prompt, active sessions view. |
+| `remote_access/crypto/*`, `remote_access/pin/*` | C1 | Handshake, SRP, key schedule, frame cipher, grant book, peer key pins, PIN store, lockout and replay guard. |
+| `remote_access/core/*` | C2 | `RemoteAccessController`, control client, link pool and multiplexer, inbound dispatcher, requester policy (allow/deny/tier), directory, settings store, instance registry, owner election, session labels, API wrapper, error strings. |
+| `remote_access/egress/*` | C3 | `RemoteEgressSocket` (an `SSHSocket`), target egress handler, loopback route tunnel, source router, Server-source acknowledgements. |
+| `remote_access/attach/*` | C4, C5 | Session reporter, terminal and console handlers and clients (C4); desktop attach (C5). |
+| `ui/remote_access_*.dart` | C6 | Settings section, PIN dialogs, requester PIN and confirmation prompts, A-side Allow/Deny prompt, active sessions and devices view. |
 | `ui/connection_source_field.dart`, `ui/remote_devices_page.dart` | C7 | Source dropdown and the remote devices and sessions browser. |
 | `platform/app_background*.dart` + native code | C8 | App-level background and auto start; tray and status item; Android background agent and boot receiver. |
 
@@ -287,16 +321,14 @@ These existing client seams are reused rather than duplicated:
 |---|---|
 | `SshService(directSocketConnector:)`, with `connectRelaySocket` as the pattern | SSH egress. |
 | `RelayTelnetChannel(SSHSocket)` | Telnet egress. |
-| `RfbConnection` (one new socket-factory parameter) | VNC egress. |
-| `DesktopSession` jump-host loopback tunnel plus `ssh_tunnel_port` (generalized to "route tunnel") | RDP egress. |
-| `MirroredTerminal` (history, sequence and `mirroredOutput`) plus `sendTerminalInputFor`/`resizeTerminalFor` | Terminal attach. |
+| `DesktopSession` jump-host loopback tunnel plus `ssh_tunnel_port` (generalized to a "route tunnel") | RDP and VNC egress (VNC swaps its endpoint to `127.0.0.1:<port>` exactly as the jump-host path does; Linux guacd dials the same port). |
+| `LiveTerminalBroker` subscribe-then-snapshot, sequence and input caps (extracted into `terminal/terminal_attach_feed.dart`) | Terminal attach; the live-window broker uses the same helper. |
 | `MovedTerminalConsole`-style `LocalConsole` adapter (detach-only) | Attached views on C. |
-| `DesktopSession.frameUpdates` and `send` | Desktop attach. |
-| `SshConnection.client.subsystem('sftp')` / `execute('scp …')` | Files attach. |
+| Desktop-window broker snapshot, ack and input validation (extracted into `desktop/desktop_frame_feed.dart`) plus `DesktopSession.frameUpdates` | Desktop attach; the desktop-window broker uses the same helper. |
+| `resolveHostFileSession` and the file tab reuse of an SSH tab's `SshConnection` | Files through a remote client (I33). |
 | `LoginItem`, `--background`, `resident_beacon`, `McpBackgroundHost` (generalized) | Auto start and background. |
 | `McpForegroundService` (generalized) | Android background agent. |
 | `ProcessFileLock` and the MCP `owner.lock` election pattern | Primary instance election. |
-| `SyncHintSocket` seam | Phase B sync hints over the control socket. |
 | `terminal_collaboration_crypto.dart` conventions | Reused, not called. |
 
 ---
@@ -313,7 +345,7 @@ These existing client seams are reused rather than duplicated:
 | `session_id` | UUID v4 (= A's tab id) | target | per device; the global reference is `(device_id, session_id)` | yes (opaque) |
 | `link_id` | UUID v4 | server | global; bound into the key schedule and the AAD | yes |
 | `channel_id` | u32, odd, requester-allocated, 1..2^31−1, never reused within a link; `0` = link scope | requester | per link | yes (header) |
-| `grant_id` | 16 random bytes, b64url | target | per target device; in memory | yes (inside `client_hello` on resume, which is opaque) |
+| `grant_id` | 16 random bytes, b64url | target | per target instance; in memory | yes: it is sent in the plaintext `client_hello` on resume. Useless without the grant secret. |
 | `server grant token` | 32 random bytes, b64url (43 chars) | target | one use, 60 s | yes, by design (the server presents it) |
 | tickets | 32 random bytes, b64url (43 chars) | server | one use, 30 s, stored only as SHA-256 | sent in the first frame or `link.offer` only |
 
@@ -325,23 +357,36 @@ These existing client seams are reused rather than duplicated:
 |---|---|---|---|
 | C → A egress (SSH, SFTP, SCP) | link metadata, sizes and timing | TCP ciphertext of SSH | SSH is E2E between C and the target. A learns the destination host and port, which is necessary. |
 | C → A egress (Telnet, VNC) | link metadata | plaintext Telnet or RFB bytes | Telnet and RFB have no encryption of their own. A is the user's own device. The server sees nothing (E2E link). |
-| C → A egress (RDP, native engine) | link metadata | TLS ciphertext | The engine pins the certificate on C. |
+| C → A egress (RDP, native engine or local guacd on Linux) | link metadata | TLS ciphertext | The engine pins the certificate on C. |
 | C attaches to an A session | link metadata | everything; it is A's session | E2E between C and A. |
-| Server source (relay, cloud SSH, desktop gateway) | relay: SSH ciphertext. Cloud SSH and guacd: **plaintext and credentials**. | n/a | Existing, labelled behaviour. |
-| Server-terminated via A (guacd bridge) | **plaintext and credentials**, as with the Server source | TCP to the target | Labelled "via Server". Needs a server grant token from A (I1). |
-| Directory keys | serves them | — | TOFU pinned per `device_id` (I19). With a PIN, a MITM needs the PIN. |
+| Server source (relay, cloud SSH, desktop gateway) | relay: SSH ciphertext. Cloud SSH and guacd: **plaintext and credentials**. | n/a | Existing, labelled behaviour; an explicit Server source needs a per-device acknowledgement (I35). |
+| Server-terminated via A (guacd bridge, Web only) | **plaintext and credentials**, as with the Server source | TCP to the target | Labelled "via Server". Needs a server grant token from A (I1). The link can carry one egress to the token's destination and nothing else. |
+| Web requester (any path) | everything the browser does, potentially | — | The server serves the Web client's code, so a PIN typed there and the Web device key are only as safe as the server (I5). |
+| Directory keys | serves them | — | Pinned per `device_id`, seeded from enrollment where possible, never unpinned (I19). |
+
+**What authenticates whom.**
+
+| Direction | With a PIN on A | Without a PIN on A |
+|---|---|---|
+| C to A | Device signature with the pinned key, plus SRP proof of the PIN. | Device signature with the pinned key, plus A's persisted local allowance; first contact needs A's user to click Allow (§7.13). |
+| A to C | Pinned key; a successful SRP exchange also proves A holds the verifier. At a first contact answered with `auth: none`/`approval`, the key is only as good as the directory (TOFU) even though A may have a PIN, so C asks the user to confirm the unverified device. | Pinned key; TOFU on the directory at first contact, confirmed by the user on C. |
 
 **Attackers considered.**
 
 - **Malicious or compromised server.**
-  - It cannot open channels without a handshake that A verifies.
-  - It cannot learn the PIN: SRP-6a means an impostor gets one online guess per attempt, and A's lockout limits those.
+  - It cannot open channels without a handshake that A verifies, and it cannot get past A's deny list or, with the PIN off, past A's allow list: a device row it injects with its own key ends at an Allow/Deny prompt on A.
+  - It cannot learn a PIN typed into a native client: SRP-6a gives an impostor one online guess per attempt, A's lockout limits guesses against A, and C never caches the PIN and stops after 5 failures in 15 min, which limits guesses by an impostor A.
+  - It cannot replay a recorded `client_hello`: A's replay guard rejects reused nonces and link ids for 15 min across all instances.
+  - It cannot widen a server-terminated link beyond one egress to the token's destination.
   - It cannot read device-terminated data.
-  - It *can* deny service, drop links, observe metadata, and substitute keys on the first contact of a device pair that has no PIN.
+  - It *can* deny service, drop links and observe metadata. At a first contact between two devices that did not enroll each other, it can substitute keys; the user sees an unverified-device confirmation with a fingerprint on C, and an Allow prompt with a fingerprint on A when A has no PIN. Users can compare fingerprints out of band.
+  - It **can** capture anything entered in the Web client, including A's PIN, and act as that Web device (I5). A limits Web devices to the `limited` tier unless allowed locally, never gives them resumable grants, and labels their links "Web".
 - **Another account.** Uniform 404s, no routes, and A checks the account id in `client_hello`.
-- **A stolen requester device of the same account.** Revoking the device on the Devices page revokes its sessions. The server closes its links within 3 s and sends `peer.revoked` to targets, which drop its grants. Without the PIN it gets nowhere on PIN-protected targets.
+- **A stolen requester device of the same account.** Revoking the device on the Devices page revokes its sessions. The server closes its links within 3 s and sends `peer.revoked` to targets, which drop its grants. A's user can also Revoke it locally, which persists a deny entry the server cannot remove. Without the PIN it gets nowhere on PIN-protected targets.
+- **A phished CLI device login or a hijacked web session** enrolls or acts as a device of the account. It is a new requester to A: with the PIN off it needs A's local Allow; with the PIN on it needs the PIN; as a Web device it stays `limited`.
 - **Network attacker.** TLS on every hop, plus E2E for device-terminated links.
-- **Local attacker on A.** Out of scope beyond file permissions: the PIN record is a 0600 file. Its contents are an SRP verifier, an Argon2id-stretched secret.
+- **Device backup or transfer.** The remote-access files are excluded from Android cloud backup and device transfer and from iOS/macOS backups, are scoped by device id (a restored copy on another device is ignored), and the PIN verifier is encrypted with a key kept in the platform secure store (§16).
+- **Local attacker on A.** Out of scope beyond file permissions: the remote-access files are 0600 and the PIN verifier is encrypted as above.
 
 ---
 
@@ -355,8 +400,9 @@ All diagrams use `→` for the direction of a message, with `==` for a WebSocket
 A (primary instance)                         Server                                   C (devices UI open)
  | -- POST /api/v1/remote/control-tickets {instance_id} -->|  rate-limit; ticket(32B) → sha256 in memory, ttl 30 s
  | <-- 201 {ticket, expires_at, connect_path} -------------|
- | == WSS /remote/v1/control  (Origin: exact or absent) ==>|  semaphore(512), per-user 32, per-device 8
- | == hello{v:1,ticket,instance_id,primary:true,roles,client} =>| consume ticket (one use) → bind session_id
+ | == WSS /remote/v1/control  (Origin: exact or absent) ==>|  pre-auth permit only (64 global / 8 per network)
+ | == hello{v:1,ticket,instance_id,primary:true,roles,client} =>| consume ticket (one use) → bind session_id;
+ |                                                          |  release pre-auth permit; take 512 / 32 per user / 8 per device
  | <= welcome{connection_id,heartbeat_seconds:40,limits} ===|  R.insert(device, instance); device online
  |                                                          |  device_activity upsert(platform,name)  (replaces 15 s PUT)
  | == advertise{advert(seq=n+1),signature} ================>|  verify Ed25519+JCS, seq>stored, skew ≤ 10 min
@@ -378,10 +424,11 @@ A (primary instance)                         Server                             
 ### 7.2 Enabling Remote Access
 
 ```
-User on A: Settings › Remote Access ON
- A: settings.remote_access=true (device-local file, scoped to server+account) — Auto Start untouched
+User on A: Settings › Remote Access ON   (only while the workspace is unlocked)
+ A: settings.remote_access=true (settings.json, scoped to server space + account + device id) — Auto Start untouched
  A: if PIN off → Set-PIN dialog (Skip allowed; warning row remains while PIN off)
- A: elect primary (file lock) → control socket (7.1) → advertise{remote_access:true, pin_required, features}
+ A: elect primary (held try-lock) → control socket (7.1) → advertise{remote_access:true, locked:false, pin_required, features}
+ A: BackgroundKeepAliveRegistry.instance?.acquire('remote_access') (Android keeps the background agent running)
  Server: audit remote_access.advert_updated; device.changed to subscribers
  C: dropdown/remote devices list shows A "Online"
 ```
@@ -395,7 +442,9 @@ User on A: Remote Access OFF (any window of A)
    for each inbound link: send LINK_CLOSE{code:REMOTE_ACCESS_OFF} → close WS 4403
    grants.revokeAll(); serverGrantTokens.clear()
    attach/spawn channels closed; spawned sessions stay as ordinary local tabs
-   settings.remote_access=false, session_sync=false (persisted; other instances see the file change ≤1 s)
+   settings.remote_access=false, session_sync=false (persisted under the settings lock; every other
+     instance sees the file change ≤1 s and runs the same local steps)
+   keep-alive reason 'remote_access' released
  A → Server (if online): advertise{remote_access:false} ; state.clear
  Server: accepting=false; RevocationEvent::TargetDisabled(A) → L closes any remaining link with A as target (4403) ≤1 s
          persist advert; device.changed → subscribers; audit remote_access.advert_updated
@@ -405,11 +454,32 @@ User on A: Remote Access OFF (any window of A)
                and the server treats a new connection as non-accepting until an advert arrives.
 ```
 
+### 7.3b Workspace lock and unlock (I31)
+
+```
+User on A: Lock (or auto-lock)                       AppController._lockWorkspace, before identity.dispose()
+ A: await remoteAccess.suspend(DEVICE_LOCKED) — bounded to 1 s for the network part:
+   accepting=false → decline pending offers (link.decline DEVICE_LOCKED); abort handshakes
+   every inbound link: LINK_CLOSE{DEVICE_LOCKED} → close 4403; every outbound link (requester role): same
+   grants.revokeAll(); serverGrantTokens.clear(); requester resumption secrets dropped
+   sign advert{remote_access:<stored>, locked:true, seq+1} while the signing key still exists → advertise
+   state.clear → close the control socket (1000)
+   stored settings (settings.json) unchanged
+ Server: accepting=false; RevocationEvent::TargetDisabled(A) → any remaining link with A as target closes ≤1 s
+ C: "<A> is locked" (DEVICE_LOCKED); the directory shows A as Locked while the stored advert says so
+User on A: Unlock (password, biometrics, remembered key)
+ A: RemoteAccessHost.workspaceUnlocked fires → remoteAccess.resume(): elect, connect, advertise{locked:false}
+Boot with Auto Start: online only if _restoreRememberedWorkspace unlocks; otherwise status "Locked: unlock to allow remote access"
+```
+
+Every instance of A runs `suspend` from its own `_lockWorkspace`; each instance locks itself, as today.
+
 ### 7.4 State reporting
 
 ```
 A tab opens/changes/closes ─► SessionReporter (C4) collects RemoteSessionInfo for tabs whose transport this
-                              process owns (not moved mirrors, not remote-attached views, not local-profile)
+                              process owns (not moved mirrors, not remote-attached views, not local-profile),
+                              with label_ct sealed by C2's session label key
                            ─► coalesce 250 ms ─► state.update{upsert[],remove[]} (only if RA on && Session Sync on)
 Server: merge per instance; device.changed (debounced) only to subscribed sockets of the same user
 C (subscribed): RemoteDirectory updates the dropdown / remote devices page
@@ -424,30 +494,40 @@ C                                 Server                                        
     checks: same user (else 404) · target≠self (409 REMOTE_LOOP) · online (409 REMOTE_TARGET_OFFLINE)
             accepting (409 REMOTE_ACCESS_OFF) · instance exists (409 REMOTE_INSTANCE_GONE) · caps (429)
  <- 201 {link_id, ticket, connect_path, target{device_id,instance_id}, expires_at}
-                                  == link.offer{link_id, ticket_t, requester{C}, terminator:device} ==> (A: RA on? else link.decline)
+                                  == link.offer{link_id, ticket_t, requester{C}, terminator:device} ==> (A: RA on, unlocked,
+                                                                                            C not denied? else link.decline)
  == WSS /remote/v1/link {type:link,ticket} ==>        <== WSS /remote/v1/link {type:link,ticket_t} ==
  <= linked{link_id,role:requester,peer:A} ==          == linked{link_id,role:target,peer:C} =>
- HELLO client_hello{mode:full|resume, eph_C, nonce_C, ids, sig_C} ───────────────────────► verify sig_C with C's pinned
-                                                                                            directory key; account; link_id;
-                                                                                            C == linked.peer; rate limits
- ◄─────────────────────── HELLO target_hello{eph_A, nonce_A, ch, auth, [pin{argon,srp salt,B}], sig_A}
- verify sig_A (pinned A key)
- [auth=pin] prompt PIN (pane-scoped) → Argon2id → SRP
- HELLO pin_proof{A, M1} ─────────────────────────────────────────────────────────────────► verify M1; on failure: counters,
-                                                                                            reject{PIN_INVALID|PIN_LOCKED,…}
+ HELLO client_hello{mode:full|resume, eph_C, nonce_C, ids, platform, sig_C} ─────────────► verify sig_C with C's pinned
+                                                                                            key; account; link_id; time ±300 s;
+                                                                                            C == linked.peer; replay guard;
+                                                                                            deny list; rate limits
+                                                                                            auth := resume | pin | none (allowed)
+                                                                                                    | approval (PIN off, unknown)
+ ◄─────────────────────── HELLO target_hello{eph_A, nonce_A, ch, auth, [pin{argon,srp salt,B}], policy, sig_A}
+ verify sig_A (pinned A key); downgrade / first-contact rules (protocol §10.2):
+   advert says PIN, or pin_seen, or key unconfirmed → abort or ask the user (pane-scoped)
+ [auth=approval]  "Waiting for <A> to allow this device"      A: Allow/Deny prompt (pane-scoped, 60 s)
+ ◄─────────────────────────────────────────────────────────────── HELLO approval_ok | reject{PEER_DENIED|PEER_NOT_ALLOWED}
+ [auth=pin] prompt PIN (pane-scoped, fresh input every time) → Argon2id → SRP
+ HELLO pin_proof{A, M1} ─────────────────────────────────────────────────────────────────► PIN lock; recheck lockout;
+                                                                                            count failure first; constant-time
+                                                                                            M1; roll back on success
+                                                                                            reject{PIN_INVALID|PIN_LOCKED|…}
  ◄─────────────────────────────────────────────────────────────── HELLO pin_ok{M2}
- verify M2
+ verify M2 (failure → TARGET_UNVERIFIED, no automatic retry); set pin_seen, confirmed
  HELLO finished{mac_r} ──────────────────────────────────────────────────────────────────► verify
  ◄─────────────────────────────────────────────────────────────── HELLO finished{mac_t}
- ◄──────────────────────────────────── CTRL ch0 (AEAD) {t:grant, grant_id, expires_at, idle_ttl}   (full mode only)
+ ◄──────────────────────────────────── CTRL ch0 (AEAD) {t:grant, grant_id, expires_at, idle_ttl}   (full mode, not Web)
  link ready — OPEN/ACCEPT/DATA/WINDOW/CLOSE all AEAD-sealed
 ```
 
-- **Resume.** `client_hello{mode: resume, grant_id}`. A checks that the grant exists, is bound to this requester device, and is not expired or revoked.
+- **Resume.** `client_hello{mode: resume, grant_id}`. A checks that the grant exists in this instance, is bound to this requester device, was issued under the current `revocation_epoch` and PIN `generation`, the requester is not denied, and it is not expired or revoked. Resume keeps the grant's tier.
   - On success, A answers `target_hello{auth: resume}`. Fresh ephemeral keys and the grant secret together derive new link keys, with no PIN.
   - Otherwise A sends `reject{GRANT_UNKNOWN}` and C sends a full `client_hello` on the same link.
   - A link allows at most 3 `client_hello` messages.
-- **Timeout.** A handshake must finish within 120 s, which leaves time for PIN entry. Otherwise A closes with `4408`.
+- **Timeout.** A handshake must finish within 120 s, which leaves time for PIN entry or A's approval. Otherwise A closes with `4408`. The server's own handshake-phase cap is 150 s.
+- **Stale advert.** If the downgrade check fails against C's cached advert, C's `LinkPool` refreshes the directory once and retries the handshake once on a new link; a second failure is final (`PIN_REQUIRED`).
 
 ### 7.6 Client C opens a NEW connection via Client A (egress)
 
@@ -455,9 +535,9 @@ C                                 Server                                        
 C: user connects host H (source = device:A)
  C: H.source.deviceId == self? → local (I28)
  C: directory.availability(A) ∉ {available} → explicit error, no connection (I27)
- C: LinkPool.get(A, primary)  → reuse an authenticated link or run 7.5 (PIN prompt inside H's pane)
+ C: LinkPool.get(A, primary)  → reuse an authenticated link or run 7.5 (prompts inside H's pane via askRemotePin(tabId))
  C ─ OPEN ch=2k+1 {kind:egress.tcp, host, port, protocol:"ssh", window:1 MiB} ─► A
- A: handler egress.tcp: RA on? grant valid? channels ≤ caps? resolve host on A (5 s) → floor (I13) on every
+ A: handler egress.tcp: RA on? grant valid (tier any)? channels ≤ caps? resolve host on A (5 s) → floor (I13) on every
     address tried → TCP connect (15 s, TCP_NODELAY)
  A ─ ACCEPT {window:1 MiB, address} ─► C        (or REJECT {code: TARGET_FORBIDDEN|DNS_FAILED|TARGET_UNREACHABLE|…})
  C: RemoteEgressSocket(channel) is an SSHSocket → SshService(directSocketConnector) → SSH handshake E2E with
@@ -471,18 +551,25 @@ Per protocol:
 
 | Protocol | How C runs it over the egress channel |
 |---|---|
-| Telnet | `TelnetSession.attach(RelayTelnetChannel(RemoteEgressSocket))`. |
-| VNC | `RfbConnection.connect(..., socket: () => RemoteEgressSocket)`. |
-| RDP | A loopback listener on C (`127.0.0.1:0`, exactly one accept) bridged to the egress channel, with `ssh_tunnel_port=<port>` in the engine config. This needs `RdpFeatures.sshTunnel`, otherwise the error is `desktopJumpUpdateEngine`. The RDP certificate pin still uses the real host name. |
-| SFTP / SCP | The file tab opens its own SSH connection over a new egress channel, or reuses C's SSH tab connection. |
+| Telnet | `TelnetSession.attach(RelayTelnetChannel(RemoteEgressSocket))`, also in the browser. |
+| VNC (native) | The **route tunnel**: a loopback listener on C (`127.0.0.1:0`, one accept at a time) bridged to an egress channel per accepted connection. The endpoint becomes `127.0.0.1:<port>`, exactly as the jump-host path does today; `rfb.dart` is unchanged. |
+| RDP (native engine) | The same route tunnel, with `ssh_tunnel_port=<port>` in the engine config. This needs `RdpFeatures.sshTunnel`, otherwise the error is `desktopJumpUpdateEngine`. The RDP certificate pin still uses the real host name. |
+| RDP (Linux without the engine) | The same route tunnel; the local guacd at `127.0.0.1:4822` dials `127.0.0.1:<port>` through `_connectLocalGateway`, as for jump hosts (I34). |
+| RDP / VNC (Web) | The server-terminated bridge (§7.9b). |
+| SFTP / SCP | The file tab reuses the SSH tab's connection, which runs over egress (I33). |
+| Jump hosts | Hop 0 is dialled through A; later hops tunnel through hop 0 on C, as today. A desktop host with a jump host and source `device:A` dials its first jump host through A. |
 
 ### 7.7 C starts a console or serial session on A
 
 ```
-C: Remote devices › A › "New console" | "Serial port…" (ports from OPEN list.serial_ports)
+C: Remote devices › A › "New console" | "Serial port…" (ports from OPEN list.serial_ports; both McpUiProtected)
  C ─ OPEN {kind:spawn.console, shell:true | serial:{port,baud}, columns, rows, window} ─► A
- A: RA on, grant valid, feature console/serial, ≤8 spawned sessions; opens the tab via openConsoleTab(userStarted:false)
-    tagged spawned_by=C (visible on A, with a "remote" badge); serial port busy → REJECT SERIAL_BUSY
+ A: RA on, grant valid, tier strong, feature console/serial, ≤8 spawned sessions;
+    serial: port must exactly match A's current list (available, not busy) and be a tty (protocol §14.5);
+            Android: only adapters that already have USB permission, never a prompt
+    opens the tab with AppController.openRemoteSpawnedConsole (→ _openConsoleTab(activate:false)): added to the
+    tab bar only, never switching A's active tab or page; tagged spawned_by=C with a "remote" badge;
+    serial port busy → REJECT SERIAL_BUSY
  A ─ ACCEPT {session_id, columns, rows, history_bytes:0, controller:"you"} ─► C   (then behaves as attach.terminal, 7.8)
  C closes tab explicitly → OPEN {kind:session.end, session_id} → A closes the spawned tab
  link lost → spawned session kept 30 min detached; A's user focusing it converts it to a normal local tab
@@ -492,11 +579,13 @@ C: Remote devices › A › "New console" | "Serial port…" (ports from OPEN li
 
 ```
 C: Remote devices › A › session S (from state) › View | Control
- C: LinkPool.get(A, instance=S.instance_id)
+ C: LinkPool.get(A, instance=S.instance_id)  (a separate grant per target instance: PIN prompt again if set, I12)
  C ─ OPEN {kind:attach.terminal, session_id:S, mode:"view"|"control", columns, rows, window:256 KiB, encoding} ─► A
  A: RA on, Session Sync on (else REJECT FEATURE_OFF), S attachable and owned by this instance, ≤4 viewers;
+    mode control needs tier strong (else FEATURE_OFF);
     duplicate attach from the same requester device → the older channel gets CLOSE{replaced}
-    subscribe to tab.terminal.mirroredOutput FIRST, then snapshot history+sequence (no gap)
+    TerminalAttachFeed: subscribe to mirroredOutput (or the raw byte ring for serial) FIRST, then snapshot
+    history+sequence (no gap) — the same helper the live-window broker uses
  A ─ ACCEPT {columns, rows, history_bytes, sequence, controller} ─► C
  A ─ DATA history chunks … CTRL {t:live, sequence} … DATA live output …
  control: C ─ CTRL {t:control, action:request, takeover:false}; A grants if no remote controller, else denied
@@ -508,8 +597,9 @@ C: Remote devices › A › session S (from state) › View | Control
  S ends on A → CTRL {t:ended} + CLOSE to every viewer; C shows "Session ended on <A>"
 ```
 
-- **Desktop attach** (`attach.desktop`) works the same way. A subscribes to `frameUpdates`, re-encodes dirty rectangles (§9), and relays input only from the lease holder.
-- **Files attach** (`attach.files`) opens a new `sftp` subsystem or `scp` exec channel on S's `SshConnection.client`. Closing it never affects S.
+- **Desktop attach** (`attach.desktop`) works the same way. A sends a full snapshot, then subscribes to `frameUpdates`, re-encodes dirty rectangles (§9), and relays input only from the lease holder. Only direct-engine sessions are attachable.
+- **Files for an attached SSH session** are not an attach (I33): the Remote devices page offers "Files" for an SSH session whose `host_id` resolves in C's vault, which opens that host's files through A with C's own SSH connection.
+- On C, an attached tab without the lease shows a "View only" indicator in its pane (`session_workspace.dart`).
 
 ### 7.9 Server-origin connections
 
@@ -522,12 +612,14 @@ C: Remote devices › A › session S (from state) › View | Control
 | Telnet | relay | `relay` |
 | RDP / VNC | server guacd (`/desktop/v1/connect`); credentials pass through the server | `server_desktop` (new string for an existing path) |
 
-**(b) A server-side engine through remote client A.** This is the guacd bridge, used by Web and by Linux without the RDP engine.
+An explicit Server source sends credentials only after this device acknowledged Server for the host (I35): `openTerminalTab` checks the acknowledgement and otherwise calls `askServerSourceConfirm(host)`, a one-time dialog in the active pane showing `cloudSshTrustNotice`. Without that callback (MCP, headless), it fails with "Confirm the Server connection for <host> in Atermius first".
+
+**(b) A server-side engine through remote client A.** This is the guacd bridge, used **only by Web** requesters (I34).
 
 ```
 C (browser)                         Server                                          A
- (link C↔A authenticated, 7.5, PIN if set)
- C ─ CTRL ch0 {t:server_grant.request, protocol:"rdp", host, port} ─────────────────► A checks floor; stores
+ (link C↔A authenticated, 7.5, PIN if set; C is Web, so its grant is not resumable)
+ C ─ CTRL ch0 {t:server_grant.request, protocol:"rdp", host, port} ─────────────────► A: Web requester? floor; stores
  ◄──────────────────────────────────────────────────────────── CTRL {t:server_grant, token, expires_at}  (one use, 60 s)
  -- POST /api/v1/remote/desktop-tickets {target_device_id, target_instance_id?, server_grant:token, protocol} ->
  <- 201 {ticket, connect_path:"/remote/v1/desktop", expires_at}
@@ -538,32 +630,46 @@ C (browser)                         Server                                      
                                                                                         issued to a grant of C
                                     ◄────────────────────────────────────────────────── HELLO server_ok
                                     OPEN ch1 {kind:egress.tcp} (plaintext; target from token) → A dials → ACCEPT
-                                    bind one-shot listener on the local IP used to reach guacd, port 0;
+                                    (A's dispatcher: anything but this single OPEN → REJECT UNSUPPORTED_KIND +
+                                     LINK_CLOSE PROTOCOL_ERROR; the link is bound to the token's grant)
+                                    only now bind a one-shot listener on the bridge address, port 0;
                                     desktop::handshake(guacd, hello, listener_ip, listener_port)
-                                    accept exactly one TCP connection from guacd's IP within 10 s → pump ⇄ ch1
+                                    accept exactly one TCP connection from guacd's IP within 10 s, close the
+                                    listener at once → pump ⇄ ch1
  ◄═══ Guacamole stream (as /desktop/v1/connect) ═══
- A: Active Remote Sessions shows "RDP via Server for <C>"; Remote Access off / revoke closes it ≤3 s
+ A: Active Remote Sessions shows "RDP via Server for <C> (Web)"; Remote Access off, lock, revoke or
+    the grant ending closes it ≤3 s
 ```
+
+**Bridge hardening (S2).**
+- The bridge address (the server's local IP towards guacd) is added to the fixed destination floor in `relay::relay_target_allowed` while `remote_access_server_desktop` is enabled, for every port. No Relay ticket or `/desktop/v1/connect` session of any account can make guacd dial a bridge listener, so another account's guacd session cannot be pumped into a victim's channel. The floor stays fixed and non-configurable; only this one server-owned address is added, so Relay to the server host's other addresses keeps working (§26).
+- The listener exists only between ACCEPT and the first accepted connection (at most 10 s) and accepts only guacd's peer IP.
 
 ### 7.10 PIN set, change, reset and disable
 
-All PIN operations happen on A, in the UI, and never touch the network. Each one revokes every grant.
+All PIN operations happen on A, in the UI, and never touch the network. Each one increments the PIN record's `generation`, which makes every instance of A revoke all its grants within 1 s (§7.12).
 
 ```
 Set (PIN Protection ON): dialog "New PIN" ×2 (PasswordField, numeric keyboard) → validate (I10)
    argon_salt=rand16, srp_salt=rand32; P = b64u(Argon2id(NFKC(pin), argon_salt, ops 3, mem 64 MiB, 32 B))
    x = SRP6Util.calculateX(SHA-256, N, srp_salt, I, P); v = g^x mod N
-   write remote-pin-v1.json {enabled, srp_salt, verifier, argon_salt, ops, mem, failures:0, ...} atomically,
-   0600, under the process lock → grants.revokeAll() → advertise{pin_required:true}
-Change: "Current PIN" verified locally (counts toward lockout) → "New PIN" ×2 → as Set → revokeAll
-Disable: current PIN (local verify) OR account password (local verify, I11) → record {enabled:false}, verifier wiped
-   → revokeAll → advertise{pin_required:false}
-Reset (forgot PIN / hard lock): account password verified locally (I11) → wipe verifier + counters → revokeAll
+   verifier_ct = XChaCha20-Poly1305(K_pin_store, nonce, aad = "atermius-ra-v1 pin-store"||device_id, v)
+     where K_pin_store (32 B) lives in the platform secure store, this-device-only (§16)
+   under the "pin" ProcessFileLock: write pin.json {device_id, enabled, generation+1, srp_salt, verifier_ct,
+     argon_salt, ops, mem, failures:0, ...} atomically, 0600 → advertise{pin_required:true}
+Change: "Current PIN" verified locally (counts toward lockout) → "New PIN" ×2 → as Set
+Disable: current PIN (local verify) OR account password (local verify, I11) → record {enabled:false, generation+1},
+   verifier wiped → advertise{pin_required:false}
+Reset (forgot PIN / hard lock): account password verified locally (I11) → wipe verifier + counters, generation+1
    → optional "New PIN" dialog (skippable → PIN off) → advertise
+Every instance: watches pin.json; generation changed → grants.revokeAll() (CTRL revoked{PIN_CHANGED}, LINK_CLOSE)
 The server is never contacted for any PIN operation; it only receives the next advert (pin_required flag).
 ```
 
-### 7.11 Lockout and backoff (enforced on A, persisted)
+- No instance keeps the verifier in memory: `target_hello` reads it to compute `B`, `pin_proof` reads it again (and rejects with `PIN_CHANGED` if the generation moved in between). After Change PIN, every window rejects the old PIN at once.
+- If `K_pin_store` is missing or the record cannot be decrypted (for example the OS keychain was reset), the PIN is treated as hard-locked: Reset PIN is required. This fails closed.
+
+### 7.11 Lockout, backoff and handshake guards (enforced on A, shared by every window, persisted)
 
 | Consecutive failures | Effect |
 |---|---|
@@ -572,26 +678,58 @@ The server is never contacted for any PIN operation; it only receives the next a
 | 20 consecutive, or 50 within a rolling 24 h | **Hard lock** (`PIN_HARD_LOCKED`). Only a local Reset PIN on A clears it. The advert carries `pin_locked: true`, and requesters show "PIN locked on <A>". |
 
 - A success resets the consecutive counter.
-- The counters live in the PIN record, written atomically under the process lock, so they survive restarts.
-- Rate limits on A independent of the PIN:
+- **Lock ordering.** `pin_proof` takes the `pin` lock, re-checks the lockout, increments the counters and writes them **before** verifying `M1`, compares `M1` in constant time, and rolls the failure back on success (protocol §10.3). Proofs are therefore verified one at a time per device across all windows, and no burst of concurrent handshakes can test more guesses than the schedule allows.
+- The counters live in `pin.json`; the replay guard, the in-flight handshake list and the rate counters live in `guard.json`. Both are written atomically under the same `pin` lock, so they hold across windows and restarts.
+- **Replay guard.** `(requester_device_id, nonce)` pairs and `link_id`s from `client_hello` are kept for 15 min (at most 4096 entries; when full, new handshakes get `HANDSHAKE_RATE_LIMITED` rather than evicting live entries).
+- Rate limits on A independent of the PIN, counted across all windows:
   - at most 10 concurrent handshakes;
   - at most 30 handshakes per minute in total;
   - at most 10 per minute per requester device.
+- Requester side (C): at most 5 failed PIN attempts per target per 15 min, fresh PIN input for every attempt, and no automatic retry after `TARGET_UNVERIFIED` (protocol §10.3).
 - The server adds coarse limits: link creation at 30 per minute per user and 10 per minute per pair.
 - Every lock and hard lock shows an AppNotice on A ("Several wrong PIN attempts from <device>").
 
 ### 7.12 Grant TTL and revocation
 
-- A grant has an absolute lifetime of 8 h and an idle lifetime of 30 min (no open link). A holds at most 32 grants and evicts the oldest idle one first.
+- A grant belongs to one target instance and has an absolute lifetime of 8 h and an idle lifetime of 30 min (no open link); a Web requester's grant lapses 60 s after its last link. An instance holds at most 32 grants and evicts the oldest idle one first.
+- Each grant records its tier, its requester, the `revocation_epoch` and the PIN `generation` it was issued under.
 - A grant is revoked by:
-  - Settings › Active Remote Sessions › Revoke (one grant);
-  - Revoke Remote Access (all grants);
-  - Remote Access off;
-  - any PIN state change;
-  - `peer.revoked{device_id}` from the server (requester device revoked or signed out): drop that device's grants;
+  - Settings › Revoke on a device or session row (that requester's grants, plus a deny entry, I9);
+  - Revoke Remote Access (all grants, plus deny entries for every known requester);
+  - Remote Access off (all grants);
+  - lock (all grants of the locking instance, I31);
+  - any PIN state change (`generation` changes: all grants);
+  - `peer.revoked{device_id}` from the server (requester device revoked or signed out): that device's grants;
   - expiry.
-- On revocation, A closes every link of the grant (`LINK_CLOSE GRANT_REVOKED`, then WebSocket `4403`), and later resumes fail with `GRANT_UNKNOWN`.
-- C keeps its resumption secrets in memory only, and drops them on sign-out, on `GRANT_UNKNOWN`, or on expiry.
+- **Cross-window delivery.** Revocations are written to `settings.json` (`revocation_epoch` increments for "all"; `requesters[id].state = denied` for one device) or `pin.json` (`generation`). Every instance watches both files and applies the change within 1 s. Disconnect is delivered through `DELETE /api/v1/remote/links/{id}` and, for the case where the server does not cooperate, through `settings.json.close_links` (link ids, kept 10 min), which the owning instance enforces.
+- On revocation, the owning instance closes every link of the grant (`CTRL revoked`, `LINK_CLOSE GRANT_REVOKED` or `PEER_DENIED`, then WebSocket `4403`), including server-terminated links bound to it, and later resumes fail with `GRANT_UNKNOWN`.
+- C keeps its resumption secrets in memory only, and drops them on sign-out, lock, `GRANT_UNKNOWN`, or expiry.
+
+### 7.13 Requester authorization on A (allow list, deny list, tiers)
+
+A keeps one record per requester device it has seen, in `settings.json.requesters`: `{state: "allowed" | "denied" | "known", name, platform, key_fingerprint, decided_at}`. The server cannot change it.
+
+**Full handshake decision** (after signature, account, replay and rate checks):
+
+| Requester state | PIN on | PIN off |
+|---|---|---|
+| `denied` | `reject PEER_DENIED` | `reject PEER_DENIED` |
+| `allowed` | `auth: pin` | `auth: none` |
+| `known` or new | `auth: pin` | `auth: approval`: ask A's user (below) |
+
+**Approval prompt on A.** `askRemoteAllow(RemoteAllowRequest)` shows a pane-scoped `showAppDialog` in the window of the instance doing the handshake: "<name> (<platform>, <fingerprint>) wants to use this device remotely. [Allow] [Deny]". Allow → `allowed`, `approval_ok`. Deny → `denied`, `PEER_DENIED`. No answer within 60 s, no window to show it in (hidden window, background engine), or an MCP-driven UI → `PEER_NOT_ALLOWED`; nothing is persisted. The dialog is `McpUiProtected`. At most one approval prompt per requester is open at a time; others for the same requester wait for it.
+
+**Tier of the resulting grant.**
+
+| Grant | Tier |
+|---|---|
+| Requester `allowed` (with or without PIN) | `strong` |
+| PIN-verified, not Web, not `allowed` | `strong` |
+| PIN-verified Web requester, not `allowed` | `limited` |
+
+`limited` allows `egress.tcp`, `list.serial_ports`, view-only `attach.terminal`/`attach.desktop` and `server_grant.request`. It refuses `spawn.console` (shell or serial), `session.end`, `mode: "control"` and control requests (`FEATURE_OFF`). A device is treated as Web if its signed `client_hello` platform, its pinned platform or the directory says so (protocol §10.1).
+
+**Settings › Sessions › Devices** lists every record with its state and fingerprint and offers Allow, Deny (= Revoke) and "Allow again". "Revoke Remote Access" sets every record to `denied`.
 
 ---
 
@@ -640,6 +778,7 @@ The server is never contacted for any PIN operation; it only receives the next a
 | Terminal size | It follows A's visible tab. When A's tab is hidden, it follows the remote controller. Viewers render at the authoritative size. |
 | Desktop input | Same lease as terminals. Remote resolution changes are not allowed, because A's view owns the size. |
 | Two requesters spawning on the same serial port | The second gets `SERIAL_BUSY` and the UI offers to attach to the existing session. |
+| A remote spawn while A's user is working | The spawned tab is added to A's tab bar without activation; A's active tab and page never change. |
 | Duplicate attach from the same requester device | The newer channel replaces the older (`CLOSE{replaced}`). |
 | Settings change during use | Applied immediately (§7.3, §7.4, §7.10). |
 | Files | No locking. SFTP operations are atomic per request, and the existing `renameNoReplace` semantics prevent clobbering. |
@@ -657,15 +796,17 @@ The server is never contacted for any PIN operation; it only receives the next a
 
 | Phase | Timeout |
 |---|---|
-| Control first frame | 10 s |
+| Control, link and desktop first frame (pre-auth permit) | 10 s |
 | Link pairing | 20 s |
-| Handshake | 120 s |
+| Handshake | 120 s at A; 150 s handshake-phase cap at the server |
+| A's approval prompt | 60 s |
 | Egress DNS | 5 s |
 | Egress connect | 15 s |
 | Bridge accept | 10 s |
-| Link with no channels | 15 s (client linger) / 120 s (server) |
+| Link with no channels | 15 s (client linger) / 120 s (server, after the handshake phase) |
 | Link lifetime | 24 h |
-| Grant idle | 30 min |
+| Grant idle | 30 min (Web: 60 s after the last link) |
+| Replay guard entries | 15 min |
 | Spawned session detached | 30 min |
 
 - Every channel, link or control close releases its semaphore permits, counters and subscriptions in `Drop` guards on the server and in `finally` blocks on the client.
@@ -675,36 +816,41 @@ The server is never contacted for any PIN operation; it only receives the next a
 
 ## 9. Per-protocol adapters
 
-| Protocol | New connection via A (requester C) | Target-side handler (A) | Attach to A's session | Server source |
+| Protocol | New connection via A (requester C) | Target-side handler (A) | Access a session already on A | Server source |
 |---|---|---|---|---|
-| SSH | `RemoteEgressSocket` as `SshService(directSocketConnector)`; jump hop 0 only | `egress.tcp` | `attach.terminal` via `MirroredTerminal` + `sendTerminalInputFor`/`resizeTerminalFor` | Server Sync (`cloud_ssh`) / relay |
-| SFTP | SFTP over SSH over egress | `egress.tcp` | `attach.files{subsystem:sftp}`: `client.subsystem('sftp')` bridged; C runs `SftpClient.overStream` (new constructor in the local dartssh2 fork) | relay |
-| SCP | `scp -t/-f` exec over SSH over egress | `egress.tcp` | `attach.files{subsystem:scp, command}`: `client.execute(...)` bridged | relay |
+| SSH | `RemoteEgressSocket` as `SshService(useRelay: false, directSocketConnector:)`; jump hop 0 through A | `egress.tcp` | `attach.terminal` via `TerminalAttachFeed` (`MirroredTerminal`) + `sendTerminalInputFor`/`resizeTerminalFor` | Server Sync (`cloud_ssh`) / relay |
+| SFTP | SFTP on C's SSH connection over egress (the file tab reuses the SSH tab's connection) | `egress.tcp` | "Files" for an SSH session on A whose host resolves in C's vault: that host's files through A with C's credentials (I33) | relay (no Files on Server Sync tabs, I30) |
+| SCP | `scp` exec on C's SSH connection over egress, with the existing `scpUploadCommand`/`scpDownloadCommand` built on C | `egress.tcp` | as SFTP | relay |
 | TELNET | `RelayTelnetChannel(RemoteEgressSocket)` | `egress.tcp` | `attach.terminal` | relay |
-| CONSOLE (shell) | `spawn.console{shell}` (A runs the PTY) | `spawn.console` (Windows, Linux, macOS) | `attach.terminal` | n/a |
-| CONSOLE (serial) | `spawn.console{serial}`; ports from `list.serial_ports` | `spawn.console`: Windows COM, macOS `/dev/cu.*`, **Linux `/dev/tty{S,USB,ACM,AMA}*`, `/dev/serial/by-id/*`, `/dev/pts/*` (new)**, Android USB | `attach.terminal{encoding:raw}`: byte-exact through the new `LocalConsoleRawBytes` | n/a |
-| VNC | `RfbConnection` with a socket factory | `egress.tcp` | `attach.desktop` | server guacd |
-| RDP | Loopback bridge plus `ssh_tunnel_port`. Web and Linux without the engine use the server-terminated bridge (7.9b) | `egress.tcp` | `attach.desktop` | server guacd |
+| CONSOLE (shell) | `spawn.console{shell}` (A runs the PTY) | `spawn.console` (Windows, Linux, macOS), tier `strong` | `attach.terminal` | n/a |
+| CONSOLE (serial) | `spawn.console{serial}`; ports from `list.serial_ports`, exact match only | `spawn.console`: Windows `COMn`, macOS `/dev/cu.*`, **Linux `/dev/tty{S,USB,ACM,AMA}*`, `/dev/serial/by-id/*` (new)**, Android USB adapters with permission; tier `strong` | `attach.terminal{encoding:raw}`: byte-exact through `LocalConsoleRawBytes` (history from its raw ring) | n/a |
+| VNC | Route tunnel: endpoint `127.0.0.1:<tunnel port>` (native); server bridge (Web) | `egress.tcp` | `attach.desktop` (direct-engine sessions only) | server guacd |
+| RDP | Route tunnel plus `ssh_tunnel_port` (native engine), or route tunnel plus local guacd (Linux without the engine); server bridge (Web) | `egress.tcp` | `attach.desktop` (direct-engine sessions only) | server guacd |
 
 **Terminal adapter on C.** `RemoteAttachedConsole implements LocalConsole`:
 
 - `output` decodes DATA as UTF-8 (`allowMalformed`), or keeps the raw bytes for serial.
-- `input` sends DATA, but only while C holds the lease. Otherwise input is dropped and the tab shows "View only".
+- `input` sends DATA, but only while C holds the lease. Otherwise input is dropped and the pane shows "View only".
 - `resize` sends CTRL.
 - `close()` only **detaches**, unlike `MovedTerminalConsole.close` (`requestUserClose`).
 
-A normal tab hosts it, with `TerminalTabSession.remote = RemoteTabBinding{deviceId, sessionId, mode, spawned}`, a remote badge in the tab bar, and a menu with "Take control", "Release control" and "Detach", plus "End on <device>" when spawned.
+A normal tab hosts it, with `TerminalTabSession.remote = RemoteTabBinding{deviceId, instanceId, sessionId, mode, spawned}` (§21.4), a remote badge in the tab bar, and a menu with "Take control", "Release control" and "Detach", plus "End on <device>" when spawned.
+
+**Terminal attach on A.** `TerminalAttachFeed` (C4, `lib/terminal/terminal_attach_feed.dart`) is extracted from `LiveTerminalBroker`: it subscribes to `mirroredOutput` (or to the raw byte ring for serial) before it snapshots history and sequence, enforces the input caps (8 KiB per frame, 64 KiB/s) and the 512 KiB per-viewer backlog. `LiveTerminalBroker` is changed to use the same helper, so both paths share one implementation.
 
 **Desktop attach codec (C5).**
 
-- A merges the dirty regions from `frameUpdates`, then for each region in each frame:
-  1. crops it from the composed BGRA framebuffer;
-  2. compresses it with zlib (`ZLibCodec(level: 1)`, `dart:io` on A);
-  3. fragments it into payloads of at most 32 KiB;
-  4. sends them, followed by a `frame_end` record.
+- `DesktopFrameFeed` (C5, `lib/desktop/desktop_frame_feed.dart`) is extracted from the desktop-window broker in `desktop_window_native.dart`: the full snapshot (`display.layer(0).snapshot()` → clone → `toByteData(rawRgba)`), frame-ack accounting and input validation (key, mouse, wheel, paste limits). The broker is changed to use it.
+- On attach, A sends one full RGBA snapshot rect (protocol §14.3, `format` 1), then BGRA dirty regions from `frameUpdates` (`format` 0), each:
+  1. copied out of the `DesktopFrame` synchronously (the engine buffer is released right after the event);
+  2. compressed with zlib (`ZLibCodec(level: 1)`, `dart:io` on A);
+  3. fragmented into payloads of at most 32 KiB;
+  4. sent, followed by a `frame_end` record.
 - Throughput limits: at most `max_fps` frames per second (default 8, maximum 15) and at most 2 unacknowledged frames.
-- On C, `RemoteMirroredDesktop` implements the same surface as `MirroredDesktopSession`, so `DesktopView` renders unchanged. Web decodes with `package:archive` `ZLibDecoder`, which is already a dependency.
-- Input messages mirror the existing desktop-window broker messages (key, mouse, wheel, paste).
+- **Memory.** While it waits, A keeps copied regions in a per-attach pending list of at most 8 MiB. When a new region would exceed that, A drops the list and marks a full snapshot as due (latest wins). The transient snapshot buffer is `width·height·4` (at most 64 MiB at the 4096 × 4096 desktop limit). With at most 4 viewers per session, the worst case per session is 4 × 8 MiB plus one snapshot.
+- Only direct-engine sessions emit `frameUpdates`. C5 sets `SessionReporter.desktopAttachable` to `(session) => session.directEngineActive` (a getter C3 adds to `DesktopSession`), so guacd-path sessions are reported with `attachable: false`.
+- On C, `RemoteMirroredDesktop` implements the same surface as `MirroredDesktopSession`, so `DesktopView` renders unchanged. It enforces the receiver bounds of protocol §14.3 and inflates with a bounded, chunked decoder that stops as soon as the output would exceed `w·h·4` (`dart:io` `ZLibDecoder.startChunkedConversion` on native; on Web a chunked `package:archive` inflater, or a small bounded inflater in C5 if the package exposes none).
+- Input messages mirror the existing desktop-window broker messages (key, mouse, wheel, paste) and go through `DesktopFrameFeed`'s validation.
 
 ---
 
@@ -718,19 +864,26 @@ A normal tab hosts it, with `TerminalTabSession.remote = RemoteTabBinding{device
 - `device.changed` reaches only sockets of the same user. `GET /remote/devices` returns only the caller's devices.
 - `DELETE /remote/links/{id}` is allowed only for the link's participants, and returns 404 to everyone else.
 - Adverts are accepted only from the device they name, signed with that device's key.
+- Pre-auth sockets hold only pre-auth permits; authenticated capacity is taken after the ticket (§4.2).
+- With `remote_access_server_desktop`, the bridge address is in the fixed Relay/desktop destination floor (§7.9b).
 
 **Target (A).**
 
+- The workspace must be unlocked and Remote Access on; otherwise offers are declined.
 - `client_hello.account_id` must equal A's account.
-- `requester_device_id` must equal `linked.peer.device_id`, must be active in `GET /api/v1/devices`, and its signature must verify with the TOFU-pinned key.
-- `link_id` must match the link.
-- Each OPEN is checked against Remote Access, the grant, the feature, Session Sync (for attach), caps and the floor.
-- `server_open` tokens must be one use, unexpired, and issued to a grant whose requester is `on_behalf_of`.
+- `requester_device_id` must equal `linked.peer.device_id`, must be active in `GET /api/v1/devices`, and its signature must verify with the pinned key.
+- `link_id` must match the link; `time` must be within ±300 s; the nonce and `link_id` must pass the replay guard.
+- The requester must not be denied; with the PIN off it must be allowed, or A's user must allow it now (§7.13).
+- **Dispatcher invariant (C2).** On a `terminator: server` link, only `server_open` and then exactly one `egress.tcp` OPEN on channel 1; on a `terminator: device` link, never `server_open`. Anything else: REJECT `UNSUPPORTED_KIND`, LINK_CLOSE `PROTOCOL_ERROR` (protocol §10.6).
+- Each OPEN is checked against Remote Access, the grant (non-null except for the single server-terminated egress, which carries the token's grant), the tier, the feature, Session Sync (for attach), caps and the floor. Every handler other than `egress.tcp` rejects `serverTerminated` opens itself as well.
+- `server_open` tokens must be one use, unexpired, and issued to a valid grant whose requester is `on_behalf_of` and is not denied.
 
 **Requester (C).**
 
 - The `target_hello` signature must verify with A's pinned key, `ch` must match, and `link_id` must match.
-- Advert signatures are verified before showing `pin_required` or features.
+- Advert signatures are verified before showing `pin_required` or features, and adverts older than the highest verified `seq` are ignored.
+- Downgrade and first-contact rules (protocol §10.2): `PIN_REQUIRED`, `pin_seen` confirmation, unverified-device confirmation.
+- The PIN is never cached; `M2` must verify.
 
 ---
 
@@ -738,16 +891,18 @@ A normal tab hosts it, with `TerminalTabSession.remote = RemoteTabBinding{device
 
 | Platform | Requester | Target | Auto Start | Background Service |
 |---|---|---|---|---|
-| Windows | yes, every protocol | yes: egress, shell, COM serial, attach (terminal, desktop, files) | HKCU `Run` value `Atermius` → `--background` (existing `WindowsLoginItem`) | Tray plus hide-on-close (existing runner) |
-| Linux | yes. RDP needs `ATERMIUS_RDP_LIBRARY`, otherwise the server bridge | yes: egress, shell, **serial (new)**, attach | XDG autostart `.desktop` → `--background` (existing) | StatusNotifierItem tray (existing) |
+| Windows | yes, every protocol | yes: egress, shell, COM serial, attach (terminal, direct-engine desktop) | HKCU `Run` value `Atermius` → `--background` (existing `WindowsLoginItem`) | Tray plus hide-on-close (existing runner) |
+| Linux | yes, every protocol. RDP uses the bundled engine when `ATERMIUS_RDP_LIBRARY` is present, otherwise the local guacd (4822) through the route tunnel; both E2E | yes: egress, shell, **serial (new; also enabled for local consoles)**, attach (terminal; desktop only for direct-engine sessions) | XDG autostart `.desktop` → `--background` (existing) | StatusNotifierItem tray (existing) |
 | macOS | yes | yes: egress, shell, `/dev/cu.*` serial, attach | **new**: `SMAppService.mainApp` (13 and later) or a LaunchAgent plist (12), through `atermius/login_item` | **new**: `NSStatusItem` menu (Open / Quit) and no termination after the last window closes |
-| Android | yes | yes while the process lives: egress, USB serial, attach (no local shell) | **new**: `BOOT_COMPLETED` receiver → background agent FGS → cached `FlutterEngine` running `main(['--background'])` | **generalized** background agent foreground service (`specialUse`), started while Remote Access or MCP needs it |
+| Android | yes | yes while the process lives: egress, USB serial (adapters that already have permission), attach (no local shell) | **new**: `BOOT_COMPLETED` receiver → background agent FGS → cached `FlutterEngine` running `main(['--background'])` | **generalized** background agent foreground service (`specialUse`), started while Remote Access or MCP needs it |
 | iOS | yes | foreground only; the device shows offline in the background | not supported (OS) | not supported (OS); the settings row shows "Only while Atermius is open" |
-| Web | yes. SSH and Telnet run E2E in the browser; RDP and VNC need `remote_access_server_desktop`; terminal and desktop attach work | no (no raw TCP, PTY or background) | n/a | n/a |
+| Web | yes, `limited` tier unless allowed on A (I5). SSH and Telnet run E2E in the browser; RDP and VNC need `remote_access_server_desktop`; terminal and desktop attach (view-only unless allowed) | no (no raw TCP, PTY or background) | n/a | n/a |
+
+On every platform the target role needs an **unlocked workspace** (I31). Auto Start and `--background` bring the device online only when the workspace unlocks through the remembered key; otherwise the device stays offline until the user unlocks.
 
 **Background host (C8).**
 
-- `AppBackgroundController` owns `app-background-v1.json` (`{background, auto_start}`), stored device-locally and never synced.
+- `AppBackgroundController` (singleton `AppBackgroundController.instance`, like `McpService.instance`) owns `app-background-v1.json` (`{background, auto_start}`), stored device-locally, never synced and excluded from backups (§16). It implements `AppBackgroundSettingsApi` and `BackgroundKeepAlive` (§21.2), and `main.dart` registers it as `BackgroundKeepAliveRegistry.instance`; C2's controller acquires the `remote_access` reason through that registry, so neither slice imports the other.
 - Migration on the first read when the file is absent:
   - `background = mcp.enabled && mcp.resident`, so existing MCP users keep their tray;
   - `auto_start = mcp.startAtLogin`.
@@ -759,8 +914,8 @@ A normal tab hosts it, with `TerminalTabSession.remote = RemoteTabBinding{device
 - Android: `BackgroundAgentService` (formerly `McpForegroundService`) is driven by Dart `BackgroundAgent.acquire(reason)` / `release(reason)`.
   - Its notification lists the active reasons. The notification's Stop action ends every reason for the current run only: MCP stops listening and remote access goes offline until the next launch. The stored settings are untouched.
   - `MainActivity.keepEngineOnBack` uses `BackgroundAgentLease.active()`.
-- Boot: `BootReceiver` reads `SharedPreferences("atermius_background")`, which Dart mirrors whenever the settings change.
-  - If `auto_start && background`, it starts the service with reason `boot`. The service creates and caches the engine, and Dart restores the stored session (native remembered key).
+- Boot: `BootReceiver` reads `SharedPreferences("atermius_background")`, which Dart mirrors whenever the settings change (excluded from backup, §16).
+  - If `auto_start && background`, it starts the service with reason `boot`. The service creates and caches the engine, and Dart restores the stored session through the native remembered key; without it the workspace stays locked and remote access stays offline (I31).
   - Remote Access starts if enabled. If no reason remains after 60 s, the service stops itself.
 
 ---
@@ -772,17 +927,19 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 **Cards and items, in order:**
 
 1. **Remote access**
-   - Remote Access `[switch]`, with a status line: Online / Connecting / Offline (retrying) / Not available on this server / Not supported on this device / Only while Atermius is open (iOS, or Android without Background).
+   - Remote Access `[switch]`, with a status line: Online / Connecting / Offline (retrying) / Locked: unlock to allow remote access / Not available on this server / Not supported on this device / Only while Atermius is open (iOS, or Android without Background).
    - Warning line while on with PIN off: "PIN protection is off".
    - Remote Session Sync `[switch]`.
-   - Device Name `[text field + Save]`.
+   - Device Name `[text field + Save]`, with this device's key fingerprint as a status line ("Key SHA256:…").
 2. **PIN**
    - PIN Protection `[switch]`, with status Off / On / Locked until hh:mm / Locked: reset required.
+   - Warning line, always shown while the PIN is on: "A PIN typed in a web browser is only as safe as the server" (I5).
    - Change PIN `[button]`.
    - Reset PIN `[button]`.
 3. **Sessions**
-   - Active Remote Sessions `[list]`, one row per inbound link: requester device · channels (kind, protocol, host label resolved locally) · since · PIN-verified marker · `[Disconnect]` `[Revoke]`. The empty state reads "No remote sessions".
-   - Revoke Remote Access `[button, destructive, confirm dialog]`.
+   - Active Remote Sessions `[list]`, aggregated from every window of this device (`instances/*.json`), one row per inbound link: requester device · platform ("Web" label for Web requesters) · key fingerprint · channels (kind, protocol, host label resolved locally) · since · PIN-verified / Allowed marker · "via Server" for server-terminated links · `[Disconnect]` `[Revoke]`. The empty state reads "No remote sessions".
+   - Devices `[list]`: every requester A has seen, with state (Allowed / Denied / PIN only), platform and fingerprint, and `[Allow]` / `[Deny]` / `[Allow again]`.
+   - Revoke Remote Access `[button, destructive, confirm dialog: "Every device will need to be allowed again"]`.
 4. **Startup**
    - Background Service `[switch]`.
    - Auto Start `[switch]`.
@@ -791,20 +948,22 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 
 | Item | Enabled when | Default | Side effects / invariants |
 |---|---|---|---|
-| Remote Access | account workspace; `remote_access` capability; platform can be a target (not Web) | off | ON: prompts to set a PIN (skippable). OFF: 7.3, and Session Sync is forced off. Never changed by Auto Start, Background, the server or MCP. |
+| Remote Access | account workspace; `remote_access` capability; platform can be a target (not Web); workspace unlocked | off | ON: prompts to set a PIN (skippable). OFF: 7.3, and Session Sync is forced off. Never changed by Auto Start, Background, lock, the server or MCP. |
 | Remote Session Sync | Remote Access on | off | OFF: `state.clear` and attach channels closed. Cannot be on while Remote Access is off. |
 | Auto Start | Background Service on and `autoStartSupported` | off | Never touches Remote Access. Turning Background off turns Auto Start off. |
 | Background Service | `backgroundSupported` | off (migrated from MCP) | OFF: Auto Start off; Android releases the `remote_access` reason (Remote Access then works only while the app is open). |
 | PIN Protection | account workspace (configurable even while Remote Access is off) | off | ON: set PIN. OFF: current PIN or account password. Revokes all grants; advert updated. |
 | Change PIN | PIN on and not hard-locked | — | Current PIN, then new PIN twice. Revokes all grants. |
 | Reset PIN | PIN on (including when locked) | — | Account password verified locally (I11). Wipes the verifier and counters, revokes all grants, then optionally sets a new PIN. |
-| Active Remote Sessions | Remote Access on (otherwise the list is empty and hidden) | — | Disconnect closes one link. Revoke drops a grant and its links. |
-| Revoke Remote Access | at least one grant or link exists | — | Revokes every grant and closes every link. Remote Access stays on. |
+| Active Remote Sessions | Remote Access on (otherwise the list is empty and hidden) | — | Disconnect closes one link in whichever window owns it (I9). Revoke denies that requester device on A (persisted) and closes its links in every window. |
+| Devices (allow/deny) | Remote Access on | empty | Allow / Deny / Allow again write `settings.json.requesters`; every window applies the change within 1 s. Denied devices are refused before any PIN check. |
+| Revoke Remote Access | at least one grant, link or known requester exists | — | Revokes every grant, closes every link in every window, and denies every known requester. Remote Access stays on. |
 | Device Name | account workspace | OS hostname or model | 1–64 characters, no control characters. Reported in device activity and the next advert. Local only, never synced to other devices. |
 
 - In local-profile settings, only the Startup card is shown (`remote-access` section with device-level items).
 - iPhone navigator: bucket "Security", tint indigo, `iosValue` "On"/"Off" from Remote Access.
 - Every dialog uses `showAppDialog`. PIN fields are plain `PasswordField`s with no `canReveal`. Notices use `AppNotices`.
+- The PIN dialogs, the requester PIN and confirmation prompts and A's Allow/Deny prompt are wrapped in `McpUiProtected` (I29).
 
 ---
 
@@ -816,15 +975,15 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 - **Legacy key.** `ssh_connection_mode` ∈ {`cloud`, `device`} (SSH only).
 - **Reading:**
   1. Parse `connection_source`.
-  2. Compute the legacy projection of the parsed value: local → `device`, server → `cloud`, `device:X` → none.
-  3. If the legacy key is present and differs from that projection, an older client edited it more recently, so the legacy value wins: `cloud` → Server, `device` → Local.
+  2. Compute the legacy projection of the parsed value: local → `device`, server → `cloud`, `device:X` → `device`.
+  3. If the legacy key is present and differs from that projection, an older client edited it more recently, so the legacy value wins: `cloud` → Server, `device` → Local. For `device:X` this means only a legacy `cloud` overrides it; a legacy `device` keeps `device:X`.
   4. If neither key is present, the source is unset.
 - **Writing:**
-  - Local or Server on SSH: write `connection_source` and the matching legacy key.
-  - `device:X`: write `connection_source` and **remove** the legacy key, so older clients see "unset" and ask, never using cloud.
+  - Local, Server or `device:X` on SSH: write `connection_source` and the matching legacy key (`device`, `cloud`, `device`).
   - Unset: remove both keys.
   - Non-SSH hosts: write only `connection_source`.
-- `HostRecord.prefersCloudSsh` stays as a derived getter (server → true, local → false, device → null), so older call sites keep compiling.
+- **Why `device:X` writes `device`** (I37): an old native client then connects locally, never through the server (a missing key would let it follow the account's "Use Server Sync by default" preference); and an old editor, which writes `ssh_connection_mode = device` on every save while the cloud choice is shown, no longer turns `device:X` into Local. Old Web clients still use Server Sync, which is their Local. The cost: an old client cannot switch a `device:X` host to Local (its `device` choice looks like an untouched value), only to Server.
+- `HostRecord.prefersCloudSsh` stays as a derived getter (server → true, local and device → false, unset → null), so older call sites keep compiling.
 
 ### 13.2 Dropdown behaviour
 
@@ -834,13 +993,14 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 - **Items:**
   - **Local**: always present. On Web it is labelled "Local (browser via server)" (I5).
   - **Server**: enabled only when the server supports it for the protocol (§7.9a). Otherwise it is disabled and labelled "Not available on this server".
-  - **Remote clients**: only when the `remote_access` capability is present. Each entry is a device with an advert, excluding the current device and Web devices. Each shows a platform icon, the name (advert name, then activity name, then enrollment name) and a status dot:
+  - **Remote clients**: only when the `remote_access` capability is present. Each entry is a device with an advert, excluding Web devices. The current device is listed first as "<name> (this device)" and behaves as Local (I28, I36). Each shows a platform icon, the name (advert name, then activity name, then enrollment name), a short key fingerprint in its tooltip or subtitle, and a status dot:
 
     | Status | Dot | Selectable |
     |---|---|---|
     | Available | green | yes |
     | Offline | grey | yes, with a warning |
     | Remote access off | — | no ("Remote access is off") |
+    | Locked | grey | yes, with a warning ("Locked") |
     | PIN locked | — | yes, with a warning |
 
   - A saved `device:X` that is not in the directory shows as "Unknown device" with a warning, and stays selected until changed.
@@ -853,11 +1013,25 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 
 ### 13.3 Connect behaviour (no silent fallback)
 
-- `connectHostWithSource(host)` replaces `connectHostWithCloudChoice`:
-  - Server source for SSH with `cloud_ssh` → `openServerSyncTab`.
-  - Anything else → `openTerminalTab`, whose openers route by `HostConnectionSource.ofHost` (C3).
-- Before opening a remote-client connection, the controller checks availability from the directory, refreshing it once if older than 10 s. If unavailable, the tab opens in an **error state**: "<Device> is offline" / "…has turned off remote access" / "…PIN is locked" / "…is no longer available". The tab offers "Retry" and "Edit host". There is no connection attempt through another source.
-- Server source without the capability gives an explicit error ("Server connections aren't available on this server").
+**`AppController.openTerminalTab` is the single dispatch point by source** (C3). The UI, MCP (`app_mcp_workspace.dart`), Duplicate tab, restore and the Files page all call it, so the same host connects the same way from every entry point:
+
+```
+openTerminalTab(host, {onTabOpened, userStarted, activate, HostConnectionSource? sourceOverride}):
+  host   = _hostSavedNow(host)
+  source = sourceOverride ?? HostConnectionSource.ofHost(host)
+  if source is device(<this device>) → source = local                       (I28)
+  server   → requireServerAck(host) (I35), then
+             SSH with cloud_ssh → openServerSyncTab;
+             otherwise _openTerminalTab(route: server): relay for SSH/SFTP/SCP/Telnet, /desktop/v1/connect for RDP/VNC;
+             capability missing → error tab "Server connections aren't available on this server"
+  device:X → _openTerminalTab(route: device X) — never Server Sync, on Web too; availability checked first
+  unset/local → today's rule: Web with cloud_ssh → openServerSyncTab; else _openTerminalTab(route: local)
+```
+
+- `connectHostWithSource(host)` (C7, replaces `connectHostWithCloudChoice`) keeps the one UI-only rule from today: an **unset** SSH host follows the account preference "Use Server Sync by default" (`prefersCloudSsh()`), calling `openServerSyncTab` directly as now. Everything else calls `openTerminalTab(host)`.
+- Explicit one-off actions ("Connect via cloud" in host menus) call `openServerSyncTab` directly as today; the user's click is the acknowledgement.
+- **Remote client availability.** Before opening a remote-client connection, the controller checks availability from the directory, refreshing it once if older than 10 s. If unavailable, the tab opens in an **error state** in its pane (`session_workspace.dart`, C3): "<Device> is offline" / "…has turned off remote access" / "…is locked" / "…PIN is locked" / "…is no longer available". The pane offers "Retry" and "Edit host". There is no connection attempt through another source.
+- **Prompts** for the PIN, unverified devices and PIN-turned-off confirmations go through `AppController.askRemotePin(tabId, request)`, which `app_shell.dart` installs next to `askSshUserInfo` (C6); they appear in the connecting tab's pane.
 - Menus: the existing "Connect via cloud" action stays as an explicit one-off override. Host cards show a device badge (`Icons.devices_outlined`) next to the existing cloud badge, and tabs connected through a device show the same badge.
 
 ---
@@ -868,7 +1042,8 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 
 | Limit | Value |
 |---|---|
-| Control sockets | 512 global (own semaphore), 32 per user, 8 per device |
+| Pre-auth admission | control 64 global / 8 per client network; link and desktop 128 global / 8 per client network; released after the first frame or 10 s |
+| Control sockets (after ticket) | 512 global (own semaphore), 32 per user, 8 per device |
 | Control first frame | 10 s, ≤ 4 KiB |
 | Control message | ≤ 64 KiB |
 | Control inbound rate | 20 frames/s sustained, burst 60 → `4429` |
@@ -882,25 +1057,28 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 | Link pairing | 20 s |
 | Link frame | WebSocket message ≤ 36,864 B; body ≤ 32,784 B (32 KiB + 16-byte tag) |
 | Link channels | ≤ 16 open |
-| Link lifetime / no-channel idle / bytes | 24 h / 120 s / 16 GiB |
+| Link lifetime / no-channel idle / bytes | 24 h / 120 s (after the handshake phase; that phase ≤ 150 s) / 16 GiB |
 | Link write timeout | 30 s per frame; Ping every 30 s, Pong timeout 75 s |
 | Session sweeper | every 2 s, IN-lists of ≤ 500 ids |
 | Desktop bridges | 32 global, 4 per user; accept 10 s; WebSocket message ≤ 96 KiB (as `/desktop`) |
-| `request_id` idempotency | 60 s, 256 entries per user |
+| `request_id` idempotency | 60 s, 256 entries per user; stores `request_id → link_id` only (a repeat mints a fresh ticket) |
+| Bridge floor | the guacd-facing bridge address, all ports, while `remote_access_server_desktop` is on |
 
 ### 14.2 Client
 
 | Limit | Value |
 |---|---|
-| Grants (A) | 8 h absolute, 30 min idle, ≤ 32 |
-| Handshakes (A) | ≤ 10 concurrent, ≤ 30/min total, ≤ 10/min per requester; 3 `client_hello` per link; 120 s |
+| Grants (A) | per instance; 8 h absolute, 30 min idle (Web: 60 s after the last link), ≤ 32 |
+| Handshakes (A) | across all windows: ≤ 10 concurrent, ≤ 30/min total, ≤ 10/min per requester; 3 `client_hello` per link; 120 s; `time` ±300 s; replay guard 15 min, ≤ 4096 entries |
+| Approval prompt (A) | 60 s; one open prompt per requester |
 | PIN | 6–32 characters (NFKC); lockout per §7.11 |
+| PIN attempts (C) | 5 failures per target per 15 min; no PIN caching; one automatic full retry at most |
 | Channels | 16 per link, 64 per device (A) |
 | Viewers | 4 remote viewers per session, 1 remote controller |
 | Windows | terminal 256 KiB, egress 1 MiB, files 1 MiB, desktop 4 MiB; per-viewer terminal backlog 512 KiB |
-| Desktop attach | default 8 fps, max 15; ≤ 2 unacknowledged frames; paste ≤ 64 KiB |
+| Desktop attach | default 8 fps, max 15; ≤ 2 unacknowledged frames; pending regions ≤ 8 MiB per attach; size ≤ 8192²; inflated rect ≤ 64 MiB; paste ≤ 64 KiB |
 | Spawned sessions | ≤ 8 per device; detached TTL 30 min |
-| Server grant tokens | 60 s, one use, ≤ 8 outstanding |
+| Server grant tokens | 60 s, one use, ≤ 8 outstanding per instance, Web requesters only |
 | Egress | DNS 5 s, connect 15 s |
 | Reporter | coalesce 250 ms |
 | Link linger | 15 s |
@@ -910,7 +1088,7 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
 ## 15. Multi-node behaviour
 
 - **v1: single node.**
-  - The PostgreSQL runtime does not advertise `remote_access`, `remote_access_server_desktop` or `remote_access_sync_hints`.
+  - The PostgreSQL runtime does not advertise `remote_access` or `remote_access_server_desktop`.
   - `/api/v1/remote/*` stays outside `pg_sync_route_is_supported`, so it returns 503 `PG_SYNC_SCOPE_LIMITED`.
   - `/remote` is excluded from the SPA fallback (`pg_web_fallback_request_is_supported`), so `/remote/v1/*` is never served as a page.
   - Tests in `pg_sync_scope_tests` pin this.
@@ -944,10 +1122,37 @@ CREATE INDEX idx_remote_access_devices_user ON remote_access_devices(user_id);
 
 - When a device is revoked, its row is deleted in the same transaction (an S1 hook in `auth::revoke_device`). Account deletion cascades.
 - There is no PostgreSQL migration in v1, and `pg_sync_runtime.rs` keeps `schema_version = 45`.
-- Client:
-  - `app-background-v1.json` (migrated from `mcp-listen-v1.json`, which keeps its fields for older builds);
-  - `remote-access-v1.json`, `remote-pin-v1.json` and `remote-peer-keys-v1.json` (new, device-local, scoped by server space and account);
-  - no Drift schema change.
+- `server/tests/remote_access_migration.rs` (S1), modelled on `relay_migration.rs`, applies every migration to a fresh database and checks the table, its index and both cascades.
+
+**Client files (device-local, never synced, no Drift schema change).** All remote-access state lives under one directory in the app-support directory (`RemoteAccessHost.storagePath()`, overridable per `AppController` for tests):
+
+```
+<app support>/remote-access-v1/
+  <scope>/                      scope = first 32 hex chars of SHA-256(UTF-8("atermius-ra-v1|" + server_space_id + "|"
+                                                                     + account_id + "|" + device_id))
+    settings.json     (C2)  {v, device_id, remote_access, session_sync, device_name, advert_seq, revocation_epoch,
+                             requesters{device_id → {state, name, platform, key_fingerprint, decided_at}},
+                             close_links[{link_id, until}]}
+    pin.json          (C1)  {v, device_id, enabled, generation, srp_salt, verifier_ct, verifier_nonce, argon_salt,
+                             ops, mem, failures, failure_times[], locked_until, hard_locked}
+    guard.json        (C1)  {v, device_id, replay[{d, n, exp}], links[{id, exp}], inflight[{instance, link, exp}],
+                             rate[{d, t}]}
+    peers.json        (C1)  {v, device_id, peers{device_id → pin record, protocol §10.9}}
+    instances/<instance_id>.json  (C2)  inbound link views of one instance; touched every 2 s while it has links,
+                             stale after 6 s, deleted on exit
+    owner.lock        (C2)  primary election: exclusive try-lock held for the process lifetime
+<app support>/app-background-v1.json   (C8)
+<app support>/connection-source-ack-v1.json   (C3)  {scope → {host_id → "server"}, seeded}
+```
+
+- **Locks.** `ProcessFileLock(<scope dir>)` with namespace `settings` for `settings.json`, and namespace `pin` for `pin.json` and `guard.json` together. Writes are atomic (temp file + rename), mode 0600 on POSIX.
+- **Device scoping.** Every JSON file carries `device_id`. A file whose `device_id` differs from the running device (a copy restored from another device) is ignored as if absent, so a restore can never switch Remote Access, Background or Auto Start on, nor bring back a verifier bound to another device id.
+- **Verifier encryption.** `pin.json` stores the SRP verifier only as `verifier_ct`, sealed with `K_pin_store`, a random 32-byte key in the platform secure store (`ClientSecureStore` generic device secret, this-device-only accessibility on iOS and macOS), name `remote_pin_store_v1.<scope>`. A copied `pin.json` alone cannot be attacked offline.
+- **Backups.**
+  - Android: `remote-access-v1/`, `app-background-v1.json` and `connection-source-ack-v1.json` (domain `file`), and the `atermius_background.xml` shared preferences (domain `sharedpref`) are excluded in both `backup_rules.xml` and `data_extraction_rules.xml` (cloud backup and device transfer), next to the existing MCP entries (C8).
+  - iOS and macOS: the `remote-access-v1/` directory and `app-background-v1.json` get `NSURLIsExcludedFromBackupKey` through the method channel `atermius/backup_exclusion` (method `exclude`, argument the absolute path), which C8 implements in the iOS and macOS runners. The Dart stores (C1, C2) call it best-effort when they create the directory; a missing handler is ignored because device scoping and verifier encryption already protect the data.
+- **Web** is never a target, so it stores only `peers.json` (requester pins), in browser storage under the same scope.
+- `app-background-v1.json` is migrated from `mcp-listen-v1.json`, which keeps its fields for older builds.
 
 ---
 
@@ -957,7 +1162,6 @@ CREATE INDEX idx_remote_access_devices_user ON remote_access_devices(user_id);
 |---|---|
 | `remote_access` | `ATERMIUS_REMOTE_ACCESS_ENABLED=true` && `ATERMIUS_PUBLIC_ORIGIN` set && `!pg_sync_only` |
 | `remote_access_server_desktop` | `remote_access` && `ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true` && `ATERMIUS_GUACD_ADDRESS` set |
-| `remote_access_sync_hints` | `remote_access` (Phase B; added only once S1 implements `sync.watch`) |
 | `server_desktop` | `relay` available && `ATERMIUS_GUACD_ADDRESS` set (describes the existing `/desktop/v1/connect`; no behaviour change) |
 
 | Env var | Values | Default |
@@ -967,6 +1171,7 @@ CREATE INDEX idx_remote_access_devices_user ON remote_access_devices(user_id);
 | `ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER` | 1..64 | 16 |
 
 - A malformed value (anything other than `true`, `false` or empty, or an out-of-range number) closes the feature, logs a startup warning, and leaves the capability unadvertised. It never widens anything (ADR A2).
+- These variables are parsed by `RemoteAccessConfig::from_env()` into `AppState.remote_access` (inside `RemoteHub`) in `open_state`, following the `device_trusted_proxies` pattern. `Config` is **not** changed, so the many `Config { .. }` test literals keep compiling. Tests switch the feature on with `state.remote_access.set_config(RemoteAccessConfig { .. })` (§21.1).
 - The client gates every UI on these capabilities. Older servers therefore hide Remote Client options and server-only sources.
 
 ---
@@ -978,9 +1183,9 @@ CREATE INDEX idx_remote_access_devices_user ON remote_access_devices(user_id);
   - the Remote Client options and the device list are hidden;
   - Settings shows "Not available on this server" for the Remote Access items;
   - Startup items still work.
-- **Host manifests** follow §13.1. Existing `cloud` and `device` keep their meaning. `device:X` reads as unset on old clients, which then ask, never use cloud.
+- **Host manifests** follow §13.1. Existing `cloud` and `device` keep their meaning. `device:X` is written together with `ssh_connection_mode = device`, so old native clients connect locally and never through the server, and an old editor's save keeps `device:X` (I37). Old Web clients use Server Sync, their Local.
 - **MCP** behaviour is preserved by the migration (§11). `mcp-listen-v1.json` keeps `resident` and `startAtLogin` for downgrade.
-- **The notification socket** keeps working. Phase B folds it into the control socket only when `remote_access_sync_hints` is advertised. On any error the client falls back to `/api/v1/notifications`.
+- **The notification socket** is unchanged.
 - **Existing per-protocol paths** are unchanged: native SSH and Telnet are direct, Web goes through the relay or Server Sync, desktops go through the gateway.
 
 ---
@@ -1000,7 +1205,8 @@ CREATE INDEX idx_remote_access_devices_user ON remote_access_devices(user_id);
 - **Logs** (`tracing`) carry `link_id`, `connection_id`, device ids, close codes, byte counts and durations. They **never** carry tickets, tokens, advert signatures, host names, addresses, Authorization headers, PINs or payloads. G9 sentinel scans enforce this (§20).
 - **Admin metrics.** `/api/v1/admin/metrics` gains `remote_access` with `{control_connections, online_devices, accepting_devices, active_links, pending_links, server_desktop_bridges, link_bytes_total}`.
 - **Client.**
-  - A keeps an in-memory ring of the last 100 inbound events (connected, PIN failed, revoked), which the Active Remote Sessions view shows.
+  - Each instance of A keeps an in-memory ring of its last 100 inbound events (connected, PIN failed, approval asked, revoked), which the Active Remote Sessions view shows for the current window.
+  - The account audit page maps the new `remote_access.*` actions to localized labels and an icon (C7, `app_shell.dart` `_auditActionLabel`).
   - AppNotices on A: "<device> connected remotely" (on the first authenticated link per grant) and lockout notices.
   - Debug logs carry ids and codes only.
 
@@ -1013,16 +1219,24 @@ Each gate needs a negative test. G-numbers refer to `docs/cloud-collaboration-de
 | Gate | Requirement | Negative tests (owner) |
 |---|---|---|
 | G1/G2 object authorization | foreign `device_id`, `link_id` or ticket → uniform 404 or 4401 | cross-account link create, delete and desktop ticket; foreign link ticket (S1, S2, T1) |
-| Target consent | no offer to a non-accepting device; A refuses when Remote Access is off; the server cannot open a channel without A's handshake | stale advert after reconnect not routed (S1); forged `client_hello` and a server-injected link without a valid signature are rejected by A (C1, C2 with a fake server) |
-| G4/G16 revocation ≤ 3 s | Remote Access off, device revoke, sign-out, session revoke and Revoke all close links | S1, S2 timing tests; T1 E2E |
+| Target consent | no offer to a non-accepting or locked device; A refuses when Remote Access is off or locked; the server cannot open a channel without A's handshake | stale advert after reconnect not routed; `locked: true` advert not routed (S1); forged `client_hello` and a server-injected link without a valid signature are rejected by A (C1, C2 with a fake server) |
+| Server-terminated invariant | a server-terminated link carries `server_open` and one `egress.tcp` only | fake server sends `spawn.console`, `attach.terminal`, `list.serial_ports`, a second OPEN, a channel-0 `server_grant.request`, or `client_hello` after `server_ok`: each gets REJECT/LINK_CLOSE and the link closes (C2); `server_open` on a device link is refused (C2); real server bridge with a fake target that sees only one plaintext OPEN (S2) |
+| Requester authorization | PIN off: only locally allowed requesters; deny list persisted | server-injected self-signed device refused while the PIN is off (`PEER_NOT_ALLOWED` with no UI answer) (C2); revoked device reconnecting with `auth: none` refused (`PEER_DENIED`) (C2, T1); `limited` Web grant cannot `spawn.console` or take control (C2, C4) |
+| Requester-side authenticity | no silent downgrade, no PIN oracle | `auth: none` after `pin_seen` without confirmation → `PIN_REQUIRED`; first contact with an unconfirmed key prompts; lower advert `seq` ignored; bad `M2` → `TARGET_UNVERIFIED` with no retry; 6th failed attempt in 15 min → `PIN_ATTEMPTS_EXHAUSTED`; no PIN retained after the handshake (C1, C2) |
+| Cross-window revocation | revoke, Revoke all, PIN change and disable reach every window ≤ 1 s | two processes on one scope directory: Change PIN in A1 → A2 rejects the old PIN and drops its grants within 1 s; Revoke in A1 closes A2's link (C2) |
+| Lock | lock suspends the target | lock closes links within 1 s and the fake server sees `locked: true` then a closed control socket; unlock re-advertises (C2) |
+| G4/G16 revocation ≤ 3 s | Remote Access off, lock, device revoke, sign-out, session revoke and Revoke all close links | S1, S2 timing tests; T1 E2E |
 | G5 Origin | wrong Origin on control, link and desktop WebSockets → 403; absent Origin allowed | S1, S2 |
-| G8 hash-only tickets, one use | ticket replay rejected; memory holds the hash only | S1, S2 |
-| G9 no secret leakage | sentinel PIN, password and ticket never appear in server logs, DB or audit | T1 (log and DB scan); C1 (no PIN in client logs or crash text) |
-| G10 SSRF floor | server floor unchanged; client floor blocks metadata IPs, multicast and port 0 | C3 unit tests; T1 |
-| G14 caps | per-user, per-device and global control caps; link caps; pairing timeout; frame size; inbound rate | S1, S2 |
-| PIN brute force | lockout schedule, hard lock, persistence across restarts | C1 unit tests; T1 E2E |
-| Replay | duplicate, gap or reordered seq; tag failure | S2 (server check), C1/C2 (client) |
+| G8 hash-only tickets, one use | ticket replay rejected; memory holds the hash only, also for repeated `request_id` | S1, S2 (repeat mints a fresh ticket; the old one gets 4401) |
+| G9 no secret leakage | sentinel PIN, password and ticket never appear in server logs (trace level), DB files (`-wal`, `-shm`, `-journal`) or audit | T1 (log and DB scan with a non-empty-log marker check); C1 (no PIN in client logs or crash text) |
+| G10 SSRF floor | server floor unchanged plus the bridge address; client floor blocks metadata IPs, multicast and port 0 | C3 unit tests; S2 (a desktop session of another user aimed at the bridge address is refused by the floor); T1 |
+| G14 caps | per-user, per-device and global control caps; link caps; pairing timeout; frame size; inbound rate; pre-auth admission | S1, S2 (600 unauthenticated sockets from one network do not delay an authenticated hello from another network, or a link pairing) |
+| PIN brute force | lockout schedule, hard lock, persistence across restarts and windows; lock-ordered verification | C1 unit tests (concurrent proofs never exceed the schedule; constant-time byte compare); T1 E2E |
+| Replay | duplicate, gap or reordered seq; tag failure; replayed `client_hello` | S2 (server check), C1/C2 (client; `HELLO_REPLAYED` for a reused nonce or `link_id`) |
 | Loop | self link → 409; attached views not attachable | S1, C4 |
+| Serial and desktop input bounds | spawn only on listed serial ports; bounded desktop frames | port not in the list, a regular file, `/dev/pts/N` without the test switch → `SERIAL_UNAVAILABLE` (C4); oversized frame, rect outside the frame, inflation over `w·h·4` → `PROTOCOL_ERROR` (C5) |
+| MCP | UI tools cannot spawn or take control | `ui_click` on "New console" and "Control" is refused (C7) |
+| Server source | a synced switch to Server never sends credentials silently | unacknowledged Server host prompts once; MCP connect fails; acknowledged host connects (C3, C7) |
 
 Threshold calibration, fuzzing (frame parser, handshake JSON) and external review are deferred to MH.
 
@@ -1050,6 +1264,26 @@ use uuid::Uuid;
 pub(crate) const CONTROL_CONNECT_PATH: &str = "/remote/v1/control";
 pub(crate) const LINK_CONNECT_PATH: &str = "/remote/v1/link";
 pub(crate) const DESKTOP_CONNECT_PATH: &str = "/remote/v1/desktop";
+
+/// Parsed from ATERMIUS_REMOTE_ACCESS_* in `open_state` (S1) and held by
+/// `RemoteHub`. Not part of `Config`, so `Config { .. }` literals in tests
+/// stay unchanged. `Default` is the disabled state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteAccessConfig {
+    pub enabled: bool,
+    pub server_desktop: bool,
+    pub max_links_per_user: usize,
+}
+
+impl Default for RemoteAccessConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            server_desktop: false,
+            max_links_per_user: 16,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1170,6 +1404,9 @@ pub(crate) struct SessionWatch {
 pub(crate) trait TargetRouter: Send + Sync + 'static {
     /// The feature is enabled and advertised (`remote_access`).
     fn enabled(&self) -> bool;
+    /// Current configuration; S2 reads its limits and the server-desktop
+    /// switch from here, so tests that call `set_config` affect both.
+    fn config(&self) -> RemoteAccessConfig;
     /// Same-user, non-loop, online, accepting and feature checks.
     /// `target_instance_id = None` selects the primary instance.
     fn resolve_target(
@@ -1191,14 +1428,16 @@ pub(crate) trait TargetRouter: Send + Sync + 'static {
 
 **Additional S1 → S2 names**, documented rather than shared:
 
-- `state.config.remote_access_enabled: bool`, `remote_access_server_desktop: bool` and `remote_access_max_links_per_user: usize` (`Config` in `lib.rs`).
-- `state.remote_access: Arc<remote_access::RemoteHub>` (`AppState`), where `RemoteHub: TargetRouter`.
+- `state.remote_access: Arc<remote_access::RemoteHub>` (`AppState`), where `RemoteHub: TargetRouter`, built in `open_state` with `RemoteHub::new(RemoteAccessConfig::from_env())` (malformed values: disabled plus a startup warning).
+- `RemoteHub::set_config(&self, RemoteAccessConfig)` for tests (interior mutability), and `pub use remote_contracts::RemoteAccessConfig;` in `lib.rs` (S1 only) so `server/tests/*.rs` can build one.
+- `config.public_origin` stays where it is; the capability needs it as before.
 
 **S2 → lib.rs names:**
 
-- `state.remote_links: Arc<remote_link::LinkRegistry>`, built by `LinkRegistry::new(state.remote_access.clone() as Arc<dyn TargetRouter>, &config)`.
+- `state.remote_links: Arc<remote_link::LinkRegistry>`, built by `LinkRegistry::new(state.remote_access.clone() as Arc<dyn TargetRouter>, &config)`; it reads limits through `TargetRouter::config()`.
 - Handlers: `remote_link::api::create_link`, `delete_link`, `list_links`, `create_desktop_ticket`, `remote_link::connect` and `remote_link::connect_desktop`.
 - `LinkRegistry::stats() -> LinkStats`, used by admin metrics.
+- `remote_link::bridge_floor::init(config: &Config, enabled: bool)` called once in `open_state` (computes the guacd-facing bridge address) and `remote_link::bridge_floor::is_bridge_ip(IpAddr) -> bool`, which `relay::relay_target_allowed` consults (§7.9b).
 
 ### 21.2 `apps/client/lib/remote_access/contracts.dart` (every client slice that uses any of it)
 
@@ -1213,7 +1452,6 @@ import 'package:flutter/foundation.dart';
 abstract final class RemoteAccessProtocol {
   static const capability = 'remote_access';
   static const serverDesktopCapability = 'remote_access_server_desktop';
-  static const syncHintsCapability = 'remote_access_sync_hints';
   static const serverDesktopGatewayCapability = 'server_desktop';
   static const controlPath = 'remote/v1/control';
   static const linkPath = 'remote/v1/link';
@@ -1222,13 +1460,18 @@ abstract final class RemoteAccessProtocol {
   static const headerBytes = 14;
   static const maxFramePayload = 32768;
   static const maxOpenChannelsPerLink = 16;
+  /// Directory under the app-support directory (§16).
+  static const storageDirectory = 'remote-access-v1';
+  /// Method channel implemented by C8 on iOS and macOS (§16).
+  static const backupExclusionChannel = 'atermius/backup_exclusion';
 }
 
 abstract final class RemoteChannelKind {
   static const egressTcp = 'egress.tcp';
   static const attachTerminal = 'attach.terminal';
   static const attachDesktop = 'attach.desktop';
-  static const attachFiles = 'attach.files';
+  /// Reserved; v1 targets reject it with UNSUPPORTED_KIND (I33).
+  static const attachFilesReserved = 'attach.files';
   static const spawnConsole = 'spawn.console';
   static const listSerialPorts = 'list.serial_ports';
   static const sessionEnd = 'session.end';
@@ -1240,27 +1483,33 @@ abstract final class RemoteFeature {
   static const serial = 'serial';
   static const attachTerminal = 'attach_terminal';
   static const attachDesktop = 'attach_desktop';
-  static const attachFiles = 'attach_files';
   static const serverDesktop = 'server_desktop';
 }
 
-/// Stable codes shared by HTTP errors, handshake rejects, channel REJECT
-/// and LINK_CLOSE. UI text is mapped in C2's remote_access_l10n.dart.
+/// Stable codes shared by HTTP errors, handshake rejects, channel REJECT,
+/// LINK_CLOSE and client-local UI errors. UI text is mapped in C2's
+/// remote_access_l10n.dart.
 abstract final class RemoteErrorCode {
   static const disabled = 'REMOTE_ACCESS_DISABLED';
   static const deviceNotFound = 'REMOTE_DEVICE_NOT_FOUND';
+  static const linkPendingGone = 'REMOTE_LINK_PENDING_GONE';
   static const loop = 'REMOTE_LOOP';
   static const targetOffline = 'REMOTE_TARGET_OFFLINE';
   static const remoteAccessOff = 'REMOTE_ACCESS_OFF';
+  static const deviceLocked = 'DEVICE_LOCKED';
   static const instanceGone = 'REMOTE_INSTANCE_GONE';
   static const featureUnavailable = 'REMOTE_FEATURE_UNAVAILABLE';
   static const limitReached = 'REMOTE_LIMIT_REACHED';
   static const rateLimited = 'REMOTE_RATE_LIMITED';
   static const busy = 'REMOTE_BUSY';
+  /// Link pairing timed out (HTTP/close reason).
   static const targetTimeout = 'REMOTE_TARGET_TIMEOUT';
   static const accountMismatch = 'ACCOUNT_MISMATCH';
   static const peerUnknown = 'PEER_UNKNOWN';
   static const peerKeyChanged = 'PEER_KEY_CHANGED';
+  static const peerDenied = 'PEER_DENIED';
+  static const peerNotAllowed = 'PEER_NOT_ALLOWED';
+  static const helloReplayed = 'HELLO_REPLAYED';
   static const badSignature = 'BAD_SIGNATURE';
   static const unsupportedSuite = 'UNSUPPORTED_SUITE';
   static const grantUnknown = 'GRANT_UNKNOWN';
@@ -1269,7 +1518,11 @@ abstract final class RemoteErrorCode {
   static const pinInvalid = 'PIN_INVALID';
   static const pinLocked = 'PIN_LOCKED';
   static const pinHardLocked = 'PIN_HARD_LOCKED';
+  static const pinChanged = 'PIN_CHANGED';
   static const pinCancelled = 'PIN_CANCELLED';
+  static const pinAttemptsExhausted = 'PIN_ATTEMPTS_EXHAUSTED';
+  static const targetUnverified = 'TARGET_UNVERIFIED';
+  static const unverifiedDeclined = 'UNVERIFIED_DECLINED';
   static const handshakeRateLimited = 'HANDSHAKE_RATE_LIMITED';
   static const handshakeTimeout = 'HANDSHAKE_TIMEOUT';
   static const unsupportedKind = 'UNSUPPORTED_KIND';
@@ -1278,17 +1531,25 @@ abstract final class RemoteErrorCode {
   static const sessionNotAttachable = 'SESSION_NOT_ATTACHABLE';
   static const targetForbidden = 'TARGET_FORBIDDEN';
   static const targetUnreachable = 'TARGET_UNREACHABLE';
+  /// Egress connect timeout (channel REJECT), not the pairing timeout.
+  static const egressTimeout = 'TARGET_TIMEOUT';
   static const dnsFailed = 'DNS_FAILED';
   static const serialBusy = 'SERIAL_BUSY';
   static const serialUnavailable = 'SERIAL_UNAVAILABLE';
   static const consoleUnsupported = 'CONSOLE_UNSUPPORTED';
   static const channelLimit = 'CHANNEL_LIMIT';
+  static const limit = 'LIMIT';
   static const controlBusy = 'CONTROL_BUSY';
   static const serverGrantInvalid = 'SERVER_GRANT_INVALID';
   static const slowConsumer = 'SLOW_CONSUMER';
   static const protocolError = 'PROTOCOL_ERROR';
   static const linkClosed = 'LINK_CLOSED';
   static const internal = 'INTERNAL';
+  // Client-local (never on the wire).
+  static const passwordInvalid = 'PASSWORD_INVALID';
+  static const platformUnsupported = 'PLATFORM_UNSUPPORTED';
+  static const noAccount = 'NO_ACCOUNT';
+  static const serverSourceUnconfirmed = 'SERVER_SOURCE_UNCONFIRMED';
 }
 
 class RemoteAccessException implements Exception {
@@ -1332,6 +1593,8 @@ class RemoteSessionInfo {
     this.viewers = 0,
     this.remoteController = false,
     this.spawnedBy,
+    this.labelCt,
+    this.label,
   });
 
   final String sessionId;
@@ -1348,6 +1611,28 @@ class RemoteSessionInfo {
   final int viewers;
   final bool remoteController;
   final String? spawnedBy;
+  /// Sealed node label (protocol §8), as sent on the wire.
+  final String? labelCt;
+  /// Opened locally from [labelCt] by the directory; never serialized.
+  final String? label;
+
+  RemoteSessionInfo withLabel(String? value) => RemoteSessionInfo(
+    sessionId: sessionId,
+    protocol: protocol,
+    kind: kind,
+    state: state,
+    attachable: attachable,
+    via: via,
+    startedAt: startedAt,
+    instanceId: instanceId,
+    vaultId: vaultId,
+    hostId: hostId,
+    viewers: viewers,
+    remoteController: remoteController,
+    spawnedBy: spawnedBy,
+    labelCt: labelCt,
+    label: value,
+  );
 
   Map<String, Object?> toJson() => {
     'session_id': sessionId,
@@ -1362,6 +1647,7 @@ class RemoteSessionInfo {
     'viewers': viewers,
     'remote_controller': remoteController,
     'spawned_by': spawnedBy,
+    'label_ct': labelCt,
   };
 
   static RemoteSessionInfo fromJson(Map<String, Object?> json) {
@@ -1384,6 +1670,7 @@ class RemoteSessionInfo {
       viewers: (json['viewers'] as int?) ?? 0,
       remoteController: (json['remote_controller'] as bool?) ?? false,
       spawnedBy: json['spawned_by'] as String?,
+      labelCt: json['label_ct'] as String?,
     );
   }
 }
@@ -1392,6 +1679,7 @@ enum RemoteDeviceAvailability {
   available,
   offline,
   remoteAccessOff,
+  locked,
   pinLocked,
   unknownDevice,
 }
@@ -1404,15 +1692,18 @@ class RemoteDeviceView {
     required this.platform,
     required this.online,
     required this.remoteAccessEnabled,
+    required this.locked,
     required this.sessionSync,
     required this.pinRequired,
     required this.pinLocked,
     required this.features,
     required this.sessions,
     required this.isSelf,
+    required this.keyFingerprint,
     this.lastOnlineAt,
     this.primaryInstanceId,
     this.advertVerified = false,
+    this.keyConfirmed = false,
   });
 
   final String deviceId;
@@ -1420,20 +1711,28 @@ class RemoteDeviceView {
   final String platform;
   final bool online;
   final bool remoteAccessEnabled;
+  final bool locked;
   final bool sessionSync;
   final bool pinRequired;
   final bool pinLocked;
   final Set<String> features;
   final List<RemoteSessionInfo> sessions;
   final bool isSelf;
+  /// Short fingerprint of the pinned key (protocol §10.9).
+  final String keyFingerprint;
   final DateTime? lastOnlineAt;
   final String? primaryInstanceId;
-  /// True once the advert signature was verified with the pinned key.
+  /// True once the advert signature was verified with the pinned key and
+  /// its seq is not lower than the highest seq seen for this device.
   final bool advertVerified;
+  /// The pinned key came from enrollment, a PIN handshake or a user
+  /// confirmation (protocol §10.9 `confirmed`).
+  final bool keyConfirmed;
 
   RemoteDeviceAvailability get availability {
     if (!remoteAccessEnabled) return RemoteDeviceAvailability.remoteAccessOff;
     if (!online) return RemoteDeviceAvailability.offline;
+    if (locked) return RemoteDeviceAvailability.locked;
     if (pinLocked) return RemoteDeviceAvailability.pinLocked;
     return RemoteDeviceAvailability.available;
   }
@@ -1486,34 +1785,76 @@ abstract interface class RemoteChannel {
   Future<void> close([String reason = 'closed']);
 }
 
+/// What a requester-side prompt asks the user (protocol §10.2, §10.3).
+enum RemotePromptKind {
+  /// Enter the target's PIN. Return the PIN, or null to cancel.
+  pin,
+  /// First contact with a key learnt from the directory. Return any
+  /// non-null value to continue, null to decline.
+  unverifiedDevice,
+  /// The target answered without a PIN after a PIN handshake succeeded
+  /// before. Return any non-null value to continue, null to decline.
+  pinTurnedOff,
+  /// Informational: waiting for the target's user to allow this device.
+  /// The returned future is ignored; the prompt is dismissed when the
+  /// handshake moves on.
+  awaitingApproval,
+}
+
 @immutable
 class RemotePinRequest {
   const RemotePinRequest({
+    required this.kind,
     required this.deviceId,
     required this.deviceName,
+    required this.keyFingerprint,
     this.lastError,
     this.attemptsLeft,
     this.retryAfter,
   });
 
+  final RemotePromptKind kind;
   final String deviceId;
   final String deviceName;
+  final String keyFingerprint;
   /// Null on the first prompt, otherwise a [RemoteErrorCode] (PIN_INVALID…).
   final String? lastError;
   final int? attemptsLeft;
   final Duration? retryAfter;
 }
 
-/// Returns the PIN, or null when the user cancelled. Must be pane-scoped:
-/// the opener passes the prompt of the tab that is connecting.
+/// Answers a [RemotePinRequest] (see [RemotePromptKind] for the meaning of
+/// the result). Must be pane-scoped: the opener passes the prompt of the
+/// tab that is connecting. Never answerable through MCP.
 typedef RemotePinPrompt = Future<String?> Function(RemotePinRequest request);
+
+/// Target side: A's local user is asked to allow a requester (§7.13).
+@immutable
+class RemoteAllowRequest {
+  const RemoteAllowRequest({
+    required this.deviceId,
+    required this.deviceName,
+    required this.platform,
+    required this.keyFingerprint,
+  });
+
+  final String deviceId;
+  final String deviceName;
+  final String platform;
+  final String keyFingerprint;
+  bool get web => platform == 'web';
+}
+
+/// True allows, false denies, null (dismissed, no UI, 60 s timeout) refuses
+/// without persisting anything.
+typedef RemoteAllowPrompt = Future<bool?> Function(RemoteAllowRequest request);
 
 /// Requester-side API (C2) used by egress/attach adapters and UI.
 abstract interface class RemoteAccessRequester {
   RemoteDirectory get directory;
 
-  /// Reuses or creates an authenticated link (prompting for the PIN when
-  /// needed) and opens one channel. Throws [RemoteAccessException].
+  /// Reuses or creates an authenticated link (prompting when needed) and
+  /// opens one channel. Throws [RemoteAccessException].
   Future<RemoteChannel> openChannel(
     RemoteTargetRef target,
     Map<String, Object?> open, {
@@ -1521,7 +1862,7 @@ abstract interface class RemoteAccessRequester {
     Future<void>? cancel,
   });
 
-  /// Asks the target for a one-use server grant token (§7.9b).
+  /// Asks the target for a one-use server grant token (§7.9b). Web only.
   Future<String> requestServerGrant(
     RemoteTargetRef target, {
     required String protocol,
@@ -1531,24 +1872,51 @@ abstract interface class RemoteAccessRequester {
   });
 }
 
-/// Target side: an OPEN that passed link authentication.
+enum RemoteRequesterTier { strong, limited }
+
+/// Host and port bound into a consumed server grant token.
+@immutable
+class RemoteServerGrantUse {
+  const RemoteServerGrantUse({
+    required this.protocol,
+    required this.host,
+    required this.port,
+  });
+
+  final String protocol;
+  final String host;
+  final int port;
+}
+
+/// Target side: an OPEN that passed link authentication and the C2
+/// dispatcher invariants.
 @immutable
 class RemoteInboundOpen {
   const RemoteInboundOpen({
     required this.linkId,
     required this.grantId,
     required this.requesterDeviceId,
+    required this.requesterPlatform,
+    required this.tier,
     required this.serverTerminated,
     required this.params,
+    this.serverGrant,
   });
 
   final String linkId;
-  /// Null for server-terminated links (authorized by a server grant token).
-  final String? grantId;
+  /// The grant of the link. For a server-terminated link, the grant the
+  /// consumed server grant token was issued under. Never null.
+  final String grantId;
   final String requesterDeviceId;
+  final String requesterPlatform;
+  final RemoteRequesterTier tier;
+  /// Only `egress.tcp` may ever see true; every other handler must throw
+  /// RemoteAccessException(RemoteErrorCode.unsupportedKind).
   final bool serverTerminated;
-  /// Decrypted OPEN payload, including `kind`.
+  /// Decrypted (or, server-terminated, plaintext) OPEN payload incl. `kind`.
   final Map<String, Object?> params;
+  /// Set exactly when [serverTerminated]; the egress target comes from here.
+  final RemoteServerGrantUse? serverGrant;
 }
 
 @immutable
@@ -1571,6 +1939,7 @@ class RemoteChannelAcceptance {
 abstract interface class RemoteChannelHandler {
   String get kind;
   /// Accepts, or throws [RemoteAccessException] (code goes into REJECT).
+  /// Must re-check [RemoteInboundOpen.serverTerminated] and the tier.
   Future<RemoteChannelAcceptance> accept(RemoteInboundOpen open);
 }
 
@@ -1599,29 +1968,73 @@ class RemoteInboundChannelView {
   /// Resolved locally on A; never sent to the server.
   final String? hostLabel;
   final bool controlling;
+
+  Map<String, Object?> toJson() => {
+    'channel_id': channelId,
+    'kind': kind,
+    'opened_at': openedAt.toUtc().toIso8601String(),
+    'protocol': protocol,
+    'session_id': sessionId,
+    'host_label': hostLabel,
+    'controlling': controlling,
+  };
 }
 
+/// One inbound link, as written by its owning instance to
+/// `instances/<instance_id>.json` and aggregated by Settings.
 @immutable
 class RemoteInboundLinkView {
   const RemoteInboundLinkView({
     required this.linkId,
+    required this.instanceId,
     required this.requesterDeviceId,
     required this.requesterName,
+    required this.requesterPlatform,
+    required this.keyFingerprint,
     required this.authenticatedAt,
     required this.pinVerified,
+    required this.tier,
     required this.serverTerminated,
     required this.channels,
-    this.grantId,
+    required this.grantId,
   });
 
   final String linkId;
+  final String instanceId;
   final String requesterDeviceId;
   final String requesterName;
+  final String requesterPlatform;
+  final String keyFingerprint;
   final DateTime authenticatedAt;
   final bool pinVerified;
+  final RemoteRequesterTier tier;
   final bool serverTerminated;
   final List<RemoteInboundChannelView> channels;
-  final String? grantId;
+  final String grantId;
+
+  bool get web => requesterPlatform == 'web';
+}
+
+enum RemoteRequesterState { known, allowed, denied }
+
+/// One entry of A's requester list (`settings.json.requesters`, §7.13).
+@immutable
+class RemoteRequesterView {
+  const RemoteRequesterView({
+    required this.deviceId,
+    required this.name,
+    required this.platform,
+    required this.keyFingerprint,
+    required this.state,
+    this.decidedAt,
+  });
+
+  final String deviceId;
+  final String name;
+  final String platform;
+  final String keyFingerprint;
+  final RemoteRequesterState state;
+  final DateTime? decidedAt;
 }
 
 enum RemotePinState { off, on, locked, hardLocked }
@@ -1632,19 +2045,25 @@ class RemotePinStatus {
     required this.state,
     this.lockedUntil,
     this.consecutiveFailures = 0,
+    this.generation = 0,
   });
 
   final RemotePinState state;
   final DateTime? lockedUntil;
   final int consecutiveFailures;
+  /// Incremented by every set, change, disable and reset (§7.10).
+  final int generation;
 
   bool get enabled => state != RemotePinState.off;
 }
 
-/// Target-side PIN verifier record and lockout (C1). Never reachable from
-/// the network except through the SRP handshake inside C1.
+/// Target-side PIN record and lockout (C1), shared by every instance of the
+/// device through pin.json under the `pin` lock. Never caches the verifier.
+/// Never reachable from the network except through the SRP handshake in C1.
 abstract interface class RemotePinAuthority {
   Future<RemotePinStatus> status();
+  /// Fires when pin.json changes (any instance), within 1 s.
+  Stream<RemotePinStatus> get changes;
   /// Throws FormatException when the PIN violates the policy (I10).
   Future<void> setPin(String pin);
   /// Local verification for Change/Disable. Counts toward the lockout.
@@ -1669,6 +2088,7 @@ class RemoteLinkContext {
     required this.linkId,
     required this.accountId,
     required this.selfDeviceId,
+    required this.selfPlatform,
     required this.peerDeviceId,
   });
 
@@ -1676,6 +2096,7 @@ class RemoteLinkContext {
   final String linkId;
   final String accountId;
   final String selfDeviceId;
+  final String selfPlatform;
   final String peerDeviceId;
 }
 
@@ -1688,21 +2109,31 @@ abstract interface class RemoteFrameCipher {
   Uint8List open(Uint8List header, Uint8List body);
 }
 
+enum RemoteLinkAuth { none, approval, pin, resume }
+
 @immutable
 class RemoteSecuredLink {
   const RemoteSecuredLink({
     required this.cipher,
-    required this.pinVerified,
-    required this.resumed,
-    this.grantId,
+    required this.auth,
+    required this.tier,
+    required this.peerPlatform,
+    required this.grantId,
     this.grantExpiresAt,
   });
 
   final RemoteFrameCipher cipher;
-  final bool pinVerified;
-  final bool resumed;
+  final RemoteLinkAuth auth;
+  final RemoteRequesterTier tier;
+  /// Target side: the requester's effective platform ('web' if any source
+  /// says so, protocol §10.1). Requester side: the target's platform.
+  final String peerPlatform;
+  /// Target side: always set (also for Web requesters, whose grant is not
+  /// sent). Requester side: null for Web or when no grant was sent.
   final String? grantId;
   final DateTime? grantExpiresAt;
+
+  bool get pinVerified => auth == RemoteLinkAuth.pin;
 }
 
 @immutable
@@ -1714,6 +2145,8 @@ class RemoteGrantView {
     required this.expiresAt,
     required this.lastUsedAt,
     required this.pinVerified,
+    required this.tier,
+    required this.resumable,
   });
 
   final String grantId;
@@ -1722,12 +2155,16 @@ class RemoteGrantView {
   final DateTime expiresAt;
   final DateTime lastUsedAt;
   final bool pinVerified;
+  final RemoteRequesterTier tier;
+  /// False for Web requesters.
+  final bool resumable;
 }
 
-/// Target-side grants in memory (C1).
+/// Target-side grants of one instance, in memory (C1).
 abstract interface class RemoteGrantBook implements Listenable {
   List<RemoteGrantView> get active;
   bool isValid(String grantId, String requesterDeviceId);
+  RemoteGrantView? grant(String grantId);
   void touch(String grantId);
   void revoke(String grantId);
   void revokeDevice(String requesterDeviceId);
@@ -1736,35 +2173,76 @@ abstract interface class RemoteGrantBook implements Listenable {
   Stream<String> get revoked;
 }
 
+/// Target side: the requester policy the handshake consults (C2 implements
+/// it over settings.json; C1 calls it). See §7.13.
+enum RemoteRequesterDecision { denied, allowed, unknown }
+
+abstract interface class RemoteRequesterGate {
+  /// Current persisted decision for [deviceId].
+  Future<RemoteRequesterDecision> decision(String deviceId);
+  /// Asks A's user (≤ 60 s). True persists `allowed`, false persists
+  /// `denied`, null persists nothing.
+  Future<bool?> approve(RemoteAllowRequest request);
+  /// Records the requester as `known` (name, platform, fingerprint).
+  Future<void> remember(RemoteAllowRequest request);
+}
+
+/// Requester side: what C knows about the target before the handshake.
+@immutable
+class RemotePeerExpectation {
+  const RemotePeerExpectation({
+    required this.peerName,
+    required this.advertPinRequired,
+  });
+
+  final String peerName;
+  /// From the highest-seq advert verified against the pinned key.
+  final bool advertPinRequired;
+}
+
 /// Link handshake engine (C1). C2 runs it once per link before any
-/// non-HELLO frame. Signing and peer keys are bound at construction.
+/// non-HELLO frame. Signing keys, peer key pins, the PIN authority, the
+/// replay guard and the grant book are bound at construction.
 abstract interface class RemoteLinkSecurity {
+  /// Throws RemoteAccessException with PIN_REQUIRED when the downgrade
+  /// rules fail; C2's LinkPool then refreshes the directory once and
+  /// retries once on a new link (§7.5).
   Future<RemoteSecuredLink> requester({
     required RemoteLinkContext context,
     required RemoteHandshakeTransport transport,
-    required String peerName,
+    required RemotePeerExpectation expectation,
     RemotePinPrompt? pinPrompt,
   });
 
   Future<RemoteSecuredLink> target({
     required RemoteLinkContext context,
     required RemoteHandshakeTransport transport,
+    required RemoteRequesterGate gate,
   });
 
   RemoteGrantBook get grants;
 
-  /// Requester side: forget cached resumption secrets for [peerDeviceId].
-  void forgetResumption(String peerDeviceId);
+  /// Requester side: forget cached resumption secrets for [peerDeviceId]
+  /// (all of them when null).
+  void forgetResumption([String? peerDeviceId]);
 }
 
-enum RemoteAccessConnectionState { off, unavailable, connecting, online, offline }
+enum RemoteAccessConnectionState {
+  off,
+  unavailable,
+  locked,
+  connecting,
+  online,
+  offline,
+}
 
-/// Settings surface (C2 implements, C6 renders).
+/// Settings surface (C2 implements, C6 renders). Every mutation is written
+/// to the shared files and reaches every instance of the device (I15).
 abstract interface class RemoteAccessSettingsApi implements Listenable {
   /// Account workspace, `remote_access` capability, platform can be target.
   bool get available;
-  /// Null when available, otherwise a [RemoteErrorCode] or
-  /// 'PLATFORM_UNSUPPORTED' / 'NO_ACCOUNT'.
+  /// Null when available, otherwise a [RemoteErrorCode] such as
+  /// PLATFORM_UNSUPPORTED, NO_ACCOUNT or REMOTE_ACCESS_DISABLED.
   String? get unavailableReason;
   bool get foregroundOnly;
   bool get remoteAccessEnabled;
@@ -1772,7 +2250,11 @@ abstract interface class RemoteAccessSettingsApi implements Listenable {
   RemoteAccessConnectionState get connectionState;
   RemotePinStatus get pinStatus;
   String get deviceName;
+  /// Short fingerprint of this device's signing key.
+  String get keyFingerprint;
+  /// Aggregated from every instance of this device.
   List<RemoteInboundLinkView> get inboundLinks;
+  List<RemoteRequesterView> get requesters;
   Future<void> setRemoteAccessEnabled(bool enabled);
   Future<void> setSessionSyncEnabled(bool enabled);
   Future<void> setDeviceName(String name);
@@ -1780,10 +2262,15 @@ abstract interface class RemoteAccessSettingsApi implements Listenable {
   Future<void> changePin(String currentPin, String newPin);
   /// Exactly one of [currentPin] or [accountPassword] must be given.
   Future<void> disablePin({String? currentPin, String? accountPassword});
-  /// Throws RemoteAccessException('PASSWORD_INVALID') on a bad password.
+  /// Throws RemoteAccessException(RemoteErrorCode.passwordInvalid).
   Future<void> resetPin({required String accountPassword, String? newPin});
+  /// Closes one link wherever it lives (I9); its grant survives.
   Future<void> disconnectLink(String linkId);
-  Future<void> revokeGrant(String grantId);
+  /// Denies the device (persisted) and closes its links everywhere.
+  Future<void> revokeDevice(String deviceId);
+  /// Allow (also "Allow again"): persists `allowed`.
+  Future<void> allowDevice(String deviceId);
+  /// Revokes every grant and denies every known requester.
   Future<void> revokeAll();
 }
 
@@ -1799,6 +2286,20 @@ abstract interface class AppBackgroundSettingsApi implements Listenable {
   Future<bool> setBackground(bool enabled);
   /// Refused (returns false) while [background] is false.
   Future<bool> setAutoStart(bool enabled);
+}
+
+/// Keeps the app process alive in the background for a named reason
+/// (C8 implements; C2 acquires 'remote_access' while Remote Access is on
+/// and the workspace is unlocked).
+abstract interface class BackgroundKeepAlive {
+  void acquire(String reason);
+  void release(String reason);
+}
+
+/// Set once by main.dart (C8) to AppBackgroundController.instance, so C2
+/// never imports C8. Null in tests and on Web.
+abstract final class BackgroundKeepAliveRegistry {
+  static BackgroundKeepAlive? instance;
 }
 ```
 
@@ -1851,10 +2352,12 @@ final class HostConnectionSource {
   };
 
   /// The legacy `ssh_connection_mode` value this source projects to.
-  String? get legacyValue => switch (kind) {
+  /// `device:X` projects to 'device' so older clients connect locally and
+  /// an older editor's save keeps `device:X` (§13.1, I37).
+  String get legacyValue => switch (kind) {
     HostConnectionSourceKind.local => 'device',
     HostConnectionSourceKind.server => 'cloud',
-    HostConnectionSourceKind.device => null,
+    HostConnectionSourceKind.device => 'device',
   };
 
   static HostConnectionSource? parse(Object? value) {
@@ -1878,7 +2381,9 @@ final class HostConnectionSource {
   };
 
   /// Explicitly stored source after legacy reconciliation (§13.1). Null
-  /// means unset (behaves as Local, or as the SSH account default).
+  /// means unset (behaves as Local, or as the SSH account default). A
+  /// legacy value that differs from the stored source's projection was
+  /// written later by an older client and wins.
   static HostConnectionSource? ofHost(HostRecord host) {
     final manifest = host.manifest;
     final stored = parse(manifest?[manifestKey]);
@@ -1897,9 +2402,8 @@ final class HostConnectionSource {
     settings.remove(legacySshKey);
     if (source != null) {
       settings[manifestKey] = source.storageValue;
-      final legacy = source.legacyValue;
-      if (host.protocol == HostProtocol.ssh && legacy != null) {
-        settings[legacySshKey] = legacy;
+      if (host.protocol == HostProtocol.ssh) {
+        settings[legacySshKey] = source.legacyValue;
       }
     }
     return host.copyWith(manifest: settings, clearManifest: settings.isEmpty);
@@ -1921,33 +2425,153 @@ final class HostConnectionSource {
 
 ### 21.4 Client wiring contract (not shared verbatim)
 
-**C2 defines `RemoteAccessHost`** in `lib/remote_access/core/remote_access_host.dart`. The C2 edit to `app_controller.dart` creates the adapter `_AppRemoteAccessHost`. Its members:
+These signatures are fixed here so slices can build against each other; the owning slice implements them exactly.
 
-- `ApiClient? api`
-- `String? accountId`, `String? deviceId`, `String? serverSpaceId`
-- `DeviceIdentity? deviceIdentity`
-- `Set<String> serverCapabilities`
-- `bool accountWorkspace`
-- `Future<List<Map<String, dynamic>>> accountDevices()`
-- `Future<bool> verifyAccountPasswordLocally(String password)`
-- `String defaultDeviceName()`
-- `void showNotice(String text, {bool error})`
-- `Future<void> refreshSession()`
+**`RemoteAccessHost`** (C2, `lib/remote_access/core/remote_access_host.dart`). The C2 edit to `app_controller.dart` creates the adapter `_AppRemoteAccessHost`:
+
+```dart
+abstract interface class RemoteAccessHost {
+  ApiClient? get api;
+  String? get accountId;
+  String? get deviceId;
+  String? get serverSpaceId;
+  /// Null while the workspace is locked (I31).
+  DeviceIdentity? get deviceIdentity;
+  Set<String> get serverCapabilities;
+  bool get accountWorkspace;
+  /// Notifies when the workspace locks or unlocks; [unlocked] is
+  /// `!workspaceLocked && identity != null && stage == workspace`.
+  Listenable get workspaceUnlocked;
+  bool get unlocked;
+  /// Absolute app-support path (null on Web). AppController's
+  /// `remoteAccessStoragePathForTesting` overrides it (T1, C2 tests).
+  Future<String?> storagePath();
+  Future<List<Map<String, dynamic>>> accountDevices();
+  Future<bool> verifyAccountPasswordLocally(String password);
+  /// HKDF of the account key for label_ct (protocol §8); null while locked.
+  Future<Uint8List?> sessionLabelKey();
+  /// Generic this-device-only secure storage (ClientSecureStore).
+  Future<String?> readDeviceSecret(String name);
+  Future<void> writeDeviceSecret(String name, String value);
+  String defaultDeviceName();
+  String get platform;
+  void showNotice(String text, {bool error = false});
+  Future<void> refreshSession();
+  /// Requester prompts, routed to AppController.askRemotePin with the tab.
+  Future<String?> askRemotePin(String? tabId, RemotePinRequest request);
+  /// Target approval prompt, routed to AppController.askRemoteAllow.
+  Future<bool?> askRemoteAllow(RemoteAllowRequest request);
+}
+```
 
 **`AppController` gains** (C2 edits):
 
 - `final RemoteAccessController remoteAccess`, which implements `RemoteAccessRequester` and `RemoteAccessSettingsApi`;
-- `remoteAccess.start()` and `stop()` on workspace stage changes, sign-out and capability changes;
+- constructor parameter `Future<String?> Function()? remoteAccessStoragePathForTesting`;
+- fields `Future<String?> Function(String? tabId, RemotePinRequest request)? askRemotePin` and `RemoteAllowPrompt? askRemoteAllow`, installed by `app_shell.dart` (C6) next to `askSshUserInfo` and cleared in the same `dispose` branch; when null, requester prompts fail with `PIN_CANCELLED` and approvals return null;
+- `remoteAccess.start()` / `stop()` on sign-in, sign-out and capability changes, and `resume()` when `workspaceUnlocked` reports unlocked;
+- in `_lockWorkspace`, right after the first `workspaceLocked = true;` and before `disconnectAllTerminalTabs()` and `identity?.dispose()`: `await remoteAccess.suspend(RemoteErrorCode.deviceLocked)` (its network part bounded to 1 s, §7.3b);
+- in `approveDeviceEnrollment`, after the certificate is signed: `await remoteAccess.peerPins.seedFromEnrollment(deviceId, signingPublicKey, platform)`; in the enrollment completion, after `verifyDeviceApprovalCertificate` succeeds: the same for the approver (protocol §10.9);
 - `bool get remoteAccessAvailable`;
-- `Future<bool> verifyAccountPasswordLocally(String)`, which wraps `crypto.unwrapAccountKey` with the cached KDF parameters.
+- `Future<bool> verifyAccountPasswordLocally(String)`, which wraps `crypto.unwrapAccountKey` with the cached KDF parameters;
+- `_reportDeviceActivity` skips its 15 s PUT while `remoteAccess.controlAuthenticated` is true (I25);
+- an empty `_installRemoteAccessHandlers()` called once (other slices append one line each).
+
+C2 also adds `readDeviceSecret` / `writeDeviceSecret(String name, ...)` to `ClientSecureStore` (`lib/storage/secure_store.dart`), using this-device-only accessibility on iOS and macOS.
+
+**C3 adds:**
+
+- `Future<void> openTerminalTab(HostRecord host, {void Function(String tabId)? onTabOpened, bool userStarted = true, bool activate = true, HostConnectionSource? sourceOverride})`: the single dispatch of §13.3;
+- field `Future<bool> Function(HostRecord host)? askServerSourceConfirm` (installed by C7 in `app_shell.dart`; null → `SERVER_SOURCE_UNCONFIRMED` error);
+- `bool get directEngineActive` on `DesktopSession` (true while a direct engine connection drives the display);
+- an optional connector on the desktop SSH-tunnel opener so hop 0 can dial through A.
+
+**C4 adds** (`lib/remote_access/attach/remote_tab_binding.dart` and `app_controller.dart`):
+
+```dart
+enum RemoteTabMode { view, control }
+
+@immutable
+class RemoteTabBinding {
+  const RemoteTabBinding({
+    required this.deviceId,
+    required this.instanceId,
+    required this.sessionId,
+    required this.protocol,
+    required this.mode,
+    required this.spawned,
+  });
+  final String deviceId;
+  final String instanceId;
+  final String sessionId;
+  final RemoteSessionProtocol protocol;
+  final RemoteTabMode mode;
+  final bool spawned;
+}
+
+@immutable
+class RemoteSerialPort {
+  const RemoteSerialPort(this.path, this.label, {this.available = true, this.busy = false});
+  final String path;
+  final String label;
+  final bool available;
+  final bool busy;
+}
+
+typedef RemoteDesktopAttachOpener = Future<String?> Function(
+  RemoteTargetRef target,
+  RemoteSessionInfo session, {
+  required bool control,
+});
+
+// AppController (C4):
+//   RemoteTabBinding? TerminalTabSession.remote
+//   Future<String?> openRemoteSession(RemoteTargetRef target, RemoteSessionInfo session, {bool control = false})
+//   Future<String?> openRemoteConsole(String deviceId, {String? serialPort, int baudRate = 115200})
+//   Future<List<RemoteSerialPort>> listRemoteSerialPorts(String deviceId)
+//   Future<void> takeRemoteControl(String tabId, {bool takeover = false})
+//   Future<void> releaseRemoteControl(String tabId)
+//   Future<void> detachRemote(String tabId)
+//   Future<void> endRemoteSpawned(String tabId)
+//   Future<String?> openRemoteSpawnedConsole({String? serialPort, int baudRate = 115200, required String spawnedBy})
+//       target side; calls _openConsoleTab(..., activate: false)
+//   RemoteDesktopAttachOpener? remoteDesktopAttachOpener   (set by C5)
+// SessionReporter (C4):
+//   bool Function(Object desktopSession) desktopAttachable = (_) => false;   (set by C5)
+```
+
+`LocalConsoleRawBytes` (C4, `lib/console/local_console_contract.dart`), implemented by every serial backend:
+
+```dart
+abstract interface class LocalConsoleRawBytes {
+  /// Raw bytes as read from the port, before any decoding.
+  Stream<Uint8List> get rawOutput;
+  /// Writes raw bytes to the port.
+  void inputBytes(Uint8List bytes);
+  /// Number of raw chunks emitted so far.
+  int get rawSequence;
+  /// The most recent raw output (a ring of at most 512 KiB) and the
+  /// sequence number of its last chunk. Attach subscribes to [rawOutput]
+  /// first, then takes this snapshot, so there is no gap.
+  ({Uint8List bytes, int sequence}) rawHistory();
+}
+```
+
+**C5** sets `remoteDesktopAttachOpener` and `SessionReporter.desktopAttachable = (s) => (s as DesktopSession).directEngineActive`.
+
+**C8** exposes `AppBackgroundController.instance` (C6 renders it) and sets `BackgroundKeepAliveRegistry.instance = AppBackgroundController.instance` in `main.dart`. It implements the `atermius/backup_exclusion` channel on iOS and macOS.
+
+**Owner election** (C2, `owner_election_native.dart`): the MCP `owner.lock` pattern from `mcp_shared_desktop_io.dart`: open `<scope>/owner.lock` as a `RandomAccessFile` and `lock(FileLock.exclusive)` without blocking (try-lock); hold it for the life of the process while Remote Access is on and the workspace is unlocked; retry every 15 s; release on stop. `ProcessFileLock.run` is used only for the short settings and PIN writes. Because the scope includes the device id, two in-process controllers of different devices (T1) never share a lock file.
 
 **Handler registration.** Each slice adds one line in `AppController._installRemoteAccessHandlers()`, which C2 creates:
 
 | Slice | Registers |
 |---|---|
 | C3 | `registerHandler(EgressTcpHandler(...))` |
-| C4 | `registerHandler(...)` for `attach.terminal`, `attach.files`, `spawn.console`, `list.serial_ports` and `session.end`, plus `remoteAccess.sessionSource = SessionReporter(this)` |
-| C5 | `registerHandler(DesktopAttachHandler(...))` |
+| C4 | `registerHandler(...)` for `attach.terminal`, `spawn.console`, `list.serial_ports` and `session.end`, plus `remoteAccess.sessionSource = SessionReporter(this)` |
+| C5 | `registerHandler(DesktopAttachHandler(...))`, `remoteDesktopAttachOpener = ...`, `SessionReporter.desktopAttachable = ...` |
+
+The C2 dispatcher rejects unregistered kinds (including the reserved `attach.files`) with `UNSUPPORTED_KIND`, and enforces the server-terminated invariant before any handler runs.
 
 ---
 
@@ -1957,76 +2581,86 @@ The machine-readable plan is in the workflow output. In summary:
 
 | Id | Title | Depends on |
 |---|---|---|
-| S1 | Server control and state planes | — |
-| S2 | Server data plane (links) and the guacd bridge | S1 (codes against §21.1) |
-| C1 | Client crypto, handshake, PIN store and vectors | — |
-| C2 | Client core: controller, control socket, link multiplexer, directory, settings | C1 (codes against §21.2) |
-| C3 | Client egress and source routing for every protocol | C2 |
-| C4 | Client terminal, console and serial attach, files attach, session reporter, Linux serial | C2 |
-| C5 | Client desktop attach | C2 |
-| C6 | Settings UI: Remote Access & Security, PIN dialogs, active sessions | C2, C8 |
-| C7 | Connection Source UI, model and remote devices browser | C2 |
-| C8 | Background and auto start on every platform (decoupled from MCP) | — |
+| S1 | Server control and state planes, pre-auth admission | — |
+| S2 | Server data plane (links), the guacd bridge and its floor | S1 (codes against §21.1) |
+| C1 | Client crypto, handshake, PIN store, peer pins, replay guard and vectors | — |
+| C2 | Client core: controller, control socket, link multiplexer and dispatcher, requester policy, directory, shared settings, lock suspend | C1 (codes against §21.2) |
+| C3 | Client egress, route tunnel and the single source dispatch | C2 |
+| C4 | Client terminal, console and serial attach, session reporter, Linux serial | C2 |
+| C5 | Client desktop attach | C2, C3, C4 |
+| C6 | Settings UI: Remote Access & Security, PIN dialogs and prompts, sessions and devices | C2, C8 |
+| C7 | Connection Source UI, model and remote devices browser | C2, C3, C4 |
+| C8 | Background and auto start on every platform (decoupled from MCP); backup exclusions | — |
 | T1 | End-to-end tests | all |
 | D1 | Docs and deploy configuration | — (finalized last) |
 
-**Merge order:** S1 → S2 → C1 → C2 → C8 → C3 → C4 → C5 → C6 → C7 → D1 → T1.
+**Merge order:** S1 → S2 → C1 → C8 → C2 → C3 → C4 → C5 → C6 → C7 → D1 → T1.
 
 **Shared generated files.** Slices append their ARB keys at the end of all four catalogs. On merge, keep both blocks and run `flutter gen-l10n`.
+
+**Files with uncommitted edits in the shared checkout.** `live_terminal_window_native.dart`, `desktop_window_native.dart`, `app_controller.dart`, `app_shell.dart`, `session_workspace.dart` and others are currently modified, uncommitted, in `/root/workspace/atermius` by other sessions. Slices work in worktrees from `origin/main` and must expect to rebase over those changes when they land.
 
 ---
 
 ## 23. Test plan
 
-**Rust (S1, S2).** WebSocket tests in `server/tests/remote_access_*_ws.rs`, modelled on `terminal_collaboration_ws.rs`.
+**Rust (S1, S2).** WebSocket tests in `server/tests/remote_access_*_ws.rs`, modelled on `terminal_collaboration_ws.rs`, enabling the feature with `state.remote_access.set_config(..)`.
 
 - Registration and heartbeat timeout to offline, using tokio time pause.
-- Advert signature, seq and skew checks.
+- Advert signature, seq, skew and `locked` checks; the fixed advert vector (protocol §18) and, once present, its cross-check against the JSON vectors.
 - `device.changed` fan-out is same-user only.
 - Cross-account 404s.
 - Origin rules.
-- Ticket replay.
+- Pre-auth admission: 600 unauthenticated sockets from one client network (bound to `127.0.1.x`) neither delay an authenticated hello from `127.0.0.1` nor a link pairing; their sockets get 503 or a 10 s timeout.
+- Ticket replay; a repeated `request_id` mints a fresh ticket and the earlier one gets 4401.
 - Pairing timeout.
-- Header, seq and channel-state violations close the link.
+- Header, seq and channel-state violations close the link; the half-close races of protocol §9.3 rule 5 are forwarded, not dropped; no frame is ever dropped silently.
+- LINK_CLOSE handling: the server forwards the frame and closes the peer with the sender's close code (or 4410).
+- The no-channel idle timer starts only after the handshake phase; a 100 s PIN entry is not cut off; the 150 s phase cap applies.
 - Caps.
-- Revocation within 3 s for Remote Access off, device revoke, sign-out and session revoke.
+- Revocation within 3 s for Remote Access off, lock, device revoke, sign-out and session revoke.
 - Loop.
-- Idempotent `request_id`.
-- Bridge listener accepts only guacd's IP. A fake guacd and a fake target client are used.
+- Bridge: end to end with a fake guacd and a fake target client that sees exactly one plaintext OPEN; the listener is bound only after ACCEPT and closed after the first accept; it accepts only guacd's IP; a desktop session of another user aimed at the bridge address is refused by the floor.
 - The PostgreSQL scope stays fail-closed.
+- `remote_access_migration.rs` applies 0062.
 
 **Dart unit (C1–C8).**
 
-- Crypto vectors, round trip and tamper.
-- SRP against pointycastle with fixed randoms.
-- Lockout schedule and persistence.
-- Handshake state machine with a fake transport, including a hostile server: substituted keys, replayed HELLO, reordered frames, server-injected OPEN.
+- Crypto vectors, round trip and tamper; approval and label vectors.
+- SRP against pointycastle with fixed randoms; constant-time `M1` compare.
+- Lockout schedule, persistence and lock ordering (concurrent proofs never test more guesses than allowed); replay guard.
+- Handshake state machine with a fake transport, including a hostile server: substituted keys, replayed `client_hello`, reordered frames, server-injected OPEN, `server_open` on a device link, any non-egress OPEN or a second OPEN on a server-terminated link, a server-injected device with the PIN off, a denied device, downgrade after `pin_seen`, an older advert, a bad `M2`.
+- Requester policy: approval prompt timeout, allow, deny, tiers, Web limits.
+- Two processes on one scope directory: Change PIN, Revoke and Revoke all reach the other process within 1 s.
+- Lock and unlock with a fake server.
 - Mux credit accounting and slow consumers.
-- Source mapping table.
-- Editor dropdown and the iOS picker.
+- Source dispatch table, including Web with `device:X` never calling `openServerSyncTab` and the Server acknowledgement.
+- Editor dropdown and the iOS picker; old-editor saves keep `device:X`.
 - Settings dependency rules.
-- Background migration from `mcp-listen-v1.json`.
-- Linux termios open on a socat pty pair.
-- Desktop codec round trip.
+- Background migration from `mcp-listen-v1.json`; backup rules contain every new file.
+- Linux termios open on a socat pty pair (with the test switch); serial port validation.
+- Desktop codec round trip and receiver bounds.
 
 **Dart real-server E2E (T1)** in `apps/client/test/remote_access_real_server_test.dart`.
 
-- `TestServer` runs with `ATERMIUS_REMOTE_ACCESS_ENABLED=true`. The parties are A and B (same account, enrolled through approval) and X (another account).
+- `TestServer.start(extraEnv: {ATERMIUS_REMOTE_ACCESS_ENABLED: true, RUST_LOG: trace}, encryptedDatabase: false, logPath: <temp file>)`. The parties are A and B (same account, enrolled through approval, so their key pins are seeded) and X (another account). Each `AppController` gets its own `remoteAccessStoragePathForTesting` directory and its own secure-store prefix.
 - Scenarios:
   - A turns on Remote Access and a PIN.
   - B uses source `device:A` for SSH to a temporary sshd on 127.0.0.1 (loopback is allowed by I13), checking the wrong-PIN lockout first and then the correct PIN.
-  - SFTP list and SCP upload over B → A egress; files attach to A's SSH tab.
+  - SFTP list and SCP upload over B → A egress (the file tab reuses the SSH tab's connection); "Files" for A's SSH session opens the same host's files through A.
   - Telnet via the in-process server.
-  - VNC egress to the in-process RFB fake.
-  - RDP egress bridge to a TCP echo server, exercising the loopback bridge (the engine is verified only when `ATERMIUS_RDP_LIBRARY` is present).
-  - Console spawn on A (`CONSOLE_ACCEPTANCE`).
-  - Serial: A opens one end of a `socat` pty pair, the test writes bytes into the other end, and B sees them byte-exact.
+  - VNC egress to the in-process RFB fake through the route tunnel.
+  - RDP route tunnel to a TCP echo server (the engine is verified only when `ATERMIUS_RDP_LIBRARY` is present).
+  - Console spawn on A (compiled with `--dart-define=CONSOLE_ACCEPTANCE=true`; skipped otherwise, like the existing acceptance tests), checking that A's active tab did not change.
+  - Serial: with `serialPortsIncludePtyForTesting`, A opens one end of a `socat` pty pair, the test writes all 256 byte values into the other end, and B sees them byte-exact.
   - B attaches to A's SSH tab, types under the lease, detaches, and A's tab is still connected.
+  - A turns the PIN off; B (allowed earlier) connects with `auth: none`; A revokes B; B's next attempt gets `PEER_DENIED`.
+  - A locks its workspace: B's channels close within 3 s and the directory shows A as locked; A unlocks and is online again.
   - A turns Remote Access off and B's channels close within 3 s.
   - X cannot see or link A.
 - Assertions:
   - Idle: over 30 s there are 0 application frames on the control sockets and no links.
-  - A scan of the server's stdout and stderr and of the SQLite file finds no PIN, password or ticket sentinel.
+  - The captured server log is non-empty and contains a known non-secret marker (a `link_id`), proving the scan ran; neither it nor `atermius.db`, `-wal`, `-shm` or `-journal` contains the PIN, password or ticket sentinels.
 
 **Python black-box (T1).** `integration/test_remote_access.py` covers G1, G5, G8, G9 and G14 over HTTP and raw WebSockets, plus OpenAPI body contracts.
 
@@ -2045,20 +2679,85 @@ The machine-readable plan is in the workflow output. In summary:
 2. Enable on the development instance (172.19.99.1) and the preview machine with `ATERMIUS_REMOTE_ACCESS_ENABLED=true`, plus `ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true` where guacd runs. Run T1 against it.
 3. Add the `/remote/` WebSocket location to nginx and the service worker `NETWORK_ONLY` list (D1). Purge the Cloudflare cache after the web bundle changes.
 4. Enable on the production instance after it passes. Record the change in the release-tools instance manual.
-5. Phase B: `remote_access_sync_hints` folds notifications into the control socket and suppresses device-activity polling.
-6. MH: threshold tuning, fuzzing of the frame parser and handshake JSON, external review, and evaluation of multi-node PostgreSQL (v2).
+5. MH: threshold tuning, fuzzing of the frame parser and handshake JSON, external review, and evaluation of multi-node PostgreSQL (v2).
+6. Future work, not scheduled: `attach.files` (sharing A's SSH connection), folding the notification socket into the control socket, desktop attach for guacd-path sessions.
 
 ---
 
 ## 25. Open risks
 
-- **SRP on Web.** SRP-6a with the 2048-bit group uses Dart `BigInt` on Web. dart2js may need about 1 s per handshake, and Argon2id with 64 MiB about 1 s more. This is acceptable once per grant; it should be measured in C1.
+- **SRP on Web.** SRP-6a with the 2048-bit group uses Dart `BigInt` on Web. dart2js may need about 1 s per handshake, and Argon2id with 64 MiB about 1 s more. Web requesters get no resumable grants, so this is paid on every Web link (after the 15 s linger); it should be measured in C1.
+- **Web trust** (I5). A compromised server can capture a PIN typed in the browser and act as that Web device. Mitigated by the `limited` tier, no resumable grants and labelling; documented, not solved.
+- **First contact** (I19). Between devices that did not enroll each other, the first key is trusted from the directory. Mitigated by enrollment seeding, never unpinning, the unverified-device confirmation and fingerprints that users may or may not compare.
+- **Unattended PIN-off targets** accept no new requester: the approval prompt needs someone at A. This is intended; the Settings warning recommends a PIN, and previously allowed devices keep working.
+- **Platform detection for the Web tier** relies on the signed `client_hello` platform, the pinned platform and the directory. A server that already stole a Web device key at its first contact could present it as a native device; this is within the I5 caveat.
+- **Secure storage at auto start.** The PIN verifier key lives in the platform secure store. Where that store is unavailable at boot (for example a locked Linux keyring), the PIN reads as hard-locked and the device refuses PIN handshakes until the user unlocks; this fails closed. The remembered account key has the same dependency today.
 - **Android boot start.** Starting a cached `FlutterEngine` from a boot-started `specialUse` foreground service must be verified on Android 14 and 15. If OEM policy blocks it, auto start degrades to the next manual launch, and the status says so.
-- **macOS.** `SMAppService` and `NSStatusItem` cannot be tested on this machine (compile probe only).
+- **macOS and iOS.** `SMAppService`, `NSStatusItem` and the backup-exclusion channel cannot be tested on this machine (compile probes only).
 - **iOS** is a foreground-only target. Users may expect background availability; the status line says otherwise.
-- **Desktop attach** frame rate and CPU on low-end Android targets. The default is 8 fps and the stream is view-first.
-- **Directory trust without a PIN** (I19). The first contact trusts the server. Mitigated by TOFU pinning and by warning while the PIN is off.
-- **The guacd bridge** assumes guacd can reach the server address it was contacted from. Typical Docker networks satisfy this. If not, the bridge times out and the capability flag stays off by default.
-- **Multi-window targets.** Sessions in secondary windows need that window's control socket. If the window process is hung, attach fails with `REMOTE_INSTANCE_GONE`.
+- **Desktop attach** frame rate, CPU and memory (up to 8 MiB pending per viewer plus one snapshot) on low-end Android targets. The default is 8 fps and the stream is view-first.
+- **The guacd bridge** assumes guacd can reach the server address it was contacted from. Typical Docker networks satisfy this. If not, the bridge times out and the capability flag stays off by default. With the flag on, Relay to the server's guacd-facing address is refused.
+- **Multi-window targets.** Sessions in secondary windows need that window's control socket and a grant from that window. If the window process is hung, attach fails with `REMOTE_INSTANCE_GONE`.
+- **Old clients and `device:X`.** An old client cannot switch a `device:X` host to Local (§13.1); it can switch it to Server.
 - **Linux serial** needs FFI termios structure layouts (glibc x86_64 and aarch64). Other libc variants are unverified.
-- **`app_controller.dart`** is touched by several slices. Merges must keep each slice's hook lines intact.
+- **`app_controller.dart`** is touched by several slices, and several touched files have uncommitted edits from other sessions in the shared checkout (§22). Merges must keep each slice's hook lines intact.
+
+---
+
+## 26. Review decisions
+
+The first version of this design (commit `d0762f1`) was reviewed. Every finding was checked against the code; this table records the outcome. "Accepted" means the fix is in this revision as proposed; deviations are explained.
+
+| # | Severity | Finding | Decision |
+|---|---|---|---|
+| 1 | blocker | Nothing limited a server-terminated link after `server_ok`; the server could OPEN `spawn.console` etc. | Accepted. C2 dispatcher invariant (protocol §10.6, design §4.4, §10): `server_open` only on `terminator: server` links and never on device links; exactly one `egress.tcp` OPEN on channel 1; anything else REJECT `UNSUPPORTED_KIND` + LINK_CLOSE `PROTOCOL_ERROR`; link bound to the token's grant. `RemoteInboundOpen.grantId` is now non-null and carries `serverGrant`; handlers re-check. Negative tests in C2 and S2. Server grant tokens are now issued only to Web requesters, the only bridge users. |
+| 2 | major | The PIN does not authenticate A to C at first contact; downgrade, PIN oracle, unpinning, advert replay | Accepted: §6 and I19 corrected; `pin_seen`, `confirmed`, enrollment seeding, never unpin, no PIN caching with at most one automatic retry, highest advert `seq` persisted, fingerprints in Settings and Remote devices (protocol §10.2, §10.3, §10.9). One deviation: after `pin_seen`, `auth: none` asks the user ("PIN protection is off on <A> now. Continue?") instead of aborting for ever. A target key that once completed SRP is authenticated, so its signed `auth: none` is genuine; a permanent abort would lock users out after a legitimate PIN removal, while the confirmation keeps the downgrade from ever being silent. Added: C stops after 5 failed PIN attempts per target in 15 min, and a bad `M2` is reported as `TARGET_UNVERIFIED` without retry. |
+| 3 | major | With the PIN off, the server could inject a device; revocation did not persist | Accepted: §7.13 allow and deny lists in `settings.json`, first-contact Allow/Deny prompt on A (60 s, refused when unattended), Revoke persists a deny entry, Revoke all denies every known requester. Point (c) is met because with the PIN off every requester must be allowed; tiers add the Web restriction. Negative tests in C2 and T1. |
+| 4 | major | Web PIN and Web device key are as trustworthy as the server; `grant_id` is not opaque | Accepted: I5, §6, Settings warning, D1; Web links labelled; no resumable grants; `limited` tier unless allowed locally; deny list applies; §5 corrected. The `limited` tier refuses serial spawn and control as well as shell spawn, since each gives the same standing power to a server that holds the Web key. |
+| 5 | major | Grants, links and rate limits were per process; revoke and PIN change missed other windows | Accepted (I15, §7.10–§7.12): `revocation_epoch`, deny entries and `close_links` in `settings.json`; PIN `generation`, counters, rate counters and the replay guard in `pin.json`/`guard.json` under one lock; verifier never held in memory; per-instance link views in `instances/*.json`; two-process test. Settings aggregates the local per-instance files rather than `GET /api/v1/remote/links` (finding 21's variant) so the list does not depend on the server being honest or reachable; Disconnect uses `DELETE /api/v1/remote/links/{id}` plus the local `close_links` fallback. |
+| 6 | major | Lock left remote access running | Accepted (I31, §7.3b): suspend before the identity is disposed, close links with `DEVICE_LOCKED`, resume on unlock, Auto Start online only through the remembered key. The advert uses a new `locked: true` field rather than `remote_access: false`, so the stored switch stays truthful and requesters can show "Locked"; the server treats both as not accepting. |
+| 7 | major | New device-local files were not excluded from Android backup | Accepted (§16): one `remote-access-v1/` directory plus `app-background-v1.json`, `connection-source-ack-v1.json` and the `atermius_background` shared preferences excluded in both XML files (C8 owns them); device-id scoping; verifier encrypted with a secure-store key; iOS/macOS `NSURLIsExcludedFromBackupKey` through a C8 channel. |
+| 8 | major | Bridge listener authenticated only by guacd's IP: cross-account pivot | Accepted in part: listener bound only after ACCEPT and closed after the first accept; the bridge address is added to the fixed Relay/desktop floor while the bridge is enabled; S2 negative test. **Rejected:** adding every server interface address to the floor. It would refuse legitimate Relay connections to the server host's own LAN address, and the relay-no-policy decision keeps the floor minimal; the single guacd-facing address closes the pivot. Native Linux no longer uses the bridge at all (finding 26). |
+| 9 | major | `attach.files` scp `command` was a shell-execution primitive and broke the safe upload command | Resolved by removing `attach.files` from v1 (finding 24). SCP through a remote client runs on C's own SSH connection over egress with the existing quoted `scpUploadCommand`/`scpDownloadCommand`; no command crosses the link. |
+| 10 | major | Control semaphore taken before the ticket; no pre-auth bound | Accepted: separate pre-auth pools (control 64 global / 8 per client network; link and desktop 128 / 8), authenticated permits after the ticket; S1/S2 tests. 8 rather than 4 per network because one household NAT often carries several devices and windows reconnecting together. |
+| 11 | minor | Repeated `request_id` needed the raw ticket | Accepted: store `request_id → link_id`, mint a fresh ticket, invalidate the old one; `REMOTE_LINK_PENDING_GONE` after pairing. |
+| 12 | minor | No `client_hello` replay cache; lockout race across concurrent handshakes | Accepted: replay guard (nonce and `link_id`, 15 min, shared by all windows); `pin_proof` under the PIN lock with counters incremented before verification and constant-time byte compare. `client_hello.time` tightened to ±300 s so the 15 min guard covers the whole acceptance window. |
+| 13 | minor | T1 log scan could pass vacuously | Accepted: `TestServer.start` gains `logPath`; `RUST_LOG=trace`; plaintext database; `-wal`/`-shm`/`-journal` scanned; non-empty log with a `link_id` marker asserted. |
+| 14 | minor | Desktop frames unbounded after inflation | Accepted: protocol §14.3 receiver bounds, bounded chunked inflater, C5 tests. |
+| 15 | minor | `spawn.console` serial port was any string | Accepted: exact match against the current list, tty checks, Windows `COMn` only, `/dev/pts` only behind a test switch. |
+| 16 | minor | A synced switch to Server could silently send credentials to the server | Accepted with a change (I35): the acknowledgement is per device and keyed by host id, not `(host_id, revision_id)`, because revision ids change on unrelated edits and the client cannot tell which revision set the field. Existing Server hosts are acknowledged on first run of this version. The confirmation is a dialog in the active pane before the tab opens, since credentials are sent as soon as a Server Sync tab starts. |
+| 17 | minor | Remote devices page and PIN prompt not MCP-protected | Accepted (I29): prompts, PIN dialogs, New console, Serial port, Control and Take control wrapped in `McpUiProtected`; C7 test that `ui_click` is refused. |
+| 18 | major | `device:X` removed the legacy key; old clients could use Server Sync or erase the source | Accepted: `legacyValue` of `device:X` is `device`, written alongside; reconciliation keeps `device:X` unless the legacy value is `cloud`; C7 tests. |
+| 19 | major | `openTerminalTab` sent Web SSH hosts to Server Sync before source routing | Accepted: `openTerminalTab` is the single dispatch point (§13.3), in C3's `touches_shared`; test that Web with `device:X` never calls `openServerSyncTab`. |
+| 20 | major | Locked workspace (duplicate of 6) | Accepted as in 6, including `RemoteAccessHost.workspaceUnlocked` and the "Locked" status line. |
+| 21 | major | Per-process grants and links (duplicate of 5) | Accepted as in 5; grants are documented as per instance (I12). |
+| 22 | major | The server could not map sealed LINK_CLOSE codes | Accepted (protocol §9.3 rule 6, §9.4, §16.2): the sender closes its own socket with the mapped code; the server copies a code in `{1000, 4400, 4403, 4408, 4500}` to the peer, otherwise `4410`. |
+| 23 | major | `request_id` idempotency vs hash-only tickets (duplicate of 11) | Accepted as in 11, also for desktop tickets. |
+| 24 | major | `attach.files` could not be built as sliced | Accepted, first option: dropped from v1 and reserved (I33). Files through a remote client use egress; the Remote devices page offers "Files" for a session whose host resolves in C's vault. Quick-connect sessions whose credentials exist only on A offer no Files in v1. |
+| 25 | major | No composed BGRA framebuffer; guacd sessions emit no frames | Accepted: snapshot like the desktop-window broker (RGBA `format`), deltas from `frameUpdates`, 8 MiB pending cap with snapshot fallback, extracted `DesktopFrameFeed`, `attachable: false` without a direct engine. |
+| 26 | major | Linux RDP did not need the server bridge | Accepted (I34): route tunnel plus local guacd; the bridge is Web-only. |
+| 27 | major | `RemoteLinkSecurity.requester` lacked the advert input | Accepted: `RemotePeerExpectation{peerName, advertPinRequired}`; `LinkPool` refreshes and retries once. |
+| 28 | major | No PIN prompt seam on `AppController` | Accepted: `askRemotePin(tabId, request)` and `askRemoteAllow` fields added by C2, installed by C6 in `app_shell.dart`; T1 answers them headlessly. |
+| 29 | major | C7 called C4 methods without depending on C4 | Accepted both ways: the signatures are in §21.4 and C7 depends on C3 and C4. |
+| 30 | major | New `Config` fields broke ~28 test literals | Accepted, preferred option: `RemoteAccessConfig` lives in `RemoteHub` on `AppState`, parsed in `open_state`; `set_config` for tests; `Config` untouched. |
+| 31 | major | T1's in-process A and B would share settings, PIN and election lock | Accepted: device id in every scope; `remoteAccessStoragePathForTesting` per controller. |
+| 32 | major | `CONSOLE_ACCEPTANCE=1` env var is ignored | Accepted: `--dart-define=CONSOLE_ACCEPTANCE=true`. |
+| 33 | major | New macOS Swift files need `project.pbxproj` entries | Accepted: `project.pbxproj` in C8 `owns` plus a macOS compile probe. |
+| 34 | minor | Linux serial needs `local_console_io.dart` | Accepted: C4 owns it; local Linux serial consoles are in scope, with a test. |
+| 35 | minor | `LocalConsoleRawBytes` undefined; attach to serial was not byte-exact | Accepted: defined in §21.4 with a raw ring; attach subscribes then snapshots. |
+| 36 | minor | Android USB permission prompt on remote spawn | Accepted: only adapters with permission; `available` flag in `list.serial_ports`. |
+| 37 | minor | dartssh2 has no tests directory | Moot: no dartssh2 change remains in v1. |
+| 38 | minor | `--test migrations` does not exist | Accepted: `server/tests/remote_access_migration.rs`. |
+| 39 | minor | "Frames for a closed channel are dropped" | Accepted: the server forwards every frame or closes with 4400; the half-close races are specified. |
+| 40 | minor | Server idle timer could cut off PIN entry | Accepted: the timer starts after both sides leave the handshake phase, with a 150 s phase cap. |
+| 41 | minor | `ProcessFileLock.run` does not fit a held election | Accepted: held try-lock like the MCP `owner.lock`. |
+| 42 | minor | Missing error-code constants | Accepted: `egressTimeout`, `pinChanged`, `limit`, `passwordInvalid`, `platformUnsupported`, `noAccount` and the new codes. |
+| 43 | minor | The current device showed as unknown in its own dropdown | Accepted (I36). |
+| 44 | minor | C6/C8 wiring unspecified | Accepted with a change: `AppBackgroundController.instance`; the keep-alive binding lives in C2 through `BackgroundKeepAliveRegistry` (§21.2), which C8's `main.dart` fills, so neither slice imports the other. |
+| 45 | minor | Phase B reintroduced polling | Accepted: dropped from v1, recorded as future work. |
+| 46 | minor | No node label for quick-connect and console sessions | Accepted: optional `label_ct` sealed with an account-key-derived key (protocol §8). |
+| 47 | minor | Files on Server Sync tabs had no owner | Documented as unavailable, unchanged from today (I30). |
+| 48 | minor | Unowned UI pieces | Accepted: `session_workspace.dart` in C3 (error state) and C4 (View only); audit labels in C7. |
+| 49 | minor | Remote spawn would switch A's active tab | Accepted: `openRemoteSpawnedConsole` uses `activate: false`; C4 and T1 test it. |
+| 50 | minor | VNC socket factory and attach logic duplicated existing code | Accepted: VNC uses the route tunnel (`rfb.dart` untouched); `TerminalAttachFeed` and `DesktopFrameFeed` are extracted from the brokers and shared. |
+| 51 | minor | S1 could not reuse C1's vector file | Accepted: fixed advert vector inputs in protocol §18; S1 carries its own Rust copy and cross-checks the JSON once it exists. |

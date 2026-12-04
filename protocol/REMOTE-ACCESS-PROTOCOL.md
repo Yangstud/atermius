@@ -40,9 +40,10 @@ This document is the wire contract for remote access between devices of one acco
 | Capability | Meaning |
 |---|---|
 | `remote_access` | Everything in this document except §15. Never present on the PostgreSQL runtime. |
-| `remote_access_server_desktop` | `POST /api/v1/remote/desktop-tickets` and `/remote/v1/desktop` (§15) are available. |
-| `remote_access_sync_hints` | The control socket accepts `sync.watch` (§6.3, Phase B). |
+| `remote_access_server_desktop` | `POST /api/v1/remote/desktop-tickets` and `/remote/v1/desktop` (§15) are available. Only Web requesters use them. |
 | `server_desktop` | The existing `/desktop/v1/connect` gateway is available (relay plus guacd). Used for the "Server" source for RDP and VNC. |
+
+v1 defines no `remote_access_sync_hints` capability. Folding the notification socket into the control socket is future work.
 
 Unless noted otherwise, an endpoint in this document returns `503 REMOTE_ACCESS_DISABLED` when `remote_access` is absent. On the PostgreSQL runtime every endpoint returns `503 PG_SYNC_SCOPE_LIMITED`.
 
@@ -58,6 +59,18 @@ Unless noted otherwise, an endpoint in this document returns `503 REMOTE_ACCESS_
 - With exactly one `Origin` header equal to `ATERMIUS_PUBLIC_ORIGIN`, the connection is accepted.
 - With no `Origin` header (native clients), the connection is accepted.
 - Any other `Origin` (a different value, or several headers) gets `403 ORIGIN_DENIED` before the upgrade.
+
+**Pre-authentication admission.** Before the ticket in the first frame is consumed, a socket holds only a pre-auth permit:
+
+| Socket family | Global pre-auth permits | Per client network |
+|---|---|---|
+| `/remote/v1/control` | 64 | 8 |
+| `/remote/v1/link` and `/remote/v1/desktop` (shared pool) | 128 | 8 |
+
+- The client network is `network_protection::client_network(device_activity::client_ip(peer, headers, trusted_proxies))`, the same derivation the network guard uses.
+- A socket that cannot get a pre-auth permit gets `503 REMOTE_BUSY` before the upgrade.
+- The pre-auth permit is released as soon as the first frame is processed, or after the 10 s first-frame timeout.
+- The post-authentication permits (control 512 global, 32 per user, 8 per device; link and bridge capacity) are taken **only after** a valid ticket is consumed. Link and desktop capacity is already reserved when the `POST` issues the ticket (§4.3, §4.6), so an unauthenticated client can never hold it.
 
 ## 4. HTTP endpoints
 
@@ -90,7 +103,7 @@ Lists the caller's account devices that are active and have stored an advert. Th
 | Field | Value |
 |---|---|
 | `name` | `advert.device_name`, else `device_activity.device_name`, else `devices.name` (1–120 characters) |
-| `accepting` | The server's routing view. True when the device is online and the primary instance has sent an advert with `remote_access: true` on its current connection. |
+| `accepting` | The server's routing view. True when the device is online and the primary instance has sent an advert with `remote_access: true` and `locked: false` on its current connection. |
 | `sessions` | Present only when `advert.session_sync` is true and the device is online. Otherwise `[]`. |
 
 ### 4.2 `POST /api/v1/remote/control-tickets`
@@ -124,7 +137,7 @@ Request:
 ```
 - `target_instance_id: null` selects the target's primary instance. Use it for `egress.tcp`, `spawn.console` and `list.serial_ports`.
 - Attach channels must name the instance from the session entry.
-- `request_id` is idempotent for 60 s per user. A repeat returns the same `201` body while that link is still pending.
+- `request_id` is idempotent for 60 s per user. The server stores only `{request_id → link_id}`, never a raw ticket. A repeat while that link is still pending mints a **fresh** requester ticket for the same `link_id`, replaces the stored ticket hash (the earlier ticket stops working) and returns `201` with the same `link_id` and `target`. A repeat after the link was paired or closed returns `409 REMOTE_LINK_PENDING_GONE` and creates nothing.
 
 `201`:
 ```json
@@ -208,6 +221,8 @@ Request:
 
 The server does not validate `server_grant`. It forwards the token to the target, and the target alone decides whether it is valid (§10.6).
 
+`request_id` follows the §4.3 rule: a repeat while pending mints a fresh desktop ticket and invalidates the previous one; no raw ticket is retained.
+
 Errors are the same as §4.3, plus:
 
 | Status | Code | When |
@@ -227,9 +242,9 @@ Errors are the same as §4.3, plus:
 - The raw `link_target` ticket appears only inside the `link.offer` frame on the target's authenticated control socket.
 
 **Server grant tokens**
-- Issued by the target device. Format `t43`.
-- The target stores the token's SHA-256 together with `{grant_id, requester_device_id, protocol, host, port, expires_at = now + 60 s}`. At most 8 are outstanding per target.
-- Each token is accepted once.
+- Issued by the target device, only on a device-terminated link whose requester is a Web device (the only user of the bridge, §15). Format `t43`.
+- The target stores the token's SHA-256 together with `{grant_id, requester_device_id, protocol, host, port, expires_at = now + 60 s}`. At most 8 are outstanding per target instance.
+- Each token is accepted once. Consuming it binds the server-terminated link to `grant_id`: the target closes that link when the grant is revoked or expires, when the requester is denied, when Remote Access is turned off and when the workspace locks.
 
 ## 6. Control WebSocket `/remote/v1/control`
 
@@ -237,7 +252,7 @@ Every message is a JSON text frame. The maximum message size is 65,536 bytes; an
 
 ### 6.1 First frame (client → server)
 
-The first frame must arrive within 10 s and be at most 4096 bytes.
+The first frame must arrive within 10 s and be at most 4096 bytes. Until it is processed the socket holds only a pre-auth permit (§3).
 
 ```json
 {
@@ -334,14 +349,7 @@ State frame rules:
 ```json
 { "type": "link.decline", "id": "uuid", "link_id": "uuid", "code": "REMOTE_ACCESS_OFF" }
 ```
-
-**`sync.watch` / `sync.unwatch`** (Phase B, capability `remote_access_sync_hints`).
-- These carry the same hints as `/api/v1/notifications`: the server answers with `sync_ready` and later `sync_required` frames (§6.4).
-- `sync.watch` without the capability returns `SYNC_UNAVAILABLE`.
-```json
-{ "type": "sync.watch", "id": "uuid" }
-{ "type": "sync.unwatch", "id": "uuid" }
-```
+`code` is `REMOTE_ACCESS_OFF`, `DEVICE_LOCKED`, `PEER_DENIED` or `LIMIT`.
 
 ### 6.4 Server → client frames
 
@@ -381,13 +389,6 @@ State frame rules:
 ```
 `reason` is `"device_revoked"` or `"signed_out"`.
 
-**Sync hints** (Phase B) use the same `vault_id`, `commit_seq` and `conflict_seq` semantics as the notification socket:
-```json
-{ "type": "sync_ready", "server_generation": "string", "sync_required": true }
-{ "type": "sync_required", "vault_id": "uuid | null", "commit_seq": 0 }
-{ "type": "sync_required", "vault_id": "uuid", "conflict_seq": 0 }
-```
-
 **`bye`** is sent just before a server-initiated close.
 ```json
 { "type": "bye", "code": "SERVER_SHUTDOWN" }
@@ -420,10 +421,11 @@ Clients ignore unknown server frame types.
   "seq": 17,
   "issued_at": "ts",
   "remote_access": true,
+  "locked": false,
   "session_sync": false,
   "pin_required": true,
   "pin_locked": false,
-  "features": ["egress", "console", "serial", "attach_terminal", "attach_desktop", "attach_files", "server_desktop"],
+  "features": ["attach_desktop", "attach_terminal", "console", "egress", "serial", "server_desktop"],
   "device_name": "Office PC",
   "platform": "windows",
   "app_version": "1.0.6+7"
@@ -431,8 +433,9 @@ Clients ignore unknown server frame types.
 ```
 
 **Field rules**
-- `seq` is a strictly increasing integer of at least 1. It is persisted on the device per server space and account.
-- `features` is a sorted set drawn from the listed values; unknown values are ignored by readers.
+- `seq` is a strictly increasing integer of at least 1. It is persisted on the device in its remote-access settings file, which is scoped by server space, account and device id.
+- `locked: true` means the workspace on the device is locked (design §7.3b). The server treats the device as not accepting, exactly as for `remote_access: false`.
+- `features` is a sorted set drawn from `attach_desktop`, `attach_terminal`, `console`, `egress`, `serial` and `server_desktop`; unknown values are ignored by readers. (`attach_files` is reserved and not sent in v1.)
 - `device_name` is 1–64 characters with no control characters.
 - `remote_access: false` requires `session_sync: false`.
 - The JCS form of the advert must be at most 4096 bytes.
@@ -441,6 +444,7 @@ Clients ignore unknown server frame types.
 - `signature = Ed25519(device_signing_secret, "atermius-remote-advert-v1\x00" || JCS(advert))`, encoded as `b64u(64)`.
 - The server verifies it against `devices.signing_public_key` of the socket's device and checks that `account_id` and `device_id` equal the socket's own.
 - Requesters verify it against their pinned copy of the device key before trusting `pin_required` or `features`.
+- Requesters persist the highest verified `seq` per device, with that advert and its signature, and ignore any advert with a lower `seq`. A server that replays an older, validly signed advert therefore cannot roll back `pin_required` (§10.9).
 
 ## 8. Session state entry
 
@@ -457,7 +461,8 @@ Clients ignore unknown server frame types.
   "host_id": "uuid | null",
   "viewers": 0,
   "remote_controller": false,
-  "spawned_by": "uuid | null"
+  "spawned_by": "uuid | null",
+  "label_ct": "b64u | null"
 }
 ```
 
@@ -470,7 +475,12 @@ Clients ignore unknown server frame types.
 | `viewers` | 0–4 |
 
 - `vault_id` and `host_id` are opaque record ids, or null for quick connect and console sessions.
-- No label, address, username, port, path or output is ever included.
+- No plaintext label, address, username, port, path or output is ever included.
+- `label_ct` is the node label sealed for devices of the same account only, so a requester can show which node a quick-connect or console session is connected to:
+  - `K_label = HKDF-SHA256(ikm = account_key, salt = UTF-8("atermius-ra-v1 label"), info = UTF-8(account_id), 32)`, where `account_key` is the account key every unlocked device of the account holds and the server never sees;
+  - `label_ct = b64u(nonce(24) || XChaCha20-Poly1305(K_label, nonce, aad = UTF-8("atermius-ra-v1 label|" + device_id + "|" + session_id), UTF-8(label)))`;
+  - the label is the Host name for Host sessions, `user@address:port` for quick connect, the shell name for local shells and `port · baud` for serial; at most 256 bytes before sealing, so `label_ct` is at most 400 characters;
+  - readers that cannot open it (wrong key, tampering) show the protocol only. It is optional: a target that is locked or has no account key sends `null`.
 - The server adds `instance_id` when it serves an entry (§4.1, §6.4).
 
 ## 9. Link WebSocket `/remote/v1/link`
@@ -481,7 +491,7 @@ Clients ignore unknown server frame types.
 ```json
 { "type": "link", "v": 1, "ticket": "t43" }
 ```
-The ticket decides the socket's role (`link_requester` or `link_target`). The target ticket is accepted only from the device and session it was issued to.
+The ticket decides the socket's role (`link_requester` or `link_target`). The target ticket is accepted only from the device and session it was issued to. Until this frame is processed the socket holds only a pre-auth permit (§3).
 
 **Pairing**
 - While the peer has not arrived, the server may send `{"type":"waiting"}`.
@@ -540,7 +550,7 @@ The ticket decides the socket's role (`link_requester` or `link_target`). The ta
 | `0x0A` | PONG | 0 | both | echo of the PING body |
 | `0x0F` | LINK_CLOSE | 0 | both | JSON `{"code":"…"}` |
 
-The server tracks each channel's state from the frame types alone; it never decrypts. Its rules:
+The server tracks each channel's state from the frame types alone; it never decrypts. It **forwards every frame it accepts, in order, and never drops an individual frame**: on device-terminated links the receiver requires `seq` to be exactly the previous value + 1, so a dropped frame would break the link anyway. Anything the server will not forward is a violation that closes the link. Its rules:
 
 1. **Handshake phase.** HELLO frames may be sent only before the first non-HELLO frame from that side.
    - Requester: the first non-HELLO frame it may send is OPEN or CTRL (channel 0).
@@ -550,36 +560,38 @@ The server tracks each channel's state from the frame types alone; it never decr
    - `channel_id` must be odd and never used before on this link;
    - at most 16 channels open or pending at a time.
 3. **ACCEPT and REJECT**
-   - only from the target, and only for a pending channel;
+   - only from the target, and only for a channel that is pending (or pending and already closed by the requester, see 5);
    - REJECT closes the channel.
-4. **DATA, WINDOW and CTRL (channel ≠ 0)**: only on an open channel.
-5. **CLOSE.** A channel is closed once both sides have sent CLOSE, or after REJECT. Frames for a closed channel are dropped.
-6. **LINK_CLOSE** from either side closes both sockets:
-   - with `1000` when the code is `LINK_CLOSED`;
-   - otherwise with the matching close code in §16.2.
+4. **DATA, WINDOW and CTRL (channel ≠ 0)** from side *s*: only on an open channel that *s* has not closed yet. Frames from the other side that were in flight when *s* sent CLOSE are still valid and forwarded.
+5. **CLOSE.** Per channel the server keeps `pending → open → closing(by r|t) → closed`.
+   - CLOSE from *s* on a pending or open channel moves it to `closing(s)`; CLOSE from the other side then moves it to `closed`.
+   - A requester CLOSE that crosses the target's REJECT (the channel is already closed by REJECT) is forwarded once; any later frame on that channel is a violation.
+   - After `closed`, any frame on that channel id is a violation.
+6. **LINK_CLOSE.** The sender sends LINK_CLOSE and then closes **its own** WebSocket with the close code mapped from its code (§16.2). The server forwards the LINK_CLOSE frame to the peer and then closes the peer socket with the same close code if it is one of `1000`, `4400`, `4403`, `4408`, `4500`, otherwise with `4410`. After the handshake the LINK_CLOSE body is sealed (§11); the server never decrypts it and maps only from the sender's close code. The server may parse the body only of a LINK_CLOSE sent during the handshake phase, which is plaintext, and uses it for logging only.
+7. **Server-terminated links** (§15) have extra rules, which the target enforces (§10.6): the server endpoint sends `server_open` and exactly one OPEN.
 
 Any violation closes the link with `4400`.
 
 **Other server limits**
-- A link with no open channels for 120 s closes with `4408 IDLE`.
+- A link with no open channels for 120 s closes with `4408 IDLE`. The idle timer starts only once **both** sides have sent a non-HELLO frame. Before that the handshake phase is capped at 150 s (target handshake timeout 120 s plus margin), after which the link closes with `4408`.
 - A link's lifetime is at most 24 h; it then closes with `4408 LIFETIME`.
 - A link carries at most 16 GiB in total; it then closes with `4429 BYTES`.
 - Forwarding uses awaited writes with a 30 s timeout per frame; a timeout closes the link with `4408`.
 
 ### 9.4 Link close codes
 
-Each code is applied to both sockets.
+When the **server** decides to close a link (violation, timeout, revocation, `DELETE`, limits), it applies the code to both sockets. When a **peer** closes, rule 6 of §9.3 applies: the closing side uses the mapped code on its own socket, and the server closes the other socket with the same code if it is in `{1000, 4400, 4403, 4408, 4500}`, otherwise with `4410`. A peer socket that closes without LINK_CLOSE causes `4410` on the other socket.
 
 | Code | Reason |
 |---|---|
 | 1000 | Normal (`LINK_CLOSE` with `LINK_CLOSED`) |
 | 4400 | Protocol violation (header, seq, channel state, size, text frame) |
 | 4401 | Ticket invalid or expired, or session invalid |
-| 4403 | Revoked: `REMOTE_ACCESS_OFF`, `GRANT_REVOKED`, device revoked, declined offer, handshake reject |
+| 4403 | Revoked or refused: `REMOTE_ACCESS_OFF`, `DEVICE_LOCKED`, `GRANT_REVOKED`, `PEER_DENIED`, device revoked, declined offer, handshake reject |
 | 4404 | Peer device removed |
-| 4408 | Timeouts: first frame, pairing, handshake (120 s, enforced by the target), idle, lifetime, write stall |
+| 4408 | Timeouts: first frame, pairing, handshake phase (150 s at the server, 120 s at the target), idle, lifetime, write stall |
 | 4409 | Replaced or duplicate |
-| 4410 | Closed by `DELETE /api/v1/remote/links/{id}` or by the peer socket closing |
+| 4410 | Closed by `DELETE /api/v1/remote/links/{id}`, or the peer closed without a mappable code |
 | 4429 | Limits (bytes, rate) |
 | 4500 | Internal |
 
@@ -598,6 +610,7 @@ The handshake runs in HELLO frames on channel 0. Each body is the JCS encoding o
   "link_id": "uuid",
   "account_id": "uuid",
   "requester_device_id": "uuid",
+  "requester_platform": "linux",
   "target_device_id": "uuid",
   "eph": "b64u(32)",
   "nonce": "b64u(32)",
@@ -609,7 +622,8 @@ The handshake runs in HELLO frames on channel 0. Each body is the JCS encoding o
 ```
 
 - `mode` is `"full"` or `"resume"`.
-- `grant_id` is present if and only if `mode` is `"resume"`.
+- `grant_id` is present if and only if `mode` is `"resume"`. Like every HELLO body it is plaintext, so the server sees it; it is useless without the grant secret.
+- `requester_platform` is the requester's own `platform` value (§1).
 - `sig = Ed25519(requester_signing_sk, "atermius-ra-v1 client_hello\x00" || JCS(object without "sig"))`.
 
 The target checks, in order:
@@ -618,11 +632,15 @@ The target checks, in order:
 3. `account_id` equals its own account.
 4. `target_device_id` equals itself.
 5. `requester_device_id` equals `linked.peer.device_id` and is an active device in `GET /api/v1/devices`.
-6. The signature verifies with the TOFU-pinned key (§10.9).
-7. `|time − now| ≤ 600 s`.
-8. Handshake rate limits.
+6. The signature verifies with the pinned key (§10.9).
+7. `|time − now| ≤ 300 s`.
+8. **Replay guard.** Neither `(requester_device_id, nonce)` nor `link_id` has been seen in a `client_hello` in the last 15 min. The guard is shared by every instance of the target device (design §7.11), so a recorded `client_hello` cannot be replayed into a new offer that reuses the `link_id`. One link may carry up to 3 `client_hello` messages, each with a fresh nonce; the `link_id` entry is recorded at the first one and only that link may continue to use it.
+9. **Requester state** (design §7.13). A requester on the target's deny list is rejected with `PEER_DENIED`.
+10. Handshake rate limits (design §7.11).
 
-Failures reject with `ACCOUNT_MISMATCH`, `PEER_UNKNOWN`, `PEER_KEY_CHANGED`, `BAD_SIGNATURE`, `UNSUPPORTED_SUITE` or `HANDSHAKE_RATE_LIMITED`.
+Failures reject with `ACCOUNT_MISMATCH`, `PEER_UNKNOWN`, `PEER_KEY_CHANGED`, `BAD_SIGNATURE`, `UNSUPPORTED_SUITE`, `HELLO_REPLAYED`, `PEER_DENIED` or `HANDSHAKE_RATE_LIMITED`.
+
+The target treats the requester as **Web** if `requester_platform`, the platform pinned with its key, or the directory's current platform says `web`.
 
 A link may carry at most 3 `client_hello` messages. Each one restarts the transcript.
 
@@ -651,17 +669,35 @@ A link may carry at most 3 `client_hello` messages. Each one restarts the transc
 ```
 
 - `ch = SHA-256(client_hello body bytes)`.
-- `auth` values:
+- `auth` values (the decision table is design §7.13):
 
   | `auth` | When | `pin` present |
   |---|---|---|
-  | `"none"` | full mode, PIN off | no |
+  | `"none"` | full mode, PIN off, requester on the target's allow list | no |
+  | `"approval"` | full mode, PIN off, requester not yet allowed: the target asks its local user (≤ 60 s) | no |
   | `"pin"` | full mode, PIN on | yes |
   | `"resume"` | valid grant | no |
 
+- `policy.grant_ttl` is `0` for Web requesters: no resumable grant is issued (§12).
 - `sig = Ed25519(target_signing_sk, "atermius-ra-v1 target_hello\x00" || JCS(object without "sig"))`.
 - The requester verifies the signature with the pinned target key, and checks `ch`, `link_id` and `eph`.
-- **Downgrade protection.** If the requester's cached advert says `pin_required: true` and `auth` is `"none"`, the requester aborts with `PIN_REQUIRED`. For a stale advert, it refreshes the directory once and asks the user.
+
+**Downgrade and first-contact protection (requester side).** Let `pinned` be the requester's key pin record for the target (§10.9) and `advert` the highest-`seq` verified advert it holds.
+
+| Condition when `auth` is `"none"` or `"approval"` | Requester action |
+|---|---|
+| `advert.pin_required` is true | Refresh the directory once. If a verified advert with a higher `seq` now says `pin_required: false`, continue with the next rows; otherwise abort with `PIN_REQUIRED`. |
+| `pinned.pin_seen` is true (a PIN handshake with this target succeeded before) | Ask the user, pane-scoped: "PIN protection is off on <device> now. Continue?" (`RemotePromptKind.pinTurnedOff`). Decline → `PIN_REQUIRED`. Confirm → clear `pin_seen`. Never continue silently. |
+| `pinned.confirmed` is false (key learnt from the directory, never PIN-verified, never confirmed) | Ask the user, pane-scoped: "Unverified device <name> · <fingerprint>" (`RemotePromptKind.unverifiedDevice`). Decline → `UNVERIFIED_DECLINED`. Confirm → set `confirmed`. |
+
+With `auth: "pin"` no confirmation is needed: a successful SRP exchange proves that the target holds the verifier, so it authenticates the target to the requester as well. On success the requester sets `pin_seen` and `confirmed`.
+
+### 10.2a `approval_ok` (target → requester, `auth: "approval"` only)
+
+```json
+{ "msg": "approval_ok" }
+```
+The target sends it once its local user allows the requester. A denial is `reject{PEER_DENIED}` (the requester is put on the deny list); no answer within 60 s, or no UI to ask in, is `reject{PEER_NOT_ALLOWED}`. While waiting, the requester shows "Waiting for <device> to allow this device".
 
 ### 10.3 `pin_proof` and `pin_ok`
 
@@ -675,7 +711,19 @@ Target → requester, on success:
 { "msg": "pin_ok", "M2": "b64u(32)" }
 ```
 
-On failure the target sends `reject` (§10.5) with `PIN_INVALID`, `PIN_LOCKED` or `PIN_HARD_LOCKED`, and a new `client_hello` may follow.
+On failure the target sends `reject` (§10.5) with `PIN_INVALID`, `PIN_LOCKED`, `PIN_HARD_LOCKED` or `PIN_CHANGED`, and a new `client_hello` may follow.
+
+**Target processing order for `pin_proof`** (closes the lockout race):
+1. Take the PIN-record lock (design §7.11), which is shared by every instance of the device. Proofs are therefore verified one at a time per device.
+2. Re-read the PIN record. If its `generation` differs from the one used for `target_hello`, reject with `PIN_CHANGED`. If a lockout is active, reject with `PIN_LOCKED` or `PIN_HARD_LOCKED`; this does not count as a failure.
+3. Increment the failure counters and write the record **before** verifying.
+4. Compute the expected `M1` locally and compare the 32 bytes in constant time. Do not use pointycastle `verifyClientEvidenceMessage`, which compares `BigInt` values.
+5. On success, roll the consecutive counter back to 0 (the 24 h log entry added in step 3 is removed again), write the record, release the lock and send `pin_ok`. On failure, release the lock and send `reject`.
+
+**Requester rules for the PIN.**
+- The PIN is never stored on the requester. Each full PIN handshake uses fresh user input. At most one full handshake is retried automatically (after `GRANT_UNKNOWN` or a stale advert), and it prompts again.
+- A `pin_ok` whose `M2` does not verify ends the attempt with `TARGET_UNVERIFIED` ("Couldn't verify <device>; it may be impersonated") and is never retried automatically.
+- The requester allows at most 5 failed PIN attempts (`PIN_INVALID` or `TARGET_UNVERIFIED`) per target device per 15 min, then stops prompting with `PIN_ATTEMPTS_EXHAUSTED`. This bounds online guesses by an impostor target, whose wrong answers do not reach the real target's lockout.
 
 ### 10.4 `finished`
 
@@ -695,7 +743,7 @@ After both Finished messages verify, a full-mode handshake ends with the target 
 - `attempts_left` is present for `PIN_INVALID` before the backoff starts.
 - `retry_after` (seconds) is present for `PIN_LOCKED` and `HANDSHAKE_RATE_LIMITED`.
 - The other codes are §16.1 handshake codes.
-- After a `reject`, the target closes the link with `4403` if no new `client_hello` arrives within 30 s, or after the third attempt.
+- After a `reject`, the target closes the link with `4403` if no new `client_hello` arrives within 30 s, or after the third attempt. After `PEER_DENIED`, `PEER_NOT_ALLOWED`, `HELLO_REPLAYED` or `BAD_SIGNATURE` it closes at once.
 
 ### 10.6 `server_open` / `server_ok` (server-terminated links only)
 
@@ -706,16 +754,25 @@ Server → target:
 
 The target checks that the token:
 - exists and is unexpired and unused;
-- was issued to a grant whose requester is `on_behalf_of`;
+- was issued to a grant whose requester is `on_behalf_of`, and that grant is still valid and its requester is not denied;
 - was issued for this `protocol`.
 
 On success it consumes the token and replies:
 ```json
 { "msg": "server_ok" }
 ```
-Otherwise it sends `reject` with `SERVER_GRANT_INVALID`.
+Otherwise it sends `reject` with `SERVER_GRANT_INVALID` and closes the link.
 
 There are no keys, no encryption and no Finished on these links.
+
+**Server-terminated link invariant.** The target's link dispatcher (slice C2) enforces this for the whole link, before any channel handler runs. On these links the server is the requester endpoint and sends plaintext, so nothing else on the link is trusted:
+
+| Link `terminator` (from `link.offer` and `linked`) | Accepted | Anything else |
+|---|---|---|
+| `server` | Exactly one HELLO `server_open` as the first frame. After `server_ok`: **exactly one** OPEN, which must be `kind: "egress.tcp"` on channel 1; then DATA, WINDOW, CTRL `eof` and CLOSE on channel 1, plus PING/PONG and LINK_CLOSE on channel 0. | `client_hello`, a second `server_open`, any CTRL on channel 0 (for example `server_grant.request`), any other OPEN kind (`spawn.console`, `attach.*`, `list.serial_ports`, `session.end`) or a second OPEN: REJECT `UNSUPPORTED_KIND` if it was an OPEN, then LINK_CLOSE `PROTOCOL_ERROR` and close `4400`. |
+| `device` | HELLO `client_hello` and the handshake of §10.1–§10.5 | `server_open`: `reject{PROTOCOL_ERROR}`, then close `4400`. |
+
+The link is bound to the consumed token's grant. The target closes it with LINK_CLOSE `GRANT_REVOKED` when that grant is revoked or expires, when the requester is denied, and on Remote Access off or lock. `host`, `port` and `protocol` for the single egress come only from the token (§14.1).
 
 ### 10.7 Transcript and key schedule
 
@@ -729,7 +786,7 @@ There are no keys, no encryption and no Finished on these links.
 
 | Mode | `ikm` |
 |---|---|
-| full, `auth: none` | `ss` |
+| full, `auth: none` or `approval` | `ss` |
 | full, `auth: pin` | `ss` ‖ `K_srp` (32 bytes, §10.8) |
 | resume | `ss` ‖ `grant_secret` (32 bytes) |
 
@@ -737,7 +794,7 @@ There are no keys, no encryption and no Finished on these links.
 
 | Value | Derivation |
 |---|---|
-| `th_h` | The transcript after `target_hello`, or after `pin_ok` when a PIN is used |
+| `th_h` | The transcript after the last of `target_hello`, `approval_ok` (auth `approval`) or `pin_ok` (auth `pin`) |
 | `ms` | `HKDF(ikm, th_h, "atermius-ra-v1 master", 32)` |
 | `fk_r` | `HKDF(ms, link_salt, "atermius-ra-v1 finished r", 32)` |
 | `fk_t` | `HKDF(ms, link_salt, "atermius-ra-v1 finished t", 32)` |
@@ -749,7 +806,7 @@ There are no keys, no encryption and no Finished on these links.
 | `iv_t2r` | `HKDF(ms, link_salt, "atermius-ra-v1 iv t2r", 16)` |
 | `grant_secret` (full mode only) | `HKDF(ms, link_salt, "atermius-ra-v1 grant", 32)` |
 
-Both sides keep `grant_secret` with the `grant_id`. The requester's copy is the resumption secret.
+Both sides keep `grant_secret` with the `grant_id`. The requester's copy is the resumption secret, kept in memory only. Web requesters get no `grant` CTRL (`grant_ttl: 0`), so they never hold one.
 
 All MAC comparisons are constant-time.
 
@@ -782,7 +839,29 @@ These follow pointycastle 4.0.0 `SRP6Util` (BouncyCastle semantics).
 
 ### 10.9 Peer key pinning
 
-Each device stores `{device_id → signing_public_key}` the first time it sees a key from `GET /api/v1/devices`, in `remote-peer-keys-v1.json`, scoped by server space and account. A later directory value that differs causes `PEER_KEY_CHANGED`, with no automatic repinning. Unpinning happens only when the peer device is removed from the directory, which means it was revoked.
+Each device keeps one pin record per peer `device_id` in `peers.json` (design §16), scoped by server space, account and its own device id. Both roles use it: requesters for targets, targets for requesters.
+
+```json
+{
+  "key": "b64u(32)",
+  "platform": "windows",
+  "source": "enrollment",
+  "confirmed": true,
+  "pin_seen": false,
+  "advert": { "...": "§7 advert" },
+  "advert_signature": "b64u(64)",
+  "advert_seq": 17,
+  "first_seen": "ts"
+}
+```
+
+- **Seeding from enrollment.** When this device approves a new device, it pins the key from the device card it signed. When this device completes its own enrollment, it pins the approver's key that verified the approval certificate. Both are written with `source: "enrollment"`, `confirmed: true`, before any directory read.
+- **Trust on first use.** Any other key is pinned the first time it is read from `GET /api/v1/devices`, with `source: "directory"` and `confirmed: false`. The platform seen at that moment is pinned with it.
+- **Never unpinned.** A later directory key that differs causes `PEER_KEY_CHANGED` for ever; there is no automatic or manual repinning in v1. A device that disappears from the directory (revoked) keeps its record, so a device id that is re-activated later (for example by cancelling an account deletion) cannot bring a new key. Device ids are never reused.
+- **`confirmed`** becomes true after a successful PIN handshake with that peer, after the local user confirms an unverified device (§10.2), or by enrollment seeding.
+- **`pin_seen`** (requester side) becomes true after a successful PIN handshake with that target (§10.2).
+- **`advert_seq`** is the highest verified advert `seq`; lower ones are ignored (§7).
+- **Fingerprint.** The short fingerprint shown in the UI is `SHA256:` followed by the first 16 characters of the unpadded standard base64 of SHA-256(signing public key), the same format as the existing `publicKeyFingerprint` truncated.
 
 ## 11. Post-handshake AEAD and replay protection
 
@@ -804,13 +883,13 @@ body  = XChaCha20-Poly1305-IETF(key, nonce, aad, plaintext) (ciphertext || 16-by
 
 | `t` | Direction | Fields |
 |---|---|---|
-| `grant` | target → requester | `grant_id` b64u(16), `expires_at` ts, `idle_ttl` int (seconds) |
-| `server_grant.request` | requester → target | `protocol` `"rdp"`\|`"vnc"`, `host` string (1–255), `port` int (1–65535) |
+| `grant` | target → requester | `grant_id` b64u(16), `expires_at` ts, `idle_ttl` int (seconds). Not sent to Web requesters. |
+| `server_grant.request` | requester → target | `protocol` `"rdp"`\|`"vnc"`, `host` string (1–255), `port` int (1–65535). Accepted only from Web requesters on device-terminated links. |
 | `server_grant` | target → requester | `token` t43, `expires_at` ts |
 | `server_grant.denied` | target → requester | `code` (`TARGET_FORBIDDEN`, `FEATURE_OFF`, `LIMIT`) |
-| `revoked` | target → requester | `code` (`GRANT_REVOKED`, `REMOTE_ACCESS_OFF`, `PIN_CHANGED`), sent before LINK_CLOSE |
+| `revoked` | target → requester | `code` (`GRANT_REVOKED`, `REMOTE_ACCESS_OFF`, `DEVICE_LOCKED`, `PEER_DENIED`, `PIN_CHANGED`), sent before LINK_CLOSE |
 
-Unknown `t` values on channel 0 are ignored.
+Unknown `t` values on channel 0 are ignored on device-terminated links. On server-terminated links any channel-0 CTRL is a violation (§10.6).
 
 ## 13. Channel lifecycle messages
 
@@ -844,7 +923,7 @@ The codes are in §16.1.
 | `replaced` | A newer duplicate attach replaced this channel |
 | `ended` | The session ended on the target |
 | `detached` | The viewer detached |
-| `SLOW_CONSUMER`, `FEATURE_OFF`, `GRANT_REVOKED`, `REMOTE_ACCESS_OFF`, `PROTOCOL_ERROR`, `TARGET_UNREACHABLE` | Errors |
+| `SLOW_CONSUMER`, `FEATURE_OFF`, `GRANT_REVOKED`, `REMOTE_ACCESS_OFF`, `DEVICE_LOCKED`, `PEER_DENIED`, `PROTOCOL_ERROR`, `TARGET_UNREACHABLE` | Errors |
 
 **WINDOW.** The body is a u32 BE credit increment.
 - A sender may not have more DATA payload bytes outstanding than the credit the receiver has granted. The initial credit is the window from OPEN or ACCEPT.
@@ -856,6 +935,8 @@ The codes are in §16.1.
 **PING / PONG** (channel 0) are optional application-level liveness checks. A PING must be answered within 10 s.
 
 ## 14. Channel kinds
+
+**Authorization tiers.** Every OPEN on a device-terminated link carries the tier of the link's grant (design §7.13): `strong` (requester on the target's allow list, or PIN-verified and not Web) or `limited` (PIN-verified Web requester that is not on the allow list). `limited` links may open `egress.tcp`, `list.serial_ports` and `attach.terminal` / `attach.desktop` in `mode: "view"` only; `spawn.console`, `session.end`, `mode: "control"` and CTRL `control` `request` are rejected with `FEATURE_OFF`. Every handler re-checks the tier and `serverTerminated` itself; only `egress.tcp` ever runs on a server-terminated link.
 
 ### 14.1 `egress.tcp`
 
@@ -882,7 +963,7 @@ REJECT codes: `TARGET_FORBIDDEN`, `DNS_FAILED`, `TARGET_UNREACHABLE`, `TARGET_TI
 
 DATA carries raw TCP bytes in both directions. CTRL `{"t":"eof"}` half-closes the sender's direction. A channel whose direction reached EOF on both sides is closed with CLOSE `eof`.
 
-On a server-terminated link, OPEN is `{"kind":"egress.tcp","window":n}`; the target takes `host`, `port` and `protocol` from the consumed server grant token. Any `host` or `port` field is ignored.
+On a server-terminated link, the only OPEN allowed is `{"kind":"egress.tcp","window":n}` on channel 1 (§10.6). The target takes `host`, `port` and `protocol` from the consumed server grant token; any `host` or `port` field in the OPEN is ignored. The floor above applies again at dial time.
 
 ### 14.2 `attach.terminal`
 
@@ -963,16 +1044,26 @@ ACCEPT:
 }
 ```
 
+REJECT codes: `SESSION_NOT_FOUND`, `SESSION_NOT_ATTACHABLE` (no direct engine on the target, so no frame stream), `FEATURE_OFF`, `CHANNEL_LIMIT`.
+
 **DATA (target → requester)** consists of binary records. All integers are big-endian.
 
 | Record | Layout |
 |---|---|
-| `0x01` rect fragment | `u8 0x01, u32 frame, u16 rect, u16 x, u16 y, u16 w, u16 h, u8 enc (0 = raw BGRA, 1 = zlib-deflate BGRA), u32 total_len, u32 offset, bytes…` |
+| `0x01` rect fragment | `u8 0x01, u32 frame, u16 rect, u16 x, u16 y, u16 w, u16 h, u8 enc (0 = raw, 1 = zlib-deflate), u8 format (0 = BGRA, 1 = RGBA), u32 total_len, u32 offset, bytes…` |
 | `0x02` frame end | `u8 0x02, u32 frame, u16 width, u16 height` |
 
+- The first frame after ACCEPT, and the frame after every `refresh`, is a full snapshot: one rect covering `(0, 0, width, height)`, in `format` RGBA (taken like the desktop-window broker: `display.layer(0).snapshot()` then `toByteData(rawRgba)`). Later frames carry BGRA dirty regions from `DesktopSession.frameUpdates`.
 - Fragments of one rect have the same `(frame, rect)` and together cover `[0, total_len)`.
 - The receiver composes a frame when `frame end` arrives.
-- `total_len` is at most `w·h·4` for `raw`, and at most 64 MiB for `deflate`. The inflated size must equal `w·h·4`.
+
+**Receiver bounds** (a violation closes the channel with `CLOSE{PROTOCOL_ERROR}`):
+- `width` and `height` in ACCEPT, CTRL `size` and `frame end` are 1–8192, and `frame end` must equal the current size.
+- Every rect lies inside the frame: `x + w ≤ width` and `y + h ≤ height`, with `w, h ≥ 1`.
+- For `raw`, `total_len = w·h·4`. For `deflate`, `total_len ≤ min(w·h·4 + 1024, 64 MiB)`, and the inflated size must equal `w·h·4`, which is itself at most 64 MiB per rect (larger rects are split by the sender).
+- Inflation uses a bounded, chunked decoder that stops as soon as the output would exceed `w·h·4`.
+- The sum of `total_len` over the rects of one pending frame is at most 2 × `width·height·4`.
+- `offset + fragment length ≤ total_len`, fragments do not overlap, and a frame with incomplete rects at `frame end` is a violation.
 
 **CTRL (requester → target)**
 
@@ -997,29 +1088,11 @@ Input, `paste` and `control.request` are honoured only for the lease holder.
 | `clipboard` | `text`, at most 64 KiB, sent to the lease holder only |
 | `ended` | (none) |
 
-**Pacing.** The target sends at most `max_fps` frames per second and keeps at most 2 frames unacknowledged. Dirty regions are coalesced, latest wins.
+**Pacing.** The target sends at most `max_fps` frames per second and keeps at most 2 frames unacknowledged. While it waits, it copies dirty regions into a per-attach pending list of at most 8 MiB; when the list would exceed that, it drops the list and sends a full snapshot next (latest wins).
 
-### 14.4 `attach.files`
+### 14.4 `attach.files` (reserved)
 
-OPEN fields:
-```json
-{ "kind": "attach.files", "session_id": "uuid", "subsystem": "sftp", "window": 1048576 }
-```
-```json
-{ "kind": "attach.files", "session_id": "uuid", "subsystem": "scp", "command": "scp -t -- /tmp/x", "window": 1048576 }
-```
-For `scp`, `command` must match `^scp( -[rpdtf]+)* -- .{1,4096}$`.
-
-The target opens a **new** subsystem or exec channel on the session's existing SSH connection.
-
-ACCEPT:
-```json
-{ "window": 1048576 }
-```
-
-DATA carries the raw channel bytes in both directions. CTRL `{"t":"exit","status":n}` (target → requester) is followed by CLOSE `eof`.
-
-REJECT codes: `SESSION_NOT_FOUND`, `SESSION_NOT_ATTACHABLE` (not SSH, or not connected), `FEATURE_OFF`.
+The kind name `attach.files` and the feature `attach_files` are reserved. v1 targets reject the kind with `UNSUPPORTED_KIND`. SFTP and SCP through a remote client use `egress.tcp`: the requester runs its own SSH connection through the target, with its own vault credentials (design I33).
 
 ### 14.5 `spawn.console`
 
@@ -1032,6 +1105,9 @@ OPEN fields:
 ```
 - Exactly one of `shell` or `serial` is present.
 - `baud` is 50–4,000,000.
+- `serial.port` must **exactly** equal a `path` in the target's current `list.serial_ports` result (computed again for every OPEN) whose `available` is true (a `busy` port gets `SERIAL_BUSY`). The target then opens it with `O_NOCTTY | O_NONBLOCK` and requires `isatty`/`tcgetattr` to succeed (POSIX), or accepts only `COMn` or `\\.\COMn` (Windows). Anything else is `SERIAL_UNAVAILABLE`. The target never follows a requester-supplied path to a regular file, a pipe or a pseudo-terminal.
+- On Android the target opens only adapters that already have USB permission; it never shows the system permission prompt for a remote request.
+- Requires the `strong` tier.
 
 ACCEPT:
 ```json
@@ -1061,9 +1137,12 @@ OPEN:
 
 ACCEPT:
 ```json
-{ "window": 65536, "ports": [ { "path": "COM3", "label": "USB Serial (COM3)" } ] }
+{ "window": 65536, "ports": [ { "path": "COM3", "label": "USB Serial (COM3)", "available": true, "busy": false } ] }
 ```
 The target then sends CLOSE `closed`. At most 64 ports are returned.
+
+- `available` is false for an Android adapter without USB permission (checked without prompting). `busy` is true for a port that a tab on the target has open already; spawning on it gets `SERIAL_BUSY`, and the requester offers to attach to that session instead.
+- Linux enumerates `/dev/ttyS*`, `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/ttyAMA*` and `/dev/serial/by-id/*`. `/dev/pts/*` is listed only when the test-only switch `serialPortsIncludePtyForTesting` is set (slice T1); production builds never list it.
 
 ### 14.7 `session.end`
 
@@ -1081,7 +1160,7 @@ The target closes the spawned session and then sends CLOSE `closed`.
 
 ## 15. Server desktop bridge `/remote/v1/desktop`
 
-Requires the `remote_access_server_desktop` capability. The client-visible protocol is identical to `/desktop/v1/connect`:
+Requires the `remote_access_server_desktop` capability. Only Web requesters use it: native requesters run RDP and VNC end to end through a loopback route tunnel (design §7.6). The client-visible protocol is identical to `/desktop/v1/connect`:
 
 1. The first frame (text) is the raw desktop ticket (`t43`). It must arrive within 10 s.
 2. The second frame (text) is a `DesktopHello` JSON:
@@ -1105,9 +1184,11 @@ The maximum WebSocket message is 96 KiB.
    - send `link.offer{terminator:"server", requester:{kind:"server", device_id:<caller>}}` to the target instance;
    - the target connects its link socket within 20 s, otherwise close `4404`.
 2. Send HELLO `server_open{token, on_behalf_of, protocol}`, then wait for `server_ok`. A `reject` closes the bridge with `4403`.
-3. Send OPEN on channel 1, `egress.tcp{window: 1 MiB}`, in plaintext, and wait for ACCEPT. A REJECT closes the bridge with `4502`.
-4. Bind a TCP listener on the local IP of the server's connection to guacd, on port 0. Run `desktop::handshake(guacd, hello, listener_ip, listener_port)`.
-5. Accept exactly one connection, from guacd's peer IP, within 10 s; otherwise close `4502`. Pump its bytes to and from channel 1 using DATA and WINDOW credits.
+3. Send OPEN on channel 1, `egress.tcp{window: 1 MiB}`, in plaintext, and wait for ACCEPT. A REJECT closes the bridge with `4502`. The server sends nothing else on this link except DATA, WINDOW, CTRL `eof` and CLOSE on channel 1, PING/PONG and LINK_CLOSE (§10.6).
+4. Only after ACCEPT, bind a TCP listener on the **bridge address** (the local IP of the server's connection to guacd), port 0. Run `desktop::handshake(guacd, hello, listener_ip, listener_port)`.
+5. Accept exactly one connection, from guacd's peer IP, within 10 s; otherwise close `4502`. Close the listener immediately after that first accept, whatever its outcome. Pump the accepted connection's bytes to and from channel 1 using DATA and WINDOW credits.
+
+**Bridge floor.** Guacd connections of every account come from one IP, so the peer-IP check alone cannot tell sessions apart. While `remote_access_server_desktop` is enabled, the bridge address (computed once at startup from the guacd address) is added to the server's fixed destination floor: `relay::relay_target_allowed` refuses it for every port, so neither a Relay ticket nor a `/desktop/v1/connect` session can make guacd dial a bridge listener. The floor stays non-configurable (relay-no-policy). When guacd is on loopback, the bridge address is `127.0.0.1`, which the floor already refuses.
 
 **Close codes**
 
@@ -1129,9 +1210,13 @@ The maximum WebSocket message is 96 KiB.
 | Code | Where | Meaning |
 |---|---|---|
 | `REMOTE_ACCESS_OFF` | handshake, REJECT, LINK_CLOSE | The target turned remote access off |
+| `DEVICE_LOCKED` | handshake, LINK_CLOSE, CTRL `revoked`, `link.decline` | The target's workspace is locked |
 | `ACCOUNT_MISMATCH` | handshake | The account id differs |
 | `PEER_UNKNOWN` | handshake | The requester is not an active account device |
 | `PEER_KEY_CHANGED` | handshake (both sides) | The directory key differs from the pinned key |
+| `PEER_DENIED` | handshake, LINK_CLOSE, CTRL `revoked` | The requester is on the target's deny list |
+| `PEER_NOT_ALLOWED` | handshake | PIN off and the target's user did not allow the requester within 60 s |
+| `HELLO_REPLAYED` | handshake | `client_hello` nonce or `link_id` seen before (§10.1) |
 | `BAD_SIGNATURE` | handshake | Signature or Finished verification failed |
 | `UNSUPPORTED_SUITE` | handshake | Unknown `v`, `suite` or PIN method |
 | `GRANT_UNKNOWN` | handshake | The resume grant is missing or expired; retry with `mode:"full"` |
@@ -1140,7 +1225,11 @@ The maximum WebSocket message is 96 KiB.
 | `PIN_INVALID` | handshake | Wrong PIN (`attempts_left`) |
 | `PIN_LOCKED` | handshake | Backoff active (`retry_after`) |
 | `PIN_HARD_LOCKED` | handshake | Local reset required |
+| `PIN_CHANGED` | handshake, CTRL `revoked` | The PIN record changed during the handshake, or grants were revoked by a PIN change |
 | `PIN_CANCELLED` | requester abort | The user cancelled the PIN prompt |
+| `PIN_ATTEMPTS_EXHAUSTED` | requester abort | 5 failed PIN attempts against this target in 15 min (§10.3) |
+| `TARGET_UNVERIFIED` | requester abort | `M2` did not verify: the peer may be an impostor |
+| `UNVERIFIED_DECLINED` | requester abort | The user declined an unverified device (§10.2) |
 | `HANDSHAKE_RATE_LIMITED` | handshake | Target handshake limits (`retry_after`) |
 | `HANDSHAKE_TIMEOUT` | LINK_CLOSE | The handshake took more than 120 s |
 | `SERVER_GRANT_INVALID` | handshake (`server_open`) | The token is invalid, used or expired |
@@ -1151,11 +1240,12 @@ The maximum WebSocket message is 96 KiB.
 | `TARGET_FORBIDDEN` | REJECT, CTRL | The address is forbidden by the target floor |
 | `DNS_FAILED` | REJECT | Resolution failed or timed out |
 | `TARGET_UNREACHABLE` | REJECT, CLOSE | The connection was refused or reset |
-| `TARGET_TIMEOUT` | REJECT | Connect timeout |
+| `TARGET_TIMEOUT` | REJECT | Egress connect timeout (distinct from the HTTP/pairing code `REMOTE_TARGET_TIMEOUT`) |
 | `SERIAL_BUSY` | REJECT | The port is already open on the target |
-| `SERIAL_UNAVAILABLE` | REJECT | The port does not exist or permission was denied |
+| `SERIAL_UNAVAILABLE` | REJECT | The port is not in the current list, is not a serial device, or has no permission |
 | `CONSOLE_UNSUPPORTED` | REJECT | No local shell or serial on this platform |
 | `CHANNEL_LIMIT` | REJECT | A channel, viewer or spawned-session cap was reached |
+| `LIMIT` | CTRL `server_grant.denied`, `link.decline` | Too many outstanding server grant tokens or links |
 | `CONTROL_BUSY` | CTRL `control` | Another remote controller holds the lease |
 | `SLOW_CONSUMER` | CLOSE | The viewer's backlog exceeded 512 KiB |
 | `PROTOCOL_ERROR` | CLOSE, LINK_CLOSE | Framing, credit or AEAD violation |
@@ -1163,28 +1253,33 @@ The maximum WebSocket message is 96 KiB.
 
 ### 16.2 HTTP codes
 
-`REMOTE_INVALID_REQUEST`, `REMOTE_ACCESS_DISABLED`, `REMOTE_DEVICE_NOT_FOUND`, `REMOTE_LINK_NOT_FOUND`, `REMOTE_LOOP`, `REMOTE_TARGET_OFFLINE`, `REMOTE_ACCESS_OFF`, `REMOTE_INSTANCE_GONE`, `REMOTE_FEATURE_UNAVAILABLE`, `REMOTE_RATE_LIMITED`, `REMOTE_LIMIT_REACHED`, `REMOTE_BUSY`, `ORIGIN_DENIED`, `PG_SYNC_SCOPE_LIMITED`, `AUTH_REQUIRED` (existing).
+`REMOTE_INVALID_REQUEST`, `REMOTE_ACCESS_DISABLED`, `REMOTE_DEVICE_NOT_FOUND`, `REMOTE_LINK_NOT_FOUND`, `REMOTE_LINK_PENDING_GONE`, `REMOTE_LOOP`, `REMOTE_TARGET_OFFLINE`, `REMOTE_TARGET_TIMEOUT` (pairing), `REMOTE_ACCESS_OFF`, `REMOTE_INSTANCE_GONE`, `REMOTE_FEATURE_UNAVAILABLE`, `REMOTE_RATE_LIMITED`, `REMOTE_LIMIT_REACHED`, `REMOTE_BUSY`, `ORIGIN_DENIED`, `PG_SYNC_SCOPE_LIMITED`, `AUTH_REQUIRED` (existing).
 
-**LINK_CLOSE code → WebSocket close code**
+**LINK_CLOSE code → WebSocket close code.** The **sender** of LINK_CLOSE uses this table for its own socket; the server copies the code to the peer socket as described in §9.3 rule 6.
 
 | LINK_CLOSE code | Close code |
 |---|---|
 | `LINK_CLOSED` | 1000 |
 | `PROTOCOL_ERROR` | 4400 |
-| `REMOTE_ACCESS_OFF`, `GRANT_REVOKED`, any handshake reject | 4403 |
+| `REMOTE_ACCESS_OFF`, `DEVICE_LOCKED`, `GRANT_REVOKED`, `PEER_DENIED`, any handshake reject | 4403 |
 | `HANDSHAKE_TIMEOUT` | 4408 |
-| `INTERNAL` | 4500 |
+| `INTERNAL` and anything else | 4500 |
 
 ### 16.3 Control error-frame codes
 
-`PROTOCOL_ERROR`, `RATE_LIMITED`, `LIMIT`, `BAD_ADVERT`, `STALE_ADVERT`, `ADVERT_SKEW`, `NOT_PRIMARY`, `NOT_TARGET`, `SESSION_SYNC_OFF`, `STATE_TOO_LARGE`, `SYNC_UNAVAILABLE`, `INTERNAL`.
+`PROTOCOL_ERROR`, `RATE_LIMITED`, `LIMIT`, `BAD_ADVERT`, `STALE_ADVERT`, `ADVERT_SKEW`, `NOT_PRIMARY`, `NOT_TARGET`, `SESSION_SYNC_OFF`, `STATE_TOO_LARGE`, `INTERNAL`.
+
+### 16.4 Client-local codes
+
+These never appear on the wire; they are shared UI codes in `RemoteErrorCode` (design §21.2): `PASSWORD_INVALID` (Reset PIN), `PLATFORM_UNSUPPORTED` and `NO_ACCOUNT` (Settings availability).
 
 ## 17. Wire limits (summary)
 
 | Item | Limit |
 |---|---|
+| Pre-auth admission | control 64 global / 8 per client network; link and desktop 128 global / 8 per client network |
 | Control: first frame / message | 4 KiB in 10 s / 64 KiB |
-| Control: sockets | 512 global / 32 per user / 8 per device |
+| Control: sockets (after ticket) | 512 global / 32 per user / 8 per device |
 | Control: inbound rate | 20/s (burst 60) |
 | Control: heartbeat | Ping 40 s; idle 100 s |
 | State | 64 sessions per instance, 128 per device; 32 KiB per frame |
@@ -1192,17 +1287,25 @@ The maximum WebSocket message is 96 KiB.
 | Tickets | 30 s, one use; control 30/min/user and 12/min/session; links 30/min/user and 10/min/pair; desktop 10/min/user |
 | Links | 256 global; per user `ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER` (16); 4 per pair; 32 pending per user; pairing 20 s |
 | Link frames | WebSocket message 36,864 B; body ≤ 32,784 B; 16 channels open |
-| Link lifetime | 24 h; 120 s with no channel; 16 GiB |
+| Link lifetime | 24 h; 120 s with no channel (after both sides left the handshake phase; handshake phase ≤ 150 s); 16 GiB |
 | Link liveness | Ping 30 s; Pong 75 s; write stall 30 s |
-| Handshake | 3 attempts per link; 120 s |
+| Handshake | 3 attempts per link; 120 s; `client_hello.time` ±300 s; replay guard 15 min; approval wait 60 s |
+| Requester PIN attempts | 5 failures per target per 15 min |
 | Windows | 4 KiB … 16 MiB per channel and direction |
 | Terminal | history ≤ 512 KiB; input ≤ 8 KiB per frame and ≤ 64 KiB/s; 4 viewers |
-| Desktop | ≤ 15 fps; 2 frames unacknowledged; paste and clipboard ≤ 64 KiB |
+| Desktop | ≤ 15 fps; 2 frames unacknowledged; size ≤ 8192 × 8192; inflated rect ≤ 64 MiB; pending regions ≤ 8 MiB per attach; paste and clipboard ≤ 64 KiB |
+| Serial | ports ≤ 64; port must match the current list exactly |
 | Desktop bridge | 32 global / 4 per user; accept 10 s |
 
 ## 18. Test vectors
 
-`protocol/test-vectors/remote-access-v1.json` is produced by slice C1, verified by the Dart client on native and Web, and reused by the server for the advert signature check. It contains:
+`protocol/test-vectors/remote-access-v1.json` is produced by slice C1 and verified by the Dart client on native and Web.
+
+The advert vector has fixed inputs so the server can carry its own copy: S1 keeps a Rust constant with the same inputs, computes the JCS bytes and the signature with its own code, and asserts them. Once the JSON file exists, an S1 test also cross-checks the Rust values against it (it skips only while the file is absent; T1 runs it after merge, when it must not skip).
+
+- **Advert vector inputs:** Ed25519 seed = bytes `0x00, 0x01, …, 0x1f`; advert = the §7 example object with `account_id` `"00000000-0000-4000-8000-000000000001"`, `device_id` `"00000000-0000-4000-8000-000000000002"`, `seq` 17, `issued_at` `"2026-12-04T10:00:00Z"`.
+
+It contains:
 
 - **`advert`**: device Ed25519 seed, advert object, JCS bytes (hex), signature.
 - **`handshake_full_pin`**:
@@ -1213,3 +1316,5 @@ The maximum WebSocket message is 96 KiB.
 - **`handshake_resume`**: grant secret, new ephemeral keys and nonces, the messages, the derived keys.
 - **`frames`**: three sealed frames per direction (header hex, plaintext hex, body hex), plus one frame with a tampered tag and one with a replayed seq, both expected to fail.
 - **`srp`**: `I`, `P`, `x`, `v`, `A`, `B`, `u`, `S`, `M1`, `M2`, `K_srp` for the fixed values above.
+- **`handshake_approval`**: a full handshake with `auth: "approval"` and `approval_ok`, with `th_h` and the derived keys.
+- **`label`**: account key, account id, device id, session id, nonce, label, `K_label` and `label_ct` (§8).
