@@ -27,7 +27,9 @@ the front instead (stored on this device only).
 Duplicates preserve the selected shell and starting directory. Linux also reads
 the current directory from the running shell when available; Windows and macOS
 retain the configured starting directory. A serial Console keeps its port
-(COM port, `/dev/cu.*` device or Android `usb:` adapter id) and baud rate when
+(COM port, macOS `/dev/cu.*` device, Linux `/dev/ttyS*`, `/dev/ttyUSB*`,
+`/dev/ttyACM*`, `/dev/ttyAMA*` or `/dev/serial/by-id/*` device, or Android
+`usb:` adapter id) and baud rate when
 duplicated or split. Opening the same serial port may fail if the operating
 system or another tab already has it in use; it never falls back to a Shell.
 
@@ -40,3 +42,21 @@ Shell sessions support the existing terminal read/input tools.
 Input is limited to 1 MiB per batch and pending queue. Oversized pastes are
 rejected as a whole. Output uses the existing bounded terminal scrollback.
 The PTY belongs to its tab and is closed when the tab or local workspace closes.
+
+## Console on another device
+
+With [remote access](REMOTE-ACCESS.md), a Shell or a serial port can also be
+opened on another of your devices: **Remote devices › New console** or
+**Serial port…**, or **Console on another device…** in the Add menu. The
+session runs on the device that owns the shell or the port (a Windows, Linux
+or macOS computer for a shell; any target with a serial port, including
+Android with an adapter that already has USB permission there). Only ports in
+that device's current list can be opened. The tab appears on that device in
+the background with a remote badge, without switching what is shown there.
+**End on <device>** closes it; if the connection drops it stays 30 minutes for
+reattaching, and selecting it on that device turns it into an ordinary local
+tab. A port already open there is reported as busy, with the option to attach
+to the existing session. A local Shell or serial Console can in turn be viewed
+or controlled from another device when Remote Session Sync is on; serial
+output is passed byte for byte. Browsers can open neither unless the target
+allowed them.

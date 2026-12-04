@@ -30,6 +30,7 @@ Daily builds, release tags and moving from the old repositories are covered in t
 - [Telnet](TELNET.md)
 - [RDP, VNC and Console / 远程桌面](REMOTE-DESKTOP.md)
 - [Termius/OpenSSH transfer / 导入导出](IMPORT_EXPORT.md)
+- [Remote access between your devices](REMOTE-ACCESS.md) · [设备间远程访问](REMOTE-ACCESS.zh-CN.md)
 - [External MCP / 外部 MCP](MCP.md) · [MCP on Android / Android 上的 MCP](MCP-ANDROID.md)
 - [Mobile push hints / 移动端推送提示](MOBILE-PUSH.md)
 - [Automatic updates / 自动更新](AUTO-UPDATE.md)
@@ -39,6 +40,7 @@ Daily builds, release tags and moving from the old repositories are covered in t
 - [Advanced deployment reference / 高级部署配置](../deploy/README.md)
 - [Cloud organizations, member sharing and guest gateway / 云端与分享](CLOUD-SHARING.md)
 - [Credential visibility: private and administrator-visible accounts / 凭据可见性：私密加密与管理员可见](CREDENTIAL-VISIBILITY.md) · [中文](CREDENTIAL-VISIBILITY.zh-CN.md)
+- [Remote access: enabling, proxy and desktop bridge / 设备间远程访问：启用、代理与桌面桥接](REMOTE-ACCESS.md#for-operators) · [中文](REMOTE-ACCESS.zh-CN.md#运维说明)
 - [HTTPS edge and proxy](runbooks/https-edge-proxy.md)
 - [Instance backup and restore](runbooks/instance-backup-restore.md)
 - [MFA seed key rotation](runbooks/mfa-seed-key-rotation.md)
@@ -59,6 +61,7 @@ SQLite cloud functionality and restricted PostgreSQL sync-core have different su
 - [Current cloud implementation decisions](cloud-collaboration-design/IMPLEMENTATION-ADR.md)
 - [Original cloud proposal](cloud-collaboration-design/DESIGN.md) · [API](cloud-collaboration-design/API.yaml) · [schema](cloud-collaboration-design/schema.sql) · [rollout](cloud-collaboration-design/ROLLOUT.md)
 - [Proposal acceptance plan](cloud-collaboration-design/ACCEPTANCE-TESTS.md)
+- [Remote access design](REMOTE-ACCESS-DESIGN.md) · [wire protocol](../protocol/REMOTE-ACCESS-PROTOCOL.md)
 - [Online sandbox and egress proposal (not implemented) / 在线沙箱与出口设计提案（未实现）](design/online-sandbox.md)
 
 The proposal directory contains design history, not a promise that every proposed feature shipped. Use CLOUD-SHARING and the implementation ADR for current behavior. / 设计提案不是已交付功能清单，以当前实现说明为准。

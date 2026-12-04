@@ -14,6 +14,7 @@
 | **隐私清单与受限 API** | `ITMS-91053` | `ios/Runner/PrivacyInfo.xcprivacy` 已挂载至 `PBXResourcesBuildPhase`，声明 `NSPrivacyTracking = false` 及 4 类 Required Reason API：`CA92.1` (`UserDefaults`)、`C617.1` (`FileTimestamp`)、`E174.1` (`DiskSpace`)、`35F9.1` (`SystemBootTime`)。 |
 | **零私有数据泄漏** | Guideline `2.3` | 严禁将 `atermius-local-seed.json`、`termius-export/`、`ssh_config` 等开发者私有测试种子打入 `.xcarchive` 或 `.ipa`（专用归档脚本 `archive_appstore.sh` 已内置强制阻断断言）。 |
 | **图标与内嵌框架切片** | `ITMS-90717` / `ITMS-90087` / `ITMS-90562` | `AppIcon.appiconset` 全部 15 张 PNG（含 `1024x1024`）均为 24-bit RGB 无透明通道（`hasAlpha: no`）；`atermius_rdp.framework` 及全部内嵌 `.framework` 均为纯 `arm64` 真机切片且 `MinimumOSVersion = 15.0`。 |
+| **设备间远程访问** | Guideline `2.5.4` / `5.1.1` | 默认关闭，仅在登录自托管账户后可用，只连接同一账户的设备；iOS 仅前台作为目标设备，`Info.plist` 不新增 `UIBackgroundModes` 条目（仍只有 `remote-notification`）或权限用途串；按 3.7 的说明披露服务端可见的元数据，并在 3.9 审核备注中说明。 |
 | **免登录可用与账号注销** | Guideline `2.1` / `4.2` / `5.1.1(v)` | 首次启动默认自动创建受本机 Keychain 保护的本地加密配置库（零登录墙）；可选自托管云同步账户在应用内支持直接发起永久注销与会话即时吊销。 |
 
 ---
@@ -355,6 +356,8 @@ DESIGNED FOR iPHONE & iPAD
 | **诊断 (Diagnostics)** *(仅保留 Firebase 依赖时勾选)* | **其他诊断数据 (Other Diagnostic Data)** | 勾选 **App 功能 (App Functionality)**（若 SDK 报告含 Analytics 可同步勾选 **分析 (Analytics)**） | **否 (No)** | **否 (No)** | 对应内嵌 `GoogleDataTransport` / `FirebaseMessaging` bundle 自带 `.xcprivacy` 的聚合声明；若打包时已移除 Firebase 依赖则无需勾选本项。 |
 | **其他数据 (Other Data)** *(覆盖加密同步密文及 SDK 聚合项)* | **其他数据类型 (Other Data Types)** | 仅勾选 **App 功能 (App Functionality)** | **是 (Yes)** | **否 (No)** | 对应可选自托管同步上传的客户端端到端加密记录密文（服务端不可解密）及内嵌传输组件元数据。 |
 
+> **设备间远程访问不新增勾选项**：开启远程访问后，客户端会向用户登录的自托管服务端上报设备公告（设备名称、平台、应用版本、功能开关与设备能力）、在线状态、会话列表元数据（不含主机名、地址、用户名、终端输出、画面或文件）以及设备间连接的时间与流量统计。这些数据只用于 App 功能、与账户关联、不用于追踪，已由上表的「设备 ID」和「其他数据」覆盖；设备之间的会话内容端到端加密，服务端无法读取。隐私政策第 2、4、5 节已同步说明，改动表格时请与[隐私政策](PRIVACY_POLICY.md)保持一致。
+
 > **补充说明（无需在网页勾选的本地 API 项）**：`PrivacyInfo.xcprivacy` 中声明的 `CA92.1` (`UserDefaults`)、`C617.1` (`FileTimestamp`)、`E174.1` (`DiskSpace`)、`35F9.1` (`SystemBootTime`) 属于 **Required Reason API（设备本地 API 访问原因）**，由 App Store Connect 机器自动扫描 `.xcprivacy` 验证，无需也不应在网页端“数据收集”表单中重复填报。
 
 ---
@@ -367,7 +370,7 @@ DESIGNED FOR iPHONE & iPAD
      <key>ITSAppUsesNonExemptEncryption</key>
      <false/>
      ```
-   - 应用仅将标准密码学算法（SSH、TLS、RDP 传输加密与本地 Keychain / AEAD 密码库保护）用于远程 IT 系统运维、身份认证及密码保护，完全符合美国《出口管理条例》(**EAR Category 5, Part 2, Note 4** 及 **15 CFR § 740.17(b)**) 豁免范围，上传构建后将自动显示“无需提供出口合规文档”，直接可提交审核与 TestFlight 测试。
+   - 应用仅将标准密码学算法（SSH、TLS、RDP 传输加密，本地 Keychain / AEAD 密码库保护，以及设备间远程访问使用的公开标准算法 X25519、Ed25519、XChaCha20-Poly1305、HKDF-SHA-256、Argon2id、SRP-6a）用于远程 IT 系统运维、身份认证及密码保护，完全符合美国《出口管理条例》(**EAR Category 5, Part 2, Note 4** 及 **15 CFR § 740.17(b)**) 豁免范围，上传构建后将自动显示“无需提供出口合规文档”，直接可提交审核与 TestFlight 测试。
 
 2. **若首次上架或分发地区变更时 App Store Connect 网页端弹出加密问卷，请按以下标准作答**：
 
@@ -407,6 +410,11 @@ Cloud Vault synchronization is strictly optional and designed for users who run 
 - Photo Library / Camera / Media Picker: Triggered only when a user chooses a custom terminal/workspace image or attaches local files to an encrypted host record.
 - Location (When In Use): Referenced only by the embedded photo/camera attachment picker metadata component; the app never tracks or uploads user location.
 
+4. Remote Access Between the User's Own Devices (optional, off by default):
+Requires a signed-in self-hosted account; it is not available in Local Mode. Devices signed in to the same account can connect hosts through each other, open consoles on each other and view or control each other's sessions. It never reaches devices of other people. The device being used (the target) must turn it on in Settings -> Remote Access & Security and then either asks for a PIN that it checks itself or shows an Allow / Deny prompt for every new device. Traffic between the devices is end-to-end encrypted with standard algorithms (X25519, XChaCha20-Poly1305, Argon2id, SRP-6a); the self-hosted server only routes it.
+- On iPhone and iPad the app is a target only while it is open in the foreground. Remote access adds no background mode (the only declared mode remains remote-notification, for the optional sync hints); when the app leaves the foreground the connection closes and the device shows as offline. Background Service and Auto Start are shown as not supported on iOS.
+- No new permission is requested. When another of the user's devices connects a host through this iPhone, the connection leaves from this device and uses the existing Local Network permission for LAN hosts.
+
 ------------------------------------------------------------
 
 【简体中文 — 审核员测试与合规说明】
@@ -427,6 +435,11 @@ Cloud Vault synchronization is strictly optional and designed for users who run 
 - 本地网络权限：仅在用户主动连接局域网内的 SSH / SFTP / Telnet / RDP / VNC 主机时触发；
 - Face ID：用于可选的本地加密配置库与私钥解锁验证；
 - 相册 / 相机 / 文件与媒体选择：仅在用户主动选择自定义终端背景或上传主机加密附件时按需触发，绝无后台静默采集。
+
+4. 同一用户设备之间的远程访问（可选，默认关闭）：
+需要登录自托管账户，本地模式下不可用。登录同一账户的设备可以经彼此连接主机、在彼此上打开 Console，以及查看或控制彼此的会话，不会连到他人的设备。被使用的设备（目标设备）必须先在“设置 -> 远程访问与安全”中开启，之后要么要求输入由它自己校验的 PIN，要么对每台新设备弹出“允许 / 拒绝”提示。设备之间的流量使用标准算法（X25519、XChaCha20-Poly1305、Argon2id、SRP-6a）端到端加密，自托管服务端只负责转发。
+- iPhone 和 iPad 只有在 App 位于前台时才能作为目标设备。远程访问不新增后台模式（唯一声明的仍是用于可选同步提示的 remote-notification）；离开前台后连接关闭，设备显示为离线；后台服务与开机自动启动在 iOS 上显示为不支持。
+- 不新增任何系统权限。用户的另一台设备经这台 iPhone 连接主机时，连接从本机发出，连接局域网主机时沿用已有的本地网络权限。
 ```
 
 > **可选附加建议**：若您手头有一台仅供审核期间临时开放的测试 Linux 容器（仅开放低权限受限演示账号），可在上述备注末尾追加一行测试 SSH 主机 IP / 端口 / 演示用户名与密码，能进一步加速审核员验证实时终端会话；若不提供，凭借完整的离线主机管理、本机密钥生成与上述免登录说明同样符合远程运维工具上架惯例。

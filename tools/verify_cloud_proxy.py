@@ -23,6 +23,17 @@ import uuid
 
 IMAGE = 'nginx:stable-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311'
 
+# Browser WebSocket endpoints that must pass through the deployment nginx with
+# the upgrade and the browser Origin intact. Each one is upgraded against a
+# loopback echo peer and checked with a masked round trip.
+WEBSOCKET_PATHS = (
+    '/gateway/v1/connect',
+    '/cloud-ssh/v1/connect',
+    '/remote/v1/control',
+    '/remote/v1/link',
+    '/remote/v1/desktop',
+)
+
 
 def command(args):
     result = subprocess.run(args, capture_output=True, text=True, timeout=90)
@@ -56,7 +67,7 @@ def verify(conf, web_root):
 
         def do_GET(self):
             seen['requests'].append(self.path)
-            if self.path in ('/gateway/v1/connect', '/cloud-ssh/v1/connect'):
+            if self.path in WEBSOCKET_PATHS:
                 assert self.headers.get('Upgrade', '').lower() == 'websocket'
                 seen['ws_origin'] = self.headers.get('Origin')
                 key = self.headers['Sec-WebSocket-Key']
@@ -170,8 +181,10 @@ def verify(conf, web_root):
             assert get('/share-bootstrap.js')[0] == 200
             assert get('/'+bootstrap[1])[0] == 200
             assert get('/api/v1/instance')[2] == b'{"fixture":true}'
-            websocket_paths = ['/gateway/v1/connect', '/cloud-ssh/v1/connect']
+            websocket_paths = list(WEBSOCKET_PATHS)
             for endpoint in websocket_paths:
+                seen['ws_origin'] = None
+                seen['payload'] = None
                 sock = socket.create_connection(('127.0.0.1', port), timeout=5)
                 key = base64.b64encode(os.urandom(16)).decode()
                 request = (f'GET {endpoint} HTTP/1.1\r\nHost: fixture.example\r\n'
@@ -184,7 +197,7 @@ def verify(conf, web_root):
                     assert b'101' in reader.readline(), f'{endpoint} did not upgrade through nginx'
                     while reader.readline() not in (b'\r\n', b''):
                         pass
-                    payload = b'gateway-proxy-roundtrip'
+                    payload = ('proxy-roundtrip '+endpoint).encode()
                     mask = os.urandom(4)
                     sock.sendall(bytes([0x81, 0x80 | len(payload)])+mask+bytes(b ^ mask[i % 4] for i,b in enumerate(payload)))
                     head = read_exact(reader, 2)
@@ -213,7 +226,11 @@ def verify(conf, web_root):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description='Serve a built Web release through the deployment nginx '
+        '(Docker) and check its landing pages, API proxying and WebSocket upgrades.',
+        epilog='WebSocket paths checked: '+', '.join(WEBSOCKET_PATHS),
+    )
     parser.add_argument('--nginx-conf', type=Path, default=Path('deploy/nginx.conf'))
     parser.add_argument('--web-root', type=Path, required=True)
     args = parser.parse_args()

@@ -134,7 +134,7 @@ PostgreSQL cloud routes remain closed. A PostgreSQL sync-core deployment has add
 
 ## 6. Regular browser SSH
 
-This is separate from guest access. Relay is available once `ATERMIUS_RELAY_ENABLED=true` and the exact `ATERMIUS_PUBLIC_ORIGIN` are set: signed-in users can then reach any port on any address except loopback, link-local, unspecified, multicast, broadcast and cloud-metadata addresses, which are always rejected (a fixed, non-configurable rule). The server opens these connections from its own network position; restrict egress at the network layer if you need to. `ATERMIUS_RELAY_ALLOW_CIDRS` and `ATERMIUS_RELAY_ALLOW_PORTS` are retired and ignored (the server logs one warning at startup if they are set). Regular browser SSH/SFTP uses the byte Relay. Desktop/guest gateway traffic uses guacd and a different trust boundary. Each browser SSH, SFTP, Telnet or remote desktop session holds one Relay connection; an account may hold up to `ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER` at once (1–256, default 64), the whole instance 256.
+This is separate from guest access. Relay is available once `ATERMIUS_RELAY_ENABLED=true` and the exact `ATERMIUS_PUBLIC_ORIGIN` are set: signed-in users can then reach any port on any address except loopback, link-local, unspecified, multicast, broadcast and cloud-metadata addresses, which are always rejected (a fixed, non-configurable rule; while the [remote-access desktop bridge](#remote-access-between-devices) is on, the server's guacd-facing address is refused too). The server opens these connections from its own network position; restrict egress at the network layer if you need to. `ATERMIUS_RELAY_ALLOW_CIDRS` and `ATERMIUS_RELAY_ALLOW_PORTS` are retired and ignored (the server logs one warning at startup if they are set). Regular browser SSH/SFTP uses the byte Relay. Desktop/guest gateway traffic uses guacd and a different trust boundary. Each browser SSH, SFTP, Telnet or remote desktop session holds one Relay connection; an account may hold up to `ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER` at once (1–256, default 64), the whole instance 256.
 
 ## 7. Update, back up and diagnose
 
@@ -164,8 +164,28 @@ The source CI uses Rust 1.94.1. Full native client/platform acceptance and publi
 
 ## Cloud-owned SSH sessions
 
-Set `ATERMIUS_CLOUD_SSH_ENABLED=true` and the client's exact `ATERMIUS_PUBLIC_ORIGIN` in `deploy/.env` (HTTPS outside local development), then rebuild/restart the API and Web images. The instance advertises `cloud_ssh`; clients offer cloud initiation, with running cloud hosts shown first in the ordinary Home list using a cloud badge and tinted background. No guacd, tmux or system SSH binary is required. Cloud SSH uses Relay's destination-address restrictions independently of the Relay enable flag.
+Set `ATERMIUS_CLOUD_SSH_ENABLED=true` and the client's exact `ATERMIUS_PUBLIC_ORIGIN` in `deploy/.env` (HTTPS outside local development), then rebuild/restart the API and Web images. The instance advertises `cloud_ssh`; the host editor's **Connection Source** then offers **Server** for SSH hosts (Server Sync), and running cloud hosts are shown first in the ordinary Home list with a cloud badge and tinted background. No guacd, tmux or system SSH binary is required. Cloud SSH uses Relay's destination-address restrictions independently of the Relay enable flag.
 
 Cloud SSH reaches hosts from the server container. Both the host and container need working IPv6 egress for IPv6 targets; host connectivity alone is insufficient. Append `-f deploy/compose.cloud-egress.yaml` to the existing Compose file list (omit `deploy/` when running inside it). Set `ATERMIUS_CLOUD_EGRESS_IPV4_SUBNET` and `ATERMIUS_CLOUD_EGRESS_IPV6_SUBNET` to non-overlapping networks. On older Docker versions, also verify IPv6 forwarding and outbound NAT. Keep destination validation enabled. Private target addresses still require a route from the server.
 
-Device exits leave cloud windows running; a server process restart ends them. This SQLite-only feature lets the server use SSH credentials and process terminal contents; see [feature boundaries](../FEATURES.md#cloud-ssh-windows--云端-ssh-窗口). Existing reverse proxies must forward `/cloud-ssh/` with WebSocket Upgrade; the repository nginx configuration includes it.
+Device exits leave cloud windows running; a server process restart ends them. This SQLite-only feature lets the server use SSH credentials and process terminal contents; see [feature boundaries](../FEATURES.md#server-sync-ssh--服务端同步-ssh). Existing reverse proxies must forward `/cloud-ssh/` with WebSocket Upgrade; the repository nginx configuration includes it.
+
+## Remote access between devices
+
+Remote access lets a signed-in device of an account connect hosts through another device of the same account, open consoles and serial ports on it, and view or control its sessions. Device-to-device traffic is end-to-end encrypted; the server routes it and cannot authorize it. It is off by default. Set in `deploy/.env`:
+
+```dotenv
+ATERMIUS_REMOTE_ACCESS_ENABLED=true
+# Optional: browser RDP/VNC through a device, run by this server's guacd.
+ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=false
+# Simultaneous device links per account, 1–64.
+ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER=16
+```
+
+`ATERMIUS_PUBLIC_ORIGIN` must be the exact client origin. Rebuild/restart with your complete overlay list; the instance then advertises `remote_access`. A malformed value keeps the feature off and logs a startup warning. Remote access needs the SQLite runtime: on PostgreSQL the capability is never advertised and `/api/v1/remote/*` returns `503 PG_SYNC_SCOPE_LIMITED`.
+
+Existing reverse proxies must forward `/remote/` with WebSocket Upgrade (`/remote/v1/control`, `/remote/v1/link`, `/remote/v1/desktop`); the repository nginx configuration includes it, and Caddy forwards everything. Device links can stay open for hours and are pinged every 30 seconds, so keep proxy read timeouts above a minute.
+
+`ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true` also needs guacd (add `-f deploy/compose.desktop.yaml`) and advertises `remote_access_server_desktop`. Only browsers use it, and the server then sees those desktops and their logins. **While the bridge is on, the server's guacd-facing address joins the fixed Relay destination floor**: Relay and `/desktop/v1/connect` refuse that address on every port. Relay to the server host's other addresses keeps working.
+
+User guide, trust model, limits and audit events: [Remote access](../REMOTE-ACCESS.md).

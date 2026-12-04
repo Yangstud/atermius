@@ -3,7 +3,7 @@
 **应用名称 / Application:** Atermius  
 **运营主体 / Developer:** Zenwalk LLC  
 **生效日期 / Effective Date:** 2026-11-18  
-**最后更新 / Last Updated:** 2026-11-18  
+**最后更新 / Last Updated:** 2026-12-04  
 **快速跳转 / Quick Links:** [简体中文隐私政策](#隐私政策简体中文) · [Privacy Policy (English)](#privacy-policy-english) · [技术支持与联系我们 / Technical Support (`#support`)](#support)
 
 ---
@@ -32,6 +32,7 @@
 | **可选云端同步账户** | **电子邮箱地址（Email Address）** | 用于账户注册、登录身份验证、两步验证与安全恢复通知 | 是 | 否 |
 | **可选云端同步与推送提示** | **设备标识符与推送令牌（Device ID / APNs & FCM Token）** | 用于管理已授权的同步设备列表；当您在设置中主动开启“后台同步提示”时，用于向设备投递不含明文业务数据的同步唤醒提示（不会在后台解密已锁定保险库） | 是（登录同步账户时） | 否 |
 | **可选云端账户设备管理** | **浏览器 User-Agent、最近 IP 和最多 10 个历史 IP，或原生客户端的设备名称和平台** | 保存在您登录的服务端，用于在账户设备列表中识别和管理登录会话 | 是（登录同步账户时） | 否 |
+| **可选设备间远程访问** | **设备公告（设备名称、平台、应用版本、各项开关状态与设备能力）、在线状态、会话列表元数据、设备之间连接的时间与流量统计** | 保存在您登录的服务端，仅在您于某台设备上开启远程访问后产生，用于让同一账户的设备互相发现和连接；会话列表只在内存中保存，不含主机名、地址、用户名、终端输出、画面或文件，设备之间的流量端到端加密 | 是（登录同步账户时） | 否 |
 | **可选云端同步负载** | **客户端端到端加密密文（Encrypted Vault Payload）** | 在您授权的多台设备之间同步经客户端本地加密后的配置记录与附件密文 | 是 | 否 |
 | **基础传输诊断** | **最小化传输状态与崩溃诊断（Diagnostics）** | 当启用可选推送传输组件时，用于保障消息通道投递可靠性与排查客户端连接异常，绝不包含任何终端输入输出、SSH 私钥或服务器登录口令 | 否 | 否 |
 
@@ -39,7 +40,8 @@
 
 为提供完整的远程运维体验，本应用仅在您主动触发对应功能时按需请求以下系统权限或调用操作系统接口：
 
-- **本地网络（Local Network）**：当您连接位于同一局域网（LAN / 子网）内的 SSH、SFTP、Telnet、RDP 或 VNC 主机时，系统将请求本地网络访问授权。直连流量仅在您的设备与您指定的目标主机之间直接传输。
+- **本地网络（Local Network）**：当您连接位于同一局域网（LAN / 子网）内的 SSH、SFTP、Telnet、RDP 或 VNC 主机时，系统将请求本地网络访问授权。直连流量仅在您的设备与您指定的目标主机之间直接传输。当您允许同一账户的另一台设备经本设备连接主机时，连接也从本设备发出，同样需要这项授权。
+- **USB 设备（Android）**：仅在您选择 USB 转串口适配器时请求访问该设备的授权；只有已获授权的适配器才能被同一账户的其他设备经远程访问使用。
 - **面容 ID / 触控 ID（Face ID / Touch ID）**：当您启用生物识别保护时，通过 Apple 系统 `LocalAuthentication` 框架在设备安全隔区（Secure Enclave）本地完成验证以解锁加密配置库或私钥。本应用永不读取、存储或上传您的生物特征原始数据。
 - **文件、相册、媒体库与相机（Files, Photo Library, Media & Camera）**：仅在您主动选择导入 SSH 密钥/配置文件、更换自定义工作区/终端背景图片、或向主机卡片添加/导出本地加密附件时在本地调用选择器组件，绝不在后台静默访问您的相册、麦克风或摄像头。
 - **位置权限说明（Location Services — When In Use）**：仅由内嵌的系统媒体/拍摄附件选择器组件在您主动拍摄带元数据的照片附件时按需引用；本应用的核心终端与远程桌面功能绝不收集、记录或上传您的地理位置。
@@ -47,8 +49,11 @@
 
 ### 4. 网络直连、网关与第三方数据共享
 
-- **直接远程连接**：当您在原生客户端发起 SSH、SFTP、Telnet、RDP 或 VNC 直连时，网络数据包由您的设备直接发往您自行填写的目标服务器；我们不会中转、截获或记录您的会话内容。
-- **用户自配网关 / Relay**：若您主动使用自托管服务器提供的受限字节中继（Relay）或远程桌面网关（如 `guacd`），相关会话按您所连接服务端的管理员安全策略运行，请仅连接您信任的自建或组织基础设施。
+- **直接远程连接**：当您在原生客户端发起 SSH、SFTP、Telnet、RDP 或 VNC 直连（连接来源为「本机」）时，网络数据包由您的设备直接发往您自行填写的目标服务器；我们（开发者）不会中转、截获或记录您的会话内容。
+- **经您登录的服务端转发的会话**：以下情况中，会话经过您登录的自托管服务端，由该服务端的管理员负责，请仅使用您信任的自建或组织基础设施：
+  - 网页版的 SSH、SFTP、Telnet 经受限字节中继（Relay）连接：服务端能看到目标地址和端口；SSH 内容仍是加密的，Telnet 内容是明文。
+  - 连接来源选「服务器」的 SSH 会话（Server Sync）、远程桌面网关（`guacd`）和临时访客链接：会话在服务端运行，服务端能看到会话内容和登录凭据。
+  - 经同一账户的另一台设备连接（远程访问）：服务端只转发端到端加密的数据，能看到哪些设备相连、时间和流量大小，看不到内容；连接从那台设备发出，那台设备能看到目标地址，以及 Telnet、VNC 这类本身不加密协议的明文。浏览器经设备连接 RDP/VNC 时由服务端运行桌面，服务端能看到画面和登录凭据。在浏览器中输入的 PIN 以及浏览器被允许做的事，其可信程度取决于服务端本身。
 - **法律合规披露**：除法律法规强制要求或保护系统免受恶意攻击所必需外，我们不会向任何无关第三方披露您的账户元数据。
 
 ### 5. 数据保留与账号应用内永久删除（符合 Apple Guideline 5.1.1(v)）
@@ -57,6 +62,7 @@
 2. **可选云端账户应用内一键永久删除**：如果您注册并登录了云端同步账户，您拥有随时在应用内直接永久注销账户的完整权利，无需人工联系客服审批：
    - **操作路径**：打开本应用 -> 进入 **设置（Settings）** -> 打开 **账户与登录（Account & sign-in）** 并点击 **“密码、两步验证与恢复”**（或直接在顶部设置分类中切换至 **“账户安全 / Account security”**）-> 滑动至底部 **“账户删除（Account deletion）”** 面板 -> 点击 **“安排账户删除（Schedule account deletion）”** -> 输入 `DELETE` 并验证账户密码确认。
    - **删除效果**：确认提交后，服务器将**立即吊销该账户下的全部活动登录会话与设备授权令牌**，客户端同步清空本机登录状态；在服务器展示的宽限期（`purge_after`）截止时，您的个人账户信息、个人加密保险库密文及在其他共享保险库中的成员访问权限将被永久物理清除且不可恢复（宽限期内若属误操作，可重新验证身份取消注销）。您也可以随时发送邮件至 yangyifeifly@gmail.com 请求协助核销数据。
+3. **远程访问数据**：服务端为开启过远程访问的设备保存最近一次设备公告，随该设备的撤销或账户删除一并删除；在线状态、会话列表和设备之间的连接只保存在服务端内存中，服务端重启即消失。远程访问的设置、PIN 校验数据和已信任 / 已拒绝设备列表只保存在对应设备本地，不同步，也不进入备份。
 
 ### 6. 儿童隐私保护
 
@@ -93,6 +99,8 @@ We practice strict data minimization: **we embed zero third-party advertising SD
 | **Local Mode (Default)** | None collected by developer | Stored exclusively on your device in an encrypted local profile | N/A | No |
 | **Optional Cloud Sync Account** | **Email Address** | Account authentication, two-factor security verification, and account recovery | Yes | No |
 | **Optional Sync & Push Hints** | **Device Identifiers & Push Tokens (APNs / FCM)** | Managing authorized sync devices and, only when explicitly enabled in Settings, delivering payload-free background synchronization hints (never decrypts a locked Vault in the background) | Yes (when signed in) | No |
+| **Optional Account Device Management** | **Browser User-Agent, latest IP and up to 10 previous IPs, or the native client's device name and platform** | Stored on the server you sign in to, to identify and manage signed-in sessions in the account's device list | Yes (when signed in) | No |
+| **Optional Remote Access Between Your Devices** | **Device announcement (device name, platform, app version, feature switches and capabilities), online state, session-list metadata, timing and byte counts of links between your devices** | Stored on the server you sign in to, only after you turn on remote access on a device, so that devices of one account can find and reach each other; the session list is kept in memory only and contains no host names, addresses, usernames, terminal output, screens or files; device-to-device traffic is end-to-end encrypted | Yes (when signed in) | No |
 | **Optional Cloud Sync Vault** | **End-to-End Encrypted Ciphertext** | Synchronizing client-encrypted host records and encrypted attachments across your authorized devices | Yes | No |
 | **Transport Diagnostics** | **Minimal Diagnostic Metadata** | Ensuring reliable push/transport delivery and diagnosing connectivity failures when push components are active; never includes terminal I/O, SSH keys, or server passwords | No | No |
 
@@ -100,7 +108,8 @@ We practice strict data minimization: **we embed zero third-party advertising SD
 
 The App requests operating-system permissions strictly on demand when you invoke a corresponding feature:
 
-- **Local Network:** Requested when you initiate direct SSH, SFTP, Telnet, RDP, or VNC connections to servers or devices on your local area network (LAN). Traffic flows directly between your device and your target host.
+- **Local Network:** Requested when you initiate direct SSH, SFTP, Telnet, RDP, or VNC connections to servers or devices on your local area network (LAN). Traffic flows directly between your device and your target host. When you let another device of your account connect hosts through this device, those connections also leave from this device and need the same permission.
+- **USB Devices (Android):** Requested only when you choose a USB-to-serial adapter. Other devices of your account can use an adapter through remote access only after it has been granted here.
 - **Face ID / Touch ID:** Performed locally via Apple's `LocalAuthentication` framework and Secure Enclave to unlock your encrypted local profile or SSH keys. Biometric data is never accessed, stored, or transmitted by the App.
 - **Files, Photo Library, Media & Camera:** Invoked locally only when you choose to import key/configuration files, customize workspace/terminal background images, or attach/export files for encrypted host records. The App never accesses your photos or camera silently in the background.
 - **Location Services (When In Use):** Referenced solely by the embedded photo/camera attachment picker component if you capture media with metadata; the App never tracks, logs, or transmits your geographic location.
@@ -108,8 +117,11 @@ The App requests operating-system permissions strictly on demand when you invoke
 
 ### 4. Direct Network Connections & Third-Party Sharing
 
-- **Direct Connections:** Native SSH, SFTP, Telnet, RDP, and VNC connections are established directly from your device to the remote hosts you configure. We do not proxy, inspect, or log your remote sessions.
-- **User-Configured Gateways / Relays:** If you connect through a self-hosted Relay or remote desktop gateway configured by your organization, session handling is governed by the administrator of that self-hosted server.
+- **Direct Connections:** Native SSH, SFTP, Telnet, RDP, and VNC connections with the Connection Source **Local** are established directly from your device to the remote hosts you configure. We, the developer, do not proxy, inspect, or log your remote sessions.
+- **Sessions Through the Server You Sign In To:** In the following cases a session passes through the self-hosted server you sign in to and is governed by its administrator; use only infrastructure you trust:
+  - Browser SSH, SFTP and Telnet over the byte Relay: the server sees the destination host and port; SSH content stays encrypted, Telnet content is plaintext.
+  - SSH sessions with the Connection Source **Server** (Server Sync), the remote desktop gateway (`guacd`) and temporary guest links: the session runs on the server, which sees its content and login credentials.
+  - Connections through another device of your account (remote access): the server only forwards end-to-end encrypted traffic and sees which devices are linked, timing and sizes, not content. The connection leaves from that device, which sees the destination and the plaintext of protocols without their own encryption, such as Telnet and VNC. Browser RDP/VNC through a device is run by the server, which then sees the screen and login credentials. A PIN typed in a browser, and anything a browser is allowed to do, are only as trustworthy as the server.
 - **Legal Compliance:** We do not share account metadata with third parties except where strictly required by applicable law.
 
 ### 5. Data Retention & In-App Account Deletion (Apple Guideline 5.1.1(v))
@@ -118,6 +130,7 @@ The App requests operating-system permissions strictly on demand when you invoke
 2. **Direct In-App Cloud Account Deletion:** If you sign into an optional cloud synchronization account, you can permanently delete your account directly inside the App at any time without contacting customer support:
    - **In-App Path:** Open **Settings** -> **Account & sign-in** -> tap **"Password, two-factor and recovery"** (or select **"Account security"** from the Settings category selector) -> scroll to **"Account deletion"** -> tap **"Schedule account deletion"** -> type `DELETE` and confirm with your password.
    - **Immediate & Permanent Effect:** Confirming deletion immediately revokes all active login sessions and device tokens and clears local authenticated state on your device. Upon expiration of the server's displayed grace window (`purge_after`), your account record, personal encrypted Vault payloads, and memberships in shared Vaults are permanently and irreversibly purged from server storage. You may also contact us at yangyifeifly@gmail.com for assistance at any time.
+3. **Remote Access Data:** For each device on which remote access was turned on, the server keeps its latest device announcement, deleted when the device is revoked or the account is deleted. Online state, session lists and links between devices exist only in the server's memory and are gone after a restart. Remote access settings, PIN verification data and the lists of allowed and denied devices stay on each device, are not synced and are excluded from backups.
 
 ### 6. Children's Privacy
 

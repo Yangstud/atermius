@@ -22,8 +22,10 @@ const STATE_KEY = SCOPE + '__atermius/state';
 const MANIFEST_KEY = SCOPE + '__atermius/manifest';
 const COMPLETE_KEY = SCOPE + '__atermius/complete';
 
-// Server-side routes and guest pages: always the network.
-const NETWORK_ONLY = /^(?:api|relay|desktop|collaboration|gateway|health|s)\/|^join\/?$|^settings\/device-login(?:\.html)?\/?$/;
+// Server-side routes and guest pages: always the network. Keep the prefixes
+// in step with the proxied paths in deploy/nginx.conf (/api/, /relay/,
+// /desktop/, /cloud-ssh/, /collaboration/, /gateway/, /remote/, /health/).
+const NETWORK_ONLY = /^(?:api|relay|desktop|cloud-ssh|collaboration|gateway|remote|health|s)\/|^join\/?$|^settings\/device-login(?:\.html)?\/?$/;
 // Listed in the manifest but only stored once this browser actually asks
 // for them (each browser loads one of several renderer variants).
 const LAZY = /^canvaskit\//;

@@ -170,11 +170,15 @@ def test_compose_database_key_is_disabled_unless_configured(tmp_path: Path) -> N
 
 
 DOCS_STARTING_FROM_ENV_EXAMPLE = (
-    "README.md",
-    "README.zh-CN.md",
     "deploy/README.md",
     "docs/install/server.md",
     "docs/install/server.en.md",
+)
+# The top-level READMEs link to the install guides instead of repeating the
+# commands. If they ever copy `.env.example` again, the same rule applies.
+DOCS_MAY_START_FROM_ENV_EXAMPLE = (
+    "README.md",
+    "README.zh-CN.md",
 )
 
 
@@ -185,8 +189,10 @@ def test_docs_create_the_database_key_before_the_first_start() -> None:
     example = (ROOT / "deploy" / ".env.example").read_text(encoding="utf-8")
     assert "\nATERMIUS_DATABASE_KEY_FILE=/keys/database.key\n" in example
     checked = 0
-    for relative in DOCS_STARTING_FROM_ENV_EXAMPLE:
+    for relative in DOCS_STARTING_FROM_ENV_EXAMPLE + DOCS_MAY_START_FROM_ENV_EXAMPLE:
         text = (ROOT / relative).read_text(encoding="utf-8")
+        if relative in DOCS_STARTING_FROM_ENV_EXAMPLE:
+            assert "cp deploy/.env.example" in text, f"{relative}: no longer starts from .env.example"
         start = 0
         while (copy := text.find("cp deploy/.env.example", start)) != -1:
             first_up = text.find(" up -d", copy)
@@ -1128,3 +1134,191 @@ def test_compose_grafana_overlay_is_opt_in_and_restricted() -> None:
     serialized = json.dumps(dashboard)
     assert "metrics-token" not in serialized
     assert "secureJsonData" not in serialized
+
+
+# --- Remote access (docs/REMOTE-ACCESS.md, design §17 and §24) ---------------
+
+REMOTE_ACCESS_WEBSOCKET_PATHS = ("/remote/v1/control", "/remote/v1/link", "/remote/v1/desktop")
+
+
+def _remote_access_env_defaults() -> dict[str, str]:
+    """The ATERMIUS_REMOTE_ACCESS_* table of design §17: name -> default."""
+    design = (ROOT / "docs" / "REMOTE-ACCESS-DESIGN.md").read_text(encoding="utf-8")
+    section = design[design.index("## 17. Capabilities and environment variables"):]
+    section = section[: section.index("\n## ", 1)]
+    rows = {}
+    for line in section.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 3 and cells[0].startswith("`ATERMIUS_REMOTE_ACCESS_"):
+            rows[cells[0].strip("`")] = cells[2].strip("`")
+    assert set(rows) == {
+        "ATERMIUS_REMOTE_ACCESS_ENABLED",
+        "ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP",
+        "ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER",
+    }
+    return rows
+
+
+def _rendered_server_environment(env: dict[str, str]) -> dict[str, str]:
+    docker = shutil.which("docker")
+    if not docker:
+        pytest.skip("Docker Compose is required to validate the rendered deployment configuration")
+    result = subprocess.run(
+        [docker, "compose", "--env-file", "deploy/.env.example", "-f", "deploy/compose.yaml",
+         "config", "--format", "json"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    if result.returncode != 0 and ("unknown flag" in result.stderr.lower() or "unknown shorthand" in result.stderr.lower()):
+        pytest.skip("installed Docker Compose does not support `config --format json`")
+    assert result.returncode == 0, f"docker compose config failed: {result.stderr[-2000:]}"
+    return json.loads(result.stdout)["services"]["server"]["environment"]
+
+
+def test_remote_access_env_is_documented_and_off_by_default() -> None:
+    """Every remote-access variable of design §17 is passed through by Compose,
+    listed in .env.example with its default, and described for operators."""
+    defaults = _remote_access_env_defaults()
+    compose = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text(encoding="utf-8"))
+    environment = compose["services"]["server"]["environment"]
+    example = (ROOT / "deploy" / ".env.example").read_text(encoding="utf-8")
+    for name, default in defaults.items():
+        assert environment[name] == f"${{{name}:-{default}}}", name
+        assert f"\n{name}={default}\n" in example, name
+        for doc in ("docs/install/server.en.md", "docs/install/server.md",
+                    "docs/REMOTE-ACCESS.md", "docs/REMOTE-ACCESS.zh-CN.md"):
+            assert name in (ROOT / doc).read_text(encoding="utf-8"), (doc, name)
+    # Off unless an operator opts in; the bridge is a second explicit opt-in.
+    assert defaults["ATERMIUS_REMOTE_ACCESS_ENABLED"] == "false"
+    assert defaults["ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP"] == "false"
+
+
+def test_compose_renders_remote_access_defaults_and_overrides() -> None:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("ATERMIUS_")}
+    rendered = _rendered_server_environment(env)
+    assert rendered["ATERMIUS_REMOTE_ACCESS_ENABLED"] == "false"
+    assert rendered["ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP"] == "false"
+    assert rendered["ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER"] == "16"
+
+    override = dict(env)
+    override["ATERMIUS_REMOTE_ACCESS_ENABLED"] = "true"
+    override["ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP"] = "true"
+    override["ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER"] = "32"
+    rendered = _rendered_server_environment(override)
+    assert rendered["ATERMIUS_REMOTE_ACCESS_ENABLED"] == "true"
+    assert rendered["ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP"] == "true"
+    assert rendered["ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER"] == "32"
+
+
+def _nginx_proxy_location() -> tuple[str, str]:
+    """(regex, body) of the nginx location that proxies to the API server."""
+    import re
+
+    config = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
+    proxies = [
+        (match.group(1), match.group(2))
+        for match in re.finditer(r"location ~ (\S+) \{(.*?)\n    \}", config, re.S)
+        if "proxy_pass http://server:8080;" in match.group(2)
+    ]
+    assert len(proxies) == 1
+    return proxies[0]
+
+
+def test_nginx_proxies_remote_access_websockets() -> None:
+    """nginx forwards /remote/ (and every other server namespace) to the API
+    with the WebSocket upgrade, and never answers it with the application page."""
+    import re
+
+    pattern, body = _nginx_proxy_location()
+    location = re.compile(pattern)
+    for path in REMOTE_ACCESS_WEBSOCKET_PATHS + (
+        "/api/v1/remote/devices",
+        "/api/v1/remote/links",
+        "/cloud-ssh/v1/connect",
+        "/relay/v1/connect",
+        "/desktop/v1/connect",
+        "/collaboration/v1/connect",
+        "/gateway/v1/connect",
+        "/health/ready",
+    ):
+        assert location.search(path), path
+    for path in ("/", "/index.html", "/remote", "/remotely/", "/admin/remote/", "/main.dart.js"):
+        assert not location.search(path), path
+    assert "proxy_set_header Upgrade $http_upgrade;" in body
+    assert "proxy_set_header Connection $connection_upgrade;" in body
+    assert "proxy_buffering off;" in body
+    assert "proxy_http_version 1.1;" in body
+
+
+def test_service_worker_never_serves_server_paths() -> None:
+    """The Web cache worker leaves every server namespace to the network,
+    including /remote/ and /cloud-ssh/, and still serves bundle files."""
+    import re
+
+    worker = (ROOT / "apps" / "client" / "web" / "atermius-sw.js").read_text(encoding="utf-8")
+    match = re.search(r"^const NETWORK_ONLY = /(.+)/;$", worker, re.M)
+    assert match, "NETWORK_ONLY not found"
+    network_only = re.compile(match.group(1))
+    for relative in (
+        "remote/v1/control",
+        "remote/v1/link",
+        "remote/v1/desktop",
+        "cloud-ssh/v1/connect",
+        "api/v1/remote/devices",
+        "relay/v1/connect",
+        "desktop/v1/connect",
+        "collaboration/v1/connect",
+        "gateway/v1/connect",
+        "health/ready",
+        "s/example-link",
+        "join",
+    ):
+        assert network_only.search(relative), relative
+    for relative in ("index.html", "main.dart.js", "remote.js", "assets/remote/icon.png", "canvaskit/canvaskit.wasm"):
+        assert not network_only.search(relative), relative
+
+    # Every namespace nginx proxies to the server is network-only in the worker.
+    pattern, _ = _nginx_proxy_location()
+    proxied = re.search(r"\^/\((.*)\)", pattern)
+    assert proxied
+    for prefix in proxied.group(1).split("|"):
+        assert network_only.search(prefix + "v1/x"), prefix
+
+
+def test_cloud_proxy_check_covers_remote_access_websockets() -> None:
+    """tools/verify_cloud_proxy.py exercises the remote-access WebSocket paths
+    through the real nginx image and lists them in --help."""
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-I", "tools/verify_cloud_proxy.py", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    help_text = " ".join(result.stdout.split())
+    for path in REMOTE_ACCESS_WEBSOCKET_PATHS + ("/gateway/v1/connect", "/cloud-ssh/v1/connect"):
+        assert path in help_text, path
+    # The paths are the server's own constants (design §21.1).
+    contracts = (ROOT / "server" / "src" / "remote_contracts.rs").read_text(encoding="utf-8")
+    for name, path in zip(("CONTROL", "LINK", "DESKTOP"), REMOTE_ACCESS_WEBSOCKET_PATHS):
+        assert f'pub(crate) const {name}_CONNECT_PATH: &str = "{path}";' in contracts, name
+
+
+def test_remote_access_docs_state_the_trust_model_and_proxy_path() -> None:
+    english = (ROOT / "docs" / "REMOTE-ACCESS.md").read_text(encoding="utf-8")
+    chinese = (ROOT / "docs" / "REMOTE-ACCESS.zh-CN.md").read_text(encoding="utf-8")
+    assert "only as trustworthy as the server" in english.lower()
+    assert "服务器" in chinese and "可信" in chinese
+    for text in (english, chinese,
+                 (ROOT / "docs" / "install" / "server.en.md").read_text(encoding="utf-8"),
+                 (ROOT / "docs" / "install" / "server.md").read_text(encoding="utf-8")):
+        assert "`/remote/`" in text
+        assert "PostgreSQL" in text

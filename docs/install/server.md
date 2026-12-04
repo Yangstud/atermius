@@ -134,7 +134,7 @@ PostgreSQL 云端路由仍保持关闭。PostgreSQL 同步核心另有密钥、�
 
 ## 6. 浏览器常规 SSH
 
-它与临时访客访问不同。设置 `ATERMIUS_RELAY_ENABLED=true` 和精确的 `ATERMIUS_PUBLIC_ORIGIN` 后 Relay 即可用：已登录用户可连接任意端口和地址，但环回、链路本地、未指定、组播、广播和云元数据地址始终被拒绝（固定规则，不可配置）。服务端以自身网络位置发起连接，需要限制出站范围时请在网络层处理。`ATERMIUS_RELAY_ALLOW_CIDRS` 和 `ATERMIUS_RELAY_ALLOW_PORTS` 已废弃，设置了也会被忽略（启动时记录一条警告）。常规浏览器 SSH/SFTP 使用字节 Relay，远程桌面/访客则使用受信 guacd。 每个浏览器 SSH、SFTP、Telnet 或远程桌面会话占一条 Relay 连接；每个账户同时最多 `ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER` 条（1–256，默认 64），全实例最多 256 条。
+它与临时访客访问不同。设置 `ATERMIUS_RELAY_ENABLED=true` 和精确的 `ATERMIUS_PUBLIC_ORIGIN` 后 Relay 即可用：已登录用户可连接任意端口和地址，但环回、链路本地、未指定、组播、广播和云元数据地址始终被拒绝（固定规则，不可配置；开启[远程访问桌面桥接](#设备间远程访问)期间，服务器面向 guacd 的地址也被拒绝）。服务端以自身网络位置发起连接，需要限制出站范围时请在网络层处理。`ATERMIUS_RELAY_ALLOW_CIDRS` 和 `ATERMIUS_RELAY_ALLOW_PORTS` 已废弃，设置了也会被忽略（启动时记录一条警告）。常规浏览器 SSH/SFTP 使用字节 Relay，远程桌面/访客则使用受信 guacd。 每个浏览器 SSH、SFTP、Telnet 或远程桌面会话占一条 Relay 连接；每个账户同时最多 `ATERMIUS_RELAY_MAX_CONNECTIONS_PER_USER` 条（1–256，默认 64），全实例最多 256 条。
 
 ## 7. 更新、备份与排障
 
@@ -164,8 +164,28 @@ cargo +1.94.1 test --locked --manifest-path server/Cargo.toml --jobs 2 -- --test
 
 ## 云端持有 SSH 会话
 
-在 `deploy/.env` 中添加 `ATERMIUS_CLOUD_SSH_ENABLED=true`，并配置客户端实际使用的 `ATERMIUS_PUBLIC_ORIGIN`（非本机部署使用 HTTPS）。重新构建并启动服务端和 Web 镜像后，实例会公布 `cloud_ssh` 能力，运行中的云端主机会在原有主页列表中靠前显示，并带有云标识和不同底色。无需 guacd、tmux 或 SSH 命令行依赖；服务端直接建立 SSH 连接。云端 SSH 沿用 Relay 的目标地址限制，但不依赖 Relay 开关。
+在 `deploy/.env` 中添加 `ATERMIUS_CLOUD_SSH_ENABLED=true`，并配置客户端实际使用的 `ATERMIUS_PUBLIC_ORIGIN`（非本机部署使用 HTTPS）。重新构建并启动服务端和 Web 镜像后，实例会公布 `cloud_ssh` 能力，主机编辑器的「连接来源」即可为 SSH 主机选择「服务器」（Server Sync）；运行中的云端主机会在原有主页列表中靠前显示，并带有云标识和不同底色。无需 guacd、tmux 或 SSH 命令行依赖；服务端直接建立 SSH 连接。云端 SSH 沿用 Relay 的目标地址限制，但不依赖 Relay 开关。
 
 云端 SSH 从服务端容器访问主机。连接 IPv6 地址时，宿主机和容器都必须具备 IPv6 出站网络；仅宿主机能访问 IPv6 不够。可在原有 Compose 文件列表末尾添加 `-f deploy/compose.cloud-egress.yaml`（在 `deploy/` 目录运行时省略路径前缀），按实际网络设置 `ATERMIUS_CLOUD_EGRESS_IPV4_SUBNET` 与 `ATERMIUS_CLOUD_EGRESS_IPV6_SUBNET`，避免与目标主机网段重叠。Docker 旧版本还需确认 IPv6 转发和出站 NAT 生效；不要关闭目的地址校验来排查连接问题。私网地址仍需要服务端能路由到该网络。
 
-客户端退出不会终止云端窗口；服务端进程重启会结束现有窗口。此功能要求 SQLite，并允许服务端使用登录凭据和处理终端内容，详见[功能边界](../FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)。更新既有反向代理时，请确保 `/cloud-ssh/` 路径支持 WebSocket Upgrade；仓库的 `deploy/nginx.conf` 已配置。
+客户端退出不会终止云端窗口；服务端进程重启会结束现有窗口。此功能要求 SQLite，并允许服务端使用登录凭据和处理终端内容，详见[功能边界](../FEATURES.md#server-sync-ssh--服务端同步-ssh)。更新既有反向代理时，请确保 `/cloud-ssh/` 路径支持 WebSocket Upgrade；仓库的 `deploy/nginx.conf` 已配置。
+
+## 设备间远程访问
+
+开启后，同一账户已登录的设备可以经另一台设备连接主机、在那台设备上打开 Console 和串口、查看或接管它的会话。设备之间的流量端到端加密，服务器只负责路由，无法替设备授权。默认关闭，在 `deploy/.env` 中设置：
+
+```dotenv
+ATERMIUS_REMOTE_ACCESS_ENABLED=true
+# 可选：浏览器经设备连 RDP/VNC，由本服务器的 guacd 运行。
+ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=false
+# 每个账户同时存在的设备连接数，1–64。
+ATERMIUS_REMOTE_ACCESS_MAX_LINKS_PER_USER=16
+```
+
+`ATERMIUS_PUBLIC_ORIGIN` 必须是客户端实际使用的来源。按完整的覆盖文件列表重新构建并启动后，实例会公布 `remote_access` 能力。取值格式不对时功能保持关闭，并在启动时记录警告。远程访问需要 SQLite 运行模式；PostgreSQL 下不公布该能力，`/api/v1/remote/*` 返回 `503 PG_SYNC_SCOPE_LIMITED`。
+
+更新既有反向代理时，请确保 `/remote/` 路径支持 WebSocket Upgrade（`/remote/v1/control`、`/remote/v1/link`、`/remote/v1/desktop`）；仓库的 `deploy/nginx.conf` 已配置，Caddy 会转发全部路径。设备连接可能保持数小时，服务器每 30 秒 ping 一次，代理的读超时请设在一分钟以上。
+
+`ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true` 还需要 guacd（添加 `-f deploy/compose.desktop.yaml`），开启后公布 `remote_access_server_desktop`。只有浏览器会用到它，服务器因此能看到这些桌面及其登录凭据。**桥接开启期间，服务器面向 guacd 的地址会加入 Relay 固定的目标地址底线**：Relay 和 `/desktop/v1/connect` 在所有端口上都拒绝该地址；Relay 访问服务器主机的其他地址不受影响。
+
+使用说明、信任模型、限制与审计事件见[设备间远程访问](../REMOTE-ACCESS.zh-CN.md)。

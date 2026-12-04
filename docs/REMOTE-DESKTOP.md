@@ -10,12 +10,21 @@
 | Android 原生 RDP | APK 内的 `libatermius_rdp.so`（arm64-v8a、x86_64），直接连接目标，不依赖 guacd 或外部查看器 |
 | 原生 VNC | 使用应用中的直接 RFB 实现，具体平台取决于构建和运行能力 |
 | 账户模式浏览器 RDP/VNC | 服务端配置 guacd 和来源，并启用 Relay |
+| 连接来源选「服务器」 | 原生客户端也改用服务端 guacd 桌面网关（需 Relay 与 guacd）；服务器能看到画面、输入和登录凭据，本机第一次这样连接前会确认一次 |
+| 原生客户端经另一台设备（连接来源选该设备） | 本机回环地址上的临时隧道经目标设备拨出，与跳板机隧道相同；端到端加密，RDP 证书仍按真实主机校验；没有内置引擎的 Linux 经同一隧道使用本机 guacd。见[设备间远程访问](REMOTE-ACCESS.zh-CN.md) |
+| 浏览器经另一台设备 | 服务端需开启 `ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP` 并配置 guacd；目标设备建立 TCP 连接，桌面由服务器的 guacd 运行，服务器能看到画面和登录凭据，目标设备上标为「经由服务器」 |
 | 临时访客 SSH/RDP | 单独的可信分享网关，要求 SQLite、HTTPS、胶囊与链接策略 |
-| 本机 Shell / 串口 Console | 本机 Shell 需桌面操作系统和已安装的 Shell；串口 Console 支持 Windows COM、macOS `/dev/cu.*`，以及 Android 经 OTG 连接的 USB 转串口适配器（见[快捷连接](QUICK-CONNECT.md)）；浏览器不能创建系统进程或串口 |
+| 本机 Shell / 串口 Console | 本机 Shell 需桌面操作系统和已安装的 Shell；串口 Console 支持 Windows COM、macOS `/dev/cu.*`、Linux `/dev/tty{S,USB,ACM,AMA}*` 与 `/dev/serial/by-id/*`，以及 Android 经 OTG 连接的 USB 转串口适配器（见[快捷连接](QUICK-CONNECT.md)）；浏览器不能创建系统进程或串口。也可以在另一台设备上打开 Console 或串口，见[本机 Shell](LOCAL-SHELL.md#console-on-another-device) |
 
 添加主机时选择协议并检查端口，默认 SSH/RDP/VNC 分别为 22/3389/5900；保留自定义端口。密码、证书指纹及协议设置随主机加密保存。
 
 在原生客户端，新建或编辑 RDP/VNC 主机时填写远程桌面的实际地址、端口和登录凭据，然后在「跳板主机」（iOS 位于「高级选项」）选择一台已保存的 SSH 主机。点击连接后，客户端使用跳板机自己的 SSH 凭据验证每一跳，在本机 `127.0.0.1` 自动分配临时 TCP 端口并打开远程桌面。最后一跳需要允许 TCP 转发，并能访问目标地址。原生 RDP 需要随本版本构建的引擎，证书仍按远程桌面的实际主机校验。关闭会话会释放监听端口，重新连接会自动建立新隧道。网页版可保存此设置，使用跳板连接时需打开原生客户端。
+
+主机编辑器里的「连接来源」决定 RDP/VNC 主机走上表哪条路径；未设置时等同「本机」。选中的设备不可用时直接报错，不会改走本机或服务器。
+
+### 在其他设备上查看远程桌面
+
+开启[设备间远程访问](REMOTE-ACCESS.zh-CN.md)和远程会话同步后，其他设备可以在「远程设备」页面「查看」或「控制」这台设备上正在运行的 RDP/VNC 会话。画面是镜像：先发送一张完整画面，之后只发变化区域并压缩，默认每秒 8 帧（最多 15 帧），不支持远端调整分辨率，尺寸以这台设备的视图为准。输入只来自持有控制权的那一台设备，本机始终可以操作。只有内置引擎直接驱动的会话可以接入，经 guacd 运行的会话显示为不可接入。断开接入不会结束这里的会话。
 
 ## 证书与登录
 
@@ -31,7 +40,7 @@ Windows 原生引擎提供文本/文件剪贴板与可用资源重定向的设�
 
 远程桌面获得焦点后，按键发往远端；Windows 的 **Ctrl+Alt+Home** 打开本机会话菜单，其他绑定按应用设置处理。
 
-直接连接的 RDP/VNC 会话在主机“剪贴板文本”开启（默认开启）时自动双向同步文本剪贴板；iOS、macOS 与浏览器只自动同步远端到本机。规则与 Android 的限制见 [Clipboard](#clipboard)。
+直接连接的 RDP/VNC 会话在主机“剪贴板文本”开启（默认开启）时自动双向同步文本剪贴板；iOS、macOS 与浏览器只自动同步远端到本机。规则与 Android 的限制见 [Text clipboard sharing](#text-clipboard-sharing)。
 
 ## Android 直接连接
 
@@ -47,7 +56,7 @@ Android 运行时权限只在用户发起 RDP 连接（打开连接、重试或�
 
 网关可访问目标登录信息、画面和输入，是受信组件。仅将 guacd 放在受控私有网络，限制目标范围，不向外发布 4822。普通 SSH 字节 Relay 不需要 guacd。
 
-使用[服务端部署指南](install/server.md)组装独立 API/Web；常规远程桌面添加 `compose.desktop.yaml` 并启用 Relay。临时分享另加 `compose.share.yaml`，参考[分享配置](CLOUD-SHARING.md)。操作时保留原来的 TLS/Web/其他覆盖文件，并在仓库根目录执行 Compose 命令。
+使用[服务端部署指南](install/server.md)组装独立 API/Web；常规远程桌面添加 `compose.desktop.yaml` 并启用 Relay。浏览器经设备连接的桌面桥接另需 `ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true`；开启期间，服务器面向 guacd 的地址加入 Relay 固定的目标地址底线，Relay 和桌面网关都不能连到它（见[服务端部署指南](install/server.md#设备间远程访问)）。临时分享另加 `compose.share.yaml`，参考[分享配置](CLOUD-SHARING.md)。操作时保留原来的 TLS/Web/其他覆盖文件，并在仓库根目录执行 Compose 命令。
 
 Windows 直接 RDP 构建步骤见[桌面版构建指南](install/desktop.md)。使用配套 FreeRDP 源码摘要与许可证，不引用历史测试机器的构建目录，也不单独替换 Dart 程序或 DLL。
 

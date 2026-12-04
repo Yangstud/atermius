@@ -54,7 +54,7 @@ You can also enter `ssh alice@192.0.2.10` in the Home search box and press Enter
 
 - **Remote desktop** lets you see another machine’s screen and control it with your keyboard and mouse. Atermius supports RDP and VNC. The connection options depend on your device and server setup. [Remote desktop guide](docs/REMOTE-DESKTOP.md)
 - **Already have a host list?** Bring it over from OpenSSH or Termius. [Import and export](docs/IMPORT_EXPORT.md)
-- **Local terminals and serial consoles** are available from Home. Desktop apps support a local shell. Windows, macOS, and Android with a USB-to-serial adapter support serial consoles. [Local shell](docs/LOCAL-SHELL.md) · [Serial console](docs/QUICK-CONNECT.md#android-usb-串口)
+- **Local terminals and serial consoles** are available from Home. Desktop apps support a local shell. Windows, macOS, Linux, and Android with a USB-to-serial adapter support serial consoles. [Local shell](docs/LOCAL-SHELL.md) · [Serial console](docs/QUICK-CONNECT.md#android-usb-串口)
 - **AI tools** can use MCP when you turn it on in the desktop or mobile app. You can see their actions in the terminal as they happen. [MCP guide](docs/MCP.md)
 
 ## When do you need an Atermius server?
@@ -89,7 +89,7 @@ If you turn on sync later, you can move your existing local data over yourself. 
 
 ### Can you pick up the same terminal on another device?
 
-Yes. Enable **cloud SSH** on your server and use it to open a supported host. The server keeps the session running, so you can close the tab on your computer and rejoin on your phone with the same account. When you’re done, use **Close cloud window** to end the session.
+Yes. Enable **cloud SSH** on your server, then set a supported host's **Connection Source** to **Server** (or use **Connect via cloud** in its menu). The server keeps the session running, so you can close the tab on your computer and rejoin on your phone with the same account. When you’re done, use **Close cloud window** to end the session.
 
 ```mermaid
 flowchart TD
@@ -100,7 +100,23 @@ flowchart TD
     C --> D["Phone rejoins the same terminal"]
 ```
 
-[How to enable cloud SSH and what it supports](docs/FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)
+[How to enable cloud SSH and what it supports](docs/FEATURES.md#server-sync-ssh--服务端同步-ssh)
+
+### Can you use one of your devices from another?
+
+Yes, if your server has remote access turned on. Turn on **Remote Access** on the device you want to use, for example the office PC that can reach your lab network. Then, on your laptop or phone, pick that PC as a host's **Connection Source**: the connection leaves from the PC, while the session and your sign-in details stay on your laptop. From **Remote devices** you can also open a terminal or a serial port on the PC, or watch and take over a session that is already running there.
+
+The device you're using decides who gets in: set a PIN, or approve each new device on its screen. Traffic between your devices is end-to-end encrypted, and the server only passes it along. A browser can only be trusted as much as the server, so browsers get limited access unless you allow more.
+
+```mermaid
+flowchart TD
+    accTitle: Connecting a host through another of your devices
+    accDescr: The laptop keeps the session and credentials. An encrypted link through the Atermius server reaches the office PC, which opens the connection to the host.
+    A["Laptop (session and credentials)"] -->|Encrypted link| S["Atermius server"]
+    S --> P["Office PC"] --> H["Host on the lab network"]
+```
+
+[Remote access guide](docs/REMOTE-ACCESS.md)
 
 ### How can a colleague connect too?
 
@@ -121,6 +137,7 @@ flowchart TD
 | What do you want to do? | Where to go |
 | --- | --- |
 | Check what works on your device | [Features by platform](docs/FEATURES.md) |
+| Reach hosts, terminals, or serial ports through another of your devices | [Remote access](docs/REMOTE-ACCESS.md) |
 | See how the test instance works | [Online test environment](docs/ONLINE-TEST.md) |
 | Build from source, change the code, or run tests | [Build guides](docs/INSTALLATION.en.md) · [Development and testing](docs/DEVELOPMENT.md) · [GitHub Actions](https://github.com/aterm-project/atermius/actions) |
 | Let an external server connect back or set up a separate Debian tools environment | [Workspace agent](workspace-agent/README.md) |
