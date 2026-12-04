@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:xterm/xterm.dart';
 import 'live_terminal_window_contract.dart';
 import 'mirrored_terminal.dart';
+import 'terminal_attach_feed.dart';
 
 const _origin = 'atermius://terminal-window';
 const _protocol = 'atermius-terminal-v1';
@@ -157,16 +158,20 @@ class LiveTerminalBroker {
   void Function(String)? _sshInput;
   void Function(int, int, int, int)? _ptyResize;
   bool _ownsTerminalCallbacks = false;
-  StreamSubscription<MirroredTerminalChunk>? _output;
+  TerminalAttachFeed<MirroredTerminalChunk, MirroredTerminalSnapshot>? _output;
   bool _claimed = false, _disposed = false, _clientReady = false;
 
   /// A window connected for the tab (whether or not it got to show it):
   /// from then on it is a window the user can see and work in.
   bool get claimed => _claimed;
-  final Queue<({int sequence, int bytes})> _unacknowledged = Queue();
-  int _outstandingBytes = 0, _lastSent = 0, _lastAcknowledged = 0;
-  int _inputBytes = 0, _messages = 0;
-  DateTime _rateWindow = DateTime.now();
+  // Output the window has not acknowledged, and what it may type: the same
+  // helper remote terminal attach uses (terminal_attach_feed.dart).
+  final _backlog = TerminalOutputBacklog(
+    maxBytes: _maxOutstandingBytes,
+    maxEntries: 256,
+  );
+  final _input = TerminalInputMeter(TerminalInputCaps.liveWindow);
+  int _lastSent = 0, _lastAcknowledged = 0;
   Timer? _timer;
   int get port => _server.port;
   Future<bool> get ready => _ready.future;
@@ -283,24 +288,26 @@ class LiveTerminalBroker {
       socket.pingInterval = const Duration(seconds: 10);
       // This subscription/snapshot/send block is synchronous. Dart's event
       // loop cannot interleave an SSH write between these operations.
-      _output = terminal.mirroredOutput.listen(
-        _sendOutput,
+      final feed = _output = TerminalAttachFeed.mirrored(
+        terminal,
+        onChunk: _sendOutput,
         onDone: () => unawaited(close()),
         onError: (_) => unawaited(
           close(reason: LiveTerminalWindowCloseReason.transportLost),
         ),
       );
-      _lastSent = terminal.sequence;
+      final snapshot = feed.snapshot;
+      _lastSent = snapshot.sequence;
       _lastAcknowledged = _lastSent;
       socket.add(
         jsonEncode({
           'type': 'init',
           'title': title,
-          'columns': terminal.viewWidth,
-          'rows': terminal.viewHeight,
+          'columns': snapshot.columns,
+          'rows': snapshot.rows,
           'sequence': _lastSent,
-          'truncated': terminal.historyTruncated,
-          'history': terminal.history,
+          'truncated': snapshot.truncated,
+          'history': snapshot.history,
           'can_open_files': _onOpenFiles != null,
           if (hostId case final hostId?) 'host_id': hostId,
           if (_initialPlacement case final placement?)
@@ -330,16 +337,13 @@ class LiveTerminalBroker {
       'data': chunk.data,
     });
     final bytes = utf8.encode(encoded).length;
-    if (_outstandingBytes + bytes > _maxOutstandingBytes ||
-        _unacknowledged.length >= 256) {
+    if (!_backlog.tryAdd(chunk.sequence, bytes)) {
       unawaited(
         close(reason: LiveTerminalWindowCloseReason.transportLost),
       ); // Disconnect a stalled receiver; never block SSH.
       return;
     }
     _lastSent = chunk.sequence;
-    _unacknowledged.addLast((sequence: chunk.sequence, bytes: bytes));
-    _outstandingBytes += bytes;
     _socket!.add(encoded);
   }
 
@@ -350,13 +354,7 @@ class LiveTerminalBroker {
       unawaited(close(reason: LiveTerminalWindowCloseReason.transportLost));
       return;
     }
-    final now = DateTime.now();
-    if (now.difference(_rateWindow) >= const Duration(seconds: 1)) {
-      _rateWindow = now;
-      _inputBytes = 0;
-      _messages = 0;
-    }
-    if (++_messages > 512) {
+    if (!_input.countMessage()) {
       unawaited(close(reason: LiveTerminalWindowCloseReason.transportLost));
       return;
     }
@@ -390,18 +388,15 @@ class LiveTerminalBroker {
             throw const FormatException();
           }
           _lastAcknowledged = sequence;
-          while (_unacknowledged.isNotEmpty &&
-              _unacknowledged.first.sequence <= sequence) {
-            _outstandingBytes -= _unacknowledged.removeFirst().bytes;
-          }
+          _backlog.acknowledge(sequence);
         case 'input':
           if (!_clientReady || data['data'] is! String) {
             throw const FormatException();
           }
           final input = data['data'] as String;
           final bytes = utf8.encode(input).length;
-          _inputBytes += bytes;
-          if (bytes > _maxInputBytes || _inputBytes > 256 * 1024) {
+          if (_input.admit(bytes, commitOverRate: true) !=
+              TerminalInputVerdict.accepted) {
             throw const FormatException();
           }
           _sshInput?.call(input);

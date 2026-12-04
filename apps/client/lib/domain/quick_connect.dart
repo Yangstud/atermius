@@ -1,4 +1,6 @@
 import 'models.dart';
+import '../console/local_console_contract.dart'
+    show isLinuxSerialDevicePath;
 import '../console/usb_serial_port_id.dart';
 import '../l10n/l10n.dart';
 
@@ -72,7 +74,8 @@ class QuickConnectRequest {
             (throw FormatException(currentL10n.enterAValidSerialPortFor));
       } else {
         final posixDevice =
-            RegExp(r'^/dev/(?:cu|tty)\.[A-Za-z0-9._-]+$').hasMatch(rawDevice) &&
+            (RegExp(r'^/dev/(?:cu|tty)\.[A-Za-z0-9._-]+$').hasMatch(rawDevice) ||
+                isLinuxSerialDevicePath(rawDevice)) &&
             !rawDevice.contains('..');
         device = posixDevice ? rawDevice : rawDevice.toUpperCase();
         if (!posixDevice && !RegExp(r'^COM[1-9][0-9]{0,3}$').hasMatch(device)) {

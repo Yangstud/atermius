@@ -14,8 +14,13 @@ import '../l10n/l10n.dart';
 bool get localConsoleSupported =>
     Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
+/// Windows COM ports, macOS /dev/cu.*, Linux tty devices (/dev/ttyS*,
+/// ttyUSB*, ttyACM*, ttyAMA*, /dev/serial/by-id/*) and Android USB adapters.
 bool get serialConsoleSupported =>
-    Platform.isWindows || Platform.isMacOS || Platform.isAndroid;
+    Platform.isWindows ||
+    Platform.isMacOS ||
+    Platform.isLinux ||
+    Platform.isAndroid;
 
 bool get serialConsoleUsesUsbAdapters => Platform.isAndroid;
 

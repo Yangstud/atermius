@@ -347,12 +347,18 @@ class UsbSerialBridge implements UsbSerialAccess {
 
   /// Opens [port] at 8N1 without flow control. The returned console asks for
   /// USB access first when Android has not granted it (see
-  /// [LocalConsoleStartup.ready]).
-  LocalConsole open(UsbSerialPortId port, {required int baudRate}) {
+  /// [LocalConsoleStartup.ready]). With [allowPermissionPrompt] false (a
+  /// remote spawn, design §7.7) it never shows the prompt: an adapter without
+  /// access fails to start with [UsbSerialIssue.permissionDenied].
+  LocalConsole open(
+    UsbSerialPortId port, {
+    required int baudRate,
+    bool allowPermissionPrompt = true,
+  }) {
     if (baudRate < _minBaud || baudRate > _maxBaud) {
       throw FormatException(currentL10n.invalidSerialPortOrBaudRate);
     }
-    return _UsbSerialConsole(this, port, baudRate);
+    return _UsbSerialConsole(this, port, baudRate, allowPermissionPrompt);
   }
 
   Future<({int session, String? driver})> _open(
@@ -400,16 +406,27 @@ LocalConsole openUsbSerialConsole(
   String port, {
   int baudRate = 115200,
   UsbSerialBridge? bridge,
+  bool allowPermissionPrompt = true,
 }) {
   final id = UsbSerialPortId.tryParse(port);
   if (id == null || baudRate < _minBaud || baudRate > _maxBaud) {
     throw FormatException(currentL10n.invalidSerialPortOrBaudRate);
   }
-  return (bridge ?? UsbSerialBridge.instance).open(id, baudRate: baudRate);
+  return (bridge ?? UsbSerialBridge.instance).open(
+    id,
+    baudRate: baudRate,
+    allowPermissionPrompt: allowPermissionPrompt,
+  );
 }
 
-class _UsbSerialConsole implements LocalConsole, LocalConsoleStartup {
-  _UsbSerialConsole(this._bridge, this._port, this._baudRate) {
+class _UsbSerialConsole
+    implements LocalConsole, LocalConsoleStartup, LocalConsoleRawBytes {
+  _UsbSerialConsole(
+    this._bridge,
+    this._port,
+    this._baudRate,
+    this._allowPermissionPrompt,
+  ) {
     _output = StreamController<List<int>>(
       onListen: _acknowledge,
       onResume: _acknowledge,
@@ -422,7 +439,11 @@ class _UsbSerialConsole implements LocalConsole, LocalConsoleStartup {
   final UsbSerialBridge _bridge;
   final UsbSerialPortId _port;
   final int _baudRate;
+  final bool _allowPermissionPrompt;
   late final StreamController<List<int>> _output;
+
+  /// Bytes read from the adapter only (no banner or error text).
+  final _raw = LocalConsoleRawRing();
   final _exit = Completer<int>();
   final _ready = Completer<void>();
 
@@ -450,11 +471,23 @@ class _UsbSerialConsole implements LocalConsole, LocalConsoleStartup {
   @override
   Future<void> get ready => _ready.future;
 
+  @override
+  Stream<Uint8List> get rawOutput => _raw.stream;
+
+  @override
+  int get rawSequence => _raw.sequence;
+
+  @override
+  ({Uint8List bytes, int sequence}) rawHistory() => _raw.history();
+
   Future<void> _start() async {
     try {
       // The adapter the user just picked in the list, if this tab opens it.
-      final device = _bridge._takePick(_port);
-      if (!await _bridge.requestPermission(device: device, port: _port)) {
+      // A remote spawn never asks Android for access: the bridge's open
+      // refuses an adapter without it ("permission").
+      final device = _allowPermissionPrompt ? _bridge._takePick(_port) : null;
+      if (_allowPermissionPrompt &&
+          !await _bridge.requestPermission(device: device, port: _port)) {
         throw const UsbSerialException(UsbSerialIssue.permissionDenied);
       }
       if (_closed) return;
@@ -498,6 +531,7 @@ class _UsbSerialConsole implements LocalConsole, LocalConsoleStartup {
     if (message != null) _output.add(utf8.encode('\r\n[$message]\r\n'));
     _exit.complete(code);
     unawaited(_output.close());
+    unawaited(_raw.close());
   }
 
   /// The adapter ended the session (unplugged, read/write failure).
@@ -506,6 +540,7 @@ class _UsbSerialConsole implements LocalConsole, LocalConsoleStartup {
   void _received(Uint8List data) {
     if (_exit.isCompleted) return;
     _unacked += data.length;
+    _raw.add(data);
     _output.add(data);
     _acknowledge();
   }
@@ -525,9 +560,12 @@ class _UsbSerialConsole implements LocalConsole, LocalConsoleStartup {
   }
 
   @override
-  void input(String text) {
+  void input(String text) => inputBytes(Uint8List.fromList(utf8.encode(text)));
+
+  @override
+  void inputBytes(Uint8List data) {
     if (_closed || _exit.isCompleted) return;
-    final bytes = Uint8List.fromList(utf8.encode(text));
+    final bytes = Uint8List.fromList(data);
     if (bytes.isEmpty) return;
     if (bytes.length > usbSerialMaxInputBytes ||
         _inputBytes + bytes.length > usbSerialMaxInputBytes) {
