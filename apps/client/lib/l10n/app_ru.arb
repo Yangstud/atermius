@@ -5525,5 +5525,19 @@
   "keybarWinGuidance": "Win: нажмите для следующей клавиши, дважды — чтобы зафиксировать",
   "keybarLockWinModifier": "Зафиксировать модификатор Win",
   "keybarReleaseModifiersWithWin": "Отпустить Ctrl, Alt, Shift и Win",
-  "desktopKeyboardPanMoveHint": "Нажмите и удерживайте, затем перетащите, чтобы переместить этот значок"
+  "desktopKeyboardPanMoveHint": "Нажмите и удерживайте, затем перетащите, чтобы переместить этот значок",
+  "appBackgroundNotificationChannel": "Фоновая служба",
+  "appBackgroundNotificationTitle": "Atermius работает в фоне",
+  "appBackgroundNotificationStop": "Остановить",
+  "appBackgroundReasonMcp": "Внешний ИИ (MCP) на 127.0.0.1:{port}",
+  "appBackgroundReasonRemoteAccess": "Удалённый доступ",
+  "appBackgroundReasonBoot": "Запуск после включения устройства",
+  "appBackgroundStatusLabel": "Фоновая служба",
+  "appBackgroundStatusOn": "Вкл.",
+  "appBackgroundStatusOff": "Выкл.",
+  "appTrayTooltip": "Atermius — работает в фоне",
+  "appTrayOpen": "Открыть Atermius",
+  "appTrayQuit": "Выйти из Atermius",
+  "appTrayNoticeTitle": "Atermius продолжает работать",
+  "appTrayNoticeBody": "Фоновая служба включена. С помощью значка Atermius здесь можно снова открыть окно или выйти."
 }

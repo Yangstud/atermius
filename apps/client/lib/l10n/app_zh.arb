@@ -5525,5 +5525,19 @@
   "keybarWinGuidance": "Win：轻点仅作用于下一个按键，双击锁定",
   "keybarLockWinModifier": "锁定 Win 修饰键",
   "keybarReleaseModifiersWithWin": "释放 Ctrl、Alt、Shift 和 Win",
-  "desktopKeyboardPanMoveHint": "长按后拖动可移动此按钮"
+  "desktopKeyboardPanMoveHint": "长按后拖动可移动此按钮",
+  "appBackgroundNotificationChannel": "后台服务",
+  "appBackgroundNotificationTitle": "Atermius 正在后台运行",
+  "appBackgroundNotificationStop": "停止",
+  "appBackgroundReasonMcp": "外部 AI（MCP）：127.0.0.1:{port}",
+  "appBackgroundReasonRemoteAccess": "远程访问",
+  "appBackgroundReasonBoot": "设备启动后正在启动",
+  "appBackgroundStatusLabel": "后台服务",
+  "appBackgroundStatusOn": "已开启",
+  "appBackgroundStatusOff": "已关闭",
+  "appTrayTooltip": "Atermius — 正在后台运行",
+  "appTrayOpen": "打开 Atermius",
+  "appTrayQuit": "退出 Atermius",
+  "appTrayNoticeTitle": "Atermius 仍在后台运行",
+  "appTrayNoticeBody": "后台服务已开启。可通过这里的 Atermius 图标重新打开窗口或退出。"
 }

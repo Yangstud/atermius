@@ -83,7 +83,10 @@ final class McpForegroundNotifications extends McpForegroundEvent {
   final bool visible;
 }
 
-/// Thin, validated wrapper for `atermius/mcp_foreground`.
+/// Thin, validated wrapper for `atermius/mcp_foreground`. On Android the MCP
+/// lease is one reason of the generalized background agent
+/// (`BackgroundAgentService`, see `background_agent.dart`); on iOS it only
+/// marks MCP as foreground-only.
 ///
 /// Only a random lease ID, the loopback port and display strings cross the
 /// channel. Tokens, hosts, sessions and policy never do.
@@ -103,6 +106,9 @@ class McpForegroundChannel {
   static final _leasePattern = RegExp(r'^[A-Za-z0-9_-]{16,128}$');
   static const reasons = {
     'user_stop',
+    // Android: the background agent's Stop ended every reason for this run;
+    // MCP stops listening but stays enabled for the next launch.
+    'run_stopped',
     'task_removed',
     'timeout',
     'service_destroyed',

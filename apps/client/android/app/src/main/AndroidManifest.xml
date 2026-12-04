@@ -25,12 +25,17 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- External-AI MCP: user-started loopback listener kept reachable by a
-         visible special-use foreground service with a Stop action. -->
+    <!-- Background agent: the user-started MCP loopback listener and Remote
+         Access (when Background Service is on) kept running by a visible
+         special-use foreground service with a Stop action. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- Requested only when the user starts MCP, so its Stop notification shows,
-         or once after an SSH session service starts (Disconnect all action). -->
+    <!-- Requested only when the user starts MCP or turns Background Service
+         on, so the Stop notification shows, or once after an SSH session
+         service starts (Disconnect all action). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Auto Start: only acts when this device turned on Background Service
+         and Auto Start (BootReceiver). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Open SSH sessions: a user-started, visible connectedDevice foreground
          service (no dataSync time limit) while at least one SSH session is
          connecting, open or awaiting its automatic retry. CHANGE_NETWORK_STATE
@@ -91,13 +96,21 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
         <service
-            android:name=".McpForegroundService"
+            android:name=".BackgroundAgentService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started local Model Context Protocol server on 127.0.0.1 for an external AI client; ongoing notification with Stop that revokes its access token." />
+                android:value="User-enabled background agent: a local Model Context Protocol server on 127.0.0.1 for an external AI client and an end-to-end encrypted remote-access endpoint for the user's own devices; ongoing notification listing what runs, with Stop." />
         </service>
+        <!-- Auto Start after boot; BOOT_COMPLETED is sent only by the system. -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <!-- Offers the way back into the app after an in-app update replaced it. -->
         <receiver
             android:name=".AppUpdatedReceiver"

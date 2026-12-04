@@ -19621,4 +19621,49 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get desktopKeyboardPanMoveHint => '長押ししてからドラッグすると、このボタンを移動できます';
+
+  @override
+  String get appBackgroundNotificationChannel => 'バックグラウンドサービス';
+
+  @override
+  String get appBackgroundNotificationTitle => 'Atermius はバックグラウンドで実行中です';
+
+  @override
+  String get appBackgroundNotificationStop => '停止';
+
+  @override
+  String appBackgroundReasonMcp(int port) {
+    return '外部 AI（MCP）：127.0.0.1:$port';
+  }
+
+  @override
+  String get appBackgroundReasonRemoteAccess => 'リモートアクセス';
+
+  @override
+  String get appBackgroundReasonBoot => 'デバイスの起動後に開始しています';
+
+  @override
+  String get appBackgroundStatusLabel => 'バックグラウンドサービス';
+
+  @override
+  String get appBackgroundStatusOn => 'オン';
+
+  @override
+  String get appBackgroundStatusOff => 'オフ';
+
+  @override
+  String get appTrayTooltip => 'Atermius — バックグラウンドで実行中';
+
+  @override
+  String get appTrayOpen => 'Atermius を開く';
+
+  @override
+  String get appTrayQuit => 'Atermius を終了';
+
+  @override
+  String get appTrayNoticeTitle => 'Atermius はバックグラウンドで実行中です';
+
+  @override
+  String get appTrayNoticeBody =>
+      'バックグラウンドサービスがオンです。ここの Atermius アイコンからウィンドウを再表示したり終了したりできます。';
 }

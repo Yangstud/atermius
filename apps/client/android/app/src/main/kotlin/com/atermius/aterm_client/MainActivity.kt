@@ -1,6 +1,7 @@
 package com.atermius.aterm_client
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,7 +20,6 @@ class MainActivity : FlutterActivity() {
     private var fullscreenRequested = false
     private var savedSystemUiFlags: Int? = null
     private var transferChannel: MethodChannel? = null
-    private var mcpChannel: MethodChannel? = null
     private var sshKeepaliveChannel: MethodChannel? = null
     private var frameworkRequestsBack = false
     private var leaseOwner: Any? = null
@@ -39,6 +39,11 @@ class MainActivity : FlutterActivity() {
     private var topResumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Back handling follows the background agent's holds (MCP, Remote
+        // Access), whichever engine they belong to.
+        BackgroundAgentLease.changed = {
+            EngineHolder.forEachAttached { it.refreshBackHandling() }
+        }
         super.onCreate(savedInstanceState)
         val view = findViewById<FlutterView>(FLUTTER_VIEW_ID)
         val messenger = flutterEngine?.dartExecutor?.binaryMessenger
@@ -48,15 +53,17 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        EngineHolder.activityResumed(this, true)
         updateFirstWindow()
         if (fullscreenRequested) applyFullscreen(true)
         // Notification settings may have changed while the app was away
         // (e.g. in system settings); restore or downgrade MCP protection.
-        McpForegroundLease.recheckNotifications(applicationContext)
+        BackgroundAgentLease.recheckNotifications(applicationContext)
         SshSessionKeepalive.recheckNotifications(applicationContext)
     }
     override fun onPause() {
         resumed = false
+        EngineHolder.activityResumed(this, false)
         imeFocusRecovery.cancel()
         updateFirstWindow()
         super.onPause()
@@ -94,10 +101,40 @@ class MainActivity : FlutterActivity() {
 
     /**
      * Something in the Flutter engine must outlive leaving the app: SSH
-     * sessions, or the MCP listener an external AI is using.
+     * sessions, or a background reason (the MCP listener an external AI is
+     * using, Remote Access).
      */
     private fun keepEngineOnBack() =
-        SshSessionKeepalive.hasSessions() || McpForegroundLease.active()
+        SshSessionKeepalive.hasSessions() || BackgroundAgentLease.active()
+
+    /**
+     * Background Service on: the engine is cached (held) so that it can
+     * outlive this activity: the one a boot start runs, or a new one for
+     * this launch. Off: the activity creates its own, as before.
+     */
+    override fun provideFlutterEngine(context: Context): FlutterEngine? {
+        EngineHolder.held()?.let { return it }
+        if (BackgroundSettings.background(context)) return EngineHolder.obtainForActivity(context)
+        return null
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean {
+        if (EngineHolder.holds(flutterEngine)) return false
+        return super.shouldDestroyEngineWithHost()
+    }
+
+    override fun onDestroy() {
+        // Background Service turned on during this run: an engine that still
+        // has background reasons is taken over instead of destroyed.
+        val engine = flutterEngine
+        if (engine != null && !isChangingConfigurations && !EngineHolder.holdsEngine() &&
+            BackgroundAgentLease.active() && BackgroundSettings.background(this)) {
+            EngineHolder.adopt(engine, applicationContext)
+        }
+        super.onDestroy()
+        EngineHolder.activityDetached(this)
+        if (!isChangingConfigurations) EngineHolder.releaseIfIdle()
+    }
 
     /**
      * Back from the root route normally finishes the activity, which destroys
@@ -122,23 +159,16 @@ class MainActivity : FlutterActivity() {
         super.setFrameworkHandlesBack(frameworkHandlesBack || keepEngineOnBack())
     }
 
-    private fun refreshBackHandling() {
+    internal fun refreshBackHandling() {
         super.setFrameworkHandlesBack(frameworkRequestsBack || keepEngineOnBack())
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "atermius/device_info")
-            .setMethodCallHandler { call, result ->
-                if (call.method == "name") {
-                    val name = runCatching {
-                        android.provider.Settings.Global.getString(contentResolver, "device_name")
-                    }.getOrNull()
-                    result.success(name?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL)
-                } else {
-                    result.notImplemented()
-                }
-            }
+        // Engine-scoped channels (device name, MCP lease, background agent)
+        // are registered once per engine and outlive this activity.
+        EngineChannels.attach(flutterEngine, applicationContext)
+        EngineHolder.activityAttached(this)
         loadRdpEngine()
         rdpStorage = RdpStorageAccess(this, flutterEngine.dartExecutor.binaryMessenger) { resumed }
         rdpPermissions = RdpDevicePermissions(this, flutterEngine.dartExecutor.binaryMessenger) { resumed }
@@ -189,35 +219,6 @@ class MainActivity : FlutterActivity() {
                     }
                     "renew" -> result.success(TransferForegroundLeases.renew(owner, id))
                     "release" -> { TransferForegroundLeases.release(owner, id); result.success(null) }
-                    else -> result.notImplemented()
-                }
-            }
-        }
-        mcpChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
-            "atermius/mcp_foreground").also { channel ->
-            McpForegroundLease.register(owner, McpForegroundLease.Listener(
-                revoked = { id, reason ->
-                    refreshBackHandling()
-                    channel.invokeMethod("revoked", mapOf("leaseId" to id, "reason" to reason))
-                },
-                notifications = { id, visible ->
-                    channel.invokeMethod("notifications", mapOf("leaseId" to id, "visible" to visible))
-                },
-            ))
-            channel.setMethodCallHandler { call, result ->
-                val id = call.argument<String>("leaseId")
-                if (id == null || !id.matches(LEASE_ID)) {
-                    result.error("invalid_lease", "Invalid MCP lease", null)
-                    return@setMethodCallHandler
-                }
-                when (call.method) {
-                    "start" -> startMcp(owner, id, call.argument<Int>("port"), result,
-                        listOf("channelName", "title", "body", "stopLabel").map { call.argument<String>(it) })
-                    "stop" -> {
-                        McpForegroundLease.stop(owner, id)
-                        refreshBackHandling()
-                        result.success(null)
-                    }
                     else -> result.notImplemented()
                 }
             }
@@ -288,28 +289,6 @@ class MainActivity : FlutterActivity() {
         if (hasFocus && fullscreenRequested) applyFullscreen(true)
     }
 
-    private fun startMcp(owner: Any, id: String, port: Int?, result: MethodChannel.Result, texts: List<String?>) {
-        if (port == null || port !in 1..65535 || texts.any { it == null || it.isBlank() || it.length > 160 }) {
-            result.error("invalid_arguments", "Invalid MCP foreground request", null)
-            return
-        }
-        // Android forbids starting a foreground service from the background
-        // (API 31+); require the user-visible activity that took the action.
-        if (!resumed) {
-            result.error("unavailable", "MCP background protection requires a visible activity", null)
-            return
-        }
-        val strings = McpForegroundLease.Texts(texts[0]!!, texts[1]!!, texts[2]!!, texts[3]!!)
-        McpForegroundLease.start(applicationContext, owner, id, strings) { active ->
-            val visible = active && McpForegroundLease.notificationsVisible(applicationContext)
-            if (active) McpForegroundLease.acknowledgedVisibility(id, visible)
-            refreshBackHandling()
-            result.success(mapOf("active" to active, "notifications" to visible))
-            // Without a visible notification Dart keeps MCP foreground-only.
-            if (active && !visible) requestNotificationPermission()
-        }
-    }
-
     private fun requestSshNotificationPermission() {
         // Asked at most once per process, only after the SSH service actually
         // started while visible. Refusal is fine: the service still runs (it
@@ -321,10 +300,11 @@ class MainActivity : FlutterActivity() {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_SSH_NOTIFICATIONS)
     }
 
-    private fun requestNotificationPermission() {
-        // Only on the explicit MCP start; Android suppresses repeated prompts
-        // after the user declines. Until notifications are visible Dart keeps
-        // MCP foreground-only (revoked when the app is hidden).
+    internal fun requestNotificationPermission() {
+        // Only on an explicit MCP start or Background Service switch; Android
+        // suppresses repeated prompts after the user declines. Until
+        // notifications are visible Dart keeps MCP foreground-only (revoked
+        // when the app is hidden).
         if (Build.VERSION.SDK_INT < 33 || !resumed) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
@@ -336,7 +316,7 @@ class MainActivity : FlutterActivity() {
         rdpStorage?.activityResult(requestCode)
         rdpPermissions?.permissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_NOTIFICATIONS && requestCode != REQUEST_SSH_NOTIFICATIONS) return
-        McpForegroundLease.recheckNotifications(applicationContext)
+        BackgroundAgentLease.recheckNotifications(applicationContext)
         SshSessionKeepalive.recheckNotifications(applicationContext)
     }
 
@@ -362,20 +342,19 @@ class MainActivity : FlutterActivity() {
         rdpPermissions = null
         transferChannel?.setMethodCallHandler(null)
         transferChannel = null
-        mcpChannel?.setMethodCallHandler(null)
-        mcpChannel = null
         sshKeepaliveChannel?.setMethodCallHandler(null)
         sshKeepaliveChannel = null
         leaseOwner?.let {
             TransferForegroundLeases.releaseOwner(it)
-            // The Dart listener dies with the engine; never keep its service.
-            McpForegroundLease.releaseOwner(it)
-            // So do its SSH transports: drop their holds and the service.
+            // MCP and background holds belong to the engine (EngineChannels)
+            // and end with it, not with this activity. SSH transports: drop
+            // their holds and the service.
             SshSessionKeepalive.releaseOwner(applicationContext, it)
         }
         leaseOwner = null
         fullscreenChannel?.setMethodCallHandler(null)
         fullscreenChannel = null
+        EngineHolder.activityDetached(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

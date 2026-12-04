@@ -2,6 +2,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart';
 import 'package:win32/win32.dart';
 
 import 'login_item.dart';
@@ -176,6 +177,46 @@ class LinuxLoginItem implements LoginItem {
   }
 }
 
+/// macOS: the runner's `atermius/login_item` channel registers the app with
+/// `SMAppService.mainApp` (macOS 13 and later) or writes a per-user
+/// LaunchAgent that passes [backgroundStartArgument] (macOS 12).
+///
+/// Only fixed method names cross the channel; the runner registers its own
+/// bundle, never a path from Dart.
+class MacosLoginItem implements LoginItem {
+  MacosLoginItem({
+    this.channel = const MethodChannel(channelName),
+    this.timeout = const Duration(seconds: 10),
+  });
+
+  static const channelName = 'atermius/login_item';
+
+  final MethodChannel channel;
+  final Duration timeout;
+
+  @override
+  bool get supported => true;
+
+  Future<bool> _ask(String method) async {
+    try {
+      return await channel.invokeMethod<bool>(method).timeout(timeout) == true;
+    } on Object {
+      // No runner bridge, a refusal or no answer: nothing changed for sure.
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> enable() => _ask('enable');
+
+  @override
+  Future<bool> disable() => _ask('disable');
+
+  /// The runner was started by the system at sign-in (an `SMAppService`
+  /// login item gets no arguments, so the runner tells).
+  Future<bool> launchedAtLogin() => _ask('launchedAtLogin');
+}
+
 LoginItem createLoginItem() {
   // Tests must never register the test runner to start with the system.
   if (Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -187,5 +228,13 @@ LoginItem createLoginItem() {
       directory: LinuxLoginItem.defaultDirectory(Platform.environment),
     );
   }
+  if (Platform.isMacOS) return MacosLoginItem();
   return const UnsupportedLoginItem();
+}
+
+Future<bool> launchedAtLogin() async {
+  if (!Platform.isMacOS || Platform.environment.containsKey('FLUTTER_TEST')) {
+    return false;
+  }
+  return MacosLoginItem(timeout: const Duration(seconds: 3)).launchedAtLogin();
 }

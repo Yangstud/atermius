@@ -24,10 +24,13 @@ import 'app_update/app_update_controller.dart';
 import 'app_update/app_update_platform.dart';
 import 'mcp/mcp_listener_lifecycle.dart';
 import 'mcp/mcp_service.dart';
-import 'platform/login_item.dart' show backgroundStartArgument;
+import 'platform/login_item.dart' show backgroundStartArgument, launchedAtLogin;
 import 'platform/resident_beacon.dart';
-import 'platform/mcp_background_host.dart';
+import 'platform/app_background.dart';
+import 'platform/app_background_host.dart';
+import 'platform/background_agent.dart';
 import 'platform/mcp_foreground.dart';
+import 'remote_access/contracts.dart' show BackgroundKeepAliveRegistry;
 import 'desktop/window/desktop_window.dart';
 import 'desktop/window/desktop_window_page.dart';
 import 'platform/android_trackpad.dart';
@@ -111,21 +114,50 @@ Future<void> main(List<String> arguments) async {
   // an image, or a read the system refused) instead of doing nothing.
   TerminalClipboard.read = (context) =>
       readClipboardForPaste(context, maxBytes: terminalPasteMaxBytes);
+  // Background Service and Auto Start belong to the app (design §11): MCP
+  // and Remote Access keep the process running through its keep-alive
+  // reasons, never through settings of their own.
+  final background = AppBackgroundController.instance;
+  BackgroundKeepAliveRegistry.instance = background;
+  background.agentTexts = () => BackgroundAgentTexts(
+    channelName: currentL10n.appBackgroundNotificationChannel,
+    title: currentL10n.appBackgroundNotificationTitle,
+    stop: currentL10n.appBackgroundNotificationStop,
+    labels: {
+      BackgroundAgentReason.remoteAccess:
+          currentL10n.appBackgroundReasonRemoteAccess,
+      BackgroundAgentReason.boot: currentL10n.appBackgroundReasonBoot,
+    },
+  );
+  // The background notification's Stop (Android) ends MCP for this run:
+  // it does not start again by itself until the next launch.
+  McpService.instance.autoStartSuppressed = () => background.stoppedThisRun;
+  _keepAliveForMcp(background);
   McpListenerLifecycle.install(
     McpService.instance,
     text: () => McpForegroundText(
-      channelName: currentL10n.externalAiAccess,
-      title: currentL10n.mcpForegroundNotificationTitle,
-      body: currentL10n.mcpForegroundNotificationText(
+      channelName: currentL10n.appBackgroundNotificationChannel,
+      title: currentL10n.appBackgroundNotificationTitle,
+      body: currentL10n.appBackgroundReasonMcp(
         McpService.instance.endpoint?.port ?? 8765,
       ),
-      stopLabel: currentL10n.mcpForegroundNotificationStop,
+      stopLabel: currentL10n.appBackgroundNotificationStop,
     ),
   );
   McpNativeBridge.install(McpService.instance);
+  // Android: a window that attaches again to the engine that kept running
+  // in the background brings MCP back (it stops while no window shows it).
+  background.installAndroid(
+    onEngineReattached: () {
+      final mcp = McpService.instance;
+      if (mcp.enabled && !mcp.running && !background.stoppedThisRun) {
+        unawaited(mcp.resume().catchError((Object _) {}));
+      }
+    },
+  );
   // Bounded browser-drop policy + central drop cleanup before any root runs.
   initializeFileDrop();
-  // Resident mode: Atermius may already run hidden behind its
+  // Background Service: Atermius may already run hidden behind its
   // notification-area icon. An ordinary start then brings that window back
   // and ends here, before anything of this one is shown.
   if (arguments.isEmpty) await handOverToHiddenInstance();
@@ -174,7 +206,7 @@ Future<void> main(List<String> arguments) async {
     // A runner asked to start hidden shows nothing by itself; this page
     // must be seen.
     if (arguments.contains(backgroundStartArgument)) {
-      unawaited(McpBackgroundHost.showMainWindow());
+      unawaited(AppBackgroundHost.showMainWindow());
     }
     await AppLanguageController.instance.load(createAppLanguageStore());
     // Device-local, non-secret UI theme (dark default), shared by every window.
@@ -224,11 +256,11 @@ Future<void> main(List<String> arguments) async {
     desktop: desktopLaunch,
   );
   // The main window owns MCP on this device: MCP the user left enabled starts
-  // again by itself once a workspace is unlocked, and in resident mode
-  // (Windows, Linux) it keeps running behind a notification-area icon after
-  // the window is closed. File and detached windows are separate processes
-  // and never compete for the port.
-  McpBackgroundHost? mcpBackground;
+  // again by itself once a workspace is unlocked. With Background Service
+  // on (Windows, Linux, macOS) the app keeps running behind a tray icon or
+  // status item after the window is closed. File and detached windows are
+  // separate processes and never compete for the port.
+  AppBackgroundHost? backgroundHost;
   final mainWindow =
       terminalLaunch == null && desktopLaunch == null && filesLaunch == null;
   if (mainWindow) {
@@ -245,32 +277,32 @@ Future<void> main(List<String> arguments) async {
         focused = next;
       });
     }
-    mcpBackground = McpBackgroundHost.install(
-      McpService.instance,
-      texts: () => McpBackgroundTexts(
-        tooltip: currentL10n.mcpTrayTooltip(
-          McpService.instance.endpoint?.port ??
-              McpService.instance.listenSettings.port,
-        ),
-        open: currentL10n.mcpTrayOpen,
-        quit: currentL10n.mcpTrayQuit,
-        noticeTitle: currentL10n.mcpTrayNoticeTitle,
-        notice: currentL10n.mcpTrayNoticeBody,
+    backgroundHost = AppBackgroundHost.install(
+      background,
+      texts: () => AppBackgroundTexts(
+        tooltip: currentL10n.appTrayTooltip,
+        open: currentL10n.appTrayOpen,
+        quit: currentL10n.appTrayQuit,
+        noticeTitle: currentL10n.appTrayNoticeTitle,
+        notice: currentL10n.appTrayNoticeBody,
       ),
     );
-    // "Start with the system" names this executable; a new release is
-    // installed at a new path, so the registration is renewed at each start.
-    unawaited(McpService.instance.refreshStartAtLogin());
+    // Auto Start names this executable; a new release is installed at a new
+    // path, so the registration is renewed at each start.
+    unawaited(background.refreshLoginItem());
   }
-  // Started with the system (`--background`): the runner left the main
-  // window hidden and shows nothing by itself. Whatever becomes of the rest
-  // of this start, the window appears if nothing has decided within half a
-  // minute.
-  final startHidden = mainWindow && arguments.contains(backgroundStartArgument);
+  // Started with the system (`--background`, or a macOS login item, which
+  // gets no arguments): the runner left the main window hidden and shows
+  // nothing by itself. Whatever becomes of the rest of this start, the
+  // window appears if nothing has decided within half a minute.
+  final startHidden =
+      mainWindow &&
+      (arguments.contains(backgroundStartArgument) ||
+          (arguments.isEmpty && await launchedAtLogin()));
   var hiddenStartDecided = false;
   if (startHidden) {
     Timer(const Duration(seconds: 30), () {
-      if (!hiddenStartDecided) unawaited(McpBackgroundHost.showMainWindow());
+      if (!hiddenStartDecided) unawaited(AppBackgroundHost.showMainWindow());
     });
   }
   // Geometry-only file tracking is ready before any authentication/UI startup.
@@ -366,15 +398,32 @@ Future<void> main(List<String> arguments) async {
           _initializeAtermius(filesLaunch: filesLaunch, movedTab: movedTab),
     ),
   );
-  // The hidden window stays behind the notification-area icon while MCP is
-  // on in resident mode, and is shown in every other case. (The texts of
-  // the icon need the display language, loaded above.)
+  // The hidden window stays behind the tray icon or status item while
+  // Background Service is on, and is shown in every other case. (The texts
+  // of the icon need the display language, loaded above.)
   if (startHidden) {
     hiddenStartDecided = true;
     unawaited(
-      mcpBackground?.startInBackground() ?? McpBackgroundHost.showMainWindow(),
+      backgroundHost?.startInBackground() ?? AppBackgroundHost.showMainWindow(),
     );
   }
+}
+
+/// MCP is one reason to keep the app running in the background: held while
+/// its listener starts or runs (desktops: what the tray waits for after a
+/// start in the background; Android holds its own lease of the agent).
+void _keepAliveForMcp(AppBackgroundController background) {
+  final mcp = McpService.instance;
+  void sync() {
+    if (mcp.running || mcp.starting) {
+      background.acquire(BackgroundAgentReason.mcp);
+    } else {
+      background.release(BackgroundAgentReason.mcp);
+    }
+  }
+
+  mcp.addListener(sync);
+  sync();
 }
 
 Future<Widget> _initializeAtermius({

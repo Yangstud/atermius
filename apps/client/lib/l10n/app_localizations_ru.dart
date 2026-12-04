@@ -20917,4 +20917,49 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get desktopKeyboardPanMoveHint =>
       'Нажмите и удерживайте, затем перетащите, чтобы переместить этот значок';
+
+  @override
+  String get appBackgroundNotificationChannel => 'Фоновая служба';
+
+  @override
+  String get appBackgroundNotificationTitle => 'Atermius работает в фоне';
+
+  @override
+  String get appBackgroundNotificationStop => 'Остановить';
+
+  @override
+  String appBackgroundReasonMcp(int port) {
+    return 'Внешний ИИ (MCP) на 127.0.0.1:$port';
+  }
+
+  @override
+  String get appBackgroundReasonRemoteAccess => 'Удалённый доступ';
+
+  @override
+  String get appBackgroundReasonBoot => 'Запуск после включения устройства';
+
+  @override
+  String get appBackgroundStatusLabel => 'Фоновая служба';
+
+  @override
+  String get appBackgroundStatusOn => 'Вкл.';
+
+  @override
+  String get appBackgroundStatusOff => 'Выкл.';
+
+  @override
+  String get appTrayTooltip => 'Atermius — работает в фоне';
+
+  @override
+  String get appTrayOpen => 'Открыть Atermius';
+
+  @override
+  String get appTrayQuit => 'Выйти из Atermius';
+
+  @override
+  String get appTrayNoticeTitle => 'Atermius продолжает работать';
+
+  @override
+  String get appTrayNoticeBody =>
+      'Фоновая служба включена. С помощью значка Atermius здесь можно снова открыть окно или выйти.';
 }

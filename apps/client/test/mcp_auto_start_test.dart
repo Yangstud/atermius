@@ -8,7 +8,9 @@ import 'package:aterm_client/mcp/mcp_listener.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
 import 'package:aterm_client/mcp/mcp_token_store.dart';
 import 'package:aterm_client/mcp/mcp_workspace.dart';
-import 'package:aterm_client/platform/login_item.dart';
+import 'package:aterm_client/remote_access/contracts.dart'
+    show AppBackgroundSettingsApi;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 McpWorkspace _workspace(String? Function() scope) => McpWorkspace(
@@ -27,28 +29,30 @@ Future<int> _freePort() async {
   return port;
 }
 
-/// The system's list of programs that start at sign-in.
-class _LoginItem implements LoginItem {
-  bool available = true;
-  bool registered = false;
-  bool refuse = false;
-  int enables = 0, disables = 0;
-
+/// The app's Background Service and Auto Start (AppBackgroundController),
+/// which MCP only reports.
+class _Background extends ChangeNotifier implements AppBackgroundSettingsApi {
   @override
-  bool get supported => available;
-
+  bool background = false;
   @override
-  Future<bool> enable() async {
-    enables++;
-    if (refuse) return false;
-    return registered = true;
+  bool autoStart = false;
+  @override
+  bool get backgroundSupported => true;
+  @override
+  bool get autoStartSupported => true;
+  @override
+  String? get platformNote => null;
+  @override
+  Future<bool> setBackground(bool enabled) async {
+    background = enabled;
+    if (!enabled) autoStart = false;
+    return true;
   }
 
   @override
-  Future<bool> disable() async {
-    disables++;
-    if (refuse) return false;
-    registered = false;
+  Future<bool> setAutoStart(bool enabled) async {
+    if (enabled && !background) return false;
+    autoStart = enabled;
     return true;
   }
 }
@@ -66,12 +70,12 @@ Future<void> _until(bool Function() done) async {
 
 void main() {
   late MemoryMcpListenSettingsStore listen;
-  late _LoginItem login;
+  late _Background background;
   final services = <McpService>[];
 
   setUp(() {
     listen = MemoryMcpListenSettingsStore();
-    login = _LoginItem();
+    background = _Background();
   });
 
   tearDown(() async {
@@ -87,7 +91,7 @@ void main() {
       policyStore: MemoryMcpAccessPolicyStore(),
       tokenStore: MemoryMcpTokenStore(),
       listenStore: listen,
-      loginItem: login,
+      background: background,
     )..autoStart = autoStart;
     services.add(service);
     return service;
@@ -193,13 +197,10 @@ void main() {
       // Defaults until read; asking starts the read.
       expect(service.settingsLoaded, isFalse);
       expect(service.enabled, isFalse);
-      expect(service.resident, isTrue);
       await service.loadSettings();
       expect(service.settingsLoaded, isTrue);
       expect(notified, 1);
       expect(service.enabled, isTrue);
-      expect(service.resident, isFalse);
-      expect(service.startAtLogin, isFalse);
       expect(service.listenSettings.port, 9100);
       expect(service.listenSettings.bind, const McpBind.lan());
       // Loading again reads nothing new and says nothing.
@@ -212,14 +213,12 @@ void main() {
         policyStore: MemoryMcpAccessPolicyStore(),
         tokenStore: MemoryMcpTokenStore(),
         listenStore: _BrokenListenStore(),
-        loginItem: login,
+        background: background,
       );
       services.add(broken);
       await broken.loadSettings();
       expect(broken.settingsLoaded, isTrue);
       expect(broken.listenSettings, const McpListenSettings());
-      expect(await broken.setResident(false), isTrue);
-      expect(broken.resident, isFalse, reason: 'applies to this run');
 
       listen.value = '{"v":1,"port":';
       final damaged = create(autoStart: false);
@@ -227,152 +226,78 @@ void main() {
       expect(damaged.listenSettings, const McpListenSettings());
     });
 
-    test('resident mode is on unless turned off, and is remembered', () async {
-      // A file written before the setting existed.
-      listen.value = '{"v":1,"port":8765,"bind":"loopback","enabled":true}';
-      final service = create(autoStart: false);
-      await service.loadSettings();
-      expect(service.resident, isTrue);
-
-      var notified = 0;
-      service.addListener(() => notified++);
-      expect(await service.setResident(false), isTrue);
-      expect(service.resident, isFalse);
-      expect(notified, 1);
-      expect(saved().resident, isFalse);
-      expect(saved().enabled, isTrue, reason: 'nothing else changes');
-
-      // The next launch sees it.
-      final again = create(autoStart: false);
-      await again.loadSettings();
-      expect(again.resident, isFalse);
-      expect(await again.setResident(true), isTrue);
-      expect(saved().resident, isTrue);
-    });
-
-    test('enabling and disabling keep the other settings', () async {
-      final service = create(autoStart: false)
-        ..attach(_workspace(() => 'local:one'))
-        ..residentSupported = true;
-      await service.reloadPermissions();
-      expect(await service.setStartAtLogin(true), isTrue);
-      final port = await _freePort();
-      await service.enable(port: port);
-      expect(service.enabled, isTrue);
-      expect(
-        saved(),
-        McpListenSettings(port: port, enabled: true, startAtLogin: true),
-      );
-      await service.setResident(false);
-      await service.disable();
-      expect(service.enabled, isFalse);
-      expect(saved(), McpListenSettings(port: port, resident: false));
-    });
-
-    test('a change another window saved is not undone', () async {
-      final service = create(autoStart: false);
-      await service.loadSettings();
-      // Another Atermius window turns MCP on and moves the port.
+    test('resident mode and start at login are the app\'s Background '
+        'Service and Auto Start', () async {
+      // What an earlier version kept here is no longer what MCP reports.
       listen.value = const McpListenSettings(
-        port: 9300,
         enabled: true,
+        resident: true,
+        startAtLogin: true,
       ).encode();
-      await service.setResident(false);
-      expect(
-        saved(),
-        const McpListenSettings(port: 9300, enabled: true, resident: false),
-      );
-      expect(service.enabled, isTrue);
-    });
-  });
-
-  group('start at login', () {
-    McpService desktop() => create(autoStart: false)..residentSupported = true;
-
-    test('registers and unregisters, and is remembered', () async {
-      final service = desktop();
-      expect(service.startAtLoginSupported, isTrue);
-      expect(await service.setStartAtLogin(true), isTrue);
-      expect(login.registered, isTrue);
-      expect(service.startAtLogin, isTrue);
-      expect(saved().startAtLogin, isTrue);
-
-      expect(await service.setStartAtLogin(false), isTrue);
-      expect(login.registered, isFalse);
+      final service = create(autoStart: false);
+      await service.loadSettings();
+      expect(service.resident, isFalse);
       expect(service.startAtLogin, isFalse);
-      expect(saved().startAtLogin, isFalse);
-    });
-
-    test('a refusal of the system is reported and changes nothing', () async {
-      final service = desktop();
-      login.refuse = true;
-      expect(await service.setStartAtLogin(true), isFalse);
-      expect(service.startAtLogin, isFalse);
-      expect(saved().startAtLogin, isFalse);
-
-      login.refuse = false;
-      expect(await service.setStartAtLogin(true), isTrue);
-      login.refuse = true;
-      expect(await service.setStartAtLogin(false), isFalse);
-      expect(service.startAtLogin, isTrue, reason: 'still registered');
-      // Resident mode cannot go off while Atermius would still start hidden.
-      expect(await service.setResident(false), isFalse);
+      await background.setBackground(true);
+      await background.setAutoStart(true);
       expect(service.resident, isTrue);
-      expect(saved().resident, isTrue);
-    });
-
-    test('turning resident mode off unregisters too', () async {
-      final service = desktop();
-      await service.setStartAtLogin(true);
-      expect(await service.setResident(false), isTrue);
-      expect(login.registered, isFalse);
-      expect(service.startAtLogin, isFalse);
-      expect(saved().resident, isFalse);
-      expect(saved().startAtLogin, isFalse);
-      // And it cannot be turned on without resident mode.
-      expect(await service.setStartAtLogin(true), isFalse);
-      expect(login.registered, isFalse);
-    });
-
-    test('not offered where it cannot work', () async {
-      // No background host in this window (mobile, file windows).
-      final plain = create(autoStart: false);
-      expect(plain.startAtLoginSupported, isFalse);
-      expect(await plain.setStartAtLogin(true), isFalse);
-      expect(login.enables, 0);
-
-      // A desktop without a way to start with the system.
-      login.available = false;
-      final service = desktop();
-      expect(service.startAtLoginSupported, isFalse);
-      expect(await service.setStartAtLogin(true), isFalse);
-      expect(login.enables, 0);
-    });
-
-    test('each start registers the current executable again', () async {
-      // Off: nothing is touched.
-      final off = desktop();
-      await off.refreshStartAtLogin();
-      expect(login.enables, 0);
-      expect(login.disables, 0);
-
-      listen.value = const McpListenSettings(startAtLogin: true).encode();
-      // A new release was installed elsewhere; the old entry is stale.
-      final service = desktop();
-      await service.refreshStartAtLogin();
-      expect(login.enables, 1);
-      expect(login.registered, isTrue);
-      // A refusal is not an error; the setting stays.
-      login.refuse = true;
-      await service.refreshStartAtLogin();
       expect(service.startAtLogin, isTrue);
-
-      // Only the main window (with a background host) does it.
-      login.enables = 0;
-      await create(autoStart: false).refreshStartAtLogin();
-      expect(login.enables, 0);
     });
+
+    test(
+      'enabling and disabling keep the earlier fields for older builds',
+      () async {
+        listen.value = const McpListenSettings(
+          resident: false,
+          startAtLogin: false,
+        ).encode();
+        final service = create(autoStart: false)
+          ..attach(_workspace(() => 'local:one'));
+        await service.reloadPermissions();
+        final port = await _freePort();
+        await service.enable(port: port);
+        expect(service.enabled, isTrue);
+        expect(
+          saved(),
+          McpListenSettings(port: port, enabled: true, resident: false),
+        );
+        await service.disable();
+        expect(service.enabled, isFalse);
+        expect(saved(), McpListenSettings(port: port, resident: false));
+      },
+    );
   });
+
+  test(
+    'nothing starts by itself after the background Stop of this run',
+    () async {
+      final port = await _freePort();
+      listen.value = McpListenSettings(port: port, enabled: true).encode();
+      var stopped = true;
+      String? scope = 'local:one';
+      final service = create()
+        ..autoStartSuppressed = (() => stopped)
+        ..attach(_workspace(() => scope));
+      await service.reloadPermissions();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(service.running, isFalse);
+      // Locked and unlocked again: still not by itself in this run.
+      scope = null;
+      service.workspaceChanged();
+      scope = 'local:one';
+      service.workspaceChanged();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(service.running, isFalse);
+      // The next run works as before.
+      stopped = false;
+      scope = null;
+      service.workspaceChanged();
+      scope = 'local:one';
+      service.workspaceChanged();
+      await _until(() => service.running);
+      expect(service.running, isTrue);
+    },
+  );
 
   group('reconfigure', () {
     test('a running MCP moves to the new port with the same token', () async {

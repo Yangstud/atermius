@@ -11,6 +11,17 @@
         <!-- "A secret was copied" note for clipboard sync; this device only. -->
         <exclude domain="file" path="clipboard-secret-v1" />
         <exclude domain="file" path="host-sort-v1" />
+        <!-- Remote access keys, pairing and audit, Background Service / Auto
+             Start and connection-source acknowledgements belong to this device
+             only; their lock files with them. -->
+        <exclude domain="file" path="remote-access-v1/" />
+        <exclude domain="file" path="app-background-v1.json" />
+        <exclude domain="file" path="app-background-v1.lock" />
+        <exclude domain="file" path="app-background-resident-v1.lock" />
+        <exclude domain="file" path="connection-source-ack-v1.json" />
+        <exclude domain="file" path="connection-source-ack-v1.lock" />
+        <!-- Background / Auto Start as mirrored for the boot receiver. -->
+        <exclude domain="sharedpref" path="atermius_background.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="mcp-access-v1/" />
@@ -19,5 +30,16 @@
         <exclude domain="file" path="rdp-local-drives-v1" />
         <exclude domain="file" path="clipboard-secret-v1" />
         <exclude domain="file" path="host-sort-v1" />
+        <!-- Remote access keys, pairing and audit, Background Service / Auto
+             Start and connection-source acknowledgements belong to this device
+             only; their lock files with them. -->
+        <exclude domain="file" path="remote-access-v1/" />
+        <exclude domain="file" path="app-background-v1.json" />
+        <exclude domain="file" path="app-background-v1.lock" />
+        <exclude domain="file" path="app-background-resident-v1.lock" />
+        <exclude domain="file" path="connection-source-ack-v1.json" />
+        <exclude domain="file" path="connection-source-ack-v1.lock" />
+        <!-- Background / Auto Start as mirrored for the boot receiver. -->
+        <exclude domain="sharedpref" path="atermius_background.xml" />
     </device-transfer>
 </data-extraction-rules>

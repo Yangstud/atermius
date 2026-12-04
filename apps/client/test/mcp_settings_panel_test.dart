@@ -8,6 +8,8 @@ import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/mcp/mcp_bind.dart';
 import 'package:aterm_client/mcp/mcp_service.dart';
 import 'package:aterm_client/mcp/mcp_ui.dart';
+import 'package:aterm_client/remote_access/contracts.dart'
+    show AppBackgroundSettingsApi;
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/mcp_settings_panel.dart';
 import 'package:aterm_client/ui/responsive_layout.dart';
@@ -60,8 +62,6 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   McpListenSettings settings = const McpListenSettings();
   bool loaded = true;
   bool unlocked = true;
-  bool loginItems = true;
-  bool failLoginItem = false;
   bool failReconfigure = false;
   final reconfigureCalls = <(int, McpBind)>[];
   bool autoFailed = false;
@@ -87,33 +87,7 @@ class _FakeMcpService extends ChangeNotifier implements McpService {
   @override
   bool get enabled => settings.enabled;
   @override
-  bool get resident => settings.resident;
-  @override
-  bool get startAtLogin => settings.startAtLogin;
-  @override
-  bool residentSupported = false;
-  @override
-  bool get startAtLoginSupported => residentSupported && loginItems;
-  @override
   Future<void> loadSettings() async {}
-
-  @override
-  Future<bool> setResident(bool value) async {
-    if (!value && settings.startAtLogin && !await setStartAtLogin(false)) {
-      return false;
-    }
-    settings = settings.copyWith(resident: value);
-    notifyListeners();
-    return true;
-  }
-
-  @override
-  Future<bool> setStartAtLogin(bool value) async {
-    if (failLoginItem) return false;
-    settings = settings.copyWith(startAtLogin: value);
-    notifyListeners();
-    return true;
-  }
 
   @override
   Future<void> reconfigure({required int port, required McpBind bind}) async {
@@ -260,6 +234,36 @@ List<HostRecord> _hosts(int count) => [
     ),
 ];
 
+/// The app's Background Service as the MCP page sees it.
+class _FakeBackground extends ChangeNotifier
+    implements AppBackgroundSettingsApi {
+  _FakeBackground({this.backgroundSupported = false, this.background = false});
+
+  @override
+  bool backgroundSupported;
+  @override
+  bool background;
+  @override
+  bool get autoStartSupported => backgroundSupported;
+  @override
+  bool get autoStart => false;
+  @override
+  String? get platformNote => null;
+
+  void set(bool value) {
+    background = value;
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> setBackground(bool enabled) async =>
+      throw StateError('changed in Remote Access & Security only');
+
+  @override
+  Future<bool> setAutoStart(bool enabled) async =>
+      throw StateError('changed in Remote Access & Security only');
+}
+
 Future<void> _pump(
   WidgetTester tester,
   _FakeMcpService service, {
@@ -267,7 +271,10 @@ Future<void> _pump(
   Locale locale = const Locale('en'),
   TargetPlatform platform = TargetPlatform.android,
   bool settle = true,
+  _FakeBackground? background,
+  bool remoteAccessSection = false,
 }) async {
+  final appBackground = background ?? _FakeBackground();
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
@@ -288,8 +295,17 @@ Future<void> _pump(
               title: 'AI / MCP',
               icon: Icons.hub_outlined,
               description: 'MCP',
-              builder: (_) => McpSettingsPanel(service: service),
+              builder: (_) =>
+                  McpSettingsPanel(service: service, background: appBackground),
             ),
+            if (remoteAccessSection)
+              SettingsSection(
+                id: 'remote-access',
+                title: 'Remote Access & Security',
+                icon: Icons.settings_remote_outlined,
+                description: 'Remote access',
+                builder: (_) => const Text('remote access page'),
+              ),
           ],
         ),
       ),
@@ -1314,80 +1330,80 @@ void main() {
       expect(_switch(tester, 'mcp_toggle').onChanged, isNull);
     });
 
-    testWidgets('resident mode and start at login are switches where they '
-        'work', (tester) async {
-      final service = _FakeMcpService()..residentSupported = true;
+    testWidgets('Background is a status row that leads to Remote Access & '
+        'Security', (tester) async {
+      final service = _FakeMcpService();
+      final background = _FakeBackground(
+        backgroundSupported: true,
+        background: true,
+      );
       await _pump(
         tester,
         service,
         size: const Size(900, 1400),
         platform: TargetPlatform.windows,
         locale: const Locale('zh'),
+        background: background,
+        remoteAccessSection: true,
       );
-      expect(find.text('常驻模式'), findsOneWidget);
-      expect(find.text('开机自动启动'), findsOneWidget);
-      // On unless turned off; starting with the system is opt-in.
-      expect(_switch(tester, 'mcp_resident').value, isTrue);
-      expect(_switch(tester, 'mcp_start_at_login').value, isFalse);
+      // No switches of its own any more.
+      expect(find.byKey(const ValueKey('mcp_resident')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+      final row = find.byKey(const ValueKey('mcp_background_status'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.text('后台服务')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('已开启')),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.byKey(const ValueKey('mcp_start_at_login')));
+      // Another window (or Remote Access & Security) turns it off.
+      background.set(false);
       await tester.pumpAndSettle();
-      expect(service.settings.startAtLogin, isTrue);
-      expect(_switch(tester, 'mcp_start_at_login').value, isTrue);
+      expect(
+        find.descendant(of: row, matching: find.text('已关闭')),
+        findsOneWidget,
+      );
 
-      // Turning resident mode off takes start at login with it.
-      await tester.tap(find.byKey(const ValueKey('mcp_resident')));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
       await tester.pumpAndSettle();
-      expect(service.settings.resident, isFalse);
-      expect(service.settings.startAtLogin, isFalse);
-      expect(_switch(tester, 'mcp_resident').value, isFalse);
-      expect(_switch(tester, 'mcp_start_at_login').value, isFalse);
-      expect(_switch(tester, 'mcp_start_at_login').onChanged, isNull);
-
-      await tester.tap(find.byKey(const ValueKey('mcp_resident')));
-      await tester.pumpAndSettle();
-      expect(_switch(tester, 'mcp_start_at_login').onChanged, isNotNull);
-
-      // The system refusing is reported in one line; the switch stays.
-      service.failLoginItem = true;
-      await tester.tap(find.byKey(const ValueKey('mcp_start_at_login')));
-      await tester.pumpAndSettle();
-      expect(_switch(tester, 'mcp_start_at_login').value, isFalse);
-      expect(find.byKey(const ValueKey('mcp_resident_error')), findsOneWidget);
+      expect(find.text('remote access page'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('no resident or login switch where they do nothing', (
-      tester,
-    ) async {
-      // Android keeps MCP alive with its foreground service.
+    testWidgets('no background row where it does not apply', (tester) async {
+      // Android keeps MCP alive with its own foreground service.
       final phone = _FakeMcpService();
-      await _pump(tester, phone, size: const Size(390, 844));
-      expect(find.byKey(const ValueKey('mcp_resident')), findsNothing);
-      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+      await _pump(
+        tester,
+        phone,
+        size: const Size(390, 844),
+        background: _FakeBackground(backgroundSupported: true),
+      );
+      expect(find.byKey(const ValueKey('mcp_background_status')), findsNothing);
       await tester.pumpWidget(const SizedBox());
 
-      // A desktop without a way to start with the system.
-      final desktop = _FakeMcpService()
-        ..residentSupported = true
-        ..loginItems = false;
+      // A desktop window without a tray (file or detached windows).
+      final desktop = _FakeMcpService();
       await _pump(
         tester,
         desktop,
         size: const Size(900, 1400),
         platform: TargetPlatform.linux,
       );
-      expect(find.byKey(const ValueKey('mcp_resident')), findsOneWidget);
-      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_background_status')), findsNothing);
       await tester.pumpWidget(const SizedBox());
 
-      // iPhone: the Cupertino page has neither, and its switch is the
-      // saved choice too.
+      // iPhone: the Cupertino page has none, and its switch is the saved
+      // choice too.
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.reset);
       final iphone = _FakeMcpService()
-        ..residentSupported = true
         ..isRunning = false
         ..settings = const McpListenSettings(enabled: true);
       await _pump(
@@ -1395,6 +1411,7 @@ void main() {
         iphone,
         size: const Size(390, 844),
         platform: TargetPlatform.iOS,
+        background: _FakeBackground(backgroundSupported: true),
       );
       await tester.tap(find.byKey(const ValueKey('settings_category_mcp')));
       await tester.pumpAndSettle();
@@ -1404,8 +1421,7 @@ void main() {
             .value,
         isTrue,
       );
-      expect(find.byKey(const ValueKey('mcp_resident')), findsNothing);
-      expect(find.byKey(const ValueKey('mcp_start_at_login')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp_background_status')), findsNothing);
     });
 
     for (final (size, platform) in [
@@ -1415,8 +1431,10 @@ void main() {
       for (final locale in AppLocalizationSetup.locales) {
         testWidgets('rows line up at ${size.width.toInt()} px '
             '(${locale.languageCode})', (tester) async {
+          final background = _FakeBackground(
+            backgroundSupported: platform == TargetPlatform.windows,
+          );
           final service = _FakeMcpService()
-            ..residentSupported = platform == TargetPlatform.windows
             ..currentBind = const McpBind.lan()
             ..hostsServed = const ['192.168.1.20', '10.8.0.2', '127.0.0.1']
             ..settings = const McpListenSettings(
@@ -1429,6 +1447,7 @@ void main() {
             size: size,
             locale: locale,
             platform: platform,
+            background: background,
           );
           expect(tester.takeException(), isNull);
           Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
@@ -1455,13 +1474,16 @@ void main() {
           // The switches sit at that edge too, level with their labels.
           final toggle = rect('mcp_toggle');
           expect(toggle.right, closeTo(edge, 6));
-          if (service.residentSupported) {
-            final resident = rect('mcp_resident');
-            expect(resident.right, closeTo(toggle.right, .5));
+          if (background.backgroundSupported) {
+            final status = rect('mcp_background_status');
+            expect(status.right, closeTo(edge, 6));
             final l10n = lookupAppLocalizations(locale);
             expect(
-              tester.getRect(find.text(l10n.mcpResident)).center.dy,
-              closeTo(resident.center.dy, 2),
+              tester
+                  .getRect(find.text(l10n.appBackgroundStatusLabel))
+                  .center
+                  .dy,
+              closeTo(status.center.dy, 2),
             );
           }
           // Three equal segments inside the track.

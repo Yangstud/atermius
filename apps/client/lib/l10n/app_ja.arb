@@ -5525,5 +5525,19 @@
   "keybarWinGuidance": "Win: タップで次のキーのみ、ダブルタップでロック",
   "keybarLockWinModifier": "Win 修飾キーを固定",
   "keybarReleaseModifiersWithWin": "Ctrl・Alt・Shift・Win を解除",
-  "desktopKeyboardPanMoveHint": "長押ししてからドラッグすると、このボタンを移動できます"
+  "desktopKeyboardPanMoveHint": "長押ししてからドラッグすると、このボタンを移動できます",
+  "appBackgroundNotificationChannel": "バックグラウンドサービス",
+  "appBackgroundNotificationTitle": "Atermius はバックグラウンドで実行中です",
+  "appBackgroundNotificationStop": "停止",
+  "appBackgroundReasonMcp": "外部 AI（MCP）：127.0.0.1:{port}",
+  "appBackgroundReasonRemoteAccess": "リモートアクセス",
+  "appBackgroundReasonBoot": "デバイスの起動後に開始しています",
+  "appBackgroundStatusLabel": "バックグラウンドサービス",
+  "appBackgroundStatusOn": "オン",
+  "appBackgroundStatusOff": "オフ",
+  "appTrayTooltip": "Atermius — バックグラウンドで実行中",
+  "appTrayOpen": "Atermius を開く",
+  "appTrayQuit": "Atermius を終了",
+  "appTrayNoticeTitle": "Atermius はバックグラウンドで実行中です",
+  "appTrayNoticeBody": "バックグラウンドサービスがオンです。ここの Atermius アイコンからウィンドウを再表示したり終了したりできます。"
 }

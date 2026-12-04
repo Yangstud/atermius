@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:aterm_client/platform/login_item.dart';
-import 'package:aterm_client/platform/login_item_io.dart' hide createLoginItem;
+import 'package:aterm_client/platform/login_item_io.dart'
+    hide createLoginItem, launchedAtLogin;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Reads an `Exec` value the way a desktop environment does: the string
@@ -201,5 +204,70 @@ void main() {
     expect(login.supported, isFalse);
     expect(await login.enable(), isFalse);
     expect(await login.disable(), isTrue);
+    expect(await launchedAtLogin(), isFalse);
+  });
+
+  group('macOS login item', () {
+    const channel = MethodChannel('atermius/login_item_test');
+    late List<String> calls;
+    Object? Function(String method) answer = (_) => true;
+
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      calls = [];
+      answer = (_) => true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            // Only fixed method names: the runner registers its own bundle.
+            expect(call.arguments, isNull);
+            final reply = answer(call.method);
+            if (reply is Exception) throw reply;
+            return reply;
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('asks the runner to register and unregister the app', () async {
+      final login = MacosLoginItem(channel: channel);
+      expect(MacosLoginItem.channelName, 'atermius/login_item');
+      expect(login.supported, isTrue);
+      expect(await login.enable(), isTrue);
+      expect(await login.disable(), isTrue);
+      expect(await login.launchedAtLogin(), isTrue);
+      expect(calls, ['enable', 'disable', 'launchedAtLogin']);
+    });
+
+    test('a refusal, an error or no answer changes nothing', () async {
+      // E.g. macOS asks for approval in System Settings first.
+      answer = (_) => false;
+      expect(await MacosLoginItem(channel: channel).enable(), isFalse);
+      answer = (_) => PlatformException(code: 'failed');
+      expect(await MacosLoginItem(channel: channel).enable(), isFalse);
+      answer = (_) => 'yes';
+      expect(await MacosLoginItem(channel: channel).enable(), isFalse);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            channel,
+            (call) => Completer<Object?>().future,
+          );
+      final slow = MacosLoginItem(
+        channel: channel,
+        timeout: const Duration(milliseconds: 50),
+      );
+      expect(await slow.disable(), isFalse);
+      expect(await slow.launchedAtLogin(), isFalse);
+      // No runner bridge at all.
+      expect(
+        await MacosLoginItem(
+          channel: const MethodChannel('atermius/login_item_none'),
+        ).enable(),
+        isFalse,
+      );
+    });
   });
 }

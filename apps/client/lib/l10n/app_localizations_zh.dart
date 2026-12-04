@@ -18668,4 +18668,48 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get desktopKeyboardPanMoveHint => '长按后拖动可移动此按钮';
+
+  @override
+  String get appBackgroundNotificationChannel => '后台服务';
+
+  @override
+  String get appBackgroundNotificationTitle => 'Atermius 正在后台运行';
+
+  @override
+  String get appBackgroundNotificationStop => '停止';
+
+  @override
+  String appBackgroundReasonMcp(int port) {
+    return '外部 AI（MCP）：127.0.0.1:$port';
+  }
+
+  @override
+  String get appBackgroundReasonRemoteAccess => '远程访问';
+
+  @override
+  String get appBackgroundReasonBoot => '设备启动后正在启动';
+
+  @override
+  String get appBackgroundStatusLabel => '后台服务';
+
+  @override
+  String get appBackgroundStatusOn => '已开启';
+
+  @override
+  String get appBackgroundStatusOff => '已关闭';
+
+  @override
+  String get appTrayTooltip => 'Atermius — 正在后台运行';
+
+  @override
+  String get appTrayOpen => '打开 Atermius';
+
+  @override
+  String get appTrayQuit => '退出 Atermius';
+
+  @override
+  String get appTrayNoticeTitle => 'Atermius 仍在后台运行';
+
+  @override
+  String get appTrayNoticeBody => '后台服务已开启。可通过这里的 Atermius 图标重新打开窗口或退出。';
 }

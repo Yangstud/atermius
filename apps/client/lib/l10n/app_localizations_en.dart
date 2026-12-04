@@ -20827,4 +20827,50 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get desktopKeyboardPanMoveHint =>
       'Touch and hold, then drag to move this handle';
+
+  @override
+  String get appBackgroundNotificationChannel => 'Background service';
+
+  @override
+  String get appBackgroundNotificationTitle =>
+      'Atermius is running in the background';
+
+  @override
+  String get appBackgroundNotificationStop => 'Stop';
+
+  @override
+  String appBackgroundReasonMcp(int port) {
+    return 'External AI (MCP) on 127.0.0.1:$port';
+  }
+
+  @override
+  String get appBackgroundReasonRemoteAccess => 'Remote access';
+
+  @override
+  String get appBackgroundReasonBoot => 'Starting after the device started';
+
+  @override
+  String get appBackgroundStatusLabel => 'Background service';
+
+  @override
+  String get appBackgroundStatusOn => 'On';
+
+  @override
+  String get appBackgroundStatusOff => 'Off';
+
+  @override
+  String get appTrayTooltip => 'Atermius — running in the background';
+
+  @override
+  String get appTrayOpen => 'Open Atermius';
+
+  @override
+  String get appTrayQuit => 'Quit Atermius';
+
+  @override
+  String get appTrayNoticeTitle => 'Atermius is still running';
+
+  @override
+  String get appTrayNoticeBody =>
+      'Background service is on. Use the Atermius icon here to open the window again or to quit.';
 }

@@ -32847,6 +32847,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Touch and hold, then drag to move this handle'**
   String get desktopKeyboardPanMoveHint;
+
+  /// Android notification channel of the background agent (MCP, remote access).
+  ///
+  /// In en, this message translates to:
+  /// **'Background service'**
+  String get appBackgroundNotificationChannel;
+
+  /// Title of the Android background-agent notification; its lines list what runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Atermius is running in the background'**
+  String get appBackgroundNotificationTitle;
+
+  /// Action of the background-agent notification: ends everything it lists for this run only.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get appBackgroundNotificationStop;
+
+  /// Line of the background-agent notification while MCP listens.
+  ///
+  /// In en, this message translates to:
+  /// **'External AI (MCP) on 127.0.0.1:{port}'**
+  String appBackgroundReasonMcp(int port);
+
+  /// Line of the background-agent notification while Remote Access is online.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access'**
+  String get appBackgroundReasonRemoteAccess;
+
+  /// Line of the background-agent notification during the first minute after an Auto Start at boot.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting after the device started'**
+  String get appBackgroundReasonBoot;
+
+  /// MCP settings: status row of the app-level Background Service; opens Remote Access & Security.
+  ///
+  /// In en, this message translates to:
+  /// **'Background service'**
+  String get appBackgroundStatusLabel;
+
+  /// Value of the Background Service status row.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get appBackgroundStatusOn;
+
+  /// Value of the Background Service status row.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get appBackgroundStatusOff;
+
+  /// Tooltip of the tray icon (Windows, Linux) or status item (macOS) while the window is hidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Atermius — running in the background'**
+  String get appTrayTooltip;
+
+  /// Tray / status item menu entry.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Atermius'**
+  String get appTrayOpen;
+
+  /// Tray / status item menu entry: ends the app for real.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit Atermius'**
+  String get appTrayQuit;
+
+  /// Notification shown once per run when closing the window keeps the app running.
+  ///
+  /// In en, this message translates to:
+  /// **'Atermius is still running'**
+  String get appTrayNoticeTitle;
+
+  /// Body of the notification shown once per run when closing the window keeps the app running.
+  ///
+  /// In en, this message translates to:
+  /// **'Background service is on. Use the Atermius icon here to open the window again or to quit.'**
+  String get appTrayNoticeBody;
 }
 
 class _AppLocalizationsDelegate

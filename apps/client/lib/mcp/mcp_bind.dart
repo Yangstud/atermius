@@ -101,8 +101,13 @@ bool mcpPeerAllowed(List<int> raw) {
       (raw[0] == 0xfe && (raw[1] & 0xc0) == 0x80); // fe80::/10 link-local
 }
 
-/// Device-local MCP settings (no secrets): port, bind address and how MCP
-/// stays on. Never synced: they describe this computer only.
+/// Device-local MCP settings (no secrets): port, bind address and whether
+/// MCP is on. Never synced: they describe this computer only.
+///
+/// [resident] and [startAtLogin] are what versions before the app-level
+/// Background Service kept here. They are still read (once, to migrate
+/// them into `app-background-v1.json`) and kept unchanged in the file for
+/// older builds, but nothing acts on them any more.
 class McpListenSettings {
   const McpListenSettings({
     this.port = mcpDefaultPort,
@@ -119,13 +124,14 @@ class McpListenSettings {
   /// whenever the workspace is unlocked or Atermius starts on this device.
   final bool enabled;
 
-  /// Resident mode: while MCP is on, closing the main window keeps Atermius
-  /// running behind a notification-area icon (Windows, Linux). On unless the
-  /// user turned it off, which is what installs without the setting did.
+  /// Legacy resident mode: while MCP was on, closing the main window kept
+  /// Atermius running behind a notification-area icon (Windows, Linux). On
+  /// unless the user turned it off, which is what installs without the
+  /// setting did. Migrated into Background Service; kept for older builds.
   final bool resident;
 
-  /// Atermius starts in the background when the user signs in to this
-  /// computer (Windows, Linux). Only meaningful with [resident].
+  /// Legacy start at login (Windows, Linux), only meaningful with
+  /// [resident]. Migrated into Auto Start; kept for older builds.
   final bool startAtLogin;
 
   McpListenSettings copyWith({

@@ -3,7 +3,7 @@ import 'login_item_stub.dart'
     as platform;
 
 /// The argument a start with the system passes: the main window starts
-/// hidden behind the notification-area icon (see `McpBackgroundHost`).
+/// hidden behind the notification-area icon (see `AppBackgroundHost`).
 const backgroundStartArgument = '--background';
 
 /// Starts Atermius, in the background, when the user signs in to this
@@ -21,7 +21,7 @@ abstract interface class LoginItem {
   Future<bool> disable();
 }
 
-/// Platforms without a start with the system (mobile, macOS, the browser).
+/// Platforms without a start with the system here (mobile, the browser).
 class UnsupportedLoginItem implements LoginItem {
   const UnsupportedLoginItem();
 
@@ -36,5 +36,12 @@ class UnsupportedLoginItem implements LoginItem {
 }
 
 /// The login item of this platform: the per-user `Run` registry key on
-/// Windows, an XDG autostart entry on Linux.
+/// Windows, an XDG autostart entry on Linux, and on macOS `SMAppService`
+/// (13 and later) or a per-user LaunchAgent (12).
 LoginItem createLoginItem() => platform.createLoginItem();
+
+/// Whether this process was started with the system without
+/// [backgroundStartArgument] on its command line: macOS starts a login item
+/// registered through `SMAppService` without arguments, so only the runner
+/// can tell. False everywhere else and whenever it cannot be told.
+Future<bool> launchedAtLogin() => platform.launchedAtLogin();

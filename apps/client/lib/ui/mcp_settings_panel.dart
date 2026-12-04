@@ -11,6 +11,8 @@ import '../mcp/mcp_listener.dart'
 import '../mcp/mcp_listener_lifecycle.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_ui.dart';
+import '../platform/app_background.dart';
+import '../remote_access/contracts.dart' show AppBackgroundSettingsApi;
 import 'app_density.dart';
 import 'app_motion.dart';
 import 'mcp_ui_protected.dart';
@@ -59,8 +61,12 @@ enum _HostChoice {
 /// Settings › AI / MCP. The same panel is used by the Windows, Linux, macOS
 /// and Android clients; only the arrangement adapts to the available width.
 class McpSettingsPanel extends StatefulWidget {
-  const McpSettingsPanel({this.service, super.key});
+  const McpSettingsPanel({this.service, this.background, super.key});
   final McpService? service;
+
+  /// Background Service of the app, shown as a status row that leads to
+  /// Settings › Remote Access & Security (where it is changed).
+  final AppBackgroundSettingsApi? background;
 
   /// Machines rendered before "Show more"; keeps huge inventories responsive.
   static const machinePageSize = 50;
@@ -75,11 +81,12 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   McpBindMode _bindMode = McpBindMode.loopback;
   final _query = TextEditingController();
   McpService get service => widget.service ?? McpService.instance;
+  AppBackgroundSettingsApi get background =>
+      widget.background ?? AppBackgroundController.instance;
   String? _error;
   String? _copyError;
   String? _accessError;
   String? _tokenError;
-  String? _residentError;
   bool _copied = false;
   bool _copying = false;
   bool? _explanationCopied;
@@ -88,7 +95,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   bool _defaultPending = false;
   bool _passwordExportPending = false;
   bool _applying = false;
-  bool _residentPending = false;
   final _pendingHosts = <String>{};
 
   /// The listening address the port and scope fields were last filled from.
@@ -108,8 +114,23 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
   void initState() {
     super.initState();
     service.addListener(_syncListenFields);
+    background.addListener(_backgroundChanged);
     _syncListenFields();
   }
+
+  void _backgroundChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Background Service and Auto Start are changed in Remote Access &
+  /// Security; this page only says where things stand.
+  void _openBackgroundSettings() {
+    if (!SettingsScaffold.selectSection(context, _remoteAccessSection)) {
+      SettingsScaffold.requestSection(_remoteAccessSection);
+    }
+  }
+
+  static const _remoteAccessSection = 'remote-access';
 
   /// A running service shows what it is actually bound to; otherwise the
   /// last port and bind address used on this device, once they are read.
@@ -185,11 +206,18 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
       _savedShown = false;
       _syncListenFields();
     }
+    final previousBackground =
+        oldWidget.background ?? AppBackgroundController.instance;
+    if (!identical(previousBackground, background)) {
+      previousBackground.removeListener(_backgroundChanged);
+      background.addListener(_backgroundChanged);
+    }
   }
 
   @override
   void dispose() {
     service.removeListener(_syncListenFields);
+    background.removeListener(_backgroundChanged);
     _port.dispose();
     _address.dispose();
     _query.dispose();
@@ -281,34 +309,6 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
     } else {
       _syncListenFields();
     }
-  }
-
-  Future<void> _setResident(bool value) async {
-    if (_residentPending) return;
-    setState(() {
-      _residentPending = true;
-      _residentError = null;
-    });
-    final done = await service.setResident(value);
-    if (!mounted) return;
-    setState(() {
-      _residentPending = false;
-      if (!done) _residentError = context.l10n.mcpStartAtLoginFailed;
-    });
-  }
-
-  Future<void> _setStartAtLogin(bool value) async {
-    if (_residentPending) return;
-    setState(() {
-      _residentPending = true;
-      _residentError = null;
-    });
-    final done = await service.setStartAtLogin(value);
-    if (!mounted) return;
-    setState(() {
-      _residentPending = false;
-      if (!done) _residentError = context.l10n.mcpStartAtLoginFailed;
-    });
   }
 
   Future<void> _copyConfiguration() async {
@@ -1603,25 +1603,19 @@ class _McpSettingsPanelState extends State<McpSettingsPanel> {
                   color: palette.muted,
                 ),
               sectionGap,
-              if (service.residentSupported) ...[
-                _SwitchRow(
-                  switchKey: const ValueKey('mcp_resident'),
-                  label: l10n.mcpResident,
-                  value: service.resident,
-                  onChanged: _residentPending ? null : _setResident,
+              // Desktops: whether MCP outlives the closed window depends on
+              // the app's Background Service, changed elsewhere.
+              if (background.backgroundSupported &&
+                  platform != TargetPlatform.android &&
+                  platform != TargetPlatform.iOS) ...[
+                _StatusRow(
+                  rowKey: const ValueKey('mcp_background_status'),
+                  label: l10n.appBackgroundStatusLabel,
+                  value: background.background
+                      ? l10n.appBackgroundStatusOn
+                      : l10n.appBackgroundStatusOff,
+                  onTap: _openBackgroundSettings,
                 ),
-                if (service.startAtLoginSupported)
-                  _SwitchRow(
-                    switchKey: const ValueKey('mcp_start_at_login'),
-                    label: l10n.mcpStartAtLogin,
-                    value: service.startAtLogin,
-                    // Starting hidden needs resident mode.
-                    onChanged: service.resident && !_residentPending
-                        ? _setStartAtLogin
-                        : null,
-                  ),
-                if (_residentError case final error?)
-                  problem(error, 'mcp_resident_error'),
                 gap,
               ],
               row(
@@ -2348,41 +2342,49 @@ class _EdgeSwitch extends StatelessWidget {
 }
 
 /// One on/off setting: its name, and a switch at the right edge.
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.switchKey,
+/// A label, its current value and a chevron: opens where the value is
+/// changed.
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
+    required this.rowKey,
     required this.label,
     required this.value,
-    required this.onChanged,
+    required this.onTap,
   });
 
-  final Key switchKey;
+  final Key rowKey;
   final String label;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
+  final String value;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: AppDensity.of(context).controlHeight + 8,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: onChanged == null
-                  ? TextStyle(color: context.palette.muted)
-                  : null,
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          key: rowKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: AppDensity.of(context).controlHeight + 8,
+            ),
+            child: Row(
+              children: [
+                Expanded(child: Text(label)),
+                const SizedBox(width: 12),
+                Text(value, style: TextStyle(color: palette.muted)),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right, size: 20, color: palette.muted),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
-          _EdgeSwitch(switchKey: switchKey, value: value, onChanged: onChanged),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A sliding segmented control on the app's surfaces: one filled track, the

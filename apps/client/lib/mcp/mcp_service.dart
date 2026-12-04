@@ -5,7 +5,8 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import '../domain/models.dart';
-import '../platform/login_item.dart';
+import '../platform/app_background.dart';
+import '../remote_access/contracts.dart' show AppBackgroundSettingsApi;
 import 'mcp_access_policy.dart';
 import 'mcp_access_policy_store.dart';
 import 'mcp_call_summary.dart';
@@ -107,11 +108,11 @@ class McpService extends ChangeNotifier {
     McpAccessPolicyStore? policyStore,
     McpTokenStore? tokenStore,
     McpListenSettingsStore? listenStore,
-    LoginItem? loginItem,
+    AppBackgroundSettingsApi? background,
   }) : _store = policyStore ?? createMcpAccessPolicyStore(),
        _tokens = tokenStore ?? createMcpTokenStore(),
        _listen = listenStore ?? createMcpListenSettingsStore(),
-       _loginItem = loginItem ?? createLoginItem();
+       _backgroundOverride = background;
 
   static final instance = McpService();
 
@@ -123,14 +124,24 @@ class McpService extends ChangeNotifier {
   final McpAccessPolicyStore _store;
   final McpTokenStore _tokens;
   final McpListenSettingsStore _listen;
-  final LoginItem _loginItem;
+  final AppBackgroundSettingsApi? _backgroundOverride;
   McpWorkspace? _workspace;
+
+  /// Background Service and Auto Start live in the app, not in MCP; MCP
+  /// only reports them ([resident], [startAtLogin]).
+  AppBackgroundSettingsApi get _background =>
+      _backgroundOverride ?? AppBackgroundController.instance;
 
   /// Start MCP by itself when a workspace is unlocked and the user left it
   /// enabled on this device ([enable] without a later [disable]). Only the
   /// main window turns this on: file and detached windows are separate
   /// processes that must not compete for the port.
   bool autoStart = false;
+
+  /// While true, MCP does not start by itself (Android: the background
+  /// notification's Stop ended it for this run). An explicit [enable] or
+  /// [start] still starts it.
+  bool Function()? autoStartSuppressed;
   bool _autoStartFailed = false;
   Timer? _desktopPoll;
   int Function()? _desktopFocus;
@@ -355,6 +366,7 @@ class McpService extends ChangeNotifier {
   /// enabled. Runs outside the store chain that [start] waits for.
   Future<void> _autoStartFor(String scope, int epoch) async {
     if (!autoStart || !supported) return;
+    if (autoStartSuppressed?.call() ?? false) return;
     final settings = await savedListenSettings();
     if (!settings.enabled ||
         _disposed ||
@@ -374,9 +386,11 @@ class McpService extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------
-  // Device settings (mcp-listen-v1.json): port, bind address, enabled,
-  // resident mode, start at login. This service is their only owner; the
-  // settings page and the background host read them here.
+  // Device settings (mcp-listen-v1.json): port, bind address, enabled. This
+  // service is their only owner; the settings page reads them here. The
+  // file's `resident` and `startAtLogin` are only kept for older builds:
+  // Background Service and Auto Start moved to `AppBackgroundController`,
+  // which took them over once.
 
   McpListenSettings _settings = const McpListenSettings();
   bool _settingsLoaded = false;
@@ -401,21 +415,14 @@ class McpService extends ChangeNotifier {
   /// right now.
   bool get enabled => listenSettings.enabled;
 
-  /// Resident mode: while MCP is on, closing the main window keeps Atermius
-  /// running behind its notification-area icon.
-  bool get resident => listenSettings.resident;
+  /// Background Service of the app: closing the main window keeps
+  /// Atermius, and with it MCP, running behind its tray or status item.
+  /// Changed in Settings › Remote Access & Security, not here.
+  bool get resident => _background.background;
 
-  /// Atermius starts in the background when the user signs in.
-  bool get startAtLogin => listenSettings.startAtLogin;
-
-  /// Resident mode does something in this window: a background host that
-  /// can hide it to the notification area is installed (the main window on
-  /// Windows and Linux). Set by `McpBackgroundHost.install`.
-  bool residentSupported = false;
-
-  /// Whether [setStartAtLogin] can work here (Windows and Linux main
-  /// windows).
-  bool get startAtLoginSupported => residentSupported && _loginItem.supported;
+  /// Auto Start of the app: Atermius starts in the background when the user
+  /// signs in. Changed in Settings › Remote Access & Security, not here.
+  bool get startAtLogin => _background.autoStart;
 
   /// Reads the saved settings once. Never throws; later calls return the
   /// same future.
@@ -532,53 +539,6 @@ class McpService extends ChangeNotifier {
       rethrow;
     }
     await _updateSettings((saved) => saved.copyWith(port: port, bind: bind));
-  }
-
-  /// Turns resident mode on or off. Turning it off also turns
-  /// [startAtLogin] off, since starting hidden needs it. False, with nothing
-  /// changed, when Atermius could not be removed from the programs that
-  /// start with the system.
-  Future<bool> setResident(bool value) async {
-    await loadSettings();
-    if (!value && _settings.startAtLogin && !await setStartAtLogin(false)) {
-      return false;
-    }
-    await _updateSettings(
-      (saved) => value
-          ? saved.copyWith(resident: true)
-          : saved.copyWith(resident: false, startAtLogin: false),
-    );
-    return true;
-  }
-
-  /// Registers Atermius to start in the background when the user signs in,
-  /// or removes that. False, with the setting unchanged, when the system
-  /// refused or resident mode is off.
-  Future<bool> setStartAtLogin(bool value) async {
-    await loadSettings();
-    if (value && (!_settings.resident || !startAtLoginSupported)) return false;
-    var done = false;
-    try {
-      done = value ? await _loginItem.enable() : await _loginItem.disable();
-    } catch (_) {
-      // Reported as a refusal.
-    }
-    if (!done) return false;
-    await _updateSettings((saved) => saved.copyWith(startAtLogin: value));
-    return true;
-  }
-
-  /// Registers this executable again when [startAtLogin] is on. The main
-  /// window calls it at every start: a new release is installed at a new
-  /// path, which the registration made by the old one does not name.
-  Future<void> refreshStartAtLogin() async {
-    await loadSettings();
-    if (_disposed || !_settings.startAtLogin || !startAtLoginSupported) return;
-    try {
-      await _loginItem.enable();
-    } catch (_) {
-      // Tried again at the next start.
-    }
   }
 
   // ---------------------------------------------------------------------
