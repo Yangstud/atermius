@@ -17636,5 +17636,17 @@
   "@remotePinAllowBody": {"placeholders": {"device": {"type": "String"}, "platform": {"type": "String"}, "fingerprint": {"type": "String"}}},
   "remotePinAllowWebWarning": "A device in a web browser is only as safe as the server",
   "remotePinAllowCountdown": "Refused automatically in {seconds} s",
-  "@remotePinAllowCountdown": {"placeholders": {"seconds": {"type": "int"}}}
+  "@remotePinAllowCountdown": {"placeholders": {"seconds": {"type": "int"}}},
+  "remoteSessionTabTitle": "{label} on {device}",
+  "@remoteSessionTabTitle": {"placeholders": {"label": {"type": "String"}, "device": {"type": "String"}}},
+  "remoteSessionEndedOn": "Session ended on {device}",
+  "@remoteSessionEndedOn": {"placeholders": {"device": {"type": "String"}}},
+  "remoteSessionReplaced": "This session was opened in another tab",
+  "remoteSessionDetached": "Detached from {device}",
+  "@remoteSessionDetached": {"placeholders": {"device": {"type": "String"}}},
+  "remoteSessionViewOnly": "View only",
+  "remoteSessionTakeControl": "Take control",
+  "remoteSessionTakeOverTitle": "Take over control?",
+  "remoteSessionTakeOverMessage": "Another device is controlling this session. It becomes view-only.",
+  "remoteSessionTakeOver": "Take over"
 }

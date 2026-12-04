@@ -9,6 +9,12 @@ import 'app_motion.dart';
 import 'app_density.dart';
 import 'app_theme.dart';
 import 'dialog_frames.dart';
+import 'app_notice.dart';
+import 'mcp_ui_protected.dart';
+import '../remote_access/attach/remote_pane_state.dart';
+import '../remote_access/contracts.dart'
+    show RemoteAccessException, RemoteErrorCode;
+import '../remote_access/core/remote_access_l10n.dart';
 import 'wallpaper.dart';
 import '../l10n/l10n.dart';
 import '../platform/fullscreen.dart';
@@ -321,6 +327,22 @@ class SessionWorkspaceView extends StatefulWidget {
 
 class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
   final _paneKeys = <String, GlobalKey>{};
+
+  /// Tells remote attach which sessions this view shows (A's shown tab owns
+  /// the PTY size, design I16). Previews never count.
+  void _publishShown(Set<String> ids) {
+    if (widget.previewId != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) RemoteTerminalPanes.instance.setShown(this, ids);
+    });
+  }
+
+  @override
+  void dispose() {
+    RemoteTerminalPanes.instance.setShown(this, const {});
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([
@@ -397,6 +419,10 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
             immersive && selectedId == pane.id
             ? Offset.zero & constraints.biggest
             : pane.bounds;
+        _publishShown({
+          for (final pane in panes)
+            if (!immersive || selectedId == pane.id) pane.id,
+        });
         return PopScope(
           canPop: !immersive,
           onPopInvokedWithResult: (didPop, _) {
@@ -508,7 +534,10 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
                         widget.controller.split(source, pane.id, edge);
                         widget.onSelect?.call(source);
                       },
-                      child: widget.terminalBuilder(context, pane.id),
+                      child: RemoteViewOnlyIndicator(
+                        sessionId: pane.id,
+                        child: widget.terminalBuilder(context, pane.id),
+                      ),
                     ),
                     ),
                   ),
@@ -1544,4 +1573,130 @@ class _SplitPreview extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "View only" on a pane that shows another device's session without the
+/// controller lease (design §9): what is typed there goes nowhere. "Take
+/// control" asks for the lease; while another device holds it, taking over
+/// needs a confirmation. Both are protected from MCP `ui_*` tools.
+class RemoteViewOnlyIndicator extends StatefulWidget {
+  const RemoteViewOnlyIndicator({
+    super.key,
+    required this.sessionId,
+    required this.child,
+  });
+
+  final String sessionId;
+  final Widget child;
+
+  @override
+  State<RemoteViewOnlyIndicator> createState() =>
+      _RemoteViewOnlyIndicatorState();
+}
+
+class _RemoteViewOnlyIndicatorState extends State<RemoteViewOnlyIndicator> {
+  bool _busy = false;
+
+  Future<void> _takeControl(RemoteViewOnlyState state) async {
+    final take = state.takeControl;
+    if (take == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      try {
+        await take();
+      } on RemoteAccessException catch (error) {
+        if (error.code != RemoteErrorCode.controlBusy || !mounted) rethrow;
+        final l10n = context.l10n;
+        final confirmed = await showAppDialog<bool>(
+          context: context,
+          builder: (dialogContext) => McpUiProtected(
+            child: AlertDialog(
+              title: Text(l10n.remoteSessionTakeOverTitle),
+              content: Text(l10n.remoteSessionTakeOverMessage),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: Text(l10n.cancel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: Text(l10n.remoteSessionTakeOver),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (confirmed == true) await take(takeover: true);
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        AppNotices.of(context).show(
+          remoteAccessErrorText(error, l10n: context.l10n),
+          tone: AppNoticeTone.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: RemoteTerminalPanes.instance,
+    builder: (context, child) {
+      final state = RemoteTerminalPanes.instance.viewOnly(widget.sessionId);
+      if (state == null) return child!;
+      final palette = AppPalette.of(context);
+      final density = AppDensity.of(context);
+      final l10n = context.l10n;
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          child!,
+          Positioned(
+            right: density.space3,
+            bottom: density.space3,
+            child: Material(
+              key: ValueKey('remote-view-only-${widget.sessionId}'),
+              color: palette.blockFill(2),
+              elevation: 0,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: density.space3,
+                  end: state.takeControl == null ? density.space3 : 0,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.visibility_outlined,
+                      size: 16,
+                      color: palette.muted,
+                    ),
+                    SizedBox(width: density.space2),
+                    Text(
+                      l10n.remoteSessionViewOnly,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                    if (state.takeControl != null)
+                      McpUiProtected(
+                        child: TextButton(
+                          onPressed: _busy ? null : () => _takeControl(state),
+                          child: Text(l10n.remoteSessionTakeControl),
+                        ),
+                      ),
+                    if (state.takeControl == null)
+                      SizedBox(height: density.space3 * 2 + 16),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+    child: widget.child,
+  );
 }

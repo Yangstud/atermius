@@ -5705,5 +5705,14 @@
   "remotePinAllowTitle": "Разрешить удалённый доступ?",
   "remotePinAllowBody": "{device} ({platform}, {fingerprint}) хочет удалённо использовать это устройство.",
   "remotePinAllowWebWarning": "Устройство в веб-браузере защищено не лучше, чем сервер",
-  "remotePinAllowCountdown": "Автоматический отказ через {seconds} с"
+  "remotePinAllowCountdown": "Автоматический отказ через {seconds} с",
+  "remoteSessionTabTitle": "{label} на {device}",
+  "remoteSessionEndedOn": "Сеанс завершён на {device}",
+  "remoteSessionReplaced": "Этот сеанс открыт в другой вкладке",
+  "remoteSessionDetached": "Отключено от {device}",
+  "remoteSessionViewOnly": "Только просмотр",
+  "remoteSessionTakeControl": "Взять управление",
+  "remoteSessionTakeOverTitle": "Перехватить управление?",
+  "remoteSessionTakeOverMessage": "Этим сеансом управляет другое устройство. После перехвата оно сможет только просматривать.",
+  "remoteSessionTakeOver": "Перехватить"
 }

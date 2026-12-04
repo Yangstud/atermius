@@ -19325,4 +19325,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String remotePinAllowCountdown(int seconds) {
     return '$seconds 秒后自动拒绝';
   }
+
+  @override
+  String remoteSessionTabTitle(String label, String device) {
+    return '$device 上的 $label';
+  }
+
+  @override
+  String remoteSessionEndedOn(String device) {
+    return '会话已在 $device 上结束';
+  }
+
+  @override
+  String get remoteSessionReplaced => '此会话已在另一个标签页中打开';
+
+  @override
+  String remoteSessionDetached(String device) {
+    return '已与 $device 断开查看';
+  }
+
+  @override
+  String get remoteSessionViewOnly => '仅查看';
+
+  @override
+  String get remoteSessionTakeControl => '获取控制权';
+
+  @override
+  String get remoteSessionTakeOverTitle => '要接管控制权吗？';
+
+  @override
+  String get remoteSessionTakeOverMessage => '另一台设备正在控制此会话，接管后它将变为仅查看。';
+
+  @override
+  String get remoteSessionTakeOver => '接管';
 }

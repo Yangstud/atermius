@@ -5705,5 +5705,14 @@
   "remotePinAllowTitle": "リモートアクセスを許可しますか？",
   "remotePinAllowBody": "{device}（{platform}、{fingerprint}）がこのデバイスをリモートで使用しようとしています。",
   "remotePinAllowWebWarning": "Web ブラウザー上のデバイスの安全性はサーバーと同程度です",
-  "remotePinAllowCountdown": "{seconds} 秒後に自動的に拒否されます"
+  "remotePinAllowCountdown": "{seconds} 秒後に自動的に拒否されます",
+  "remoteSessionTabTitle": "{device} の {label}",
+  "remoteSessionEndedOn": "{device} でセッションが終了しました",
+  "remoteSessionReplaced": "このセッションは別のタブで開かれました",
+  "remoteSessionDetached": "{device} から切り離しました",
+  "remoteSessionViewOnly": "表示のみ",
+  "remoteSessionTakeControl": "操作権を取得",
+  "remoteSessionTakeOverTitle": "操作権を引き継ぎますか？",
+  "remoteSessionTakeOverMessage": "別のデバイスがこのセッションを操作しています。引き継ぐとそのデバイスは表示のみになります。",
+  "remoteSessionTakeOver": "引き継ぐ"
 }

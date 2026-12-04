@@ -33927,6 +33927,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Refused automatically in {seconds} s'**
   String remotePinAllowCountdown(int seconds);
+
+  /// No description provided for @remoteSessionTabTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} on {device}'**
+  String remoteSessionTabTitle(String label, String device);
+
+  /// No description provided for @remoteSessionEndedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Session ended on {device}'**
+  String remoteSessionEndedOn(String device);
+
+  /// No description provided for @remoteSessionReplaced.
+  ///
+  /// In en, this message translates to:
+  /// **'This session was opened in another tab'**
+  String get remoteSessionReplaced;
+
+  /// No description provided for @remoteSessionDetached.
+  ///
+  /// In en, this message translates to:
+  /// **'Detached from {device}'**
+  String remoteSessionDetached(String device);
+
+  /// No description provided for @remoteSessionViewOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'View only'**
+  String get remoteSessionViewOnly;
+
+  /// No description provided for @remoteSessionTakeControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Take control'**
+  String get remoteSessionTakeControl;
+
+  /// No description provided for @remoteSessionTakeOverTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Take over control?'**
+  String get remoteSessionTakeOverTitle;
+
+  /// No description provided for @remoteSessionTakeOverMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Another device is controlling this session. It becomes view-only.'**
+  String get remoteSessionTakeOverMessage;
+
+  /// No description provided for @remoteSessionTakeOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Take over'**
+  String get remoteSessionTakeOver;
 }
 
 class _AppLocalizationsDelegate

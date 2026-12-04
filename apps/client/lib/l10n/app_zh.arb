@@ -5705,5 +5705,14 @@
   "remotePinAllowTitle": "允许远程访问？",
   "remotePinAllowBody": "{device}（{platform}，{fingerprint}）想要远程使用此设备。",
   "remotePinAllowWebWarning": "网页浏览器中的设备的安全性取决于服务器",
-  "remotePinAllowCountdown": "{seconds} 秒后自动拒绝"
+  "remotePinAllowCountdown": "{seconds} 秒后自动拒绝",
+  "remoteSessionTabTitle": "{device} 上的 {label}",
+  "remoteSessionEndedOn": "会话已在 {device} 上结束",
+  "remoteSessionReplaced": "此会话已在另一个标签页中打开",
+  "remoteSessionDetached": "已与 {device} 断开查看",
+  "remoteSessionViewOnly": "仅查看",
+  "remoteSessionTakeControl": "获取控制权",
+  "remoteSessionTakeOverTitle": "要接管控制权吗？",
+  "remoteSessionTakeOverMessage": "另一台设备正在控制此会话，接管后它将变为仅查看。",
+  "remoteSessionTakeOver": "接管"
 }

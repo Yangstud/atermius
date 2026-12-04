@@ -21608,4 +21608,38 @@ class AppLocalizationsRu extends AppLocalizations {
   String remotePinAllowCountdown(int seconds) {
     return 'Автоматический отказ через $seconds с';
   }
+
+  @override
+  String remoteSessionTabTitle(String label, String device) {
+    return '$label на $device';
+  }
+
+  @override
+  String remoteSessionEndedOn(String device) {
+    return 'Сеанс завершён на $device';
+  }
+
+  @override
+  String get remoteSessionReplaced => 'Этот сеанс открыт в другой вкладке';
+
+  @override
+  String remoteSessionDetached(String device) {
+    return 'Отключено от $device';
+  }
+
+  @override
+  String get remoteSessionViewOnly => 'Только просмотр';
+
+  @override
+  String get remoteSessionTakeControl => 'Взять управление';
+
+  @override
+  String get remoteSessionTakeOverTitle => 'Перехватить управление?';
+
+  @override
+  String get remoteSessionTakeOverMessage =>
+      'Этим сеансом управляет другое устройство. После перехвата оно сможет только просматривать.';
+
+  @override
+  String get remoteSessionTakeOver => 'Перехватить';
 }

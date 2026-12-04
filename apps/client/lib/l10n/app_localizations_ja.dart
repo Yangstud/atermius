@@ -20287,4 +20287,38 @@ class AppLocalizationsJa extends AppLocalizations {
   String remotePinAllowCountdown(int seconds) {
     return '$seconds 秒後に自動的に拒否されます';
   }
+
+  @override
+  String remoteSessionTabTitle(String label, String device) {
+    return '$device の $label';
+  }
+
+  @override
+  String remoteSessionEndedOn(String device) {
+    return '$device でセッションが終了しました';
+  }
+
+  @override
+  String get remoteSessionReplaced => 'このセッションは別のタブで開かれました';
+
+  @override
+  String remoteSessionDetached(String device) {
+    return '$device から切り離しました';
+  }
+
+  @override
+  String get remoteSessionViewOnly => '表示のみ';
+
+  @override
+  String get remoteSessionTakeControl => '操作権を取得';
+
+  @override
+  String get remoteSessionTakeOverTitle => '操作権を引き継ぎますか？';
+
+  @override
+  String get remoteSessionTakeOverMessage =>
+      '別のデバイスがこのセッションを操作しています。引き継ぐとそのデバイスは表示のみになります。';
+
+  @override
+  String get remoteSessionTakeOver => '引き継ぐ';
 }

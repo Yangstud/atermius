@@ -98,12 +98,23 @@ import 'sync/device_redaction_capability_publisher.dart';
 import 'sync/sync_repository.dart';
 import 'sync/sync_repository_e2e_hook.dart';
 import 'l10n/l10n.dart';
+import 'remote_access/attach/attach_host.dart';
+import 'remote_access/attach/remote_pane_state.dart';
+import 'remote_access/attach/remote_tab_binding.dart';
+import 'remote_access/attach/serial_access.dart';
+import 'remote_access/attach/serial_ports_handler.dart';
+import 'remote_access/attach/session_end_handler.dart';
+import 'remote_access/attach/session_reporter.dart';
+import 'remote_access/attach/spawn_console_handler.dart';
+import 'remote_access/attach/terminal_attach_client.dart';
+import 'remote_access/attach/terminal_attach_handler.dart';
 import 'remote_access/contracts.dart';
 import 'remote_access/core/c1_security_suite.dart';
 import 'remote_access/core/control_socket.dart' show RemoteSocketConnector;
 import 'remote_access/core/remote_access_api.dart' show RemoteAccessApi;
 import 'remote_access/core/remote_access_controller.dart';
 import 'remote_access/core/remote_access_host.dart';
+import 'remote_access/core/remote_access_l10n.dart';
 import 'remote_access/core/remote_security_suite.dart';
 // credential-visibility
 import 'credential_visibility/credential_escrow_crypto.dart'
@@ -316,6 +327,11 @@ class TerminalTabSession {
   /// A terminal tab that was moved here from another Atermius window: the
   /// session is that window's, and [console] passes on what is typed.
   LiveTerminalWindowClient? moved;
+
+  /// A view of a session of another device (remote attach, design §9): the
+  /// session is that device's, and [console] is a RemoteAttachedConsole.
+  /// Such tabs are never reported or attachable themselves.
+  RemoteTabBinding? remote;
 
   /// The saved Host a moved tab belongs to in the window it came from.
   String? movedHostId;
@@ -1335,7 +1351,507 @@ class AppController extends ChangeNotifier {
   }
 
   /// Each remote-access slice appends one registration line here (§21.4).
-  void _installRemoteAccessHandlers() {}
+  void _installRemoteAccessHandlers() {
+    // C4: terminal attach, console spawn, serial ports, session end, and
+    // the session state this instance reports.
+    final attachments = remoteTerminalAttachments = RemoteTerminalAttachments(
+      host: _AppRemoteAttachHost(this),
+    );
+    remoteAccess
+      ..registerHandler(TerminalAttachHandler(attachments))
+      ..registerHandler(SpawnConsoleHandler(attachments))
+      ..registerHandler(SerialPortsHandler(attachments))
+      ..registerHandler(SessionEndHandler(attachments));
+    remoteAccess.sessionSource = remoteSessionReporter = SessionReporter(
+      _AppSessionReporterHost(this),
+      attachments: [attachments],
+    );
+    remoteAccess.addListener(_onRemoteAccessChangedForAttach);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Remote terminal attach and console spawn (C4, design §7.7, §7.8, §9).
+  // ---------------------------------------------------------------------------
+
+  /// Terminal viewers, controller leases and spawned sessions of this
+  /// instance (target side).
+  late final RemoteTerminalAttachments remoteTerminalAttachments;
+
+  /// The sessions this instance reports (design §7.4). C5 sets
+  /// [SessionReporter.desktopAttachable]; C3 may set [SessionReporter.viaOf].
+  late final SessionReporter remoteSessionReporter;
+
+  /// Opens an attached desktop tab (set by C5).
+  RemoteDesktopAttachOpener? remoteDesktopAttachOpener;
+
+  /// Replaces the platform's serial access for remote spawns (tests).
+  @visibleForTesting
+  RemoteSerialAccess? remoteSerialAccessForTesting;
+  RemoteSerialAccess? _platformRemoteSerialAccess;
+  RemoteSerialAccess get _remoteSerialAccess =>
+      remoteSerialAccessForTesting ??
+      (_platformRemoteSerialAccess ??= defaultRemoteSerialAccess());
+
+  /// Replaces [RemoteAccessController.openChannel] for the requester-side
+  /// attach methods (tests route OPENs to target handlers in-process).
+  @visibleForTesting
+  Future<RemoteChannel> Function(
+    RemoteTargetRef target,
+    Map<String, Object?> open, {
+    RemotePinPrompt? pinPrompt,
+    Future<void>? cancel,
+  })?
+  remoteOpenChannelForTesting;
+
+  Future<RemoteChannel> _openRemoteChannel(
+    RemoteTargetRef target,
+    Map<String, Object?> open, {
+    RemotePinPrompt? pinPrompt,
+    Future<void>? cancel,
+  }) {
+    final override = remoteOpenChannelForTesting;
+    if (override != null) {
+      return override(target, open, pinPrompt: pinPrompt, cancel: cancel);
+    }
+    return remoteAccess.openChannel(
+      target,
+      open,
+      pinPrompt: pinPrompt,
+      cancel: cancel,
+    );
+  }
+
+  /// Channels being opened for remote tabs; closing the tab cancels them.
+  final Map<String, Completer<void>> _remoteOpenCancels = {};
+  bool _remoteAccessWasEnabled = false;
+
+  void _onRemoteAccessChangedForAttach() {
+    final enabled = remoteAccess.remoteAccessEnabled;
+    if (_remoteAccessWasEnabled && !enabled) {
+      // Remote Access off: spawned sessions stay as ordinary local tabs
+      // (design §7.3); their attach channels are closed by the core.
+      remoteTerminalAttachments.convertAllSpawned();
+    }
+    _remoteAccessWasEnabled = enabled;
+  }
+
+  /// What the session reporter sees of this controller's tabs (tests).
+  @visibleForTesting
+  List<RemoteReportedTab> get remoteReportedTabsForTesting =>
+      _AppSessionReporterHost(this).tabs.toList();
+
+  /// The device that spawned [tabId] on this device while it is still a
+  /// spawned session (for the tab's "remote" badge).
+  String? remoteSpawnedBy(String tabId) =>
+      remoteTerminalAttachments.spawnedBy(tabId);
+
+  /// Whether A's tab [tab] is shown right now: its size is authoritative
+  /// (I16). Shown means the active tab of the terminal page, a pane of the
+  /// shown split, or a tab in its own live window.
+  bool _terminalTabShown(TerminalTabSession tab) {
+    if (tab.closed || workspaceLocked) return false;
+    if (tab.detached) return true;
+    if (page != WorkspacePage.terminal) return false;
+    return _activeTerminalTabId == tab.id ||
+        RemoteTerminalPanes.instance.shown(tab.id);
+  }
+
+  Future<List<RemoteSerialPort>> _localSerialPortsForRemote() async {
+    final candidates = await _remoteSerialAccess.ports();
+    final open = {
+      for (final tab in _terminalTabs.values)
+        if (!tab.closed && tab.consoleSerialPort != null) tab.consoleSerialPort!,
+    };
+    return [
+      for (final port in candidates.take(remoteSerialPortLimit))
+        RemoteSerialPort(
+          port.path,
+          port.label,
+          available: port.available,
+          busy: open.contains(port.path),
+        ),
+    ];
+  }
+
+  /// Target side of `spawn.console`: opens a shell ([serialPort] null) or a
+  /// serial port as a new tab WITHOUT activating it, so A's active tab and
+  /// page never change (I17), and tags it as spawned by [spawnedBy]. Never
+  /// shows a permission prompt. Returns null when the console could not
+  /// start; no tab is left behind then.
+  Future<String?> openRemoteSpawnedConsole({
+    String? serialPort,
+    int baudRate = 115200,
+    required String spawnedBy,
+  }) async {
+    String? id;
+    try {
+      id = await _openConsoleTab(
+        serialPort: serialPort,
+        baudRate: baudRate,
+        activate: false,
+        consoleOpener: serialPort == null
+            ? null
+            : () => _remoteSerialAccess.open(serialPort, baudRate),
+      );
+    } on Object {
+      return null;
+    }
+    final tab = id == null ? null : _terminalTabs[id];
+    if (tab == null) return null;
+    if (tab.state != 'connected' || tab.console == null) {
+      await closeTerminalTab(tab.id);
+      return null;
+    }
+    remoteTerminalAttachments.registerSpawned(tab.id, spawnedBy);
+    return tab.id;
+  }
+
+  Future<String?> _askRemotePinFor(String? tabId, RemotePinRequest request) {
+    final prompt = askRemotePin;
+    if (prompt == null) return Future.value();
+    return prompt(tabId, request);
+  }
+
+  String _remoteDeviceName(String deviceId) {
+    final name = remoteAccess.directory.device(deviceId)?.name;
+    if (name != null && name.isNotEmpty) return name;
+    return deviceId.length > 8 ? deviceId.substring(0, 8) : deviceId;
+  }
+
+  TerminalTabSession _openRemoteTab(String title, RemoteTabBinding binding) {
+    final tab = _addDeviceTab(
+      HostRecord(id: _uuid.v4(), name: title, address: 'localhost'),
+    );
+    // The session is the other device's: nothing here reconnects it.
+    _releaseTerminalRecovery(tab);
+    tab.remote = binding;
+    tab.state = 'connecting';
+    notifyListeners();
+    return tab;
+  }
+
+  /// Opens the channel for [tab]; on failure the tab is closed again and
+  /// the error rethrown (SERIAL_BUSY lets the UI offer the existing session).
+  Future<String?> _connectRemoteTab(
+    TerminalTabSession tab,
+    RemoteTargetRef target,
+    Map<String, Object?> open, {
+    required bool raw,
+  }) async {
+    final cancel = Completer<void>();
+    _remoteOpenCancels[tab.id] = cancel;
+    final RemoteChannel channel;
+    try {
+      channel = await _openRemoteChannel(
+        target,
+        open,
+        pinPrompt: (request) => _askRemotePinFor(tab.id, request),
+        cancel: cancel.future,
+      );
+    } on Object {
+      if (identical(_remoteOpenCancels[tab.id], cancel)) {
+        _remoteOpenCancels.remove(tab.id);
+      }
+      if (_isTerminalTabOpen(tab)) await closeTerminalTab(tab.id);
+      rethrow;
+    }
+    if (identical(_remoteOpenCancels[tab.id], cancel)) {
+      _remoteOpenCancels.remove(tab.id);
+    }
+    if (!_isTerminalTabOpen(tab) || _controllerDisposed) {
+      unawaited(
+        channel.close(RemoteAttachCloseCode.detached).catchError((Object _) {}),
+      );
+      return null;
+    }
+    final sessionId = channel.info['session_id'];
+    final binding = tab.remote;
+    if (binding != null && binding.sessionId.isEmpty && sessionId is String) {
+      tab.remote = RemoteTabBinding(
+        deviceId: binding.deviceId,
+        instanceId: binding.instanceId,
+        sessionId: sessionId,
+        protocol: binding.protocol,
+        mode: binding.mode,
+        spawned: binding.spawned,
+      );
+    }
+    _attachRemoteConsole(tab, RemoteAttachedConsole(channel, raw: raw));
+    return tab.id;
+  }
+
+  void _attachRemoteConsole(
+    TerminalTabSession tab,
+    RemoteAttachedConsole console,
+  ) {
+    tab.console = console;
+    tab.state = 'connected';
+    tab.errorMessage = null;
+    tab.resetOutputCoalescer(flushPending: false);
+    final coalescer = TerminalOutputCoalescer(
+      onFlush: (batch) {
+        if (!_isTerminalTabOpen(tab) || !identical(tab.console, console)) {
+          return;
+        }
+        // The target answered terminal queries already; this terminal's
+        // own answers are not typed into the session again.
+        console.renderingOutput = true;
+        try {
+          tab.terminal.write(batch);
+        } finally {
+          console.renderingOutput = false;
+        }
+      },
+    );
+    tab.outputCoalescer = coalescer;
+    tab.outputSubscription = console.output.listen(
+      (text) {
+        if (_isTerminalTabOpen(tab) && identical(tab.console, console)) {
+          coalescer.add(text);
+        }
+      },
+      onDone: () {
+        if (_isTerminalTabOpen(tab) && identical(tab.console, console)) {
+          coalescer.flush();
+        }
+      },
+      onError: (Object _) {},
+    );
+    void controlChanged() => _syncRemoteControl(tab, console);
+    console.control.addListener(controlChanged);
+    unawaited(
+      console.exitCode.then((_) {
+        console.control.removeListener(controlChanged);
+        _remoteConsoleEnded(tab, console);
+      }),
+    );
+    console.resize(tab.terminal.viewWidth, tab.terminal.viewHeight);
+    _syncRemoteControl(tab, console);
+  }
+
+  void _syncRemoteControl(TerminalTabSession tab, RemoteAttachedConsole console) {
+    if (!_isTerminalTabOpen(tab) ||
+        !identical(tab.console, console) ||
+        console.isClosed) {
+      RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
+      return;
+    }
+    final holding = console.control.value.holding;
+    final binding = tab.remote;
+    if (binding != null) {
+      tab.remote = binding.withMode(
+        holding ? RemoteTabMode.control : RemoteTabMode.view,
+      );
+    }
+    RemoteTerminalPanes.instance.setViewOnly(
+      tab.id,
+      holding
+          ? null
+          : RemoteViewOnlyState(
+              takeControl: ({bool takeover = false}) =>
+                  takeRemoteControl(tab.id, takeover: takeover),
+            ),
+    );
+    _notifyListenersIfAlive();
+  }
+
+  void _remoteConsoleEnded(TerminalTabSession tab, RemoteAttachedConsole console) {
+    RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
+    if (_controllerDisposed ||
+        !_isTerminalTabOpen(tab) ||
+        !identical(tab.console, console)) {
+      return;
+    }
+    tab.outputCoalescer?.flush();
+    final binding = tab.remote;
+    final device = binding == null ? '' : _remoteDeviceName(binding.deviceId);
+    final reason = console.closeReason ?? RemoteErrorCode.linkClosed;
+    final message = switch (reason) {
+      RemoteAttachCloseCode.ended => currentL10n.remoteSessionEndedOn(device),
+      RemoteAttachCloseCode.replaced => currentL10n.remoteSessionReplaced,
+      RemoteAttachCloseCode.detached ||
+      RemoteAttachCloseCode.closed => currentL10n.remoteSessionDetached(device),
+      _ => remoteAccessErrorText(
+        RemoteAccessException(reason, deviceId: binding?.deviceId),
+        deviceName: device,
+      ),
+    };
+    tab.state = 'disconnected';
+    tab.errorMessage = message;
+    tab.terminal.write('\r\n[$message]\r\n');
+    _notifyListenersIfAlive();
+  }
+
+  RemoteAttachedConsole _remoteConsoleOf(String tabId) {
+    final tab = _terminalTabs[tabId];
+    final console = tab?.console;
+    if (tab == null || tab.closed || tab.remote == null) {
+      throw const RemoteAccessException(RemoteErrorCode.sessionNotFound);
+    }
+    if (console is! RemoteAttachedConsole || console.isClosed) {
+      throw const RemoteAccessException(RemoteErrorCode.linkClosed);
+    }
+    return console;
+  }
+
+  /// Requester side: opens a tab showing [session] of another device
+  /// (`attach.terminal`; desktops through [remoteDesktopAttachOpener]). In
+  /// [control] mode the lease is taken only if no one holds it. Throws
+  /// [RemoteAccessException] when the session could not be attached.
+  Future<String?> openRemoteSession(
+    RemoteTargetRef target,
+    RemoteSessionInfo session, {
+    bool control = false,
+  }) async {
+    if (session.protocol == RemoteSessionProtocol.rdp ||
+        session.protocol == RemoteSessionProtocol.vnc) {
+      final opener = remoteDesktopAttachOpener;
+      if (opener == null) {
+        throw const RemoteAccessException(RemoteErrorCode.unsupportedKind);
+      }
+      return opener(target, session, control: control);
+    }
+    final ref = RemoteTargetRef(
+      target.deviceId,
+      instanceId: session.instanceId ?? target.instanceId,
+    );
+    final raw = session.protocol == RemoteSessionProtocol.serial;
+    final label = session.label ?? session.protocol.name.toUpperCase();
+    final tab = _openRemoteTab(
+      currentL10n.remoteSessionTabTitle(label, _remoteDeviceName(ref.deviceId)),
+      RemoteTabBinding(
+        deviceId: ref.deviceId,
+        instanceId: ref.instanceId ?? '',
+        sessionId: session.sessionId,
+        protocol: session.protocol,
+        mode: control ? RemoteTabMode.control : RemoteTabMode.view,
+        spawned: false,
+      ),
+    );
+    return _connectRemoteTab(tab, ref, {
+      'kind': RemoteChannelKind.attachTerminal,
+      'session_id': session.sessionId,
+      'mode': control ? 'control' : 'view',
+      'columns': tab.terminal.viewWidth.clamp(1, 500),
+      'rows': tab.terminal.viewHeight.clamp(1, 300),
+      'encoding': raw ? 'raw' : 'utf8',
+      'window': 262144,
+    }, raw: raw);
+  }
+
+  /// Requester side: starts a shell ([serialPort] null) or opens a serial
+  /// port on another device (`spawn.console`) in a new tab of this window.
+  Future<String?> openRemoteConsole(
+    String deviceId, {
+    String? serialPort,
+    int baudRate = 115200,
+  }) {
+    final device = _remoteDeviceName(deviceId);
+    final label = serialPort == null
+        ? currentL10n.console
+        : '$serialPort · $baudRate';
+    final tab = _openRemoteTab(
+      currentL10n.remoteSessionTabTitle(label, device),
+      RemoteTabBinding(
+        deviceId: deviceId,
+        instanceId:
+            remoteAccess.directory.device(deviceId)?.primaryInstanceId ?? '',
+        sessionId: '',
+        protocol: serialPort == null
+            ? RemoteSessionProtocol.console
+            : RemoteSessionProtocol.serial,
+        mode: RemoteTabMode.control,
+        spawned: true,
+      ),
+    );
+    return _connectRemoteTab(tab, RemoteTargetRef(deviceId), {
+      'kind': RemoteChannelKind.spawnConsole,
+      if (serialPort == null)
+        'shell': true
+      else
+        'serial': {'port': serialPort, 'baud': baudRate},
+      'columns': tab.terminal.viewWidth.clamp(1, 500),
+      'rows': tab.terminal.viewHeight.clamp(1, 300),
+      'window': 262144,
+    }, raw: serialPort != null);
+  }
+
+  /// Requester side: the serial ports of another device
+  /// (`list.serial_ports`).
+  Future<List<RemoteSerialPort>> listRemoteSerialPorts(String deviceId) async {
+    final channel = await _openRemoteChannel(
+      RemoteTargetRef(deviceId),
+      const {'kind': RemoteChannelKind.listSerialPorts, 'window': 65536},
+      pinPrompt: (request) => _askRemotePinFor(null, request),
+    );
+    final ports = <RemoteSerialPort>[];
+    final listed = channel.info['ports'];
+    if (listed is List) {
+      for (final entry in listed.take(remoteSerialPortLimit)) {
+        if (entry is! Map) continue;
+        final path = entry['path'], label = entry['label'];
+        if (path is! String || path.isEmpty || path.length > 512) continue;
+        final text = label is String && label.isNotEmpty ? label : path;
+        ports.add(
+          RemoteSerialPort(
+            path,
+            text.length > 256 ? text.substring(0, 256) : text,
+            available: entry['available'] != false,
+            busy: entry['busy'] == true,
+          ),
+        );
+      }
+    }
+    if (!channel.isClosed) {
+      unawaited(channel.close().catchError((Object _) {}));
+    }
+    return ports;
+  }
+
+  /// Asks the target for the controller lease of an attached tab. With
+  /// [takeover] another viewer's lease is taken (after confirmation).
+  /// Throws `CONTROL_BUSY` while another device controls and no takeover was
+  /// asked, `FEATURE_OFF` for a view-only grant.
+  Future<void> takeRemoteControl(String tabId, {bool takeover = false}) =>
+      _remoteConsoleOf(tabId).requestControl(takeover: takeover);
+
+  /// Gives the controller lease back; the tab becomes view-only.
+  Future<void> releaseRemoteControl(String tabId) =>
+      _remoteConsoleOf(tabId).releaseControl();
+
+  /// Detaches an attached tab: it closes here, the session keeps running on
+  /// the other device (a spawned one for 30 minutes).
+  Future<void> detachRemote(String tabId) async {
+    final tab = _terminalTabs[tabId];
+    if (tab == null || tab.remote == null) return;
+    await closeTerminalTab(tabId);
+  }
+
+  /// "End on <device>": ends a session this device spawned there
+  /// (`session.end`), then closes the tab.
+  Future<void> endRemoteSpawned(String tabId) async {
+    final tab = _terminalTabs[tabId];
+    final binding = tab?.remote;
+    if (tab == null || binding == null || !binding.spawned) {
+      throw const RemoteAccessException(RemoteErrorCode.sessionNotFound);
+    }
+    if (binding.sessionId.isNotEmpty) {
+      final channel = await _openRemoteChannel(
+        binding.target,
+        {
+          'kind': RemoteChannelKind.sessionEnd,
+          'session_id': binding.sessionId,
+          'window': 4096,
+        },
+        pinPrompt: (request) => _askRemotePinFor(tabId, request),
+      );
+      await channel.done.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => RemoteAttachCloseCode.closed,
+      );
+    }
+    if (_terminalTabs[tabId] != null) await closeTerminalTab(tabId);
+  }
 
   void _showRemoteAccessNotice(String text, {required bool error}) {
     if (_controllerDisposed) return;
@@ -20572,6 +21088,7 @@ class AppController extends ChangeNotifier {
       page = WorkspacePage.terminal;
     }
     _installTerminalRecovery(tab);
+    remoteSessionReporter.markChanged();
     return tab;
   }
 
@@ -21777,8 +22294,9 @@ class AppController extends ChangeNotifier {
     int baudRate = 115200,
     TerminalTabSession? reuseTab,
     bool activate = true,
+    LocalConsole Function()? consoleOpener,
   }) async {
-    if (localConsoleOpenerForTesting == null) {
+    if (localConsoleOpenerForTesting == null && consoleOpener == null) {
       // Android has the serial Console (USB adapters) but never a shell.
       if (serialPort == null && !localConsoleSupported) {
         throw UnsupportedError(currentL10n.theLocalConsoleRequiresTheDesktop);
@@ -21815,6 +22333,8 @@ class AppController extends ChangeNotifier {
       final opener = localConsoleOpenerForTesting;
       final console = opener != null
           ? opener(shell: launch, serialPort: serialPort, baudRate: baudRate)
+          : consoleOpener != null
+          ? consoleOpener()
           : serialPort == null
           ? openLocalConsole(launch: launch!)
           : openSerialConsole(serialPort, baudRate: baudRate);
@@ -23166,6 +23686,7 @@ class AppController extends ChangeNotifier {
           _terminalTabOrder.where(visibleIds.contains).firstOrNull;
     }
     notifyListeners();
+    remoteSessionReporter.markChanged();
     await _closeTerminalTabResources(tab);
   }
 
@@ -23185,12 +23706,16 @@ class AppController extends ChangeNotifier {
       tab.cancelPendingSshAuthentication();
     }
     _notifyListenersIfAlive();
+    if (!_controllerDisposed) remoteSessionReporter.markChanged();
     await Future.wait<void>(tabs.map(_closeTerminalTabResources));
   }
 
   Future<void> _closeTerminalTabResources(TerminalTabSession tab) async {
     // Closed tabs never show or restart an attempt again.
     tab.resetOutputCoalescer(flushPending: false);
+    final remoteOpen = _remoteOpenCancels.remove(tab.id);
+    if (remoteOpen != null && !remoteOpen.isCompleted) remoteOpen.complete();
+    RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
     tab.connectProgress.retire();
     tab.recovery?.dispose();
     tab.recovery = null;
@@ -23303,6 +23828,8 @@ class AppController extends ChangeNotifier {
       if (runtime != null) {
         _enqueueTerminalShareResize(id, runtime, columns, rows);
       }
+      // Remote viewers follow the session's size (protocol §14.2 `size`).
+      remoteTerminalAttachments.sessionResized(id, columns, rows);
     }
   }
 
@@ -25472,7 +25999,10 @@ class AppController extends ChangeNotifier {
     _automaticSync.stop();
     _syncHints.stop();
     _stopDeviceActivity();
+    remoteAccess.removeListener(_onRemoteAccessChangedForAttach);
     remoteAccess.dispose();
+    remoteSessionReporter.dispose();
+    remoteTerminalAttachments.dispose();
     _stopVaultPresenceHeartbeats(clearState: true);
     _resetAdminRestoreStage();
     _resetInstanceAdminMetricsCredential();
@@ -25679,5 +26209,258 @@ class _AppRemoteAccessHost implements RemoteAccessHost {
     final prompt = _app.askRemoteAllow;
     if (prompt == null) return null;
     return prompt(request);
+  }
+}
+
+/// Remote attach's view of this controller's terminal tabs (C4, target side).
+class _AppRemoteAttachHost implements RemoteAttachHost {
+  _AppRemoteAttachHost(this._app);
+
+  final AppController _app;
+
+  @override
+  void addListener(VoidCallback listener) => _app.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _app.removeListener(listener);
+
+  @override
+  RemoteAttachableTerminal? terminal(String sessionId) {
+    final tab = _app._terminalTabs[sessionId];
+    if (tab == null || tab.closed) return null;
+    return _AppAttachableTerminal(_app, tab);
+  }
+
+  @override
+  bool get shellSupported =>
+      _app.localConsoleOpenerForTesting != null || localConsoleSupported;
+
+  @override
+  bool get serialSupported =>
+      _app.localConsoleOpenerForTesting != null ||
+      _app.remoteSerialAccessForTesting != null ||
+      serialConsoleSupported;
+
+  @override
+  Future<List<RemoteSerialPort>> serialPorts() =>
+      _app._localSerialPortsForRemote();
+
+  @override
+  Future<bool> serialDeviceUsable(String path) =>
+      _app._remoteSerialAccess.usable(path);
+
+  @override
+  Future<String> openSpawnedConsole(RemoteSpawnRequest request) async {
+    final id = await _app.openRemoteSpawnedConsole(
+      serialPort: request.serialPort,
+      baudRate: request.baudRate,
+      spawnedBy: request.spawnedBy,
+    );
+    if (id == null) {
+      throw RemoteAccessException(
+        request.serialPort == null
+            ? RemoteErrorCode.consoleUnsupported
+            : RemoteErrorCode.serialUnavailable,
+      );
+    }
+    return id;
+  }
+
+  @override
+  Future<void> closeSession(String sessionId) =>
+      _app.closeTerminalTab(sessionId);
+
+  @override
+  String? get focusedSessionId =>
+      _app.page == WorkspacePage.terminal ? _app._activeTerminalTabId : null;
+}
+
+/// The protocol a terminal tab reports (protocol §8).
+RemoteSessionProtocol _remoteProtocolOf(TerminalTabSession tab) {
+  if (tab.consoleSerialPort != null) return RemoteSessionProtocol.serial;
+  if (tab.consoleShell != null) return RemoteSessionProtocol.console;
+  if (tab.desktop != null || tab.host?.protocol == HostProtocol.rdp) {
+    return tab.host?.protocol == HostProtocol.vnc
+        ? RemoteSessionProtocol.vnc
+        : RemoteSessionProtocol.rdp;
+  }
+  if (tab.host?.protocol == HostProtocol.vnc) return RemoteSessionProtocol.vnc;
+  if (tab.host?.protocol == HostProtocol.telnet) {
+    return RemoteSessionProtocol.telnet;
+  }
+  return RemoteSessionProtocol.ssh;
+}
+
+class _AppAttachableTerminal implements RemoteAttachableTerminal {
+  _AppAttachableTerminal(this._app, this._tab);
+
+  final AppController _app;
+  final TerminalTabSession _tab;
+
+  @override
+  String get sessionId => _tab.id;
+
+  @override
+  RemoteSessionProtocol get protocol => _remoteProtocolOf(_tab);
+
+  @override
+  MirroredTerminal get terminal => _tab.terminal;
+
+  @override
+  LocalConsoleRawBytes? get raw {
+    final console = _tab.console;
+    return _tab.consoleSerialPort != null && console is LocalConsoleRawBytes
+        ? console as LocalConsoleRawBytes
+        : null;
+  }
+
+  @override
+  bool get attachable {
+    final tab = _tab;
+    if (tab.closed ||
+        tab.isMoved ||
+        tab.remote != null ||
+        tab.cloudSsh != null ||
+        tab.cloudSession != null ||
+        tab.desktop != null ||
+        tab.state != 'connected') {
+      return false;
+    }
+    return tab.connection != null || tab.telnet != null || tab.console != null;
+  }
+
+  @override
+  bool get visible => _app._terminalTabShown(_tab);
+
+  @override
+  Future<int>? get exited {
+    final console = _tab.console;
+    if (console == null || _tab.isMoved || _tab.remote != null) return null;
+    return console.exitCode;
+  }
+
+  @override
+  void input(String text) => _app.sendTerminalInputFor(_tab.id, text);
+
+  @override
+  void inputBytes(Uint8List bytes) {
+    if (_app.workspaceLocked) return;
+    raw?.inputBytes(bytes);
+  }
+
+  @override
+  void resize(int columns, int rows) {
+    if (_tab.closed) return;
+    if (_tab.terminal.viewWidth == columns &&
+        _tab.terminal.viewHeight == rows) {
+      return;
+    }
+    _tab.terminal.resize(columns, rows);
+  }
+}
+
+/// The session reporter's view of this controller (C4, design §7.4).
+class _AppSessionReporterHost implements RemoteSessionReporterHost {
+  _AppSessionReporterHost(this._app);
+
+  final AppController _app;
+  Uint8List? _accountKey;
+  String? _accountId;
+  Uint8List? _labelKey;
+
+  @override
+  void addListener(VoidCallback listener) => _app.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _app.removeListener(listener);
+
+  @override
+  bool get reporting =>
+      !_app._controllerDisposed &&
+      _app.session != null &&
+      _app.api != null &&
+      _app.remoteAccess.sessionSyncEnabled;
+
+  @override
+  String? get deviceId => _app.session?.deviceId;
+
+  @override
+  Sodium get sodium => _app.sodium;
+
+  @override
+  Uint8List? get labelKey {
+    final key = _app._accountKey;
+    final account = _app.session?.accountId;
+    if (key == null || account == null || _app.workspaceLocked) return null;
+    if (!identical(key, _accountKey) || account != _accountId) {
+      try {
+        _labelKey = remoteSessionLabelKey(key, account);
+      } catch (_) {
+        _labelKey = null;
+      }
+      _accountKey = key;
+      _accountId = account;
+    }
+    return _labelKey;
+  }
+
+  @override
+  Iterable<RemoteReportedTab> get tabs sync* {
+    final app = _app;
+    for (final id in app._terminalTabOrder) {
+      final tab = app._terminalTabs[id];
+      if (tab == null || tab.closed) continue;
+      final host = tab.host;
+      final protocol = _remoteProtocolOf(tab);
+      final console =
+          protocol == RemoteSessionProtocol.console ||
+          protocol == RemoteSessionProtocol.serial;
+      final saved =
+          !console && host != null && app.hosts.any((h) => h.id == host.id);
+      final interrupted = tab.recovery?.interrupted ?? false;
+      final state = switch (tab.state) {
+        'connected' => RemoteSessionState.connected,
+        'connecting' =>
+          interrupted
+              ? RemoteSessionState.reconnecting
+              : RemoteSessionState.connecting,
+        _ =>
+          interrupted && (tab.recovery?.automaticEnabled ?? false)
+              ? RemoteSessionState.reconnecting
+              : RemoteSessionState.disconnected,
+      };
+      final String label;
+      if (protocol == RemoteSessionProtocol.serial) {
+        label = '${tab.consoleSerialPort} · ${tab.consoleBaudRate ?? ''}';
+      } else if (console || saved || host == null) {
+        label = host?.name ?? '';
+      } else {
+        final user = host.username.isEmpty ? '' : '${host.username}@';
+        label = '$user${host.address}:${host.port}';
+      }
+      final desktop = tab.desktop;
+      yield RemoteReportedTab(
+        sessionId: tab.id,
+        protocol: protocol,
+        kind: console
+            ? RemoteSessionKind.console
+            : saved
+            ? RemoteSessionKind.host
+            : RemoteSessionKind.quick,
+        state: state,
+        label: label,
+        serverSync: tab.cloudSsh != null || tab.cloudSession != null,
+        moved: tab.isMoved,
+        remoteView: tab.remote != null,
+        ownsTransport: desktop != null
+            ? !tab.isMoved
+            : tab.connection != null ||
+                  tab.telnet != null ||
+                  tab.console != null,
+        desktopSession: desktop,
+        vaultId: saved ? (tab.shellHistoryVaultId ?? app.activeVault?.id) : null,
+        hostId: saved ? host.id : null,
+      );
+    }
   }
 }
