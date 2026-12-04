@@ -11,112 +11,226 @@ import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/session_workspace.dart';
 import 'package:aterm_client/web_update/web_app_update_monitor.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sodium/sodium_sumo.dart';
 import 'package:xterm/xterm.dart';
+
 import 'support/terminal_menu.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('cloud tab close leaves the server running and its handle can end it', (
-    tester,
-  ) async {
-    const vaultId = '11111111-1111-4111-8111-111111111111';
-    final sodium = await SodiumSumoInit.init();
-    final database = ClientDatabase.forTesting(NativeDatabase.memory());
-    final ended = <String>[];
-    final app = AppController(
-      sodium: sodium,
-      database: database,
-      secureStore: ClientSecureStore(),
-    )
-      ..api = ApiClient(
-        baseUrl: 'https://cloud.example.test',
-        client: MockClient((request) async {
-          if (request.method == 'DELETE') {
-            ended.add(request.url.path);
-            return http.Response('{"ended":true}', 200);
+  for (final width in [1280.0, 320.0]) {
+    testWidgets(
+      'cloud handle details stay scoped to their pane at width $width',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        const vaultId = '11111111-1111-4111-8111-111111111111';
+        final sodium = await SodiumSumoInit.init();
+        final database = ClientDatabase.forTesting(NativeDatabase.memory());
+        final ended = <String>[];
+        final app =
+            AppController(
+                sodium: sodium,
+                database: database,
+                secureStore: ClientSecureStore(),
+              )
+              ..api = ApiClient(
+                baseUrl: 'https://cloud.example.test',
+                client: MockClient((request) async {
+                  if (request.method == 'DELETE') {
+                    ended.add(request.url.path);
+                    return http.Response('{"ended":true}', 200);
+                  }
+                  if (request.method == 'GET')
+                    return http.Response('{"sessions":[]}', 200);
+                  return http.Response('{"code":"UNAVAILABLE"}', 503);
+                }),
+              )
+              ..instance = const InstanceInfo(
+                instanceId: 'cloud',
+                serverSpaceId: 'cloud',
+                generation: '1',
+                protocolVersion: 1,
+                setupRequired: false,
+                capabilities: ['cloud_ssh'],
+              )
+              ..session = const AuthSession(
+                accountId: 'account',
+                accessToken: 'token',
+                expiresIn: 3600,
+                refreshToken: 'refresh',
+                deviceId: 'device',
+                vaults: [],
+              )
+              ..stage = ClientStage.workspace
+              ..activeVault = const VaultDescriptor(
+                id: vaultId,
+                role: 'owner',
+                activeKeyEpoch: '1',
+                membershipVersion: '1',
+              );
+        final window = CloudSshSession.fromJson({
+          'session_id': 'window',
+          'host_id': 'host',
+          'host_name': 'Server',
+          'window_name': 'Cloud terminal',
+          'state': 'running',
+          'attached_devices': 1,
+        });
+        // The cloud window exists even while the local attachment is unavailable.
+        Future<void> rejoin() async {
+          await expectLater(
+            app.joinCloudSshSession(window),
+            throwsA(isA<ApiException>()),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        try {
+          await rejoin();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildAppTheme(),
+              home: AnimatedBuilder(
+                animation: app,
+                builder: (context, _) => AppShell(controller: app),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Server Sync · Live SSH session'), findsNothing);
+          expect(
+            find.byKey(ValueKey('server-sync-end-${app.activeTerminalTabId}')),
+            findsNothing,
+          );
+          final close = find.byTooltip('Close Cloud terminal');
+          if (close.evaluate().isEmpty) {
+            await openTerminalAction(
+              tester,
+              'terminal-close-local-${app.activeTerminalTabId}',
+            );
+          } else {
+            await tester.tap(close);
           }
-          if (request.method == 'GET') return http.Response('{"sessions":[]}', 200);
-          return http.Response('{"code":"UNAVAILABLE"}', 503);
-        }),
-      )
-      ..instance = const InstanceInfo(
-        instanceId: 'cloud',
-        serverSpaceId: 'cloud',
-        generation: '1',
-        protocolVersion: 1,
-        setupRequired: false,
-        capabilities: ['cloud_ssh'],
-      )
-      ..session = const AuthSession(
-        accountId: 'account',
-        accessToken: 'token',
-        expiresIn: 3600,
-        refreshToken: 'refresh',
-        deviceId: 'device',
-        vaults: [],
-      )
-      ..stage = ClientStage.workspace
-      ..activeVault = const VaultDescriptor(
-        id: vaultId,
-        role: 'owner',
-        activeKeyEpoch: '1',
-        membershipVersion: '1',
-      );
-    final window = CloudSshSession.fromJson({
-      'session_id': 'window',
-      'host_id': 'host',
-      'host_name': 'Server',
-      'window_name': 'Cloud terminal',
-      'state': 'running',
-      'attached_devices': 1,
-    });
-    // The cloud window exists even while the local attachment is unavailable.
-    Future<void> rejoin() async {
-      await expectLater(app.joinCloudSshSession(window), throwsA(isA<ApiException>()));
-      await tester.pumpAndSettle();
-    }
+          await tester.pumpAndSettle();
+          expect(ended, isEmpty);
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(app.terminalTabs, isEmpty);
 
-    try {
-      await rejoin();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildAppTheme(),
-          home: AnimatedBuilder(
-            animation: app,
-            builder: (context, _) => AppShell(controller: app),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Close Cloud terminal'));
-      await tester.pumpAndSettle();
-      expect(ended, isEmpty);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(app.terminalTabs, isEmpty);
+          await rejoin();
+          final tab = app.activeTerminalTab!;
+          final handle = find.byKey(ValueKey('pane-handle-${tab.id}'));
+          final details = find.byKey(ValueKey('server-sync-details-${tab.id}'));
+          final end = find.byKey(ValueKey('server-sync-end-${tab.id}'));
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: const Offset(1, 600));
+          await mouse.moveTo(tester.getCenter(handle));
+          await tester.pumpAndSettle();
+          await mouse.moveTo(tester.getCenter(end));
+          await tester.pumpAndSettle();
+          expect(details, findsOneWidget);
+          await mouse.moveTo(const Offset(1, 600));
+          await tester.pumpAndSettle();
+          expect(details, findsNothing);
+          await mouse.removePointer();
+          await tester.tap(handle);
+          await tester.pumpAndSettle();
+          expect(find.text('Server Sync · Live SSH session'), findsOneWidget);
+          expect(details, findsOneWidget);
+          final card = find
+              .ancestor(of: details, matching: find.byType(Material))
+              .first;
+          final buttons = find.descendant(
+            of: card,
+            matching: find.byType(Wrap),
+          );
+          expect(
+            tester.getRect(details).top,
+            greaterThanOrEqualTo(tester.getRect(buttons).bottom),
+          );
+          await tester.tap(handle);
+          await tester.pumpAndSettle();
+          expect(details, findsNothing);
+          await tester.tap(handle);
+          await tester.pumpAndSettle();
+          await tester.tap(end);
+          await tester.pumpAndSettle();
+          expect(ended, isEmpty);
+          expect(find.text('End SSH session?'), findsOneWidget);
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+          expect(ended, isEmpty);
+          expect(app.terminalTabs.single.id, tab.id);
 
-      await rejoin();
-      final tab = app.activeTerminalTab!;
-      await openTerminalAction(tester, 'terminal-close-cloud-${tab.id}');
-      expect(find.text('End SSH session?'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('cloud-ssh-end')));
-      await tester.pumpAndSettle();
-      expect(ended, ['/api/v1/vaults/$vaultId/cloud-ssh/window']);
-      expect(app.terminalTabs, isEmpty);
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      app.dispose();
-      await database.close();
-    }
-  });
+          final secondWindow = CloudSshSession.fromJson({
+            'session_id': 'window-two',
+            'host_id': 'host-two',
+            'host_name': 'Second server',
+            'window_name': 'Second cloud terminal',
+            'state': 'running',
+            'attached_devices': 1,
+          });
+          await expectLater(
+            app.joinCloudSshSession(secondWindow),
+            throwsA(isA<ApiException>()),
+          );
+          await tester.pumpAndSettle();
+          final secondTab = app.activeTerminalTab!;
+          final workspace = tester
+              .widget<SessionWorkspaceView>(
+                find.byType(SessionWorkspaceView).first,
+              )
+              .controller;
+          workspace.split(tab.id, secondTab.id, SessionSplitEdge.right);
+          workspace.activate(secondTab.id);
+          app.activateTerminalTab(secondTab.id);
+          await tester.pumpAndSettle();
+          if (end.evaluate().isEmpty) {
+            await tester.tap(handle);
+            await tester.pumpAndSettle();
+          }
+          expect(
+            find.byKey(ValueKey('server-sync-details-${secondTab.id}')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(ValueKey('session-pane-${tab.id}')),
+              matching: details,
+            ),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+          await tester.tap(end);
+          await tester.pumpAndSettle();
+          expect(find.text('End SSH session?'), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('cloud-ssh-end')));
+          await tester.pumpAndSettle();
+          expect(ended, ['/api/v1/vaults/$vaultId/cloud-ssh/window']);
+          expect(app.terminalTabs.single.id, secondTab.id);
+          await app.closeTerminalTab(secondTab.id);
+          await tester.pumpAndSettle();
+          expect(app.terminalTabs, isEmpty);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          app.dispose();
+          await database.close();
+        }
+      },
+    );
+  }
 
   testWidgets('terminal tabs expose accessible switching and independent close', (
     tester,

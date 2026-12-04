@@ -40,9 +40,9 @@ Enable `ATERMIUS_CLOUD_SSH_ENABLED=true` with `ATERMIUS_PUBLIC_ORIGIN` on a SQLi
 
 SQLite 服务端配置 `ATERMIUS_CLOUD_SSH_ENABLED=true` 与 `ATERMIUS_PUBLIC_ORIGIN` 后，网页版连接受支持的 SSH 主机默认使用 Server Sync。原生客户端首次连接时选择发起方式，选择随主机保存，后续连接不再重复询问，可在编辑页面的「通过云端连接」开关中修改。「设置 → 工作区 → 默认使用 Server Sync」继续作为未保存选择时的默认值。同一账户和 Vault 的多个窗口接入同一个真实 SSH 会话，输入输出实时同步。浏览器刷新会按保存的会话 ID 重新接入并恢复当前画面。云端连接在主机图标右下角显示云标识；运行中的云端主机在原有主页列表中靠前显示并使用不同底色，点击后重新进入窗口，多个窗口时提供选择。同一账户在相同 Vault 中可从多个设备重新进入。云端 SSH 支持密码、私钥及现有主机指纹确认，暂不支持跳板机、SSH 证书、交互式 MFA、端口转发和 SFTP。
 
-Closing a tab, exiting the app, losing connectivity, locking or signing out leaves the cloud session running. To end the session for all attached devices, use the **End SSH** button shown in Server Sync mode and confirm. The server uses credentials transiently over HTTPS and retains a bounded terminal screen in memory. A server process restart, remote SSH termination, or loss of the owning account's Vault access ends the session. Each account can open 32 windows, each instance can host 128, and a window can serve up to 8 simultaneous attachments. Rejoining restores the current screen.
+Closing a tab, exiting the app, losing connectivity, locking or signing out leaves the cloud session running. To end the session for all attached devices, expand the pane's white handle and confirm **End SSH** on its second row. The Server Sync status appears in that expanded row. The server uses credentials transiently over HTTPS and retains a bounded terminal screen in memory. A server process restart, remote SSH termination, or loss of the owning account's Vault access ends the session. Each account can open 32 windows, each instance can host 128, and a window can serve up to 8 simultaneous attachments. Rejoining restores the current screen.
 
-关闭本地标签页、退出应用、意外断网、锁定或退出登录后，云端会话继续运行。在 Server Sync 模式中点击独立的「结束 SSH」按钮并确认，会结束各端共享的真实 SSH 会话。服务端通过 HTTPS 临时使用登录凭据，并在内存中保留有限的终端画面。服务端进程重启、远程 SSH 结束或账户失去 Vault 访问权限会结束会话。每账户最多 32 个窗口，每实例最多 128 个窗口，每窗口最多 8 个同时连接的客户端。重新进入窗口会恢复当前画面。
+关闭本地标签页、退出应用、意外断网、锁定或退出登录后，云端会话继续运行。展开窗格顶部的小白条，在功能区第二行查看 Server Sync 状态或点击「结束 SSH」并确认，会结束各端共享的真实 SSH 会话。服务端通过 HTTPS 临时使用登录凭据，并在内存中保留有限的终端画面。服务端进程重启、远程 SSH 结束或账户失去 Vault 访问权限会结束会话。每账户最多 32 个窗口，每实例最多 128 个窗口，每窗口最多 8 个同时连接的客户端。重新进入窗口会恢复当前画面。
 
 ## Dialogs stay in their pane / 弹窗只盖住所在窗格
 

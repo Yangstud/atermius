@@ -604,7 +604,7 @@ class _SessionDividerState extends State<_SessionDivider> {
 /// Lets the content of a pane put controls of its own into the actions of the
 /// pane's white handle (a remote desktop puts its session menu there, a
 /// terminal its function menu), so nothing has to float over the content.
-/// Each owner contributes one control.
+/// Each owner contributes one control, plus an optional details row.
 class SessionPaneActionSlot extends InheritedWidget {
   const SessionPaneActionSlot._(this._pane, {required super.child});
 
@@ -616,8 +616,8 @@ class SessionPaneActionSlot extends InheritedWidget {
       context.getInheritedWidgetOfExactType<SessionPaneActionSlot>();
 
   /// Shows [builder]'s control in the handle actions until [detach].
-  void attach(Object owner, WidgetBuilder builder) =>
-      _pane._attachAction(owner, builder);
+  void attach(Object owner, WidgetBuilder builder, {WidgetBuilder? details}) =>
+      _pane._attachAction(owner, builder, details: details);
 
   void detach(Object owner) => _pane._detachAction(owner);
 
@@ -643,11 +643,16 @@ class SessionPaneAction extends StatefulWidget {
   const SessionPaneAction({
     super.key,
     required this.action,
+    this.details,
     required this.child,
   });
 
   final Widget Function(BuildContext context, SessionPaneActionSlot slot)
   action;
+
+  /// An optional second row, visible only while this pane's controls are open.
+  final Widget Function(BuildContext context, SessionPaneActionSlot slot)?
+  details;
   final Widget child;
 
   @override
@@ -664,7 +669,25 @@ class _SessionPaneActionState extends State<SessionPaneAction> {
     if (identical(slot, _slot)) return;
     _slot?.detach(this);
     _slot = slot;
-    slot?.attach(this, (context) => widget.action(context, slot));
+    _attach();
+  }
+
+  void _attach() {
+    final slot = _slot;
+    if (slot == null) return;
+    slot.attach(
+      this,
+      (context) => widget.action(context, slot),
+      details: widget.details == null
+          ? null
+          : (context) => widget.details?.call(context, slot) ?? const SizedBox.shrink(),
+    );
+  }
+
+  @override
+  void didUpdateWidget(SessionPaneAction oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.details == null) != (widget.details == null)) _attach();
   }
 
   @override
@@ -745,20 +768,32 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
   bool _controlsPinned = false;
   final _controlsFocus = FocusNode(debugLabel: 'Split pane actions');
   final _controlsBottom = GlobalKey();
+  final _controlsBounds = GlobalKey();
 
   /// Controls the pane content shows in the actions (see
   /// [SessionPaneActionSlot]), in the order they were first attached: a
   /// terminal's function menu, then the Android text scale reset of the
   /// terminal view inside it.
   final _contentActions = <Object, WidgetBuilder>{};
+  final _contentDetails = <Object, WidgetBuilder>{};
 
-  void _attachAction(Object owner, WidgetBuilder builder) {
+  void _attachAction(
+    Object owner,
+    WidgetBuilder builder, {
+    WidgetBuilder? details,
+  }) {
     _contentActions[owner] = builder;
+    if (details == null) {
+      _contentDetails.remove(owner);
+    } else {
+      _contentDetails[owner] = details;
+    }
     _contentActionChanged();
   }
 
   void _detachAction(Object owner) {
     if (_contentActions.remove(owner) == null) return;
+    _contentDetails.remove(owner);
     _contentActionChanged();
   }
 
@@ -839,21 +874,13 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
 
   bool _nearActions(Offset local) {
     final box = context.findRenderObject() as RenderBox?;
-    final count = widget.compactActions
-        ? _pinnedActionCount + (_actionCount > _pinnedActionCount ? 1 : 0)
-        : _actionCount;
-    final top = _inset + 24;
-    final rows = box != null && box.hasSize
-        ? (count * _actionExtent / math.max(_actionExtent, box.size.width))
-              .ceil()
-        : 1;
-    return box != null &&
-        box.hasSize &&
-        _controlsVisible &&
-        (local.dx - box.size.width / 2).abs() <=
-            count * _actionExtent / 2 + 8 &&
-        local.dy >= top &&
-        local.dy <= top + rows * _actionExtent + 8;
+    final actions =
+        _controlsBounds.currentContext?.findRenderObject() as RenderBox?;
+    if (!_controlsVisible || box == null || actions == null || !actions.hasSize) {
+      return false;
+    }
+    final origin = actions.localToGlobal(Offset.zero, ancestor: box);
+    return (origin & actions.size).inflate(8).contains(local);
   }
 
   void _hoverControls(PointerEvent event) {
@@ -1297,11 +1324,8 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
     );
   }
 
-  Widget _actions(BuildContext context) => Material(
-    elevation: 3,
-    borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    child: Wrap(
+  Widget _actions(BuildContext context) {
+    final buttons = Wrap(
       alignment: WrapAlignment.center,
       children: [
         for (final (index, action) in _contentActions.values.indexed)
@@ -1457,8 +1481,28 @@ class _SessionPaneDropTargetState extends State<_SessionPaneDropTarget> {
             ),
           ),
       ],
-    ),
-  );
+    );
+    return Material(
+      key: _controlsBounds,
+      elevation: 3,
+      borderRadius: BorderRadius.circular(AppDensity.of(context).radiusMd),
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: _contentDetails.isEmpty
+          ? buttons
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  buttons,
+                  for (final details in _contentDetails.values)
+                    Builder(builder: details),
+                ],
+              ),
+            ),
+    );
+  }
 }
 
 /// Drop-to-split preview: fades in, then glides between edges as the pointer

@@ -12256,30 +12256,6 @@ class _TerminalPageState extends State<_TerminalPage> {
               // connect button.
               showPanes: !liveSplitReady,
             ),
-          if (activeTab?.cloudSession != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.l10n.cloudSshSyncHint,
-                      style: TextStyle(color: context.palette.muted, fontSize: 12),
-                    ),
-                  ),
-                  if (activeTab!.canEndCloudSsh)
-                    TextButton.icon(
-                      key: ValueKey('server-sync-end-${activeTab.id}'),
-                      onPressed: () => widget.onEndCloudSsh(activeTab.id),
-                      icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                      label: Text(context.l10n.cloudSshCloseWindow),
-                      style: TextButton.styleFrom(
-                        foregroundColor: context.palette.red,
-                      ),
-                    ),
-                ],
-              ),
-            ),
           if (shareStatus != null)
             Container(
               key: const ValueKey('terminal-share-status'),
@@ -12705,10 +12681,82 @@ class _TerminalPageState extends State<_TerminalPage> {
       return SessionPaneAction(
         key: ValueKey('terminal-pane-menu-$id'),
         action: (context, slot) => _terminalMenuButton(id, slot: slot),
+        details: app.terminalTabFor(id)?.cloudSession == null
+            ? null
+            : (context, slot) => _cloudSshHandleDetails(id, slot),
         child: pane,
       );
     },
   );
+
+  Widget _cloudSshHandleDetails(String id, SessionPaneActionSlot slot) =>
+      AnimatedBuilder(
+        animation: app,
+        builder: (context, _) {
+          final tab = app.terminalTabFor(id);
+          if (tab == null || tab.cloudSession == null || tab.closed) {
+            return const SizedBox.shrink();
+          }
+          Future<void> end() async {
+            slot.hold();
+            try {
+              await widget.onEndCloudSsh(id);
+            } finally {
+              slot.release();
+            }
+          }
+
+          return Padding(
+            key: ValueKey('server-sync-details-$id'),
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact =
+                    constraints.maxWidth < 360 ||
+                    MediaQuery.textScalerOf(context).scale(12) > 16;
+                final label = context.l10n.cloudSshCloseWindow;
+                final onEnd = tab.canEndCloudSsh ? end : null;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Tooltip(
+                        message: context.l10n.cloudSshSyncHint,
+                        child: Text(
+                          context.l10n.cloudSshSyncHint,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.palette.muted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (compact)
+                      IconButton(
+                        key: ValueKey('server-sync-end-$id'),
+                        tooltip: label,
+                        onPressed: onEnd,
+                        color: context.palette.red,
+                        icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                      )
+                    else
+                      TextButton.icon(
+                        key: ValueKey('server-sync-end-$id'),
+                        onPressed: onEnd,
+                        icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                        label: Text(label),
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.palette.red,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      );
 
   /// Loading / failed / stopped surface of a tab's initial connection, with
   /// stop loading, retry and close. Covers the pane until the first connect.
