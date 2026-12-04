@@ -3,7 +3,6 @@
 // attach host with scripted terminal sessions.
 import 'dart:async';
 import 'dart:collection';
-import 'dart:typed_data';
 
 import 'package:aterm_client/console/local_console_contract.dart';
 import 'package:aterm_client/remote_access/attach/attach_host.dart';

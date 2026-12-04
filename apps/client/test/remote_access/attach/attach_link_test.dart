@@ -3,7 +3,6 @@
 // and typing through RemoteAttachedConsole, the state report, and that
 // detach, link loss, Session Sync off and Remote Access off end only the
 // channels, never A's session (design §7.3, §7.8, §23).
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:aterm_client/remote_access/attach/serial_ports_handler.dart';

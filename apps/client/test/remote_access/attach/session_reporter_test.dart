@@ -1,6 +1,5 @@
 // SessionReporter (design §7.4, protocol §8): which tabs are reported, how,
 // and the sealed node label.
-import 'dart:typed_data';
 
 import 'package:aterm_client/remote_access/attach/session_reporter.dart';
 import 'package:aterm_client/remote_access/attach/terminal_attach_handler.dart';

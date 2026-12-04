@@ -1,7 +1,6 @@
 // RemoteAttachedConsole (design §9, "Terminal adapter on C"): view-only
 // input gating, frames of at most 8 KiB at most 64 KiB/s, resize only with
 // the lease, control requests, raw serial bytes, and close() = detach.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 

@@ -1,7 +1,6 @@
 // AppController wiring of terminal attach and console spawn (design §7.7,
 // §7.8, §9, §21.4): two controllers in one process, the requester's OPENs
 // routed to the target's handlers in-process. Console processes are fakes.
-import 'dart:async';
 
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/console/local_console.dart';
