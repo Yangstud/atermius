@@ -244,11 +244,14 @@ class RemoteInboundDispatcher {
       return;
     }
     final grantId = secured.grantId;
-    if (connection.isClosed) return;
     if (grantId == null) {
       connection.fail(RemoteErrorCode.internal);
       return;
     }
+    // target() counted this link against the grant's idle lifetime; it is
+    // released when the link ends, whichever way (contract §21.2).
+    unawaited(connection.done.then((_) => security.grants.linkClosed(grantId)));
+    if (connection.isClosed) return;
     if (!policy.accepting) {
       connection.fail(RemoteErrorCode.remoteAccessOff);
       return;
@@ -257,9 +260,6 @@ class RemoteInboundDispatcher {
       connection.fail(RemoteErrorCode.peerDenied);
       return;
     }
-    // target() counted this link against the grant's idle lifetime; it is
-    // released when the link ends (contract §21.2 linkOpened/linkClosed).
-    unawaited(connection.done.then((_) => security.grants.linkClosed(grantId)));
     link
       ..secured = secured
       ..grantId = grantId
