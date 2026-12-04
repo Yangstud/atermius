@@ -55,7 +55,47 @@ import UIKit
     setupExternalEditChannel(messenger: messenger)
     setupRdpStorageChannel(messenger: messenger)
     setupKeyboardCaptureChannel(messenger: messenger)
+    setupBackupExclusionChannel(messenger: messenger)
     fileDragOut = FileDragOutChannel(messenger: messenger)
+  }
+
+  // MARK: - Backup exclusion (`atermius/backup_exclusion`)
+
+  /// Device-local files (remote access keys and audit, Background Service
+  /// settings) must not travel to another device through an iCloud or
+  /// computer backup: `exclude` marks the absolute path given (a file or
+  /// directory inside this app's container) with
+  /// `NSURLIsExcludedFromBackupKey`. A path outside the container is refused.
+  private func setupBackupExclusionChannel(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "atermius/backup_exclusion", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "exclude" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let path = (call.arguments as? String)
+          ?? ((call.arguments as? [String: Any])?["path"] as? String)
+        guard let raw = path, raw.hasPrefix("/"), raw.count <= 4096 else {
+          result(FlutterError(code: "invalid_arguments", message: "Expected an absolute path", details: nil))
+          return
+        }
+        let target = URL(fileURLWithPath: raw).standardizedFileURL.resolvingSymlinksInPath()
+        let container = URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL
+          .resolvingSymlinksInPath().path
+        guard target.path.hasPrefix(container + "/") else {
+          result(false)
+          return
+        }
+        var url = target
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do {
+          try url.setResourceValues(values)
+          result(true)
+        } catch {
+          result(false)
+        }
+      }
   }
 
   // MARK: - Scene Lifecycle Background Task Rotation

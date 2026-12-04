@@ -165,6 +165,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var geometryChannel: FlutterMethodChannel?
   private var filePanelChannel: FlutterMethodChannel?
   private var fileDragOut: FileDragOutChannel?
+  private var loginItemChannel: LoginItemChannel?
+  private var backupExclusionChannel: BackupExclusionChannel?
   private var windowObservers: [NSObjectProtocol] = []
   private var pendingFullscreen: FlutterResult?
   private var fullscreenEpoch = 0
@@ -172,6 +174,18 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var chromeEnabled = false
   private var closeGuardEnabled = false
   private var forceClosing = false
+
+  /// Background Service (design §11), as Dart last reported it: Quit then
+  /// means quit for real, and a closed window may live on behind the
+  /// status item.
+  private(set) var backgroundMode = false
+  private lazy var statusItem: AppStatusItem = AppStatusItem(
+    onOpen: { [weak self] in self?.requestTrayOpen() },
+    onQuit: { [weak self] in self?.requestTrayQuit() })
+
+  /// Started with the system (`--background`): the window stays out of
+  /// sight until Dart decides.
+  static let launchHidden = CommandLine.arguments.contains(LoginItemChannel.backgroundArgument)
 
   private var savedNormalFrame: NSRect?
   private var isCoveringMonitor = false
@@ -225,6 +239,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
           continue
         }
       } else if arg == "--new-window"
+        || arg == LoginItemChannel.backgroundArgument
         || arg.hasPrefix("--file-geometry-")
         || arg.hasPrefix("--terminal-window-")
         || arg.hasPrefix("--desktop-window-") {
@@ -245,6 +260,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     self.tabbingMode = .disallowed
     self.appearance = NSAppearance(named: .darkAqua)
     self.backgroundColor = NSColor(srgbRed: 0x0C / 255.0, green: 0x0E / 255.0, blue: 0x11 / 255.0, alpha: 1.0)
+    if Self.launchHidden {
+      // The nib shows the window at launch; it must not appear even briefly.
+      self.alphaValue = 0
+    }
 
     let project = FlutterDartProject()
     let dartArgs = Self.extractDartEntrypointArguments(CommandLine.arguments)
@@ -268,6 +287,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     setupWindowGeometryChannel(messenger: messenger)
     setupFilePanelChannel(messenger: messenger)
     fileDragOut = FileDragOutChannel(messenger: messenger, window: self, viewController: flutterViewController)
+    loginItemChannel = LoginItemChannel(messenger: messenger)
+    backupExclusionChannel = BackupExclusionChannel(messenger: messenger)
     setupKeyboardCaptureChannel(messenger: messenger)
     registerWindowObservers()
     registerKeyboardCaptureObservers()
@@ -382,6 +403,42 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     chromeChannel?.invokeMethod("closeRequested", arguments: nil)
   }
 
+  /// The status item's Open, or the Dock icon while the window is hidden.
+  func requestTrayOpen() {
+    chromeChannel?.invokeMethod("trayOpen", arguments: nil)
+  }
+
+  /// The status item's Quit, or Quit (menu, Dock, Cmd-Q) with Background on:
+  /// Dart closes the sessions and ends the app for real.
+  func requestTrayQuit() {
+    chromeChannel?.invokeMethod("trayQuit", arguments: nil)
+  }
+
+  var statusItemVisible: Bool {
+    return statusItem.isVisible
+  }
+
+  /// A start with the system: out of sight before anything is drawn.
+  func hideForBackgroundLaunch() {
+    orderOut(nil)
+    alphaValue = 1
+  }
+
+  /// Back in the Dock and the app switcher, and in front.
+  private func showFromBackground() {
+    if alphaValue < 1 {
+      alphaValue = 1
+    }
+    if NSApp.activationPolicy() != .regular {
+      NSApp.setActivationPolicy(.regular)
+    }
+  }
+
+  private static func boundedText(_ value: Any?) -> String? {
+    guard let text = value as? String, text.count <= AppStatusItem.maxTextLength else { return nil }
+    return text
+  }
+
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     if shouldInterceptClose {
       requestGuardedClose()
@@ -413,9 +470,16 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         result(nil)
       case "hide":
         self.orderOut(nil)
+        self.alphaValue = 1
+        if self.statusItem.isVisible {
+          // Running in the background: no Dock icon while only the status
+          // item is there.
+          NSApp.setActivationPolicy(.accessory)
+        }
         self.emitChromeState()
         result(nil)
       case "show":
+        self.showFromBackground()
         if self.isMiniaturized {
           self.deminiaturize(nil)
         }
@@ -426,6 +490,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       case "closeNow":
         self.forceClosing = true
         self.closeGuardEnabled = false
+        // The status item is a window of its own: never let it keep a
+        // closing app alive.
+        self.statusItem.hide()
         if self.isCoveringMonitor {
           self.uncoverMonitor()
         }
@@ -463,6 +530,32 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         }
         result(nil)
       case "showSystemMenu":
+        result(nil)
+      case "showTray":
+        let args = call.arguments as? [String: Any]
+        guard let tooltip = Self.boundedText(args?["tooltip"]),
+              let open = Self.boundedText(args?["open"]),
+              let quit = Self.boundedText(args?["quit"]),
+              !open.isEmpty, !quit.isEmpty else {
+          result(FlutterError(code: "invalid_arguments", message: "Expected tray texts", details: nil))
+          return
+        }
+        // The one-time notice of Windows and Linux has no counterpart
+        // here: the status item itself is the sign.
+        result(self.statusItem.show(tooltip: tooltip, open: open, quit: quit))
+      case "hideTray":
+        self.statusItem.hide()
+        if self.isVisible {
+          self.showFromBackground()
+        }
+        result(nil)
+      case "setBackgroundMode":
+        let args = call.arguments as? [String: Any]
+        guard let enabled = args?["enabled"] as? Bool else {
+          result(FlutterError(code: "invalid_arguments", message: "Expected enabled boolean", details: nil))
+          return
+        }
+        self.backgroundMode = enabled
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
@@ -1097,6 +1190,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     geometryChannel?.setMethodCallHandler(nil)
     filePanelChannel?.setMethodCallHandler(nil)
     fileDragOut?.dispose()
+    loginItemChannel?.dispose()
+    backupExclusionChannel?.dispose()
     keyboardCaptureChannel?.setMethodCallHandler(nil)
   }
 }
