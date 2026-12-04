@@ -84,9 +84,9 @@ POSTER_COPY: dict[str, dict[str, dict[str, PosterCopy]]] = {
                 subtitle="完整支持 Local、Remote 与 SOCKS5 动态转发及多级跳板主机",
             ),
             "04_keychain.png": PosterCopy(
-                badge="ZERO-TRUST KEYCHAIN · 本机加密",
+                badge="ZERO-TRUST VAULT · 本机加密",
                 headline="免注册开箱即用\n私钥仅存本机",
-                subtitle="离线生成 Ed25519 / RSA 密钥对，受 iOS 钥匙串与面容 ID 守护",
+                subtitle="支持导入 Ed25519 / RSA 私钥与 OpenSSH 证书，受系统安全存储与 AEAD 守护",
             ),
             "05_settings_light.png": PosterCopy(
                 badge="DAY & NIGHT · 深浅自适应",
@@ -112,9 +112,9 @@ POSTER_COPY: dict[str, dict[str, dict[str, PosterCopy]]] = {
                 subtitle="Manage Local, Remote, SOCKS5 & bastion tunnels with real-time state",
             ),
             "04_keychain.png": PosterCopy(
-                badge="ON-DEVICE KEYCHAIN · NO SIGN-UP",
+                badge="ON-DEVICE VAULT · NO SIGN-UP",
                 headline="Keys Never Leave\nYour iPhone Vault",
-                subtitle="Generate Ed25519 & RSA keys offline behind Keychain & Face ID lock",
+                subtitle="Store Ed25519 & RSA keys and OpenSSH certs offline with AEAD protection",
             ),
             "05_settings_light.png": PosterCopy(
                 badge="LIGHT & DARK · FOLDABLE READY",
@@ -140,9 +140,9 @@ POSTER_COPY: dict[str, dict[str, dict[str, PosterCopy]]] = {
                 subtitle="Local・Remote・SOCKS5転送と多段バストリオン構成を直感管理",
             ),
             "04_keychain.png": PosterCopy(
-                badge="KEYCHAIN VAULT · アカウント登録不要",
+                badge="ENCRYPTED VAULT · アカウント登録不要",
                 headline="秘密鍵はすべて\n端末内で暗号化保護",
-                subtitle="Ed25519 / RSA 鍵をオフライン生成し Keychain と Face ID で堅牢に保管",
+                subtitle="Ed25519 / RSA 秘密鍵や OpenSSH 証明書を AEAD 暗号化で安全に保管",
             ),
             "05_settings_light.png": PosterCopy(
                 badge="LIGHT & DARK · マルチウィンドウ対応",
@@ -168,9 +168,9 @@ POSTER_COPY: dict[str, dict[str, dict[str, PosterCopy]]] = {
                 subtitle="Локальный, удалённый и SOCKS5-форвардинг с наглядным статусом",
             ),
             "04_keychain.png": PosterCopy(
-                badge="БЕЗ РЕГИСТРАЦИИ · LOCAL KEYCHAIN",
+                badge="БЕЗ РЕГИСТРАЦИИ · LOCAL VAULT",
                 headline="Ключи хранятся\nтолько на устройстве",
-                subtitle="Офлайн-генерация Ed25519 / RSA под защитой Keychain и Face ID",
+                subtitle="Хранение ключей Ed25519 / RSA и сертификатов OpenSSH под защитой AEAD",
             ),
             "05_settings_light.png": PosterCopy(
                 badge="СВЕТЛАЯ И ТЁМНАЯ · ГИБКИЙ ЭКРАН",
@@ -212,7 +212,7 @@ POSTER_COPY: dict[str, dict[str, dict[str, PosterCopy]]] = {
             ),
             "03_ipad_workspace_light.png": PosterCopy(
                 badge="LIGHT APPEARANCE · ZERO-KNOWLEDGE READY",
-                headline="Effortless Daytime Clarity with Private Keychain Sync",
+                headline="Effortless Daytime Clarity with Private Vault Sync",
                 subtitle="Zero sign-up required out of the box—add self-hosted E2E sync whenever you need it",
                 light_mode=True,
             ),
@@ -249,7 +249,7 @@ POSTER_COPY: dict[str, dict[str, dict[str, PosterCopy]]] = {
             "03_ipad_workspace_light.png": PosterCopy(
                 badge="СВЕТЛАЯ ТЕМА · SELF-HOSTED E2E",
                 headline="Безупречная читаемость днём и полная приватность",
-                subtitle="Запуск без регистрации, локальный Keychain и сквозная синхронизация",
+                subtitle="Запуск без регистрации, локальный сейф и сквозная синхронизация",
                 light_mode=True,
             ),
         },

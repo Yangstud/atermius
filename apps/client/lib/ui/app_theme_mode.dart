@@ -301,6 +301,37 @@ class AppThemeSettings extends StatelessWidget with IosFlushSettingsChild {
               style: IosType.footnote.copyWith(color: colors.secondaryLabel),
             ),
           ],
+          const SizedBox(height: 14),
+          Text(
+            l10n.themeAccentTitle,
+            style: IosType.subheadline.copyWith(
+              color: colors.secondaryLabel,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            container: true,
+            label: l10n.themeAccentTitle,
+            child: Wrap(
+              key: const ValueKey('app_accent_options'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final accent in AppAccent.values)
+                  _IosAccentOption(
+                    accent: accent,
+                    selected: accent == themes.accent,
+                    label: appAccentLabel(l10n, accent),
+                    onSelected: () {
+                      if (accent == themes.accent) return;
+                      AppleHaptics.selection(context);
+                      unawaited(themes.setAccent(accent));
+                    },
+                  ),
+              ],
+            ),
+          ),
           if (themes.writeFailed) ...[
             const SizedBox(height: 8),
             Text(
@@ -518,6 +549,82 @@ class _AccentOption extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: selected ? palette.accentText : palette.text,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IosAccentOption extends StatelessWidget {
+  const _IosAccentOption({
+    required this.accent,
+    required this.selected,
+    required this.label,
+    required this.onSelected,
+  });
+
+  final AppAccent accent;
+  final bool selected;
+  final String label;
+  final VoidCallback onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = IosColors.of(context);
+    final brightness = colors.isDark ? Brightness.dark : Brightness.light;
+    final scheme = AppPalette.resolve(accent, brightness);
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      button: true,
+      child: GestureDetector(
+        key: ValueKey('app_accent_${accent.code}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onSelected,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: selected
+                ? scheme.accent.withValues(alpha: 0.18)
+                : colors.fill,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color: selected ? scheme.accent : Colors.transparent,
+                width: 1.2,
+              ),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: scheme.accent,
+                  ),
+                  child: selected
+                      ? Icon(Icons.check_rounded, size: 13, color: scheme.onAccent)
+                      : null,
+                ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: IosType.footnote.copyWith(
+                      color: colors.label,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                 ),

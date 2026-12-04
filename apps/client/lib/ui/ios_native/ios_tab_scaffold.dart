@@ -187,7 +187,11 @@ class _TabBarItem extends StatelessWidget {
           child: compact
               ? Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [iconWithBadge, const SizedBox(width: 6), label],
+                  children: [
+                    iconWithBadge,
+                    const SizedBox(width: 6),
+                    Flexible(child: label),
+                  ],
                 )
               : Column(
                   mainAxisSize: MainAxisSize.min,

@@ -64,8 +64,9 @@ final List<({String id, RegExp pattern})> _destructiveRules = [
     id: 'disk_format',
     pattern: RegExp(
       r'(^|[;&|\s])(sudo\s+)?(?:'
-      r'(?:mkfs(?:\.[a-z0-9]+)?|fdisk|parted|wipefs)(?=\s|$|[;&|])'
-      r'|dd[ \t]+[^\r\n;&|]*\bof='
+      r'(?:mkfs(?:\.[a-z0-9]+)?|wipefs)(?=\s|$|[;&|])'
+      r'|(?:fdisk|parted)(?!\s+(?:-[a-zA-Z]*l\b|--list\b))(?=\s|$|[;&|])'
+      r'|dd[ \t]+(?![^\r\n;&|]*\bof=/dev/null(?=\s|$|[;&|]))[^\r\n;&|]*\bof='
       r')',
       caseSensitive: false,
       multiLine: true,

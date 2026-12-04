@@ -43,142 +43,147 @@ COPYRIGHT_TEXT = "2026 Zenwalk LLC"
 LOCALIZED_METADATA: dict[str, dict[str, str]] = {
     "zh-Hans": {
         "name": "Atermius - SSH 终端与远程桌面",
-        "subtitle": "SFTP、Mosh 与本地加密密钥库",
+        "subtitle": "SFTP、RDP 与本地加密密钥库",
         "promotionalText": (
-            "1.0.1 重磅升级！全面适配折叠屏与多窗口自适应；免注册开箱即用，支持 48+ 服务器系统图标、SSH/SFTP/RDP/VNC、端口转发与本机加密密钥库。"
+            "1.0.5 重磅升级！新增统一 SFTP/SCP 文件工作区与 iOS 原生拖出、SSH 保活看门狗与 120Hz 高吞吐终端、生产粘贴安全护栏、全屏壁纸同步与全新界面；免注册开箱即用。"
         ),
-        "keywords": "ssh,sftp,mosh,rdp,vnc,telnet,terminal,linux,devops,tunnel,ed25519,keygen,tmux,终端,远程桌面,端口转发,运维",
-        "whatsNew": """• 全面适配折叠屏 iPhone 与 iPad 动态窗口调整：展开/合盖与分屏拖拽实时自适应，活跃 SSH 会话零中断、零缓冲丢失，横屏非对称安全区全面加固。
-• 新增「在线 SSH 诊断小工具」：独立只读 exec 通道查看系统概览、监听端口与 TCP 连通性、Top 进程与服务日志，不干扰当前交互终端。
-• 预留无端口原生 MCP 接口（atermius/mcp_native）与 4 项只读诊断工具，为未来内置 AI 与系统智能体协同做好准备。
-• 修复 SSH 断线重连后 PTY 终端网格尺寸未重放的问题，优化 xterm 解析与四语展示体验。""",
+        "keywords": "ssh,sftp,scp,rdp,vnc,telnet,terminal,linux,devops,tunnel,ed25519,bastion,tmux,终端,远程桌面,端口转发,运维,服务器",
+        "whatsNew": """• 统一 SFTP / SCP 文件工作区与 iOS 原生文件拖出：整合远程文件浏览、目录搜索与全宽路径栏，支持在 iOS 上长按并直接将远程文件或文件夹拖出至其他应用。
+• 商业级 SSH 长连接保活与 120Hz 高吞吐终端：新增 OpenSSH 语义保活看门狗、TCP_NODELAY 低延迟传输、周期密钥轮换、前后台切回秒级探活与实时链路健康微标；两级自适应终端输出合批器显著降低海量日志下的重绘开销。
+• 生产粘贴安全护栏与移动端高频交互增强：智能识别括号粘贴并拦截高危命令与意外多行执行；终端支持识别可见网址链接、搜索不回跳；移动端扩展键栏方向键、退格与 Delete 支持长按连发。
+• 全新界面质感、全屏壁纸同步与云端协作升级：默认深海蓝主题并支持多套配色切换，iPhone 全屏壁纸与色彩遮罩覆盖主页、会话栏、键栏与锁屏并支持跨设备同步；新增标签切换实时预览、临时跳板主机、团队加密保险库，以及文件、代码片段、分组、日志与端口转发页面全面焕新。""",
         "description": """专为系统工程师、DevOps 与开发者打造的安全远程终端与服务器管理工作区。在一个原生应用内统一管理 SSH、SFTP/SCP、Telnet、RDP 与 VNC 连接，兼顾开箱即用的本机离线体验与端到端零知识加密架构。
 
 【免注册开箱即用 · 本机加密保护】
 • 首次打开即可直接使用，无强制账号注册墙。
-• 自动创建受系统安全加密存储与生物识别（Face ID / Touch ID）保护的本地加密配置库，所有服务器地址、登录凭证与私钥默认仅加密存储在您的设备本地。
+• 自动创建受系统安全加密存储与可选 Argon2id / AEAD 主密码保护的本地加密配置库，所有服务器地址、登录凭证与私钥默认仅加密存储在您的设备本地。
 
-【原生自适应界面 · 折叠屏与分屏支持】
+【原生自适应界面 · 全屏壁纸与折叠屏支持】
 • 深度适配 iPhone、折叠屏自适应视口与 iPad 多任务分屏，运行时尺寸切换不断连、不丢滚动历史。
-• 顶部毛玻璃会话控制栏与底部翡翠实时会话胶囊，一键切回任意活跃终端。
+• 支持全屏壁纸与色彩遮罩、毛玻璃状态栏自适应、标签切换实时预览及顶部会话控制栏，一键切回任意活跃终端。
 
 【多协议一体化远程连接】
-• SSH 终端：高速流畅的终端渲染，自动识别 48+ Linux/BSD 发行版系统图标，支持多会话切换、断线重连与 PTY 网格恢复、外接硬件键盘快捷键捕获及移动端专属修饰键扩展栏（Esc / Tab / Ctrl / Alt）。
-• SFTP / SCP 文件传输：可视化远程文件管理，支持上传、下载、权限查看与加密附件。
+• SSH 终端：120Hz 高吞吐自适应渲染，内置 OpenSSH 语义保活看门狗、实时链路延迟健康微标、生产粘贴安全护栏、网址直达与 48+ Linux/BSD 发行版系统图标，支持多会话分屏、断线重连与 PTY 网格恢复、外接硬件键盘快捷键及移动端长按连发扩展键栏。
+• 统一 SFTP / SCP 文件工作区：可视化远程文件管理与目录搜索，支持上传、下载、权限查看及 iOS 原生跨应用拖拽传出。
 • 远程桌面与传统设备支持：内置 Telnet、RDP 与 VNC 客户端，支持 NLA 服务端系统识别、SHA-256 证书指纹核验、自由缩放与直接触控 / 虚拟触控板模式。
 
 【专业网络与密钥管理能力】
-• 本机密钥库：在设备端离线生成、导入与管理 Ed25519、RSA 密钥对及主机指纹。
-• SSH 端口转发与跳板：支持 Local、Remote 与动态 SOCKS5 转发规则编排及多级堡垒机连接。
+• 本机密钥库：在设备端离线导入、校验与加密管理 Ed25519、RSA 等 SSH 私钥、OpenSSH 证书及主机指纹。
+• SSH 端口转发与跳板：支持 Local、Remote 与动态 SOCKS5 转发规则编排、多级堡垒机与临时跳板连接。
 • 代码片段与加密归档：按环境与目录分组管理主机，一键从本机 SSH 配置及加密备份迁移。
 
 【可选自托管端到端零知识同步】
-• 面向拥有自有基础设施的开发者与团队，支持按需接入自托管同步服务，全数据均由客户端 AEAD 端到端加密签名，服务端仅存密文。""",
+• 面向拥有自有基础设施的开发者与团队，支持按需接入自托管同步服务与团队加密保险库，字段级最新优先合并与历史恢复，全数据均由客户端 AEAD 端到端加密签名，服务端仅存密文。""",
     },
     "en-US": {
         "name": "Atermius: SSH, SFTP & RDP",
         "subtitle": "Encrypted Terminal & Vault",
         "promotionalText": (
-            "New in 1.0.1: Seamless foldable & resizable window support, 48+ OS marks, SSH PTY reconnect size fix, SFTP, RDP/VNC, tunnels & local encrypted vault—no sign-up."
+            "New in 1.0.5: Unified SFTP/SCP workspace with iOS drag-out, SSH keepalive watchdog, 120Hz terminal, paste safety guardrail, wallpaper sync & refreshed UI."
         ),
-        "keywords": "mosh,vnc,telnet,devops,linux,shell,tunnel,ed25519,keygen,bastion,tmux,sysadmin,cli,scp,it,server",
-        "whatsNew": """• Foldable & Resizable Window Ready: Dynamically adapts between compact and unfolded / Split View layouts without disconnecting active SSH sessions or losing scrollback history, with asymmetric horizontal Safe Area support.
-• New Live SSH Diagnostic Tools: Read-only out-of-band inspection for system overview, listening ports, TCP reachability, top processes, and service logs without disturbing your interactive shell.
-• Native In-Process MCP Bridge: Port-free native MCP interface reserved for future AI workflows alongside 48+ automatic OS marks and SSH PTY reconnect sizing fixes.""",
+        "keywords": "vnc,telnet,devops,linux,shell,tunnel,ed25519,openssh,bastion,tmux,sysadmin,cli,scp,it,server,vault",
+        "whatsNew": """• Unified SFTP & SCP File Workspace with Native iOS Drag-Out: Browse, search, and manage remote directories in one workspace, and touch-hold-drag remote files or folders straight into other iOS apps.
+• Commercial-Grade SSH Keepalive & 120Hz High-Throughput Terminal: Added OpenSSH-style keepalive watchdog, TCP_NODELAY, periodic SSH rekeying, instant foreground wake probes, live connection health badges, and a two-stage adaptive output coalescer for smooth heavy log streaming.
+• Production Paste Safety & Faster Mobile Input: Bracketed-paste aware multiline and high-risk command warnings, tappable terminal URLs, non-jumping search, and press-and-hold auto-repeat for arrow, Backspace, and Delete keys on the touch keybar.
+• Refreshed Workspace UI, Wallpapers & Sync: Ocean Blue default palette with accent theme selector, whole-window iPhone wallpaper with color overlay synced across devices, live tab switcher previews, temporary jump hosts, Team Vaults, field-level latest-wins sync merge, and redesigned Files, Snippets, Groups, Logs, and Port Forwarding pages.""",
         "description": """A secure, native remote operations workspace built for developers, sysadmins, and DevOps engineers. Manage SSH, SFTP/SCP, Telnet, RDP, and VNC connections in one unified interface—combining instant offline local vaults with optional zero-knowledge end-to-end encrypted synchronization.
 
 INSTANT OFFLINE ACCESS — NO SIGN-UP REQUIRED
 • Launch and connect immediately with zero mandatory registration or login walls.
-• Your local encrypted vault is protected on-device with system secure storage and Face ID / Touch ID. Host profiles, credentials, and private keys remain encrypted on your device by default.
+• Your local encrypted vault is protected on-device with system secure storage and optional Argon2id / AEAD master-password encryption. Host profiles, credentials, and private keys remain encrypted on your device by default.
 
 ADAPTIVE & RESIZABLE WORKSPACE
 • Adaptive layout built for iPhone, foldable displays, and iPad Split View / Stage Manager—resizing mid-session without dropping SSH connections or terminal scrollback.
-• Tinted emerald Live Session Pill lets you jump back into active shells from anywhere in the app.
+• Whole-window wallpapers with color overlays, frosted status bar adaptation, live tab switcher previews, and quick session controls let you jump back into active shells effortlessly.
 
 ALL-IN-ONE MULTI-PROTOCOL CONNECTIONS
-• SSH Terminal: Fast ANSI-256 terminal emulation with 48+ automatic OS distro icons, split panes, reconnect PTY size restoration, hardware keyboard shortcut capture, and an ergonomic touch modifier bar (Esc, Tab, Ctrl, Alt).
-• SFTP & SCP File Manager: Browse remote directories, upload/download files cleanly, and inspect permissions.
-• RDP, VNC & Telnet Clients: Connect to Windows (NLA OS detection), Linux desktops, and serial/network gear with SHA-256 certificate verification and touch/trackpad pointer modes.
+• SSH Terminal: Smooth 120Hz adaptive terminal rendering with OpenSSH keepalive watchdog, live latency health badges, production paste safety guardrails, clickable URLs, 48+ automatic OS distro icons, split panes, reconnect PTY size restoration, hardware keyboard capture, and an auto-repeating touch modifier bar.
+• Unified SFTP & SCP File Workspace: Browse and search remote directories, transfer files cleanly, inspect permissions, and drag remote files straight into other iOS apps.
+• RDP, VNC & Telnet Clients: Connect to Windows (NLA OS detection), Linux desktops, and network gear with SHA-256 certificate verification and touch/trackpad pointer modes.
 
 KEYS, TUNNELS & SNIPPETS
-• On-Device Encrypted Vault: Generate, import, and manage Ed25519 and RSA SSH keys offline.
-• Port Forwarding & Jump Hosts: Configure Local, Remote, and SOCKS5 tunnels alongside multi-hop SSH bastions.
-• Optional Self-Hosted Zero-Knowledge Sync: Teams running their own server can optionally sync encrypted vaults using client-side AEAD cryptography—servers never see plaintext secrets.""",
+• On-Device Encrypted Vault: Import, validate, and manage Ed25519 and RSA SSH private keys, OpenSSH certificates, and known hosts offline.
+• Port Forwarding & Jump Hosts: Configure Local, Remote, and SOCKS5 tunnels alongside multi-hop bastions and temporary jump hosts.
+• Optional Self-Hosted Zero-Knowledge Sync: Teams running their own server can optionally sync encrypted vaults and Team Vaults with field-level merge using client-side AEAD cryptography—servers never see plaintext secrets.""",
     },
     "ja": {
         "name": "Atermius - SSH・SFTP・リモートデスクトップ",
         "subtitle": "ローカル暗号化保管庫を搭載",
         "promotionalText": (
-            "1.0.1登場：可変ウィンドウと折りたたみ画面に完全対応。48種以上のOSアイコン自動判別、SSH再接続時のPTYサイズ復元、ポート転送・ローカル暗号化保管庫を登録不要で。"
+            "1.0.5登場：SFTP/SCP統合ワークスペースとiOSドラッグ書き出し、SSHキープアライブ監視、120Hz高スループット端末、危険ペースト保護、壁紙同期と刷新UIを登録不要で。"
         ),
-        "keywords": "ssh,sftp,mosh,rdp,vnc,telnet,terminal,devops,linux,tunnel,ed25519,keygen,ターミナル,サーバー,リモート,転送",
-        "whatsNew": """• 折りたたみiPhone・可変ウィンドウ対応：コンパクト表示と大画面間の切替時にSSHセッションやスクロール履歴を破棄せず適応し、非対称セーフエリアにも対応。
-• 「ライブ SSH 診断ツール」を新搭載：操作中の端末を妨げず、別チャネルでシステム概要・待受ポート/TCP疎通・上位プロセス・サービスログを読み取り専用で即座に確認可能。
-• 将来のAI連携に向けたポート不要のネイティブ MCP ブリッジ基盤を予約実装し、SSH再接続時のPTYサイズ復元と48種以上のOS識別を強化しました。""",
+        "keywords": "ssh,sftp,scp,rdp,vnc,telnet,terminal,devops,linux,tunnel,ed25519,bastion,ターミナル,サーバー,リモート,転送",
+        "whatsNew": """• SFTP / SCP 統合ファイルワークスペース＆iOSドラッグ書き出し：検索・フル幅パスバーを備えた統合ファイル管理に加え、iOSでリモートファイルやフォルダを長押しドラッグして他アプリへ直接渡せます。
+• 商用レベルのSSH長接続キープアライブ＆120Hz高スループット描画：OpenSSH準拠の死活監視、TCP_NODELAY、定期鍵再交換、復帰時即時プローブ、接続ヘルス表示と2段階出力バッチ処理を搭載。
+• 本番ペースト安全ガード＆モバイル入力強化：ブラケットペースト判定による複数行・危険コマンド警告、端末内URL認識、検索時の自動スクロール抑止、修飾キーバーの矢印・削除キー長押し連打に対応。
+• UI刷新・全画面壁紙同期・クラウド同期強化：オーシャンブルー標準テーマとアクセント配色切替、端末全体への壁紙＆カラーオーバーレイとデバイス間同期、タブライブプレビュー、一時踏み台ホスト、チーム保管庫、主要管理画面のデザイン刷新を実施。""",
         "description": """開発者・インフラエンジニア・システム管理者向けのセキュアな統合リモート接続クライアントです。SSH、SFTP/SCP、Telnet、RDP、VNC をひとつのネイティブワークスペースに統合し、登録不要のローカル暗号化保管庫とゼロ知識エンドツーエンド暗号化アーキテクチャを提供します。
 
 【アカウント登録不要・すぐに利用開始】
 • 初回起動時からログイン不要で全機能を利用可能。
-• 端末のセキュアストレージと Face ID / Touch ID で保護されたローカル暗号化プロファイルを自動作成し、接続先や秘密鍵を端末内で安全に管理します。
+• 端末のセキュアストレージと任意の Argon2id / AEAD マスターパスワードで保護されたローカル暗号化プロファイルを自動作成し、接続先や秘密鍵を端末内で安全に管理します。
 
 【進化したネイティブ操作感と適応レイアウト】
 • 折りたたみディスプレイや iPad 分割表示でのリアルタイムサイズ変更に完全対応。作業中のターミナルを切らずにレイアウトをシームレス切替。
-• 下部のライブセッションカプセルから進行中のターミナルへ瞬時に復帰できます。
+• 全画面壁紙＆カラーオーバーレイ、タブのライブプレビュー、セッションバーによりアクティブな端末へ瞬時に復帰できます。
 
 【主な機能】
-• SSH ターミナル & SFTP/SCP ファイル転送：48種類以上のOSディストリビューション自動認識、再接続時のPTYサイズ自動復元、画面分割、外付けキーボード＆修飾キーバー対応。
+• SSH ターミナル：120Hz高スループット描画、OpenSSHキープアライブ死活監視、接続ヘルス表示、危険ペースト保護、URL検出、48種類以上のOS自動認識、再接続時PTYサイズ復元、画面分割、長押し連打対応の修飾キーバーを搭載。
+• SFTP / SCP 統合ファイルワークスペース：リモートディレクトリの検索・転送・権限確認に加え、iOSの他アプリへの直接ドラッグ書き出しに対応。
 • RDP / VNC / Telnet 対応：NLA サーバーOS検出、SHA-256 証明書フィンガープリント検証、タッチ／トラックパッド操作モード切替をサポート。
-• 鍵保管庫・ポート転送・スニペット：端末内での Ed25519 / RSA 鍵生成、Local / Remote / SOCKS5 転送、多段踏み台ホスト、コマンドスニペット保存に対応。
-• 任意のセルフホスト型ゼロ知識同期：独自サーバーを利用する場合のみオプションで有効化でき、全データはクライアント側で AEAD 暗号化・署名されます。""",
+• 鍵保管庫・ポート転送・スニペット：端末内での Ed25519 / RSA 秘密鍵および OpenSSH 証明書のオフライン取込・管理、Local / Remote / SOCKS5 転送、多段および一時踏み台ホスト、スニペット管理に対応。
+• 任意のセルフホスト型ゼロ知識同期：独自サーバーで個人・チーム保管庫や壁紙を安全に同期でき、全データはクライアント側で AEAD 暗号化・署名されます。""",
     },
     "ru": {
         "name": "Atermius — SSH, SFTP и RDP",
         "subtitle": "Терминал и локальный сейф",
         "promotionalText": (
-            "Версия 1.0.1: адаптация к складным и изменяемым экранам без разрыва SSH, 48+ иконок ОС, исправление размера PTY при переподключении, туннели и локальный сейф."
+            "Версия 1.0.5: SFTP/SCP и перетаскивание файлов в iOS, контроль SSH-соединения, терминал 120 Гц, защита вставки, синхронизация обоев и обновлённый интерфейс."
         ),
-        "keywords": "ssh,sftp,mosh,rdp,vnc,telnet,terminal,devops,linux,tunnel,ed25519,keygen,сервер,консоль,ключи",
-        "whatsNew": """• Адаптация для складных экранов и гибких окон: бесшовное переключение режимов без разрыва активных SSH-сессий и потери истории прокрутки, с поддержкой асимметричных Safe Area.
-• Новые инструменты диагностики SSH: просмотр сводки системы, открытых портов, проверки TCP, топ-процессов и журналов служб в отдельном read-only канале без вмешательства в терминал.
-• Заложен нативный in-process шлюз MCP для будущей интеграции ИИ, а также исправлено восстановление сетки PTY и добавлены 48+ иконок ОС.""",
+        "keywords": "ssh,sftp,scp,rdp,vnc,telnet,terminal,devops,linux,tunnel,ed25519,bastion,сервер,консоль,ключи",
+        "whatsNew": """• Единое пространство SFTP/SCP и перетаскивание файлов в iOS: поиск по каталогам, удобная строка пути и нативное перетаскивание удалённых файлов и папок в другие приложения iOS.
+• Устойчивые SSH-сессии и рендер 120 Гц: сторожевой таймер keepalive в стиле OpenSSH, TCP_NODELAY, периодическая смена ключей, мгновенная проверка при возврате в приложение, индикатор состояния связи и двухступенчатый батчинг вывода.
+• Защита вставки и улучшенный мобильный ввод: предупреждение о многострочных и опасных командах, распознавание ссылок в терминале, поиск без прыжков прокрутки и автоповтор при удержании стрелок, Backspace и Delete.
+• Обновлённый интерфейс, обои и синхронизация: тема Ocean Blue и выбор цветовых акцентов, полноэкранные обои с цветовым фильтром и синхронизацией между устройствами, живой предпросмотр вкладок, временные jump-хосты, командные сейфы и обновлённые разделы файлов, сниппетов, групп, журналов и туннелей.""",
         "description": """Безопасное рабочее пространство для системных администраторов, DevOps-инженеров и разработчиков. Управляйте подключениями SSH, SFTP/SCP, Telnet, RDP и VNC в едином нативном приложении с локальным шифрованием и опциональной сквозной (zero-knowledge) синхронизацией.
 
 【РАБОТА БЕЗ РЕГИСТРАЦИИ С ПЕРВОГО ЗАПУСКА】
 • Не требует создания учётной записи — запускайте и подключайтесь сразу.
-• Локальное зашифрованное хранилище защищено системным защищённым хранилищем устройства и биометрией Face ID / Touch ID.
+• Локальное зашифрованное хранилище защищено системным защищённым хранилищем устройства и опциональным мастер-паролем Argon2id / AEAD.
 
 【АДАПТИВНЫЙ НАТИВНЫЙ ИНТЕРФЕЙС】
 • Поддержка складных дисплеев, Split View и асимметричных вырезов: при изменении размера окна активные терминалы и прокрутка полностью сохраняются.
-• Изумрудная капсула живой сессии позволяет в одно касание вернуться в активную консоль.
+• Полноэкранные обои с цветовым наложением, живой предпросмотр вкладок и панель активных сессий для мгновенного переключения.
 
 【ОСНОВНЫЕ ВОЗМОЖНОСТИ】
-• Терминал SSH и SFTP/SCP: 48+ иконок ОС серверов, восстановление размера PTY при переподключении, сплит-панели, аппаратные шорткаты и панель клавиш-модификаторов.
+• Терминал SSH: плавный рендер 120 Гц, keepalive-контроль OpenSSH, индикатор задержки, защита вставки опасных команд, кликабельные ссылки, 48+ иконок ОС, восстановление PTY, сплит-панели и панель клавиш с автоповтором.
+• Единое пространство SFTP/SCP: просмотр и поиск файлов, передача и нативное перетаскивание удалённых файлов в другие приложения iOS.
 • Клиенты RDP, VNC и Telnet: определение ОС сервера через NLA, проверка SHA-256 сертификатов, режимы касания и виртуального тачпада.
-• Ключи, туннели и сниппеты: локальная генерация Ed25519/RSA, проброс портов (Local / Remote / SOCKS5), jump-хосты и шаблоны команд.
-• Опциональная self-hosted E2E-синхронизация с нулевым разглашением: все секреты шифруются AEAD на устройстве до отправки.""",
+• Ключи, туннели и сниппеты: локальный импорт и хранение ключей Ed25519/RSA и сертификатов OpenSSH, проброс портов (Local / Remote / SOCKS5), многоступенчатые и временные jump-хосты, шаблоны команд.
+• Опциональная self-hosted E2E-синхронизация с нулевым разглашением: личные и командные сейфы, слияние на уровне полей и шифрование AEAD на устройстве до отправки.""",
     },
 }
 
-REVIEW_NOTES = """1. What's New in 1.0.1:
-- Added foldable display & dynamic window resizability support (migrated scene lifecycle observers to UISceneDelegate callbacks, preserved active SSH TerminalView state across compact/expanded viewport transitions, and hardened asymmetric horizontal Safe Area insets).
-- Added read-only "SSH Live Tools" diagnostic sheet (system overview, listening ports / TCP probe, process snapshot, service logs via out-of-band SSH exec channel) and reserved an internal port-free native MCP bridge (`atermius/mcp_native`, zero network port listener opened on iOS).
-- Included upstream stability fixes for SSH PTY reconnect sizing, xterm escape parsing, OS distro detection badges, and hardware keyboard capture.
-- Updated localized screenshots (5 iPhone 6.9" + 3 iPad 13" scenes across en-US, zh-Hans, ja, ru) showing only RFC 5737 synthetic hosts.
+REVIEW_NOTES = """1. What's New in 1.0.5 (Build 6):
+- Added unified SFTP/SCP remote file workspace with native iOS UIDragInteraction support (`FileDragOut*.swift`) allowing users to touch, hold, and drag remote files or folders out into other iOS apps.
+- Added commercial-grade SSH connection resilience: OpenSSH-semantics keepalive watchdog, TCP_NODELAY, periodic key rotation, instant foreground wake probing, real-time connection health badges, and a two-stage 120Hz adaptive terminal output coalescer.
+- Added production paste safety guardrails (bracketed-paste aware multiline & high-risk command confirmation), clickable visible terminal URLs, non-jumping search, and press-and-hold keybar repeat.
+- Refreshed iPhone/iPad UI: Ocean Blue default theme, whole-window wallpaper with color overlay & cross-device sync, live tab switcher previews, redesigned Files/Snippets/Groups/Credentials/Logs/Forwarding pages, temporary jump hosts, Team Vaults, and field-level latest-wins sync merge.
+- Updated embedded native iOS RDP engine (`atermius_rdp.xcframework`, FreeRDP 3.33.0 + OpenSSL 3.5.9, pure arm64 slice) with NLA OS detection and stability fixes.
 
 2. No Login Required — Instant Full Functionality (Guidelines 2.1 & 4.2):
-Upon first launch, the app automatically creates and unlocks a local encrypted profile protected by the iOS Keychain ("Local Mode") with zero sign-up or login required. All core client features work immediately out of the box:
+Upon first launch, the app automatically creates and unlocks a local encrypted profile protected by system secure storage ("Local Mode") with zero sign-up or login required. All core client features work immediately out of the box:
 - Create and organize SSH, SFTP, Telnet, RDP, and VNC host profiles ("+" button in the Hosts tab).
-- Generate Ed25519 / RSA SSH key pairs locally on the device (Keychain tab).
+- Import, validate, and store Ed25519 / RSA SSH private keys, OpenSSH user certificates, and known hosts locally on the device (Keys tab in the bottom bar).
 - Create reusable command Snippets and configure SSH Port Forwarding rules.
 - Export and import encrypted backup archives.
 
 3. Optional Self-Hosted Cloud Account & In-App Account Deletion (Guideline 5.1.1(v)):
-Cloud Vault synchronization is strictly optional for self-hosted server users. Signed-in users can schedule permanent deletion directly in Settings -> Account & sign-in -> Account security -> Account deletion.
+Cloud Vault synchronization is strictly optional for self-hosted server users. Signed-in users can schedule permanent deletion directly in Settings -> Account & sign-in -> Password, two-factor and recovery (Account security) -> Account deletion.
 
 4. Purpose of System Permissions:
 - Local Network: Connecting directly to user-configured SSH/SFTP/Telnet/RDP/VNC servers on LAN.
-- Face ID: Optional local vault & SSH key unlock.
-- Photo Library / Media Picker: Only triggered when choosing custom terminal wallpaper or host attachments."""
+- Photo Library / Media Picker: Only triggered when choosing a custom terminal wallpaper or host attachments."""
 
 
 def _b64url(data: bytes) -> str:
@@ -801,6 +806,7 @@ def upload_screenshots_for_locales(
 
 def configure_review_details(
     client: AscClient,
+    app_id: str,
     version_id: str,
     contact_first: str,
     contact_last: str,
@@ -808,6 +814,33 @@ def configure_review_details(
     contact_phone: str | None,
 ) -> None:
     print("==> [6/6] 配置 App Review 免登录审核说明与联系人...")
+    existing: dict[str, Any] | None = None
+    try:
+        resp = client.request("GET", f"/appStoreVersions/{version_id}/appStoreReviewDetail")
+        existing = resp.get("data")
+    except Exception:
+        existing = None
+
+    if not contact_phone:
+        if existing and existing.get("attributes", {}).get("contactPhone"):
+            contact_phone = existing["attributes"]["contactPhone"]
+        else:
+            try:
+                prev_vers = client.request(
+                    "GET", f"/apps/{app_id}/appStoreVersions?limit=10"
+                ).get("data", [])
+                for pv in prev_vers:
+                    if pv["id"] == version_id:
+                        continue
+                    det = client.request(
+                        "GET", f"/appStoreVersions/{pv['id']}/appStoreReviewDetail"
+                    ).get("data")
+                    if det and det.get("attributes", {}).get("contactPhone"):
+                        contact_phone = det["attributes"]["contactPhone"]
+                        break
+            except Exception:
+                pass
+
     attrs: dict[str, Any] = {
         "demoAccountRequired": False,
         "notes": REVIEW_NOTES,
@@ -817,13 +850,6 @@ def configure_review_details(
     }
     if contact_phone:
         attrs["contactPhone"] = contact_phone
-
-    existing: dict[str, Any] | None = None
-    try:
-        resp = client.request("GET", f"/appStoreVersions/{version_id}/appStoreReviewDetail")
-        existing = resp.get("data")
-    except Exception:
-        existing = None
 
     try:
         if existing:
@@ -960,17 +986,25 @@ def _self_test_jwt() -> None:
         raw_sig = base64.urlsafe_b64decode(parts[2] + "==")
         assert len(raw_sig) == 64, f"ES256 raw signature must be 64 bytes, got {len(raw_sig)}"
     forbidden_525_terms = ("keychain", "钥匙串", "キーチェーン", "связка ключей", "связкой ключей")
+    unimplemented_23_terms = ("mosh", "face id", "touch id", "面容 id", "触控 id", "keygen", "离线生成", "键生成", "鍵生成")
     for locale, meta in LOCALIZED_METADATA.items():
         assert len(meta["name"]) <= 30, f"[{locale}] name > 30 chars"
         assert len(meta["subtitle"]) <= 30, f"[{locale}] subtitle > 30 chars"
         assert len(meta["keywords"]) <= 100, f"[{locale}] keywords > 100 chars"
         assert len(meta["promotionalText"]) <= 170, f"[{locale}] promotionalText > 170 chars"
+        assert len(meta["whatsNew"]) <= 4000, f"[{locale}] whatsNew > 4000 chars"
+        assert len(meta["description"]) <= 4000, f"[{locale}] description > 4000 chars"
         assert "termius" not in meta["keywords"].lower(), f"[{locale}] competitor word in keywords"
         assert "termius" not in meta["description"].lower(), f"[{locale}] competitor word in description"
-        for field in ("name", "subtitle", "keywords", "promotionalText", "description"):
+        assert "termius" not in meta["whatsNew"].lower(), f"[{locale}] competitor word in whatsNew"
+        for field in ("name", "subtitle", "keywords", "promotionalText", "whatsNew", "description"):
             low = meta[field].lower()
             for term in forbidden_525_terms:
                 assert term not in low, f"[{locale}] Guideline 5.2.5 restricted term '{term}' in {field}"
+            for term in unimplemented_23_terms:
+                assert term not in low, f"[{locale}] Guideline 2.3 unimplemented term '{term}' in {field}"
+    for term in forbidden_525_terms + unimplemented_23_terms:
+        assert term not in REVIEW_NOTES.lower(), f"Restricted/unimplemented term '{term}' in REVIEW_NOTES"
     print("[SELF-TEST OK] JWT signer (64-byte r||s) and 4-locale ASO length/compliance guards passed.")
 
 
@@ -981,13 +1015,13 @@ def main() -> None:
     parser.add_argument("--key-id", help="App Store Connect API Key ID")
     parser.add_argument("--key-path", "--key-file", dest="key_path", help="AuthKey_<KEY_ID>.p8 路径")
     parser.add_argument("--bundle-id", default="com.atermius.ios", help="App Bundle ID")
-    parser.add_argument("--version", default="1.0.1", help="目标上架版本号")
-    parser.add_argument("--build-number", help="精准绑定目标 Build 号（如 2）")
+    parser.add_argument("--version", default="1.0.5", help="目标上架版本号")
+    parser.add_argument("--build-number", help="精准绑定目标 Build 号（如 6）")
     parser.add_argument("--create-version", action="store_true", help="目标版本不存在时自动创建 iOS 版本")
     repo_root = Path(__file__).resolve().parents[1]
     parser.add_argument(
         "--ipa",
-        default=str(repo_root / "build" / "appstore" / "export" / "Atermius-1.0.1-build2.ipa"),
+        default=str(repo_root / "dist" / "appstore" / "com-atermius-ios-1.0.5-build6.ipa"),
         help="待上传的正式 IPA 路径",
     )
     parser.add_argument(
@@ -1048,6 +1082,7 @@ def main() -> None:
     )
     configure_review_details(
         client,
+        app_id,
         version_id,
         args.contact_first,
         args.contact_last,

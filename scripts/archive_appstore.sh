@@ -69,8 +69,12 @@ VERSION_EXPLICIT=0
 BUILD_NUMBER="$DEFAULT_BUILD_NUMBER"
 DISPLAY_NAME=""
 PREFLIGHT_ONLY=0
+ARCHIVE_ONLY=0
 REBUILD_ENGINE=0
 UPLOAD_TO_ASC=0
+ASC_KEY_ID="${ATERMIUS_ASC_KEY_ID:-}"
+ASC_ISSUER_ID="${ATERMIUS_ASC_ISSUER_ID:-}"
+ASC_KEY_PATH="${ATERMIUS_ASC_KEY_PATH:-}"
 
 usage() {
   cat <<'EOF'
@@ -86,6 +90,10 @@ Options:
   --build-number <N>       构建递增号 CFBundleVersion (默认: 1)
   --display-name <Name>    可选：覆盖新 App 桌面显示名称 (CFBundleDisplayName & 四语本地化)
   --upload                 导出并终检本地洁净 IPA 后，自动直传构建至 App Store Connect (destination=upload)
+  --archive-only           仅完成 6 道预检、Release 归档 (.xcarchive) 与洁净度断言，跳过 -exportArchive
+  --asc-key-id <KEY_ID>    可选：App Store Connect API Key ID（供 xcodebuild 云端自动签名导出/上传）
+  --asc-issuer-id <UUID>   可选：App Store Connect API Issuer ID
+  --asc-key-path <PATH>    可选：AuthKey_<KEY_ID>.p8 路径（默认自动查找 ~/.appstoreconnect/private_keys/）
   --preflight-only         仅执行全套 6 道 App Store 静态合规预检，不运行 xcodebuild archive
   --rebuild-engine         归档前强制重编 OpenSSL + FreeRDP iOS XCFramework
   -h, --help               显示本帮助说明
@@ -167,6 +175,37 @@ while [ $# -gt 0 ]; do
       UPLOAD_TO_ASC=1
       shift
       ;;
+    --archive-only)
+      ARCHIVE_ONLY=1
+      shift
+      ;;
+    --asc-key-id)
+      require_arg "$1" "${2:-}"
+      ASC_KEY_ID="$2"
+      shift 2
+      ;;
+    --asc-key-id=*)
+      ASC_KEY_ID="${1#*=}"
+      shift
+      ;;
+    --asc-issuer-id)
+      require_arg "$1" "${2:-}"
+      ASC_ISSUER_ID="$2"
+      shift 2
+      ;;
+    --asc-issuer-id=*)
+      ASC_ISSUER_ID="${1#*=}"
+      shift
+      ;;
+    --asc-key-path)
+      require_arg "$1" "${2:-}"
+      ASC_KEY_PATH="$2"
+      shift 2
+      ;;
+    --asc-key-path=*)
+      ASC_KEY_PATH="${1#*=}"
+      shift
+      ;;
     --preflight-only)
       PREFLIGHT_ONLY=1
       shift
@@ -220,6 +259,8 @@ echo "  Version       : $VERSION (Build $BUILD_NUMBER)"
 echo "  Display Name  : ${DISPLAY_NAME:-<keep project default>}"
 if [ "$PREFLIGHT_ONLY" -eq 1 ]; then
   echo "  Mode          : PREFLIGHT-ONLY (Static Compliance Checks)"
+elif [ "$ARCHIVE_ONLY" -eq 1 ]; then
+  echo "  Mode          : ARCHIVE-ONLY (6 Gates + Verified .xcarchive)"
 elif [ "$UPLOAD_TO_ASC" -eq 1 ]; then
   echo "  Mode          : FULL ARCHIVE + EXPORT IPA + UPLOAD TO ASC"
 else
@@ -585,7 +626,7 @@ IOS_ARM64_BIN="$IOS_ARM64_FW/atermius_rdp"
 IOS_ARM64_PLIST="$IOS_ARM64_FW/Info.plist"
 
 if [ ! -d "$IOS_ARM64_FW" ] || [ ! -f "$IOS_ARM64_BIN" ]; then
-  gate_fail "缺失真机切片二进制: $IOS_ARM64_BIN（请先运行 build_engine.sh --platform ios 或附加 --rebuild-engine）"
+  gate_fail "缺失真机切片二进制: ${IOS_ARM64_BIN}（请先运行 build_engine.sh --platform ios 或附加 --rebuild-engine）"
 elif [ ! -f "$IOS_ARM64_PLIST" ]; then
   gate_fail "缺失框架 Info.plist: $IOS_ARM64_PLIST (将触发 ITMS-90562)"
 else
@@ -904,6 +945,35 @@ if [ -n "$TOP_LEVEL_JSON" ]; then
   exit 1
 fi
 
+if [ "$ARCHIVE_ONLY" -eq 1 ]; then
+  echo ""
+  echo "======================================================================"
+  echo "  [SUCCESS] App Store Connect 正式归档与洁净度验证已完成 (--archive-only)！"
+  echo "======================================================================"
+  echo "  XCArchive    : $ARCHIVE_PATH"
+  echo "  Bundle ID    : $BUNDLE_ID (Team: $TEAM_ID)"
+  echo "  版本信息     : $VERSION ($BUILD_NUMBER)"
+  echo "======================================================================"
+  exit 0
+fi
+
+XCODE_ASC_AUTH_ARGS=()
+if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ]; then
+  if [ -z "$ASC_KEY_PATH" ] && [ -f "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8" ]; then
+    ASC_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+  fi
+  if [ -n "$ASC_KEY_PATH" ] && [ -f "$ASC_KEY_PATH" ]; then
+    XCODE_ASC_AUTH_ARGS+=(
+      -authenticationKeyPath "$ASC_KEY_PATH"
+      -authenticationKeyID "$ASC_KEY_ID"
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    )
+  else
+    echo "[ERROR] 已提供 --asc-key-id / --asc-issuer-id，但未找到私钥文件: ${ASC_KEY_PATH:-AuthKey_${ASC_KEY_ID}.p8}" >&2
+    exit 1
+  fi
+fi
+
 echo "==> [Step 5/5] 执行 xcodebuild -exportArchive 导出正式 App Store Connect IPA..."
 RUNTIME_EXPORT_PLIST="$(mktemp "${TMPDIR:-/tmp}/ExportOptions-AppStore.XXXXXX.plist")"
 RUNTIME_UPLOAD_PLIST=""
@@ -917,7 +987,8 @@ xcodebuild -exportArchive \
   -archivePath "$ARCHIVE_PATH" \
   -exportOptionsPlist "$RUNTIME_EXPORT_PLIST" \
   -exportPath "$EXPORT_DIR" \
-  -allowProvisioningUpdates || EXPORT_RC=$?
+  -allowProvisioningUpdates \
+  ${XCODE_ASC_AUTH_ARGS[@]+"${XCODE_ASC_AUTH_ARGS[@]}"} || EXPORT_RC=$?
 
 LOCAL_IPA_READY=0
 if [ "$EXPORT_RC" -eq 0 ]; then
@@ -955,7 +1026,7 @@ if [ "$EXPORT_RC" -eq 0 ]; then
   (cd "$APPSTORE_DIST_DIR" && shasum -a 256 "$(basename "$FINAL_IPA")" > "$(basename "$FINAL_IPA").sha256")
   LOCAL_IPA_READY=1
 else
-  echo "[WARN] 本地 IPA 导出阶段返回退出码 $EXPORT_RC。" >&2
+  echo "[WARN] 本地 IPA 导出阶段返回退出码 ${EXPORT_RC}。" >&2
   echo "  -> 合规洁净 .xcarchive 已完整就绪于: $ARCHIVE_PATH" >&2
   if [ "$UPLOAD_TO_ASC" -eq 0 ]; then
     echo "  -> 可直接双击上述 .xcarchive 在 Xcode Organizer 点击 Distribute App 自动创建云端证书并上传。" >&2
@@ -979,7 +1050,8 @@ if [ "$UPLOAD_TO_ASC" -eq 1 ]; then
     -archivePath "$ARCHIVE_PATH" \
     -exportOptionsPlist "$RUNTIME_UPLOAD_PLIST" \
     -exportPath "$UPLOAD_EXPORT_DIR" \
-    -allowProvisioningUpdates || UPLOAD_RC=$?
+    -allowProvisioningUpdates \
+    ${XCODE_ASC_AUTH_ARGS[@]+"${XCODE_ASC_AUTH_ARGS[@]}"} || UPLOAD_RC=$?
 fi
 
 if [ "$UPLOAD_TO_ASC" -eq 1 ] && [ "$UPLOAD_RC" -ne 0 ]; then

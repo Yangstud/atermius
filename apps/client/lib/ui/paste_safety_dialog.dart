@@ -196,6 +196,7 @@ class _PasteSafetyDialog extends StatelessWidget {
     final density = AppDensity.of(context);
     final dialog = AlertDialog(
       key: const ValueKey('paste_safety_dialog'),
+      actionsOverflowButtonSpacing: 8,
       title: Row(
         children: [
           Icon(

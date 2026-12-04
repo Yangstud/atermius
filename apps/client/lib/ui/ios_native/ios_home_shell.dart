@@ -89,14 +89,24 @@ class IosHomeShellState extends State<IosHomeShell> {
       HomeDestination.snippets => switch (lang) {
         'zh' => '片段',
         'en' => 'Snippets',
+        'ja' => 'スニペット',
+        'ru' => 'Сниппеты',
         _ => l10n.snippets,
       },
       HomeDestination.forwarding => switch (lang) {
         'zh' => '转发',
         'en' => 'Forwards',
+        'ja' => '転送',
+        'ru' => 'Туннели',
         _ => l10n.r7NavPortForwarding,
       },
-      HomeDestination.keychain => l10n.r7NavKeychain,
+      HomeDestination.keychain => switch (lang) {
+        'zh' => '密钥',
+        'en' => 'Keys',
+        'ja' => '鍵',
+        'ru' => 'Ключи',
+        _ => l10n.r7NavKeychain,
+      },
       HomeDestination.settings => l10n.settings,
       _ => homeDestinationLabel(l10n, dest),
     };
