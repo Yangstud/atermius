@@ -21247,4 +21247,365 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get remoteAccessErrorPinHardLockedNotice =>
       'Слишком много неверных попыток ввода PIN-кода. Сбросьте PIN-код, чтобы снова разрешить удалённый доступ.';
+
+  @override
+  String get remoteAccessSettingsTitle => 'Удалённый доступ и безопасность';
+
+  @override
+  String get remoteAccessSettingsLocalTitle => 'Фоновая работа и запуск';
+
+  @override
+  String get remoteAccessSettingsSummaryOn => 'Вкл.';
+
+  @override
+  String get remoteAccessSettingsSummaryOff => 'Выкл.';
+
+  @override
+  String get remoteAccessSettingsRemoteAccess => 'Удалённый доступ';
+
+  @override
+  String get remoteAccessSettingsStatusOff => 'Выключен';
+
+  @override
+  String get remoteAccessSettingsStatusOnline => 'В сети';
+
+  @override
+  String get remoteAccessSettingsStatusConnecting => 'Подключение';
+
+  @override
+  String get remoteAccessSettingsStatusOffline =>
+      'Не в сети (повторная попытка)';
+
+  @override
+  String get remoteAccessSettingsStatusLocked =>
+      'Заблокировано: разблокируйте, чтобы разрешить удалённый доступ';
+
+  @override
+  String get remoteAccessSettingsStatusNoServer => 'Недоступно на этом сервере';
+
+  @override
+  String get remoteAccessSettingsStatusUnsupported =>
+      'Не поддерживается на этом устройстве';
+
+  @override
+  String get remoteAccessSettingsForegroundOnly =>
+      'Только пока Atermius открыт';
+
+  @override
+  String get remoteAccessSettingsPinOffWarning => 'Защита PIN-кодом выключена';
+
+  @override
+  String get remoteAccessSettingsSessionSync =>
+      'Синхронизация удалённых сеансов';
+
+  @override
+  String get remoteAccessSettingsDeviceName => 'Имя устройства';
+
+  @override
+  String get remoteAccessSettingsDeviceNameInvalid =>
+      'Используйте от 1 до 64 символов без управляющих символов';
+
+  @override
+  String get remoteAccessSettingsDeviceNameSaved => 'Имя устройства сохранено';
+
+  @override
+  String remoteAccessSettingsKeyFingerprint(String fingerprint) {
+    return 'Ключ $fingerprint';
+  }
+
+  @override
+  String get remoteAccessSettingsPinProtection => 'Защита PIN-кодом';
+
+  @override
+  String get remoteAccessSettingsPinStatusOff => 'Выключена';
+
+  @override
+  String get remoteAccessSettingsPinStatusOn => 'Включена';
+
+  @override
+  String remoteAccessSettingsPinStatusLockedUntil(String time) {
+    return 'Заблокирована до $time';
+  }
+
+  @override
+  String get remoteAccessSettingsPinStatusHardLocked =>
+      'Заблокирована: требуется сброс';
+
+  @override
+  String get remoteAccessSettingsPinWebWarning =>
+      'PIN-код, введённый в веб-браузере, защищён не лучше, чем сервер';
+
+  @override
+  String get remoteAccessSettingsChangePin => 'Изменить PIN-код';
+
+  @override
+  String get remoteAccessSettingsResetPin => 'Сбросить PIN-код';
+
+  @override
+  String get remoteAccessSettingsActiveSessions => 'Активные удалённые сеансы';
+
+  @override
+  String get remoteAccessSettingsNoSessions => 'Нет удалённых сеансов';
+
+  @override
+  String get remoteAccessSettingsDevices => 'Устройства';
+
+  @override
+  String get remoteAccessSettingsWeb => 'Веб';
+
+  @override
+  String get remoteAccessSettingsPlatformUnknown => 'Неизвестная платформа';
+
+  @override
+  String get remoteAccessSettingsViaServer => 'через сервер';
+
+  @override
+  String get remoteAccessSettingsPinVerified => 'PIN-код подтверждён';
+
+  @override
+  String get remoteAccessSettingsAllowedMarker => 'Разрешено';
+
+  @override
+  String get remoteAccessSettingsLimited => 'Ограничено';
+
+  @override
+  String remoteAccessSettingsSince(String time) {
+    return 'С $time';
+  }
+
+  @override
+  String get remoteAccessSettingsRevoke => 'Отозвать';
+
+  @override
+  String get remoteAccessSettingsStateAllowed => 'Разрешено';
+
+  @override
+  String get remoteAccessSettingsStateDenied => 'Запрещено';
+
+  @override
+  String get remoteAccessSettingsStateKnown => 'Только по PIN-коду';
+
+  @override
+  String get remoteAccessSettingsAllow => 'Разрешить';
+
+  @override
+  String get remoteAccessSettingsDeny => 'Запретить';
+
+  @override
+  String get remoteAccessSettingsAllowAgain => 'Разрешить снова';
+
+  @override
+  String get remoteAccessSettingsRevokeAll => 'Отозвать удалённый доступ';
+
+  @override
+  String get remoteAccessSettingsRevokeAllTitle => 'Отозвать удалённый доступ?';
+
+  @override
+  String get remoteAccessSettingsRevokeAllBody =>
+      'Каждое устройство потребуется разрешить снова';
+
+  @override
+  String get remoteAccessSettingsRevokeAllDone => 'Удалённый доступ отозван';
+
+  @override
+  String get remoteAccessSettingsStartup => 'Запуск';
+
+  @override
+  String get remoteAccessSettingsBackground => 'Фоновая служба';
+
+  @override
+  String get remoteAccessSettingsAutoStart => 'Автозапуск';
+
+  @override
+  String get remoteAccessSettingsBackgroundFailed =>
+      'Не удалось изменить фоновую службу';
+
+  @override
+  String get remoteAccessSettingsAutoStartFailed =>
+      'Не удалось изменить автозапуск';
+
+  @override
+  String get remoteAccessSettingsAndroidNotifications =>
+      'Разрешите уведомления, чтобы фоновая служба продолжала работать';
+
+  @override
+  String get remoteAccessSettingsBrowserUnsupported => 'Недоступно в браузере';
+
+  @override
+  String get remoteAccessSettingsStartupUnavailable => 'Недоступно в этом окне';
+
+  @override
+  String remoteAccessSettingsChannelEgress(String protocol, String target) {
+    return '$protocol к $target';
+  }
+
+  @override
+  String remoteAccessSettingsChannelEgressAny(String protocol) {
+    return 'Соединение $protocol';
+  }
+
+  @override
+  String get remoteAccessSettingsChannelTerminalView => 'Просмотр терминала';
+
+  @override
+  String get remoteAccessSettingsChannelTerminalControl =>
+      'Управление терминалом';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopView =>
+      'Просмотр рабочего стола';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopControl =>
+      'Управление рабочим столом';
+
+  @override
+  String get remoteAccessSettingsChannelConsole => 'Консоль';
+
+  @override
+  String get remoteAccessSettingsChannelSerialPorts =>
+      'Список последовательных портов';
+
+  @override
+  String get remoteAccessSettingsChannelSessionEnd => 'Завершение сеанса';
+
+  @override
+  String get remotePinSetTitle => 'Задать PIN-код';
+
+  @override
+  String get remotePinChangeTitle => 'Изменить PIN-код';
+
+  @override
+  String get remotePinDisableTitle => 'Выключить защиту PIN-кодом';
+
+  @override
+  String get remotePinResetTitle => 'Сбросить PIN-код';
+
+  @override
+  String get remotePinNew => 'Новый PIN-код';
+
+  @override
+  String get remotePinRepeat => 'Повторите новый PIN-код';
+
+  @override
+  String get remotePinCurrent => 'Текущий PIN-код';
+
+  @override
+  String get remotePinAccountPassword => 'Пароль учётной записи';
+
+  @override
+  String get remotePinUsePassword => 'Использовать пароль учётной записи';
+
+  @override
+  String get remotePinUsePin => 'Использовать текущий PIN-код';
+
+  @override
+  String get remotePinMismatch => 'PIN-коды не совпадают';
+
+  @override
+  String get remotePinTooShort => 'Используйте не менее 6 символов';
+
+  @override
+  String get remotePinTooLong => 'Используйте не более 32 символов';
+
+  @override
+  String get remotePinAllIdentical =>
+      'PIN-код не может состоять из одного повторяющегося символа';
+
+  @override
+  String get remotePinSkip => 'Пропустить';
+
+  @override
+  String get remotePinTurnOff => 'Выключить';
+
+  @override
+  String get remotePinReset => 'Сбросить';
+
+  @override
+  String remotePinLockedCountdown(int seconds) {
+    return 'Слишком много неверных PIN-кодов. Повторите через $seconds с.';
+  }
+
+  @override
+  String get remotePinHardLocked =>
+      'PIN-код заблокирован. Сбросьте его с помощью пароля учётной записи.';
+
+  @override
+  String get remotePinKeyboardLetters => 'Буквенная клавиатура';
+
+  @override
+  String get remotePinKeyboardDigits => 'Цифровая клавиатура';
+
+  @override
+  String get remotePinSetDone => 'Защита PIN-кодом включена';
+
+  @override
+  String get remotePinChangedDone => 'PIN-код изменён';
+
+  @override
+  String get remotePinDisabledDone => 'Защита PIN-кодом отключена';
+
+  @override
+  String get remotePinResetDone => 'PIN-код сброшен';
+
+  @override
+  String get remotePinLabel => 'PIN-код';
+
+  @override
+  String remotePinPromptTitle(String device) {
+    return 'PIN-код для $device';
+  }
+
+  @override
+  String get remotePinPromptConnect => 'Подключиться';
+
+  @override
+  String get remotePinUnverifiedTitle => 'Непроверенное устройство';
+
+  @override
+  String remotePinUnverifiedBody(String device) {
+    return 'Этот ключ не проверен. Сравните его с ключом в настройках на устройстве $device.';
+  }
+
+  @override
+  String get remotePinTurnedOffTitle => 'PIN-код выключен';
+
+  @override
+  String remotePinTurnedOffBody(String device) {
+    return 'Защита PIN-кодом на устройстве $device теперь выключена. Продолжить?';
+  }
+
+  @override
+  String get remotePinWaitingTitle => 'Ожидание разрешения';
+
+  @override
+  String remotePinWaitingBody(String device) {
+    return 'Ожидание, пока $device разрешит это устройство';
+  }
+
+  @override
+  String remotePinThisDeviceKey(String fingerprint) {
+    return 'Это устройство: $fingerprint';
+  }
+
+  @override
+  String get remotePinAllowTitle => 'Разрешить удалённый доступ?';
+
+  @override
+  String remotePinAllowBody(
+    String device,
+    String platform,
+    String fingerprint,
+  ) {
+    return '$device ($platform, $fingerprint) хочет удалённо использовать это устройство.';
+  }
+
+  @override
+  String get remotePinAllowWebWarning =>
+      'Устройство в веб-браузере защищено не лучше, чем сервер';
+
+  @override
+  String remotePinAllowCountdown(int seconds) {
+    return 'Автоматический отказ через $seconds с';
+  }
 }

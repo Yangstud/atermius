@@ -23,6 +23,7 @@ import '../mcp/mcp_service.dart';
 import '../mcp/mcp_workspace.dart';
 import 'mcp_settings_panel.dart';
 import 'mcp_ui_protected.dart';
+import 'remote_access_settings.dart';
 import 'mcp_ui_scope.dart';
 import 'mcp_ui_semantics.dart';
 import 'account_settings.dart';
@@ -7532,6 +7533,14 @@ _showMessage(
         // Never reachable through MCP itself (ui_* tools): an AI client
         // must not be able to change its own authorization.
         builder: (_) => const McpUiProtected(child: McpSettingsPanel()),
+      ),
+      // Device-level items only: a local profile has no remote access.
+      SettingsSection(
+        id: remoteAccessSettingsSectionId,
+        title: context.l10n.remoteAccessSettingsLocalTitle,
+        icon: Icons.settings_remote_outlined,
+        builder: (_) =>
+            const McpUiProtected(child: RemoteAccessSettingsView()),
       ),
       if (AppUpdateController.instance case final appUpdate?)
         SettingsSection(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../desktop/desktop_keyboard_mode.dart';
 import '../../l10n/l10n.dart';
 import '../../mcp/mcp_service.dart';
+import '../../platform/app_background.dart';
 import '../app_theme_mode.dart';
 import '../session_logs_page.dart';
 import '../settings_scaffold.dart';
@@ -111,7 +112,15 @@ class _IosSettingsRootPage extends StatelessWidget {
     List<SettingsSection> all,
   ) {
     const bucketOrder = <Set<String>>[
-      {'account', 'workspace', 'vaults', 'sync', 'security', 'trust'},
+      {
+        'account',
+        'workspace',
+        'vaults',
+        'sync',
+        'security',
+        'remote-access',
+        'trust',
+      },
       {
         'appearance',
         'wallpaper',
@@ -180,6 +189,7 @@ class _IosSettingsRootPage extends StatelessWidget {
       'vaults' || 'sync' => colors.teal,
       'trust' => colors.green,
       'security' => colors.red,
+      'remote-access' => colors.indigo,
       'lock' || 'lock-profile' || 'lock_profile' => colors.red,
       'instance' => colors.teal,
       'access' => colors.indigo,
@@ -206,6 +216,7 @@ class _IosSettingsRootPage extends StatelessWidget {
         'vaults' => Icons.folder_shared_rounded,
         'trust' => Icons.verified_user_rounded,
         'security' => Icons.shield_rounded,
+        'remote-access' => Icons.settings_remote_rounded,
         'lock' || 'lock-profile' || 'lock_profile' => Icons.lock_rounded,
         'instance' => Icons.dns_rounded,
         'access' => Icons.admin_panel_settings_rounded,
@@ -253,6 +264,12 @@ class _IosSettingsRootPage extends StatelessWidget {
       'mcp' => McpService.instance.supported
           ? (McpService.instance.running ? 'ON' : l10n.off)
           : null,
+      // Account settings pass Remote Access On/Off as their own iosValue; a
+      // local profile's section holds the device's Background Service.
+      'remote-access' =>
+        AppBackgroundController.instance.background
+            ? l10n.remoteAccessSettingsSummaryOn
+            : l10n.remoteAccessSettingsSummaryOff,
       _ => null,
     };
   }
@@ -266,6 +283,7 @@ class _IosSettingsRootPage extends StatelessWidget {
         AppLanguageController.instance,
         DesktopKeyboardController.instance,
         McpService.instance,
+        AppBackgroundController.instance,
       ]),
       builder: (context, _) {
         final colors = IosColors.of(context);

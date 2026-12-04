@@ -21157,4 +21157,363 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get remoteAccessErrorPinHardLockedNotice =>
       'Too many wrong PIN attempts. Reset the PIN to allow remote access again.';
+
+  @override
+  String get remoteAccessSettingsTitle => 'Remote access & security';
+
+  @override
+  String get remoteAccessSettingsLocalTitle => 'Background & startup';
+
+  @override
+  String get remoteAccessSettingsSummaryOn => 'On';
+
+  @override
+  String get remoteAccessSettingsSummaryOff => 'Off';
+
+  @override
+  String get remoteAccessSettingsRemoteAccess => 'Remote access';
+
+  @override
+  String get remoteAccessSettingsStatusOff => 'Off';
+
+  @override
+  String get remoteAccessSettingsStatusOnline => 'Online';
+
+  @override
+  String get remoteAccessSettingsStatusConnecting => 'Connecting';
+
+  @override
+  String get remoteAccessSettingsStatusOffline => 'Offline (retrying)';
+
+  @override
+  String get remoteAccessSettingsStatusLocked =>
+      'Locked: unlock to allow remote access';
+
+  @override
+  String get remoteAccessSettingsStatusNoServer =>
+      'Not available on this server';
+
+  @override
+  String get remoteAccessSettingsStatusUnsupported =>
+      'Not supported on this device';
+
+  @override
+  String get remoteAccessSettingsForegroundOnly =>
+      'Only while Atermius is open';
+
+  @override
+  String get remoteAccessSettingsPinOffWarning => 'PIN protection is off';
+
+  @override
+  String get remoteAccessSettingsSessionSync => 'Remote session sync';
+
+  @override
+  String get remoteAccessSettingsDeviceName => 'Device name';
+
+  @override
+  String get remoteAccessSettingsDeviceNameInvalid =>
+      'Use 1 to 64 characters without control characters';
+
+  @override
+  String get remoteAccessSettingsDeviceNameSaved => 'Device name saved';
+
+  @override
+  String remoteAccessSettingsKeyFingerprint(String fingerprint) {
+    return 'Key $fingerprint';
+  }
+
+  @override
+  String get remoteAccessSettingsPinProtection => 'PIN protection';
+
+  @override
+  String get remoteAccessSettingsPinStatusOff => 'Off';
+
+  @override
+  String get remoteAccessSettingsPinStatusOn => 'On';
+
+  @override
+  String remoteAccessSettingsPinStatusLockedUntil(String time) {
+    return 'Locked until $time';
+  }
+
+  @override
+  String get remoteAccessSettingsPinStatusHardLocked =>
+      'Locked: reset required';
+
+  @override
+  String get remoteAccessSettingsPinWebWarning =>
+      'A PIN typed in a web browser is only as safe as the server';
+
+  @override
+  String get remoteAccessSettingsChangePin => 'Change PIN';
+
+  @override
+  String get remoteAccessSettingsResetPin => 'Reset PIN';
+
+  @override
+  String get remoteAccessSettingsActiveSessions => 'Active remote sessions';
+
+  @override
+  String get remoteAccessSettingsNoSessions => 'No remote sessions';
+
+  @override
+  String get remoteAccessSettingsDevices => 'Devices';
+
+  @override
+  String get remoteAccessSettingsWeb => 'Web';
+
+  @override
+  String get remoteAccessSettingsPlatformUnknown => 'Unknown platform';
+
+  @override
+  String get remoteAccessSettingsViaServer => 'via Server';
+
+  @override
+  String get remoteAccessSettingsPinVerified => 'PIN verified';
+
+  @override
+  String get remoteAccessSettingsAllowedMarker => 'Allowed';
+
+  @override
+  String get remoteAccessSettingsLimited => 'Limited';
+
+  @override
+  String remoteAccessSettingsSince(String time) {
+    return 'Since $time';
+  }
+
+  @override
+  String get remoteAccessSettingsRevoke => 'Revoke';
+
+  @override
+  String get remoteAccessSettingsStateAllowed => 'Allowed';
+
+  @override
+  String get remoteAccessSettingsStateDenied => 'Denied';
+
+  @override
+  String get remoteAccessSettingsStateKnown => 'PIN only';
+
+  @override
+  String get remoteAccessSettingsAllow => 'Allow';
+
+  @override
+  String get remoteAccessSettingsDeny => 'Deny';
+
+  @override
+  String get remoteAccessSettingsAllowAgain => 'Allow again';
+
+  @override
+  String get remoteAccessSettingsRevokeAll => 'Revoke remote access';
+
+  @override
+  String get remoteAccessSettingsRevokeAllTitle => 'Revoke remote access?';
+
+  @override
+  String get remoteAccessSettingsRevokeAllBody =>
+      'Every device will need to be allowed again';
+
+  @override
+  String get remoteAccessSettingsRevokeAllDone => 'Remote access revoked';
+
+  @override
+  String get remoteAccessSettingsStartup => 'Startup';
+
+  @override
+  String get remoteAccessSettingsBackground => 'Background service';
+
+  @override
+  String get remoteAccessSettingsAutoStart => 'Auto start';
+
+  @override
+  String get remoteAccessSettingsBackgroundFailed =>
+      'Could not change the background service';
+
+  @override
+  String get remoteAccessSettingsAutoStartFailed =>
+      'Could not change auto start';
+
+  @override
+  String get remoteAccessSettingsAndroidNotifications =>
+      'Allow notifications so the background service can keep running';
+
+  @override
+  String get remoteAccessSettingsBrowserUnsupported =>
+      'Not available in the browser';
+
+  @override
+  String get remoteAccessSettingsStartupUnavailable =>
+      'Not available in this window';
+
+  @override
+  String remoteAccessSettingsChannelEgress(String protocol, String target) {
+    return '$protocol to $target';
+  }
+
+  @override
+  String remoteAccessSettingsChannelEgressAny(String protocol) {
+    return '$protocol connection';
+  }
+
+  @override
+  String get remoteAccessSettingsChannelTerminalView => 'Viewing a terminal';
+
+  @override
+  String get remoteAccessSettingsChannelTerminalControl =>
+      'Controlling a terminal';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopView => 'Viewing a desktop';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopControl =>
+      'Controlling a desktop';
+
+  @override
+  String get remoteAccessSettingsChannelConsole => 'Console';
+
+  @override
+  String get remoteAccessSettingsChannelSerialPorts => 'Listing serial ports';
+
+  @override
+  String get remoteAccessSettingsChannelSessionEnd => 'Ending a session';
+
+  @override
+  String get remotePinSetTitle => 'Set PIN';
+
+  @override
+  String get remotePinChangeTitle => 'Change PIN';
+
+  @override
+  String get remotePinDisableTitle => 'Turn off PIN protection';
+
+  @override
+  String get remotePinResetTitle => 'Reset PIN';
+
+  @override
+  String get remotePinNew => 'New PIN';
+
+  @override
+  String get remotePinRepeat => 'Repeat new PIN';
+
+  @override
+  String get remotePinCurrent => 'Current PIN';
+
+  @override
+  String get remotePinAccountPassword => 'Account password';
+
+  @override
+  String get remotePinUsePassword => 'Use the account password instead';
+
+  @override
+  String get remotePinUsePin => 'Use the current PIN instead';
+
+  @override
+  String get remotePinMismatch => 'The PINs do not match';
+
+  @override
+  String get remotePinTooShort => 'Use at least 6 characters';
+
+  @override
+  String get remotePinTooLong => 'Use at most 32 characters';
+
+  @override
+  String get remotePinAllIdentical => 'Use more than one different character';
+
+  @override
+  String get remotePinSkip => 'Skip';
+
+  @override
+  String get remotePinTurnOff => 'Turn off';
+
+  @override
+  String get remotePinReset => 'Reset';
+
+  @override
+  String remotePinLockedCountdown(int seconds) {
+    return 'Too many wrong PINs. Try again in $seconds s.';
+  }
+
+  @override
+  String get remotePinHardLocked =>
+      'The PIN is locked. Reset it with the account password.';
+
+  @override
+  String get remotePinKeyboardLetters => 'Use letters';
+
+  @override
+  String get remotePinKeyboardDigits => 'Use digits';
+
+  @override
+  String get remotePinSetDone => 'PIN protection is on';
+
+  @override
+  String get remotePinChangedDone => 'PIN changed';
+
+  @override
+  String get remotePinDisabledDone => 'PIN protection turned off';
+
+  @override
+  String get remotePinResetDone => 'PIN reset';
+
+  @override
+  String get remotePinLabel => 'PIN';
+
+  @override
+  String remotePinPromptTitle(String device) {
+    return 'PIN for $device';
+  }
+
+  @override
+  String get remotePinPromptConnect => 'Connect';
+
+  @override
+  String get remotePinUnverifiedTitle => 'Unverified device';
+
+  @override
+  String remotePinUnverifiedBody(String device) {
+    return 'This key was not verified. Compare it with the key shown in Settings on $device.';
+  }
+
+  @override
+  String get remotePinTurnedOffTitle => 'PIN turned off';
+
+  @override
+  String remotePinTurnedOffBody(String device) {
+    return 'PIN protection is off on $device now. Continue?';
+  }
+
+  @override
+  String get remotePinWaitingTitle => 'Waiting for approval';
+
+  @override
+  String remotePinWaitingBody(String device) {
+    return 'Waiting for $device to allow this device';
+  }
+
+  @override
+  String remotePinThisDeviceKey(String fingerprint) {
+    return 'This device: $fingerprint';
+  }
+
+  @override
+  String get remotePinAllowTitle => 'Allow remote access?';
+
+  @override
+  String remotePinAllowBody(
+    String device,
+    String platform,
+    String fingerprint,
+  ) {
+    return '$device ($platform, $fingerprint) wants to use this device remotely.';
+  }
+
+  @override
+  String get remotePinAllowWebWarning =>
+      'A device in a web browser is only as safe as the server';
+
+  @override
+  String remotePinAllowCountdown(int seconds) {
+    return 'Refused automatically in $seconds s';
+  }
 }

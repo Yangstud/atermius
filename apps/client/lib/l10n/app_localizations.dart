@@ -33303,6 +33303,630 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Too many wrong PIN attempts. Reset the PIN to allow remote access again.'**
   String get remoteAccessErrorPinHardLockedNotice;
+
+  /// No description provided for @remoteAccessSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access & security'**
+  String get remoteAccessSettingsTitle;
+
+  /// No description provided for @remoteAccessSettingsLocalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Background & startup'**
+  String get remoteAccessSettingsLocalTitle;
+
+  /// No description provided for @remoteAccessSettingsSummaryOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get remoteAccessSettingsSummaryOn;
+
+  /// No description provided for @remoteAccessSettingsSummaryOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get remoteAccessSettingsSummaryOff;
+
+  /// No description provided for @remoteAccessSettingsRemoteAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access'**
+  String get remoteAccessSettingsRemoteAccess;
+
+  /// No description provided for @remoteAccessSettingsStatusOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get remoteAccessSettingsStatusOff;
+
+  /// No description provided for @remoteAccessSettingsStatusOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Online'**
+  String get remoteAccessSettingsStatusOnline;
+
+  /// No description provided for @remoteAccessSettingsStatusConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting'**
+  String get remoteAccessSettingsStatusConnecting;
+
+  /// No description provided for @remoteAccessSettingsStatusOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline (retrying)'**
+  String get remoteAccessSettingsStatusOffline;
+
+  /// No description provided for @remoteAccessSettingsStatusLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked: unlock to allow remote access'**
+  String get remoteAccessSettingsStatusLocked;
+
+  /// No description provided for @remoteAccessSettingsStatusNoServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available on this server'**
+  String get remoteAccessSettingsStatusNoServer;
+
+  /// No description provided for @remoteAccessSettingsStatusUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Not supported on this device'**
+  String get remoteAccessSettingsStatusUnsupported;
+
+  /// No description provided for @remoteAccessSettingsForegroundOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only while Atermius is open'**
+  String get remoteAccessSettingsForegroundOnly;
+
+  /// No description provided for @remoteAccessSettingsPinOffWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN protection is off'**
+  String get remoteAccessSettingsPinOffWarning;
+
+  /// No description provided for @remoteAccessSettingsSessionSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote session sync'**
+  String get remoteAccessSettingsSessionSync;
+
+  /// No description provided for @remoteAccessSettingsDeviceName.
+  ///
+  /// In en, this message translates to:
+  /// **'Device name'**
+  String get remoteAccessSettingsDeviceName;
+
+  /// No description provided for @remoteAccessSettingsDeviceNameInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Use 1 to 64 characters without control characters'**
+  String get remoteAccessSettingsDeviceNameInvalid;
+
+  /// No description provided for @remoteAccessSettingsDeviceNameSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Device name saved'**
+  String get remoteAccessSettingsDeviceNameSaved;
+
+  /// No description provided for @remoteAccessSettingsKeyFingerprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Key {fingerprint}'**
+  String remoteAccessSettingsKeyFingerprint(String fingerprint);
+
+  /// No description provided for @remoteAccessSettingsPinProtection.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN protection'**
+  String get remoteAccessSettingsPinProtection;
+
+  /// No description provided for @remoteAccessSettingsPinStatusOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get remoteAccessSettingsPinStatusOff;
+
+  /// No description provided for @remoteAccessSettingsPinStatusOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get remoteAccessSettingsPinStatusOn;
+
+  /// No description provided for @remoteAccessSettingsPinStatusLockedUntil.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked until {time}'**
+  String remoteAccessSettingsPinStatusLockedUntil(String time);
+
+  /// No description provided for @remoteAccessSettingsPinStatusHardLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked: reset required'**
+  String get remoteAccessSettingsPinStatusHardLocked;
+
+  /// No description provided for @remoteAccessSettingsPinWebWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'A PIN typed in a web browser is only as safe as the server'**
+  String get remoteAccessSettingsPinWebWarning;
+
+  /// No description provided for @remoteAccessSettingsChangePin.
+  ///
+  /// In en, this message translates to:
+  /// **'Change PIN'**
+  String get remoteAccessSettingsChangePin;
+
+  /// No description provided for @remoteAccessSettingsResetPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset PIN'**
+  String get remoteAccessSettingsResetPin;
+
+  /// No description provided for @remoteAccessSettingsActiveSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Active remote sessions'**
+  String get remoteAccessSettingsActiveSessions;
+
+  /// No description provided for @remoteAccessSettingsNoSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'No remote sessions'**
+  String get remoteAccessSettingsNoSessions;
+
+  /// No description provided for @remoteAccessSettingsDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Devices'**
+  String get remoteAccessSettingsDevices;
+
+  /// No description provided for @remoteAccessSettingsWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Web'**
+  String get remoteAccessSettingsWeb;
+
+  /// No description provided for @remoteAccessSettingsPlatformUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown platform'**
+  String get remoteAccessSettingsPlatformUnknown;
+
+  /// No description provided for @remoteAccessSettingsViaServer.
+  ///
+  /// In en, this message translates to:
+  /// **'via Server'**
+  String get remoteAccessSettingsViaServer;
+
+  /// No description provided for @remoteAccessSettingsPinVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN verified'**
+  String get remoteAccessSettingsPinVerified;
+
+  /// No description provided for @remoteAccessSettingsAllowedMarker.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed'**
+  String get remoteAccessSettingsAllowedMarker;
+
+  /// No description provided for @remoteAccessSettingsLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Limited'**
+  String get remoteAccessSettingsLimited;
+
+  /// No description provided for @remoteAccessSettingsSince.
+  ///
+  /// In en, this message translates to:
+  /// **'Since {time}'**
+  String remoteAccessSettingsSince(String time);
+
+  /// No description provided for @remoteAccessSettingsRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get remoteAccessSettingsRevoke;
+
+  /// No description provided for @remoteAccessSettingsStateAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed'**
+  String get remoteAccessSettingsStateAllowed;
+
+  /// No description provided for @remoteAccessSettingsStateDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Denied'**
+  String get remoteAccessSettingsStateDenied;
+
+  /// No description provided for @remoteAccessSettingsStateKnown.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN only'**
+  String get remoteAccessSettingsStateKnown;
+
+  /// No description provided for @remoteAccessSettingsAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow'**
+  String get remoteAccessSettingsAllow;
+
+  /// No description provided for @remoteAccessSettingsDeny.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny'**
+  String get remoteAccessSettingsDeny;
+
+  /// No description provided for @remoteAccessSettingsAllowAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow again'**
+  String get remoteAccessSettingsAllowAgain;
+
+  /// No description provided for @remoteAccessSettingsRevokeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke remote access'**
+  String get remoteAccessSettingsRevokeAll;
+
+  /// No description provided for @remoteAccessSettingsRevokeAllTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke remote access?'**
+  String get remoteAccessSettingsRevokeAllTitle;
+
+  /// No description provided for @remoteAccessSettingsRevokeAllBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Every device will need to be allowed again'**
+  String get remoteAccessSettingsRevokeAllBody;
+
+  /// No description provided for @remoteAccessSettingsRevokeAllDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access revoked'**
+  String get remoteAccessSettingsRevokeAllDone;
+
+  /// No description provided for @remoteAccessSettingsStartup.
+  ///
+  /// In en, this message translates to:
+  /// **'Startup'**
+  String get remoteAccessSettingsStartup;
+
+  /// No description provided for @remoteAccessSettingsBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Background service'**
+  String get remoteAccessSettingsBackground;
+
+  /// No description provided for @remoteAccessSettingsAutoStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto start'**
+  String get remoteAccessSettingsAutoStart;
+
+  /// No description provided for @remoteAccessSettingsBackgroundFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not change the background service'**
+  String get remoteAccessSettingsBackgroundFailed;
+
+  /// No description provided for @remoteAccessSettingsAutoStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not change auto start'**
+  String get remoteAccessSettingsAutoStartFailed;
+
+  /// No description provided for @remoteAccessSettingsAndroidNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow notifications so the background service can keep running'**
+  String get remoteAccessSettingsAndroidNotifications;
+
+  /// No description provided for @remoteAccessSettingsBrowserUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available in the browser'**
+  String get remoteAccessSettingsBrowserUnsupported;
+
+  /// No description provided for @remoteAccessSettingsStartupUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available in this window'**
+  String get remoteAccessSettingsStartupUnavailable;
+
+  /// No description provided for @remoteAccessSettingsChannelEgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{protocol} to {target}'**
+  String remoteAccessSettingsChannelEgress(String protocol, String target);
+
+  /// No description provided for @remoteAccessSettingsChannelEgressAny.
+  ///
+  /// In en, this message translates to:
+  /// **'{protocol} connection'**
+  String remoteAccessSettingsChannelEgressAny(String protocol);
+
+  /// No description provided for @remoteAccessSettingsChannelTerminalView.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewing a terminal'**
+  String get remoteAccessSettingsChannelTerminalView;
+
+  /// No description provided for @remoteAccessSettingsChannelTerminalControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Controlling a terminal'**
+  String get remoteAccessSettingsChannelTerminalControl;
+
+  /// No description provided for @remoteAccessSettingsChannelDesktopView.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewing a desktop'**
+  String get remoteAccessSettingsChannelDesktopView;
+
+  /// No description provided for @remoteAccessSettingsChannelDesktopControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Controlling a desktop'**
+  String get remoteAccessSettingsChannelDesktopControl;
+
+  /// No description provided for @remoteAccessSettingsChannelConsole.
+  ///
+  /// In en, this message translates to:
+  /// **'Console'**
+  String get remoteAccessSettingsChannelConsole;
+
+  /// No description provided for @remoteAccessSettingsChannelSerialPorts.
+  ///
+  /// In en, this message translates to:
+  /// **'Listing serial ports'**
+  String get remoteAccessSettingsChannelSerialPorts;
+
+  /// No description provided for @remoteAccessSettingsChannelSessionEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Ending a session'**
+  String get remoteAccessSettingsChannelSessionEnd;
+
+  /// No description provided for @remotePinSetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set PIN'**
+  String get remotePinSetTitle;
+
+  /// No description provided for @remotePinChangeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Change PIN'**
+  String get remotePinChangeTitle;
+
+  /// No description provided for @remotePinDisableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off PIN protection'**
+  String get remotePinDisableTitle;
+
+  /// No description provided for @remotePinResetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset PIN'**
+  String get remotePinResetTitle;
+
+  /// No description provided for @remotePinNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New PIN'**
+  String get remotePinNew;
+
+  /// No description provided for @remotePinRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat new PIN'**
+  String get remotePinRepeat;
+
+  /// No description provided for @remotePinCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current PIN'**
+  String get remotePinCurrent;
+
+  /// No description provided for @remotePinAccountPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Account password'**
+  String get remotePinAccountPassword;
+
+  /// No description provided for @remotePinUsePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the account password instead'**
+  String get remotePinUsePassword;
+
+  /// No description provided for @remotePinUsePin.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the current PIN instead'**
+  String get remotePinUsePin;
+
+  /// No description provided for @remotePinMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The PINs do not match'**
+  String get remotePinMismatch;
+
+  /// No description provided for @remotePinTooShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at least 6 characters'**
+  String get remotePinTooShort;
+
+  /// No description provided for @remotePinTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most 32 characters'**
+  String get remotePinTooLong;
+
+  /// No description provided for @remotePinAllIdentical.
+  ///
+  /// In en, this message translates to:
+  /// **'Use more than one different character'**
+  String get remotePinAllIdentical;
+
+  /// No description provided for @remotePinSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get remotePinSkip;
+
+  /// No description provided for @remotePinTurnOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off'**
+  String get remotePinTurnOff;
+
+  /// No description provided for @remotePinReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get remotePinReset;
+
+  /// No description provided for @remotePinLockedCountdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong PINs. Try again in {seconds} s.'**
+  String remotePinLockedCountdown(int seconds);
+
+  /// No description provided for @remotePinHardLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The PIN is locked. Reset it with the account password.'**
+  String get remotePinHardLocked;
+
+  /// No description provided for @remotePinKeyboardLetters.
+  ///
+  /// In en, this message translates to:
+  /// **'Use letters'**
+  String get remotePinKeyboardLetters;
+
+  /// No description provided for @remotePinKeyboardDigits.
+  ///
+  /// In en, this message translates to:
+  /// **'Use digits'**
+  String get remotePinKeyboardDigits;
+
+  /// No description provided for @remotePinSetDone.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN protection is on'**
+  String get remotePinSetDone;
+
+  /// No description provided for @remotePinChangedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN changed'**
+  String get remotePinChangedDone;
+
+  /// No description provided for @remotePinDisabledDone.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN protection turned off'**
+  String get remotePinDisabledDone;
+
+  /// No description provided for @remotePinResetDone.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN reset'**
+  String get remotePinResetDone;
+
+  /// No description provided for @remotePinLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN'**
+  String get remotePinLabel;
+
+  /// No description provided for @remotePinPromptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN for {device}'**
+  String remotePinPromptTitle(String device);
+
+  /// No description provided for @remotePinPromptConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get remotePinPromptConnect;
+
+  /// No description provided for @remotePinUnverifiedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unverified device'**
+  String get remotePinUnverifiedTitle;
+
+  /// No description provided for @remotePinUnverifiedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This key was not verified. Compare it with the key shown in Settings on {device}.'**
+  String remotePinUnverifiedBody(String device);
+
+  /// No description provided for @remotePinTurnedOffTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN turned off'**
+  String get remotePinTurnedOffTitle;
+
+  /// No description provided for @remotePinTurnedOffBody.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN protection is off on {device} now. Continue?'**
+  String remotePinTurnedOffBody(String device);
+
+  /// No description provided for @remotePinWaitingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval'**
+  String get remotePinWaitingTitle;
+
+  /// No description provided for @remotePinWaitingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for {device} to allow this device'**
+  String remotePinWaitingBody(String device);
+
+  /// No description provided for @remotePinThisDeviceKey.
+  ///
+  /// In en, this message translates to:
+  /// **'This device: {fingerprint}'**
+  String remotePinThisDeviceKey(String fingerprint);
+
+  /// No description provided for @remotePinAllowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow remote access?'**
+  String get remotePinAllowTitle;
+
+  /// No description provided for @remotePinAllowBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} ({platform}, {fingerprint}) wants to use this device remotely.'**
+  String remotePinAllowBody(String device, String platform, String fingerprint);
+
+  /// No description provided for @remotePinAllowWebWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'A device in a web browser is only as safe as the server'**
+  String get remotePinAllowWebWarning;
+
+  /// No description provided for @remotePinAllowCountdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Refused automatically in {seconds} s'**
+  String remotePinAllowCountdown(int seconds);
 }
 
 class _AppLocalizationsDelegate

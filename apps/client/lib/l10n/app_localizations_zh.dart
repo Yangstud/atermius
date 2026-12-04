@@ -18983,4 +18983,346 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get remoteAccessErrorPinHardLockedNotice =>
       'PIN 错误次数过多。请重置 PIN 以重新允许远程访问。';
+
+  @override
+  String get remoteAccessSettingsTitle => '远程访问与安全';
+
+  @override
+  String get remoteAccessSettingsLocalTitle => '后台与启动';
+
+  @override
+  String get remoteAccessSettingsSummaryOn => '已开启';
+
+  @override
+  String get remoteAccessSettingsSummaryOff => '已关闭';
+
+  @override
+  String get remoteAccessSettingsRemoteAccess => '远程访问';
+
+  @override
+  String get remoteAccessSettingsStatusOff => '已关闭';
+
+  @override
+  String get remoteAccessSettingsStatusOnline => '在线';
+
+  @override
+  String get remoteAccessSettingsStatusConnecting => '正在连接';
+
+  @override
+  String get remoteAccessSettingsStatusOffline => '离线（正在重试）';
+
+  @override
+  String get remoteAccessSettingsStatusLocked => '已锁定：解锁后才允许远程访问';
+
+  @override
+  String get remoteAccessSettingsStatusNoServer => '此服务器不支持';
+
+  @override
+  String get remoteAccessSettingsStatusUnsupported => '此设备不支持';
+
+  @override
+  String get remoteAccessSettingsForegroundOnly => '仅在 Atermius 打开时可用';
+
+  @override
+  String get remoteAccessSettingsPinOffWarning => 'PIN 保护已关闭';
+
+  @override
+  String get remoteAccessSettingsSessionSync => '远程会话同步';
+
+  @override
+  String get remoteAccessSettingsDeviceName => '设备名称';
+
+  @override
+  String get remoteAccessSettingsDeviceNameInvalid => '请使用 1 到 64 个字符，且不含控制字符';
+
+  @override
+  String get remoteAccessSettingsDeviceNameSaved => '设备名称已保存';
+
+  @override
+  String remoteAccessSettingsKeyFingerprint(String fingerprint) {
+    return '密钥 $fingerprint';
+  }
+
+  @override
+  String get remoteAccessSettingsPinProtection => 'PIN 保护';
+
+  @override
+  String get remoteAccessSettingsPinStatusOff => '已关闭';
+
+  @override
+  String get remoteAccessSettingsPinStatusOn => '已开启';
+
+  @override
+  String remoteAccessSettingsPinStatusLockedUntil(String time) {
+    return '锁定至 $time';
+  }
+
+  @override
+  String get remoteAccessSettingsPinStatusHardLocked => '已锁定：需要重置';
+
+  @override
+  String get remoteAccessSettingsPinWebWarning => '在网页浏览器中输入的 PIN 的安全性取决于服务器';
+
+  @override
+  String get remoteAccessSettingsChangePin => '更改 PIN';
+
+  @override
+  String get remoteAccessSettingsResetPin => '重置 PIN';
+
+  @override
+  String get remoteAccessSettingsActiveSessions => '活动的远程会话';
+
+  @override
+  String get remoteAccessSettingsNoSessions => '没有远程会话';
+
+  @override
+  String get remoteAccessSettingsDevices => '设备';
+
+  @override
+  String get remoteAccessSettingsWeb => '网页';
+
+  @override
+  String get remoteAccessSettingsPlatformUnknown => '未知平台';
+
+  @override
+  String get remoteAccessSettingsViaServer => '经由服务器';
+
+  @override
+  String get remoteAccessSettingsPinVerified => 'PIN 已验证';
+
+  @override
+  String get remoteAccessSettingsAllowedMarker => '已允许';
+
+  @override
+  String get remoteAccessSettingsLimited => '受限';
+
+  @override
+  String remoteAccessSettingsSince(String time) {
+    return '自 $time 起';
+  }
+
+  @override
+  String get remoteAccessSettingsRevoke => '撤销';
+
+  @override
+  String get remoteAccessSettingsStateAllowed => '已允许';
+
+  @override
+  String get remoteAccessSettingsStateDenied => '已拒绝';
+
+  @override
+  String get remoteAccessSettingsStateKnown => '仅限 PIN';
+
+  @override
+  String get remoteAccessSettingsAllow => '允许';
+
+  @override
+  String get remoteAccessSettingsDeny => '拒绝';
+
+  @override
+  String get remoteAccessSettingsAllowAgain => '重新允许';
+
+  @override
+  String get remoteAccessSettingsRevokeAll => '撤销远程访问';
+
+  @override
+  String get remoteAccessSettingsRevokeAllTitle => '撤销远程访问？';
+
+  @override
+  String get remoteAccessSettingsRevokeAllBody => '每台设备都需要重新获得允许';
+
+  @override
+  String get remoteAccessSettingsRevokeAllDone => '已撤销远程访问';
+
+  @override
+  String get remoteAccessSettingsStartup => '启动';
+
+  @override
+  String get remoteAccessSettingsBackground => '后台服务';
+
+  @override
+  String get remoteAccessSettingsAutoStart => '自动启动';
+
+  @override
+  String get remoteAccessSettingsBackgroundFailed => '无法更改后台服务';
+
+  @override
+  String get remoteAccessSettingsAutoStartFailed => '无法更改自动启动';
+
+  @override
+  String get remoteAccessSettingsAndroidNotifications => '请允许通知，以便后台服务持续运行';
+
+  @override
+  String get remoteAccessSettingsBrowserUnsupported => '浏览器中不可用';
+
+  @override
+  String get remoteAccessSettingsStartupUnavailable => '此窗口中不可用';
+
+  @override
+  String remoteAccessSettingsChannelEgress(String protocol, String target) {
+    return '$protocol 连接到 $target';
+  }
+
+  @override
+  String remoteAccessSettingsChannelEgressAny(String protocol) {
+    return '$protocol 连接';
+  }
+
+  @override
+  String get remoteAccessSettingsChannelTerminalView => '正在查看终端';
+
+  @override
+  String get remoteAccessSettingsChannelTerminalControl => '正在控制终端';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopView => '正在查看桌面';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopControl => '正在控制桌面';
+
+  @override
+  String get remoteAccessSettingsChannelConsole => '控制台';
+
+  @override
+  String get remoteAccessSettingsChannelSerialPorts => '正在列出串口';
+
+  @override
+  String get remoteAccessSettingsChannelSessionEnd => '正在结束会话';
+
+  @override
+  String get remotePinSetTitle => '设置 PIN';
+
+  @override
+  String get remotePinChangeTitle => '更改 PIN';
+
+  @override
+  String get remotePinDisableTitle => '关闭 PIN 保护';
+
+  @override
+  String get remotePinResetTitle => '重置 PIN';
+
+  @override
+  String get remotePinNew => '新 PIN';
+
+  @override
+  String get remotePinRepeat => '再次输入新 PIN';
+
+  @override
+  String get remotePinCurrent => '当前 PIN';
+
+  @override
+  String get remotePinAccountPassword => '账户密码';
+
+  @override
+  String get remotePinUsePassword => '改用账户密码';
+
+  @override
+  String get remotePinUsePin => '改用当前 PIN';
+
+  @override
+  String get remotePinMismatch => '两次输入的 PIN 不一致';
+
+  @override
+  String get remotePinTooShort => '至少使用 6 个字符';
+
+  @override
+  String get remotePinTooLong => '最多使用 32 个字符';
+
+  @override
+  String get remotePinAllIdentical => '不能全部使用同一个字符';
+
+  @override
+  String get remotePinSkip => '跳过';
+
+  @override
+  String get remotePinTurnOff => '关闭';
+
+  @override
+  String get remotePinReset => '重置';
+
+  @override
+  String remotePinLockedCountdown(int seconds) {
+    return 'PIN 错误次数过多。请在 $seconds 秒后重试。';
+  }
+
+  @override
+  String get remotePinHardLocked => 'PIN 已锁定。请使用账户密码重置。';
+
+  @override
+  String get remotePinKeyboardLetters => '使用字母键盘';
+
+  @override
+  String get remotePinKeyboardDigits => '使用数字键盘';
+
+  @override
+  String get remotePinSetDone => 'PIN 保护已开启';
+
+  @override
+  String get remotePinChangedDone => 'PIN 已更改';
+
+  @override
+  String get remotePinDisabledDone => '已关闭 PIN 保护';
+
+  @override
+  String get remotePinResetDone => 'PIN 已重置';
+
+  @override
+  String get remotePinLabel => 'PIN 码';
+
+  @override
+  String remotePinPromptTitle(String device) {
+    return '$device 的 PIN';
+  }
+
+  @override
+  String get remotePinPromptConnect => '连接';
+
+  @override
+  String get remotePinUnverifiedTitle => '未验证的设备';
+
+  @override
+  String remotePinUnverifiedBody(String device) {
+    return '此密钥未经验证。请与 $device 的设置中显示的密钥核对。';
+  }
+
+  @override
+  String get remotePinTurnedOffTitle => 'PIN 已关闭';
+
+  @override
+  String remotePinTurnedOffBody(String device) {
+    return '$device 上的 PIN 保护现已关闭。要继续吗？';
+  }
+
+  @override
+  String get remotePinWaitingTitle => '等待允许';
+
+  @override
+  String remotePinWaitingBody(String device) {
+    return '正在等待 $device 允许此设备';
+  }
+
+  @override
+  String remotePinThisDeviceKey(String fingerprint) {
+    return '此设备：$fingerprint';
+  }
+
+  @override
+  String get remotePinAllowTitle => '允许远程访问？';
+
+  @override
+  String remotePinAllowBody(
+    String device,
+    String platform,
+    String fingerprint,
+  ) {
+    return '$device（$platform，$fingerprint）想要远程使用此设备。';
+  }
+
+  @override
+  String get remotePinAllowWebWarning => '网页浏览器中的设备的安全性取决于服务器';
+
+  @override
+  String remotePinAllowCountdown(int seconds) {
+    return '$seconds 秒后自动拒绝';
+  }
 }

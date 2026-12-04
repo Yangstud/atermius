@@ -19941,4 +19941,350 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get remoteAccessErrorPinHardLockedNotice =>
       'PIN の入力ミスが多すぎます。リモートアクセスを再び許可するには PIN をリセットしてください。';
+
+  @override
+  String get remoteAccessSettingsTitle => 'リモートアクセスとセキュリティ';
+
+  @override
+  String get remoteAccessSettingsLocalTitle => 'バックグラウンドと起動';
+
+  @override
+  String get remoteAccessSettingsSummaryOn => 'オン';
+
+  @override
+  String get remoteAccessSettingsSummaryOff => 'オフ';
+
+  @override
+  String get remoteAccessSettingsRemoteAccess => 'リモートアクセス';
+
+  @override
+  String get remoteAccessSettingsStatusOff => 'オフ';
+
+  @override
+  String get remoteAccessSettingsStatusOnline => 'オンライン';
+
+  @override
+  String get remoteAccessSettingsStatusConnecting => '接続中';
+
+  @override
+  String get remoteAccessSettingsStatusOffline => 'オフライン（再試行中）';
+
+  @override
+  String get remoteAccessSettingsStatusLocked =>
+      'ロック中：リモートアクセスを許可するにはロックを解除してください';
+
+  @override
+  String get remoteAccessSettingsStatusNoServer => 'このサーバーでは利用できません';
+
+  @override
+  String get remoteAccessSettingsStatusUnsupported => 'このデバイスではサポートされていません';
+
+  @override
+  String get remoteAccessSettingsForegroundOnly => 'Atermius を開いている間のみ';
+
+  @override
+  String get remoteAccessSettingsPinOffWarning => 'PIN 保護はオフです';
+
+  @override
+  String get remoteAccessSettingsSessionSync => 'リモートセッション同期';
+
+  @override
+  String get remoteAccessSettingsDeviceName => 'デバイス名';
+
+  @override
+  String get remoteAccessSettingsDeviceNameInvalid =>
+      '制御文字を含まない 1〜64 文字で入力してください';
+
+  @override
+  String get remoteAccessSettingsDeviceNameSaved => 'デバイス名を保存しました';
+
+  @override
+  String remoteAccessSettingsKeyFingerprint(String fingerprint) {
+    return 'キー $fingerprint';
+  }
+
+  @override
+  String get remoteAccessSettingsPinProtection => 'PIN 保護';
+
+  @override
+  String get remoteAccessSettingsPinStatusOff => 'オフ';
+
+  @override
+  String get remoteAccessSettingsPinStatusOn => 'オン';
+
+  @override
+  String remoteAccessSettingsPinStatusLockedUntil(String time) {
+    return '$time までロック中';
+  }
+
+  @override
+  String get remoteAccessSettingsPinStatusHardLocked => 'ロック中：リセットが必要です';
+
+  @override
+  String get remoteAccessSettingsPinWebWarning =>
+      'Web ブラウザーで入力した PIN の安全性はサーバーと同程度です';
+
+  @override
+  String get remoteAccessSettingsChangePin => 'PIN を変更';
+
+  @override
+  String get remoteAccessSettingsResetPin => 'PIN をリセット';
+
+  @override
+  String get remoteAccessSettingsActiveSessions => 'アクティブなリモートセッション';
+
+  @override
+  String get remoteAccessSettingsNoSessions => 'リモートセッションはありません';
+
+  @override
+  String get remoteAccessSettingsDevices => 'デバイス';
+
+  @override
+  String get remoteAccessSettingsWeb => 'ウェブ';
+
+  @override
+  String get remoteAccessSettingsPlatformUnknown => '不明なプラットフォーム';
+
+  @override
+  String get remoteAccessSettingsViaServer => 'サーバー経由';
+
+  @override
+  String get remoteAccessSettingsPinVerified => 'PIN 確認済み';
+
+  @override
+  String get remoteAccessSettingsAllowedMarker => '許可済み';
+
+  @override
+  String get remoteAccessSettingsLimited => '制限付き';
+
+  @override
+  String remoteAccessSettingsSince(String time) {
+    return '$time から';
+  }
+
+  @override
+  String get remoteAccessSettingsRevoke => '取り消す';
+
+  @override
+  String get remoteAccessSettingsStateAllowed => '許可済み';
+
+  @override
+  String get remoteAccessSettingsStateDenied => '拒否済み';
+
+  @override
+  String get remoteAccessSettingsStateKnown => 'PIN のみ';
+
+  @override
+  String get remoteAccessSettingsAllow => '許可';
+
+  @override
+  String get remoteAccessSettingsDeny => '拒否';
+
+  @override
+  String get remoteAccessSettingsAllowAgain => '再び許可';
+
+  @override
+  String get remoteAccessSettingsRevokeAll => 'リモートアクセスを取り消す';
+
+  @override
+  String get remoteAccessSettingsRevokeAllTitle => 'リモートアクセスを取り消しますか？';
+
+  @override
+  String get remoteAccessSettingsRevokeAllBody => 'すべてのデバイスを再び許可する必要があります';
+
+  @override
+  String get remoteAccessSettingsRevokeAllDone => 'リモートアクセスを取り消しました';
+
+  @override
+  String get remoteAccessSettingsStartup => '起動';
+
+  @override
+  String get remoteAccessSettingsBackground => 'バックグラウンドサービス';
+
+  @override
+  String get remoteAccessSettingsAutoStart => '自動起動';
+
+  @override
+  String get remoteAccessSettingsBackgroundFailed => 'バックグラウンドサービスを変更できませんでした';
+
+  @override
+  String get remoteAccessSettingsAutoStartFailed => '自動起動を変更できませんでした';
+
+  @override
+  String get remoteAccessSettingsAndroidNotifications =>
+      'バックグラウンドサービスを動かし続けるには通知を許可してください';
+
+  @override
+  String get remoteAccessSettingsBrowserUnsupported => 'ブラウザーでは利用できません';
+
+  @override
+  String get remoteAccessSettingsStartupUnavailable => 'このウィンドウでは利用できません';
+
+  @override
+  String remoteAccessSettingsChannelEgress(String protocol, String target) {
+    return '$target への $protocol';
+  }
+
+  @override
+  String remoteAccessSettingsChannelEgressAny(String protocol) {
+    return '$protocol 接続';
+  }
+
+  @override
+  String get remoteAccessSettingsChannelTerminalView => 'ターミナルを表示中';
+
+  @override
+  String get remoteAccessSettingsChannelTerminalControl => 'ターミナルを操作中';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopView => 'デスクトップを表示中';
+
+  @override
+  String get remoteAccessSettingsChannelDesktopControl => 'デスクトップを操作中';
+
+  @override
+  String get remoteAccessSettingsChannelConsole => 'コンソール';
+
+  @override
+  String get remoteAccessSettingsChannelSerialPorts => 'シリアルポートを一覧表示中';
+
+  @override
+  String get remoteAccessSettingsChannelSessionEnd => 'セッションを終了中';
+
+  @override
+  String get remotePinSetTitle => 'PIN を設定';
+
+  @override
+  String get remotePinChangeTitle => 'PIN を変更';
+
+  @override
+  String get remotePinDisableTitle => 'PIN 保護をオフにする';
+
+  @override
+  String get remotePinResetTitle => 'PIN をリセット';
+
+  @override
+  String get remotePinNew => '新しい PIN';
+
+  @override
+  String get remotePinRepeat => '新しい PIN をもう一度入力';
+
+  @override
+  String get remotePinCurrent => '現在の PIN';
+
+  @override
+  String get remotePinAccountPassword => 'アカウントのパスワード';
+
+  @override
+  String get remotePinUsePassword => '代わりにアカウントのパスワードを使う';
+
+  @override
+  String get remotePinUsePin => '代わりに現在の PIN を使う';
+
+  @override
+  String get remotePinMismatch => 'PIN が一致しません';
+
+  @override
+  String get remotePinTooShort => '6 文字以上で入力してください';
+
+  @override
+  String get remotePinTooLong => '32 文字以内で入力してください';
+
+  @override
+  String get remotePinAllIdentical => 'すべて同じ文字にはできません';
+
+  @override
+  String get remotePinSkip => 'スキップ';
+
+  @override
+  String get remotePinTurnOff => 'オフにする';
+
+  @override
+  String get remotePinReset => 'リセット';
+
+  @override
+  String remotePinLockedCountdown(int seconds) {
+    return 'PIN の入力ミスが多すぎます。$seconds 秒後にもう一度お試しください。';
+  }
+
+  @override
+  String get remotePinHardLocked => 'PIN はロックされています。アカウントのパスワードでリセットしてください。';
+
+  @override
+  String get remotePinKeyboardLetters => '文字キーボードを使う';
+
+  @override
+  String get remotePinKeyboardDigits => '数字キーボードを使う';
+
+  @override
+  String get remotePinSetDone => 'PIN 保護をオンにしました';
+
+  @override
+  String get remotePinChangedDone => 'PIN を変更しました';
+
+  @override
+  String get remotePinDisabledDone => 'PIN 保護をオフにしました';
+
+  @override
+  String get remotePinResetDone => 'PIN をリセットしました';
+
+  @override
+  String get remotePinLabel => 'PIN コード';
+
+  @override
+  String remotePinPromptTitle(String device) {
+    return '$device の PIN';
+  }
+
+  @override
+  String get remotePinPromptConnect => '接続';
+
+  @override
+  String get remotePinUnverifiedTitle => '未確認のデバイス';
+
+  @override
+  String remotePinUnverifiedBody(String device) {
+    return 'このキーは確認されていません。$device の設定に表示されるキーと照合してください。';
+  }
+
+  @override
+  String get remotePinTurnedOffTitle => 'PIN がオフになりました';
+
+  @override
+  String remotePinTurnedOffBody(String device) {
+    return '$device の PIN 保護は現在オフです。続行しますか？';
+  }
+
+  @override
+  String get remotePinWaitingTitle => '許可を待っています';
+
+  @override
+  String remotePinWaitingBody(String device) {
+    return '$device がこのデバイスを許可するのを待っています';
+  }
+
+  @override
+  String remotePinThisDeviceKey(String fingerprint) {
+    return 'このデバイス：$fingerprint';
+  }
+
+  @override
+  String get remotePinAllowTitle => 'リモートアクセスを許可しますか？';
+
+  @override
+  String remotePinAllowBody(
+    String device,
+    String platform,
+    String fingerprint,
+  ) {
+    return '$device（$platform、$fingerprint）がこのデバイスをリモートで使用しようとしています。';
+  }
+
+  @override
+  String get remotePinAllowWebWarning => 'Web ブラウザー上のデバイスの安全性はサーバーと同程度です';
+
+  @override
+  String remotePinAllowCountdown(int seconds) {
+    return '$seconds 秒後に自動的に拒否されます';
+  }
 }

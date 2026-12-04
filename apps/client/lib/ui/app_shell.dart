@@ -37,6 +37,8 @@ import '../mcp/mcp_service.dart';
 import '../mcp/mcp_workspace.dart';
 import 'mcp_settings_panel.dart';
 import 'mcp_ui_protected.dart';
+import 'remote_access_pin_dialogs.dart';
+import 'remote_access_settings.dart';
 import 'mcp_ui_scope.dart';
 import 'mcp_ui_semantics.dart';
 import 'settings_scaffold.dart';
@@ -525,6 +527,8 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     app.askTrustHost = _askTrustHost;
     app.askTrustHostApproval = _askTrustHostApproval;
     app.askSshUserInfo = _askSshUserInfo;
+    app.askRemotePin = _remotePrompts.askPin;
+    app.askRemoteAllow = _remotePrompts.askAllow;
   }
 
   @override
@@ -551,6 +555,11 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
       app.askTrustHostApproval = null;
     }
     if (app.askSshUserInfo == _askSshUserInfo) app.askSshUserInfo = null;
+    if (app.askRemotePin == _remotePrompts.askPin) app.askRemotePin = null;
+    if (app.askRemoteAllow == _remotePrompts.askAllow) {
+      app.askRemoteAllow = null;
+    }
+    _remotePrompts.dispose();
     super.dispose();
   }
 
@@ -724,6 +733,21 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     if (!mounted) return null;
     return showSshUserInfo(context, host, request, cancelled);
   }
+
+  /// Remote access prompts (design §7.5, §7.13): requester prompts open in
+  /// the connecting tab's pane, A's Allow/Deny prompt in this window.
+  late final _remotePrompts = RemoteAccessPromptHost(
+    context: () => mounted ? context : null,
+    paneOf: (tabId) {
+      final tab = app.visibleTerminalTabs
+          .where((tab) => tab.id == tabId)
+          .firstOrNull;
+      return tab == null
+          ? null
+          : RemotePromptPane(frameId: tab.id, progress: tab.connectProgress);
+    },
+    selfFingerprint: () => app.remoteAccess.keyFingerprint,
+  );
 
   String? get _currentFilesScope =>
       app.api == null ||
@@ -19344,6 +19368,17 @@ class _SettingsPage extends StatelessWidget {
           // Never reachable through MCP itself (ui_* tools): an AI client
           // must not be able to change its own authorization.
           builder: (_) => const McpUiProtected(child: McpSettingsPanel()),
+        ),
+        SettingsSection(
+          id: remoteAccessSettingsSectionId,
+          title: context.l10n.remoteAccessSettingsTitle,
+          icon: Icons.settings_remote_outlined,
+          iosValue: (context) =>
+              remoteAccessSettingsSummary(context.l10n, app.remoteAccess),
+          // Never reachable through MCP (I29): the PIN, the allow list and
+          // Remote Access itself decide who may use this device.
+          builder: (_) =>
+              McpUiProtected(child: RemoteAccessSettingsPanel(app: app)),
         ),
         SettingsSection(
           id: settingsThemeSectionId,
