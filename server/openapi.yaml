@@ -3679,6 +3679,173 @@ paths:
         '101': {description: WebSocket upgraded after exact-origin validation}
         '403': {description: ORIGIN_DENIED}
         '503': {description: TERMINAL_COLLABORATION_DISABLED or TERMINAL_COLLABORATION_BUSY}
+  /remote/devices:
+    get:
+      summary: List the caller's remote-access devices
+      description: >-
+        Present only with the remote_access capability; otherwise 503
+        REMOTE_ACCESS_DISABLED, and 503 PG_SYNC_SCOPE_LIMITED on the PostgreSQL
+        runtime. Lists only the caller's own account devices that are active and
+        have stored a signed advert (the caller's device is included with
+        self=true). name is advert.device_name, else the device activity name,
+        else the enrollment name. accepting is the server's routing view: online
+        and the primary instance sent an advert with remote_access=true and
+        locked=false on its current connection. sessions are present only while
+        the device is online with advert.session_sync=true, otherwise []. The
+        advert is served as stored (its exact canonical JSON) with its Ed25519
+        signature so clients verify it against the device signing key.
+      responses:
+        '200':
+          description: The caller's devices
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [server_time, devices]
+                properties:
+                  server_time: {type: string, format: date-time}
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [device_id, self, name, platform, online, accepting, last_online_at, instances, advert, advert_signature, sessions]
+                      properties:
+                        device_id: {type: string, format: uuid}
+                        self: {type: boolean}
+                        name: {type: string, minLength: 1, maxLength: 120}
+                        platform: {type: string, enum: [windows, macos, linux, android, ios, web, unknown]}
+                        online: {type: boolean}
+                        accepting: {type: boolean}
+                        last_online_at: {type: [string, 'null'], format: date-time}
+                        instances:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: false
+                            required: [instance_id, primary, connected_at]
+                            properties:
+                              instance_id: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+                              primary: {type: boolean}
+                              connected_at: {type: string, format: date-time}
+                        advert:
+                          type: object
+                          description: Signed advert, protocol/REMOTE-ACCESS-PROTOCOL.md §7.
+                        advert_signature: {type: string, pattern: '^[A-Za-z0-9_-]{86}$'}
+                        sessions:
+                          type: array
+                          maxItems: 128
+                          items:
+                            type: object
+                            description: Session state entry (protocol §8) plus the reporting instance_id; label_ct is opaque ciphertext.
+        '401': {description: AUTH_REQUIRED}
+        '503': {description: REMOTE_ACCESS_DISABLED or PG_SYNC_SCOPE_LIMITED}
+  /remote/control-tickets:
+    post:
+      summary: Issue a one-use control WebSocket ticket
+      description: >-
+        Present only with the remote_access capability; otherwise 503
+        REMOTE_ACCESS_DISABLED (PG_SYNC_SCOPE_LIMITED on the PostgreSQL
+        runtime). The user, device and login session come from the bearer
+        session, never from the body. The 32-byte ticket is returned once,
+        kept in memory only as its SHA-256 hash, bound to the session and the
+        requested instance_id, valid for 30 seconds capped by the session's
+        refresh expiry, and consumed by the first hello frame on
+        /remote/v1/control. At most 30 tickets per user and 12 per session per
+        minute, and 4096 outstanding on the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [instance_id]
+              properties:
+                instance_id:
+                  type: string
+                  description: 16 random bytes of the app process, canonical base64url without padding.
+                  pattern: '^[A-Za-z0-9_-]{22}$'
+      responses:
+        '201':
+          description: Ticket issued
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ticket, expires_at, connect_path]
+                properties:
+                  ticket: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+                  expires_at: {type: string, format: date-time}
+                  connect_path: {type: string, enum: [/remote/v1/control]}
+        '400': {description: REMOTE_INVALID_REQUEST}
+        '401': {description: AUTH_REQUIRED}
+        '429': {description: REMOTE_RATE_LIMITED with Retry-After}
+        '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY (4096 tickets outstanding) or PG_SYNC_SCOPE_LIMITED}
+  /remote/v1/control:
+    servers:
+      - url: /
+    get:
+      summary: Remote access control WebSocket
+      security: []
+      description: >-
+        Outside the /api/v1 prefix; requires the remote_access capability
+        (otherwise 503 REMOTE_ACCESS_DISABLED before the upgrade). The upgrade
+        is accepted with exactly one Origin equal to ATERMIUS_PUBLIC_ORIGIN or
+        with no Origin (native clients); any other Origin gets 403
+        ORIGIN_DENIED. Until its first frame the socket holds only a pre-auth
+        permit (64 per server, 8 per client network); without one the upgrade
+        gets 503 REMOTE_BUSY. Within 10 seconds the first text frame (at most
+        4096 bytes) must be the hello below; its ticket is consumed once and
+        must have been issued for the same instance_id. Invalid, reused or
+        expired tickets and invalid sessions close with 4401; an inactive
+        account or device with 4403; malformed frames with 4400; oversized
+        messages with 1009. After welcome, every client frame carries a uuid id
+        and is answered by ack or error; frames are JSON text of at most 65536
+        bytes, at most 20 per second with a burst of 60 (4429). Connections are
+        capped at 512 per server, 32 per user and 8 per device (4429 LIMIT); a
+        second socket with the same instance_id replaces the first (4409). The
+        server pings every 40 seconds and closes an idle socket after 100
+        seconds (4408). The login session is revalidated every 2 seconds;
+        device revoke and sign-out close the device's sockets at once.
+        Single-node only: the PostgreSQL runtime never serves this path.
+      x-websocket-origin: exactly-one-configured-public-origin-or-none
+      x-websocket-first-frame:
+        type: hello
+        v: 1
+        ticket: base64url-no-pad-32-bytes
+        instance_id: base64url-no-pad-16-bytes
+        primary: boolean
+        roles: non-empty-subset-of-target-requester
+        client: {platform: windows-macos-linux-android-ios-web-unknown, version: string-1-64}
+        device_name: optional-string-1-120
+      x-websocket-first-frame-timeout-seconds: 10
+      x-websocket-first-frame-max-bytes: 4096
+      x-websocket-client-frames:
+        advertise: {type: advertise, id: uuid, advert: signed-advert-v1, signature: base64url-ed25519}
+        state_snapshot: {type: state.snapshot, id: uuid, sessions: [session-entry]}
+        state_update: {type: state.update, id: uuid, upsert: [session-entry], remove: [uuid]}
+        state_clear: {type: state.clear, id: uuid}
+        subscribe: {type: subscribe, id: uuid, topics: [devices]}
+        unsubscribe: {type: unsubscribe, id: uuid, topics: [devices]}
+        link_decline: {type: link.decline, id: uuid, link_id: uuid, code: REMOTE_ACCESS_OFF-or-DEVICE_LOCKED-or-PEER_DENIED-or-LIMIT}
+      x-websocket-server-frames:
+        welcome: {type: welcome, v: 1, connection_id: uuid, account_id: uuid, device_id: uuid, heartbeat_seconds: 40, server_time: date-time, limits: {max_message_bytes: 65536, max_sessions_per_instance: 64, state_min_interval_ms: 250}}
+        ack: {type: ack, id: uuid}
+        error: {type: error, id: uuid, code: string, retry_after: optional-integer, current_seq: optional-integer-for-STALE_ADVERT}
+        link_offer: {type: link.offer, link_id: uuid, ticket: base64url-no-pad-32-bytes, requester: {device_id: uuid, instance_id: iid-or-null, kind: device-or-server}, terminator: device-or-server, expires_at: date-time}
+        link_closed: {type: link.closed, link_id: uuid, code: string}
+        device_changed: {type: device.changed, device: remote-device-item}
+        device_removed: {type: device.removed, device_id: uuid}
+        peer_revoked: {type: peer.revoked, device_id: uuid, reason: device_revoked-or-signed_out}
+        bye: {type: bye, code: SERVER_SHUTDOWN}
+      x-websocket-close-codes: {'1001': SERVER_SHUTDOWN, '1009': MESSAGE_TOO_LARGE, '4400': PROTOCOL_ERROR, '4401': AUTH_REQUIRED, '4403': FORBIDDEN, '4408': TIMEOUT, '4409': REPLACED, '4429': RATE_LIMITED-or-LIMIT, '4500': INTERNAL}
+      responses:
+        '101': {description: WebSocket upgraded after Origin validation and pre-auth admission}
+        '403': {description: ORIGIN_DENIED}
+        '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY or PG_SYNC_SCOPE_LIMITED}
   /audit:
     get:
       summary: List authorized audit metadata

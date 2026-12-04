@@ -12,7 +12,26 @@ use serde_json::{Value, json};
 
 use crate::{ApiError, AppState, audit::AuditSource, auth::AuthUser};
 
-const PREVIOUS_IP_LIMIT: i64 = 10;
+pub(crate) const PREVIOUS_IP_LIMIT: i64 = 10;
+
+/// SQLite upsert of one device's activity. Binds: device_id, platform,
+/// device_name, user_agent, browser ip (Web only), and the IP history limit
+/// plus one. Shared with the remote-access control `hello` (design I25).
+pub(crate) const SQLITE_ACTIVITY_UPSERT: &str = "INSERT INTO device_activity(device_id,platform,device_name,user_agent,browser_ips) \
+     VALUES(?1,?2,?3,?4,CASE WHEN ?5 IS NULL THEN '[]' ELSE json_array(?5) END) \
+     ON CONFLICT(device_id) DO UPDATE SET \
+         platform=excluded.platform,device_name=excluded.device_name,user_agent=excluded.user_agent, \
+         browser_ips=CASE WHEN ?5 IS NULL THEN '[]' ELSE ( \
+             SELECT json_group_array(ip) FROM ( \
+                 SELECT ?5 AS ip, -1 AS position \
+                 UNION ALL SELECT value, key FROM json_each(device_activity.browser_ips) WHERE value<>?5 \
+                 ORDER BY position LIMIT ?6 \
+             ) \
+         ) END \
+     WHERE device_activity.platform IS NOT excluded.platform \
+         OR device_activity.device_name IS NOT excluded.device_name \
+         OR device_activity.user_agent IS NOT excluded.user_agent \
+         OR json_extract(device_activity.browser_ips,'$[0]') IS NOT ?5";
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -140,23 +159,7 @@ pub(crate) async fn report(
     } else {
         let mut tx = state.db.begin().await.map_err(ApiError::internal)?;
         crate::require_active_session_device_tx(&mut tx, &user).await?;
-        sqlx::query(
-            "INSERT INTO device_activity(device_id,platform,device_name,user_agent,browser_ips) \
-             VALUES(?1,?2,?3,?4,CASE WHEN ?5 IS NULL THEN '[]' ELSE json_array(?5) END) \
-             ON CONFLICT(device_id) DO UPDATE SET \
-                 platform=excluded.platform,device_name=excluded.device_name,user_agent=excluded.user_agent, \
-                 browser_ips=CASE WHEN ?5 IS NULL THEN '[]' ELSE ( \
-                     SELECT json_group_array(ip) FROM ( \
-                         SELECT ?5 AS ip, -1 AS position \
-                         UNION ALL SELECT value, key FROM json_each(device_activity.browser_ips) WHERE value<>?5 \
-                         ORDER BY position LIMIT ?6 \
-                     ) \
-                 ) END \
-             WHERE device_activity.platform IS NOT excluded.platform \
-                 OR device_activity.device_name IS NOT excluded.device_name \
-                 OR device_activity.user_agent IS NOT excluded.user_agent \
-                 OR json_extract(device_activity.browser_ips,'$[0]') IS NOT ?5",
-        )
+        sqlx::query(SQLITE_ACTIVITY_UPSERT)
         .bind(&user.device_id).bind(platform).bind(name).bind(agent.as_deref()).bind(ip.as_deref())
         .bind(PREVIOUS_IP_LIMIT + 1)
         .execute(&mut *tx).await.map_err(ApiError::internal)?;
@@ -198,7 +201,13 @@ pub(crate) async fn sign_out(
     let changed = if let Some(repository) = state.pg_account_onboarding.as_ref() {
         repository.sign_out_device(&user, &device_id).await?
     } else {
-        sign_out_sqlite(&state, &user, &device_id).await?
+        let changed = sign_out_sqlite(&state, &user, &device_id).await?;
+        // After commit: close the device's remote-access sockets and tell
+        // its peers to drop grants (design §6, G4/G16).
+        state
+            .remote_access
+            .device_signed_out(&user.user_id, &device_id);
+        changed
     };
     Ok(Json(
         json!({"device_id": device_id, "signed_out_sessions": changed}),

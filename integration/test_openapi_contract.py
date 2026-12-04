@@ -101,6 +101,7 @@ BODY_CONTRACTS: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("/uploads/{upload_id}/chunks/{index}", "put"): ("application/octet-stream", set()),
     ("/relay/tickets", "post"): ("application/json", {"device_id", "target_host", "target_port"}),
     ("/notifications/push-endpoints/{device_id}", "put"): ("application/json", {"provider", "token"}),
+    ("/remote/control-tickets", "post"): ("application/json", {"instance_id"}),
 }
 
 

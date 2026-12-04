@@ -2523,6 +2523,13 @@ pub async fn revoke_device(
         .execute(&mut *tx)
         .await
         .map_err(ApiError::internal)?;
+    // The stored remote-access advert goes with the device (design §16).
+    sqlx::query("DELETE FROM remote_access_devices WHERE device_id=? AND user_id=?")
+        .bind(&id)
+        .bind(&user.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
     crate::audit::record_account_event_tx(
         &mut tx,
         &state,
@@ -2536,6 +2543,8 @@ pub async fn revoke_device(
     )
     .await?;
     tx.commit().await.map_err(ApiError::internal)?;
+    // After commit: close the device's remote-access sockets and links.
+    state.remote_access.device_revoked(&user.user_id, &id);
     Ok(Json(json!({"device_id":id,"status":"revoked"})))
 }
 

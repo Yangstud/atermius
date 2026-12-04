@@ -148,6 +148,8 @@ mod rate_limit;
 mod recovery;
 mod password_keyring;
 mod relay;
+// Remote access control and state planes (SQLite runtime only).
+mod remote_access;
 mod workspace_admin;
 mod secure_file;
 mod security_policy;
@@ -213,6 +215,7 @@ pub use mfa_key_rotation::{
     rotate_mfa_seed_encryption_key_with_database_key,
 };
 pub use object_store_migration::run_object_store_migration;
+pub use remote_contracts::RemoteAccessConfig;
 
 pub(crate) const DEFAULT_ACTIVE_RECOVERY_CHALLENGE_CAP: i64 = 10_000;
 pub(crate) const MAX_ACTIVE_RECOVERY_CHALLENGE_CAP: i64 = 100_000;
@@ -254,6 +257,9 @@ pub struct AppState {
     pub relay_connection_slots: Arc<Semaphore>,
     pub object_completion_slots: Arc<Semaphore>,
     pub(crate) device_trusted_proxies: Arc<Vec<IpNet>>,
+    /// Remote access control and state planes. Configured from
+    /// `ATERMIUS_REMOTE_ACCESS_*`; tests switch it with `set_config`.
+    pub remote_access: Arc<remote_access::RemoteHub>,
     pub notification_connections: Arc<Mutex<HashMap<String, usize>>>,
     pub notification_connection_slots: Arc<Semaphore>,
     pub notification_query_slots: Arc<Semaphore>,
@@ -945,8 +951,17 @@ pub(crate) async fn open_state_with_restore_policy(
         pg_sync_pool.is_some(),
     )
     .await?;
+    let remote_access = Arc::new(remote_access::RemoteHub::new(RemoteAccessConfig::from_env()));
+    remote_access
+        .attach(
+            db.clone(),
+            config.public_origin.clone(),
+            pg_sync_pool.is_some(),
+        )
+        .await?;
     Ok(AppState {
         device_trusted_proxies: Arc::new(device_activity::trusted_proxies_from_env()),
+        remote_access,
         sync_repository,
         pg_sync_only: pg_sync_pool.is_some(),
         pg_sync_auth,
@@ -1550,6 +1565,12 @@ pub async fn router(state: AppState) -> Router {
         )
         .route("/api/v1/notifications", get(notifications::connect))
         .route("/collaboration/v1/connect", get(collaboration::connect))
+        .route("/api/v1/remote/devices", get(remote_access::api::list_devices))
+        .route(
+            "/api/v1/remote/control-tickets",
+            post(remote_access::api::create_control_ticket),
+        )
+        .route("/remote/v1/control", get(remote_access::control::connect))
         .route("/api/v1/audit", get(audit::list_audit))
         .fallback(spa_fallback);
     if state.pg_sync_only {
@@ -1937,7 +1958,7 @@ fn pg_web_fallback_request_is_supported(method: &Method, path: &str) -> bool {
     // Keep API, health, Relay, and collaboration namespaces out of the
     // fallback path so unsupported operations remain fail-closed and a
     // WebSocket endpoint can never be interpreted as a page request.
-    !["/api", "/health", "/relay", "/collaboration", "/gateway", "/desktop", "/cloud-ssh"]
+    !["/api", "/health", "/relay", "/collaboration", "/gateway", "/desktop", "/cloud-ssh", "/remote"]
         .iter()
         .any(|prefix| {
             path == *prefix
@@ -2392,6 +2413,8 @@ mod pg_sync_scope_tests {
             (Method::HEAD, "/api/v1/instance"),
             (Method::GET, "/health/not-real"),
             (Method::GET, "/collaboration/v1/connect"),
+            (Method::GET, "/remote"),
+            (Method::GET, "/remote/v1/control"),
         ] {
             assert!(
                 !pg_web_fallback_request_is_supported(&method, path),
@@ -2402,6 +2425,47 @@ mod pg_sync_scope_tests {
                 "unexpectedly exposed unsupported request {method} {path}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod pg_sync_scope_remote_access_tests {
+    use super::{pg_sync_route_is_supported, pg_web_fallback_request_is_supported};
+    use axum::http::Method;
+
+    /// Remote access is single-node in v1: the PostgreSQL runtime keeps every
+    /// remote-access route fail-closed (design §15) and never serves the
+    /// WebSocket paths as Web pages.
+    #[test]
+    fn pg_sync_scope_keeps_remote_access_routes_fail_closed() {
+        for (method, path) in [
+            (Method::GET, "/api/v1/remote/devices"),
+            (Method::POST, "/api/v1/remote/control-tickets"),
+            (Method::POST, "/api/v1/remote/links"),
+            (Method::GET, "/api/v1/remote/links"),
+            (
+                Method::DELETE,
+                "/api/v1/remote/links/123e4567-e89b-12d3-a456-426614174000",
+            ),
+            (Method::POST, "/api/v1/remote/desktop-tickets"),
+            (Method::GET, "/remote"),
+            (Method::GET, "/remote/v1/control"),
+            (Method::GET, "/remote/v1/link"),
+            (Method::GET, "/remote/v1/desktop"),
+            (Method::HEAD, "/remote/v1/control"),
+            (Method::GET, "/remote/v2/control"),
+        ] {
+            assert!(
+                !pg_sync_route_is_supported(&method, path),
+                "PG runtime unexpectedly exposes {method} {path}"
+            );
+            assert!(
+                !pg_web_fallback_request_is_supported(&method, path),
+                "PG runtime would serve {method} {path} as a Web page"
+            );
+        }
+        // Adjacent names that merely start with the prefix remain pages.
+        assert!(pg_web_fallback_request_is_supported(&Method::GET, "/remote-help"));
     }
 }
 
@@ -2995,6 +3059,12 @@ async fn instance_info(
             }
             if credential_visibility_default.is_some() {
                 c.push("credential_visibility");
+            }
+            if !state.pg_sync_only
+                && remote_contracts::TargetRouter::enabled(state.remote_access.as_ref())
+                && state.config.public_origin.is_some()
+            {
+                c.push("remote_access");
             }
             if cloud_ssh::available(&state) {
                 c.push("cloud_ssh");

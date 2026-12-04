@@ -37,6 +37,7 @@ fn application_path(path: &str) -> bool {
         "/gateway",
         "/collaboration",
         "/cloud-ssh",
+        "/remote",
     ]
     .iter()
     .any(|prefix| {
