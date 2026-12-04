@@ -111,11 +111,20 @@ import 'remote_access/attach/terminal_attach_handler.dart';
 import 'remote_access/contracts.dart';
 import 'remote_access/core/c1_security_suite.dart';
 import 'remote_access/core/control_socket.dart' show RemoteSocketConnector;
-import 'remote_access/core/remote_access_api.dart' show RemoteAccessApi;
+import 'remote_access/core/remote_access_api.dart'
+    show ApiClientRemoteAccessApi, RemoteAccessApi;
 import 'remote_access/core/remote_access_controller.dart';
 import 'remote_access/core/remote_access_host.dart';
 import 'remote_access/core/remote_access_l10n.dart';
 import 'remote_access/core/remote_security_suite.dart';
+import 'domain/connection_source.dart';
+import 'remote_access/egress/egress_dialer.dart' show remoteEgressDialSupported;
+import 'remote_access/egress/egress_tcp_handler.dart';
+import 'remote_access/egress/remote_egress_socket.dart';
+import 'remote_access/egress/route_tunnel.dart';
+import 'remote_access/egress/server_desktop_via_remote.dart';
+import 'remote_access/egress/server_source_ack.dart';
+import 'remote_access/egress/source_router.dart';
 // credential-visibility
 import 'credential_visibility/credential_escrow_crypto.dart'
     show selectEscrowVaultKey;
@@ -291,6 +300,8 @@ final TmuxService _defaultTmuxService = SshTmuxService();
 ///
 /// The Terminal model stays with the connection so output received while the
 /// Terminal page is not mounted remains in that tab's scrollback.
+enum _ServerSourceAck { acknowledged, unconfirmed, declined }
+
 class TerminalTabSession {
   TerminalTabSession({
     required this.id,
@@ -392,6 +403,25 @@ class TerminalTabSession {
   /// Host. Chosen from the failed-connection surface, kept only for this tab
   /// (its retries and reconnects) and never written to the Host record.
   String? temporaryJumpHostId;
+
+  /// Connection Source the tab was opened with instead of the Host's own
+  /// (`openTerminalTab(sourceOverride:)`); retries and reconnects keep it.
+  HostConnectionSource? sourceOverride;
+
+  /// The remote client this tab connects through (Connection Source
+  /// `device:<id>`), null for Local and Server.
+  String? remoteDeviceId;
+
+  /// Who dials for this tab's current attempt (null before the first).
+  RemoteSourceRoute? sourceRoute;
+
+  /// Why the tab's Connection Source could not be used (a RemoteErrorCode
+  /// or RemoteSourceError); nothing was dialled. Null otherwise.
+  String? sourceErrorCode;
+
+  /// False for tabs that must stay client-side connections (saved Workspace
+  /// panes): retrying a [sourceErrorCode] tab never picks Server Sync.
+  bool sourceAllowsServerSync = true;
 
   /// Session-log lifecycle row for this SSH tab (sanitized; transcript only
   /// when the user enabled recording before the tab opened).
@@ -1226,8 +1256,12 @@ class AppController extends ChangeNotifier {
     @visibleForTesting
     RemoteAccessApi Function(RemoteAccessHost host)? remoteAccessApiForTesting,
     @visibleForTesting RemoteSocketConnector? remoteSocketConnectorForTesting,
+    @visibleForTesting this.remoteEgressRequesterForTesting,
+    @visibleForTesting ServerSourceAckStore? serverSourceAckStoreForTesting,
     SyncPreferenceStore? syncPreferenceStore,
   }) : crypto = VaultCrypto(sodium),
+       _remoteAccessApiFactory = remoteAccessApiForTesting,
+       _serverSourceAckStoreOverride = serverSourceAckStoreForTesting,
        recoveryCrypto = AccountRecoveryCrypto(sodium),
        _knownHostDecisionLock =
            knownHostDecisionLockForTesting ?? createKnownHostDecisionLock(),
@@ -1280,7 +1314,7 @@ class AppController extends ChangeNotifier {
       unawaited(_loadAutomaticSyncPreference());
     }
     remoteAccess = RemoteAccessController(
-      host: _AppRemoteAccessHost(this),
+      host: _remoteAccessHost,
       securityFactory:
           remoteSecuritySuiteFactoryForTesting ??
           RemoteSecuritySuites.factory ??
@@ -1293,6 +1327,30 @@ class AppController extends ChangeNotifier {
 
   /// Remote Access core (design §21.4): requester and settings APIs.
   late final RemoteAccessController remoteAccess;
+  late final _AppRemoteAccessHost _remoteAccessHost = _AppRemoteAccessHost(
+    this,
+  );
+  final RemoteAccessApi Function(RemoteAccessHost host)?
+  _remoteAccessApiFactory;
+
+  /// Replaces [remoteAccess] as the requester of Connection Source
+  /// `device:<id>` connections (directory, egress channels, server grants).
+  @visibleForTesting
+  final RemoteAccessRequester? remoteEgressRequesterForTesting;
+  RemoteAccessRequester get _sourceRequester =>
+      remoteEgressRequesterForTesting ?? remoteAccess;
+  final ServerSourceAckStore? _serverSourceAckStoreOverride;
+  late final ServerSourceAckStore _serverSourceAcks =
+      _serverSourceAckStoreOverride ??
+      ServerSourceAckStore.platform(_remoteAccessHost.storagePath);
+  Future<void> _serverSourceAckSeeding = Future.value();
+  final Map<String, Future<bool>> _serverSourceConfirmations = {};
+
+  /// Asks the user, in the active pane, to send this Host's credentials to
+  /// the server (shows `cloudSshTrustNotice`; design I35). Installed by the
+  /// shell. Null, or a connection the user did not start (MCP, restore):
+  /// an unacknowledged Server Host fails with SERVER_SOURCE_UNCONFIRMED.
+  Future<bool> Function(HostRecord host)? askServerSourceConfirm;
 
   /// Overrides the app-support directory of the remote-access files (tests).
   @visibleForTesting
@@ -1367,6 +1425,16 @@ class AppController extends ChangeNotifier {
       attachments: [attachments],
     );
     remoteAccess.addListener(_onRemoteAccessChangedForAttach);
+    // C3: egress.tcp (native targets only), and the route of each session.
+    if (remoteEgressDialSupported) {
+      remoteAccess.registerHandler(EgressTcpHandler());
+    }
+    remoteSessionReporter.viaOf = (id) =>
+        switch (_terminalTabs[id]?.sourceRoute) {
+          RemoteSourceRoute.device => RemoteSessionVia.device,
+          RemoteSourceRoute.server => RemoteSessionVia.server,
+          _ => null,
+        };
   }
 
   // ---------------------------------------------------------------------------
@@ -7417,6 +7485,7 @@ class AppController extends ChangeNotifier {
     }
     hosts.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     _rebuildJumpHostRouteIssues();
+    _seedServerSourceAcks();
     _unavailableGroupRecordIds
       ..clear()
       ..addAll(unavailableGroupRecordIds);
@@ -8734,9 +8803,16 @@ class AppController extends ChangeNotifier {
   Future<void> saveHostFromEditor({
     required HostRecord original,
     required HostRecord edited,
-  }) => _serializeGroupMutation(
-    () => _saveHostFromEditor(original: original, edited: edited),
-  );
+  }) async {
+    await _serializeGroupMutation(
+      () => _saveHostFromEditor(original: original, edited: edited),
+    );
+    // Choosing Server in this device's editor acknowledges it (I35).
+    if (HostConnectionSource.ofHost(edited) == HostConnectionSource.server &&
+        HostConnectionSource.ofHost(original) != HostConnectionSource.server) {
+      await acknowledgeServerSource(edited);
+    }
+  }
 
   static const _hostEditorRebaseAttempts = 4;
 
@@ -10647,9 +10723,12 @@ class AppController extends ChangeNotifier {
     }
     _workspacePaneTerminalTabIds.putIfAbsent(workspaceId, () => {})
       ..remove(paneId);
-    await _openTerminalTab(
+    // By Connection Source like every connect, but always a client-side
+    // connection: Workspace panes use its SSH transport (tmux).
+    await _openHostBySource(
       host,
       expectedVaultId: expectedVaultId,
+      allowServerSync: false,
       onTabOpened: (tabId) {
         _workspacePaneTerminalTabIds.putIfAbsent(
           workspaceId,
@@ -21353,7 +21432,16 @@ class AppController extends ChangeNotifier {
       final saved = tab.host;
       if (saved == null) return;
       final host = _hostSavedNow(saved);
-      if (host.protocol.isTerminal) {
+      if (tab.sourceErrorCode != null) {
+        // Its Connection Source was unavailable: decide it again like a new
+        // connect (fresh directory, Server acknowledgement prompt).
+        await _openHostBySource(
+          host,
+          reuseTab: tab,
+          sourceOverride: tab.sourceOverride,
+          allowServerSync: tab.sourceAllowsServerSync,
+        );
+      } else if (host.protocol.isTerminal) {
         await _openTerminalTab(host, reuseTab: tab);
       } else {
         await _openDesktopTab(host, reuseTab: tab);
@@ -21488,10 +21576,25 @@ class AppController extends ChangeNotifier {
     TerminalTabSession? reuseTab,
     bool userStarted = true,
     bool activate = true,
+    RemoteSourcePlan? sourcePlan,
+    HostConnectionSource? sourceOverride,
   }) async {
+    // A retry decides the source again (no plan handed in).
+    final plan =
+        sourcePlan ??
+        _checkedSourcePlan(
+          host,
+          reuseTab: reuseTab,
+          sourceOverride: sourceOverride,
+          onTabOpened: onTabOpened,
+          activate: activate,
+        );
+    if (plan == null) return;
+    final viaDevice = plan.route == RemoteSourceRoute.device;
     final client = _requireApi();
     final deviceId = identity?.deviceId;
-    if (!DesktopSession.supportsDirect(host.protocol) &&
+    if ((plan.route != RemoteSourceRoute.local ||
+            !DesktopSession.supportsDirect(host.protocol)) &&
         (deviceId == null || session == null)) {
       throw StateError(currentL10n.remoteDesktopRequiresASignIn);
     }
@@ -21505,6 +21608,10 @@ class AppController extends ChangeNotifier {
       return;
     }
     final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
+    if (reuseTab == null) tab.sourceOverride = sourceOverride;
+    tab.remoteDeviceId = plan.deviceId;
+    tab.sourceRoute = plan.route;
+    tab.sourceErrorCode = null;
     final previousDesktop = reuseTab?.desktop;
     final reviewedVault = activeVault?.id;
     final reviewedAccount = session?.accountId;
@@ -21545,6 +21652,14 @@ class AppController extends ChangeNotifier {
                   api: client,
                   deviceId: reviewedDevice!,
                   knownHostDecisionLock: _knownHostDecisionLock,
+                  // The first jump host is dialled through the source.
+                  useRelay: _sshUseRelay(plan),
+                  directSocketConnector: _sourceSocketConnector(
+                    plan,
+                    tabId: tab.id,
+                    protocol: 'ssh',
+                    cancel: cancellation.whenCancelled,
+                  ),
                 ).openDesktopTunnel(
                   desktop: target,
                   jumpHops: [
@@ -21570,6 +21685,38 @@ class AppController extends ChangeNotifier {
           throw StateError(_connectFailureMessage(error));
         }
       },
+      // A remote client without a jump host: the route tunnel (§7.6).
+      openRemoteRoute: viaDevice && !plan.desktopBridge
+          ? (target, cancellation) async {
+              bool active() =>
+                  current() &&
+                  tab.recovery?.available == true &&
+                  !cancellation.isCancelled;
+              if (!active()) throw const SshConnectCancelledException();
+              final deviceId = plan.deviceId!;
+              final RemoteRouteTunnel tunnel;
+              try {
+                tunnel = await openRemoteRouteTunnel(
+                  openChannel: (cancel) => _openRemoteEgressChannel(
+                    deviceId,
+                    target.address,
+                    target.port,
+                    protocol: target.protocol.name,
+                    tabId: tab.id,
+                    cancel: Future.any([cancel, cancellation.whenCancelled]),
+                  ),
+                  describeError: friendlyError,
+                );
+              } catch (error) {
+                throw StateError(friendlyError(error));
+              }
+              if (!active()) {
+                await tunnel.close();
+                throw const SshConnectCancelledException();
+              }
+              return DesktopSshTunnel(tunnel.port, tunnel.close, tunnel.ended);
+            }
+          : null,
       reconnectAllowed: () => current() && tab.recovery?.available == true,
       // "Restore connection" in the view resolves the Host saved now.
       latestHost: (id) => hosts.where((h) => h.id == id).firstOrNull,
@@ -21672,11 +21819,42 @@ class AppController extends ChangeNotifier {
     }
     if (reuseTab == null) onTabOpened?.call(tab.id);
     notifyListeners();
-    if (DesktopSession.supportsDirect(host.protocol) ||
-        (!kIsWeb && host.jumpHostId != null)) {
-      await desktop.connectLocal(host, userStarted: userStarted);
-    } else {
-      await desktop.connect(client, deviceId!, host);
+    switch (plan.route) {
+      case RemoteSourceRoute.device when plan.desktopBridge:
+        // Browser: the server's guacd dials through the device (§7.9b).
+        await desktop.connectViaRemoteServer(
+          host,
+          openBridge: (target) => openServerDesktopViaRemote(
+            requester: _sourceRequester,
+            api:
+                _remoteAccessApiFactory?.call(_remoteAccessHost) ??
+                ApiClientRemoteAccessApi(_requireApi()),
+            deviceId: plan.deviceId!,
+            host: target,
+            pinPrompt: (request) =>
+                _remoteAccessHost.askRemotePin(tab.id, request),
+          ),
+          describeError: (error) => error is RemoteAccessException
+              ? remoteSourceErrorText(
+                  error,
+                  deviceName: _sourceDeviceName(plan.deviceId),
+                )
+              : friendlyError(error),
+        );
+      case RemoteSourceRoute.device:
+        // Native engines (and the local guacd on Linux without the engine)
+        // dial the route tunnel; a jump host's first hop goes through it.
+        await desktop.connectLocal(host, userStarted: userStarted);
+      case RemoteSourceRoute.server:
+        // The server desktop gateway (a jump host: hop 0 over the relay).
+        await desktop.connect(client, deviceId!, host);
+      case RemoteSourceRoute.local:
+        if (DesktopSession.supportsDirect(host.protocol) ||
+            (!kIsWeb && host.jumpHostId != null)) {
+          await desktop.connectLocal(host, userStarted: userStarted);
+        } else {
+          await desktop.connect(client, deviceId!, host);
+        }
     }
   }
 
@@ -21721,15 +21899,17 @@ class AppController extends ChangeNotifier {
     return secureStore.setPrefersCloudSsh(baseUrl, account, enabled);
   }
 
-  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) {
+  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) async {
     final scopeCurrent = _captureTerminalConnectScope();
-    return _serializeGroupMutation(() {
+    await _serializeGroupMutation(() {
       if (!scopeCurrent()) throw StateError(currentL10n.theWorkspaceChanged);
       return _saveHostFromEditor(
         original: host,
         edited: host.copyWithCloudSshPreference(cloud),
       );
     });
+    // The choice dialog showed cloudSshTrustNotice (I35).
+    if (cloud) await acknowledgeServerSource(host);
   }
 
   CloudSshApi _cloudApiFor(TerminalTabSession tab) {
@@ -22038,6 +22218,8 @@ class AppController extends ChangeNotifier {
     void Function(String tabId)? onTabOpened,
     TerminalTabSession? reuseTab,
     bool activate = true,
+    required RemoteSourcePlan sourcePlan,
+    HostConnectionSource? sourceOverride,
   }) async {
     final issue = host.validate();
     if (issue != null) throw StateError(issue);
@@ -22051,14 +22233,24 @@ class AppController extends ChangeNotifier {
         throw StateError(currentL10n.theWorkspaceHostWasRemovedFrom);
       }
     }
-    final testConnector = telnetConnectorForTesting;
+    final viaDevice = sourcePlan.route == RemoteSourceRoute.device;
+    final testConnector = viaDevice ? null : telnetConnectorForTesting;
     final client = api;
     final deviceId = identity?.deviceId;
-    final useRelay = testConnector == null && !telnetDirectTcpSupported;
+    // Server source: the relay. A remote client: its egress (any platform).
+    final useRelay =
+        !viaDevice &&
+        testConnector == null &&
+        (sourcePlan.route == RemoteSourceRoute.server ||
+            !telnetDirectTcpSupported);
     if (useRelay && (client == null || deviceId == null || session == null)) {
       throw const TelnetException(TelnetFailure.unsupportedPlatform);
     }
     final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
+    if (reuseTab == null) tab.sourceOverride = sourceOverride;
+    tab.remoteDeviceId = sourcePlan.deviceId;
+    tab.sourceRoute = sourcePlan.route;
+    tab.sourceErrorCode = null;
     final connectionGeneration = ++tab.connectionGeneration;
     tab.resetOutputCoalescer(flushPending: false);
     tab.host = host;
@@ -22091,21 +22283,45 @@ class AppController extends ChangeNotifier {
     }
     onTabOpened?.call(tab.id);
     notifyListeners();
+    // TelnetSession reports connector errors as "unreachable"; the remote
+    // client's own reason is kept for the pane.
+    RemoteAccessException? remoteFailure;
     try {
       final telnet = await TelnetSession.connect(
         host: host.address,
         port: host.port,
-        connector:
-            testConnector ??
-            (useRelay
-                ? (address, port) => connectTelnetViaRelay(
-                    api: client!,
-                    deviceId: deviceId!,
-                    host: address,
-                    port: port,
-                  )
-                : connectTelnetDirect),
+        connector: viaDevice
+            ? (address, port) async {
+                try {
+                  return RelayTelnetChannel(
+                    await _openRemoteEgress(
+                      sourcePlan.deviceId!,
+                      address,
+                      port,
+                      protocol: 'telnet',
+                      tabId: tab.id,
+                      cancel: cancellation.whenCancelled,
+                    ),
+                  );
+                } on RemoteAccessException catch (error) {
+                  remoteFailure = error;
+                  rethrow;
+                }
+              }
+            : testConnector ??
+                  (useRelay
+                      ? (address, port) => connectTelnetViaRelay(
+                          api: client!,
+                          deviceId: deviceId!,
+                          host: address,
+                          port: port,
+                        )
+                      : connectTelnetDirect),
         cancellation: cancellation,
+        // A remote client may ask for its PIN first (handshake ≤ 150 s).
+        timeout: viaDevice
+            ? const Duration(seconds: 150)
+            : const Duration(seconds: 20),
         columns: tab.terminal.viewWidth,
         rows: tab.terminal.viewHeight,
       );
@@ -22173,8 +22389,9 @@ class AppController extends ChangeNotifier {
       telnet.resize(tab.terminal.viewWidth, tab.terminal.viewHeight);
       _setNotice(currentL10n.telnetConnectedToEndpoint(host.endpoint));
       notifyListeners();
-    } catch (error) {
+    } catch (caught) {
       if (!current()) return;
+      final Object error = remoteFailure ?? caught;
       tab.telnetCancellation = null;
       tab.log?.markFailed(error);
       tab.state = 'failed';
@@ -22461,22 +22678,470 @@ class AppController extends ChangeNotifier {
   /// an older copy: a tab keeps the record it connected with (Duplicate tab
   /// and a split into a new session pass that one), while the system probe,
   /// an edit or a sync has saved a newer record since.
+  ///
+  /// This is the single dispatch by Connection Source (design §13.3): the
+  /// UI, MCP, Duplicate tab, restore and the Files page all connect the same
+  /// Host the same way. [sourceOverride] replaces the Host's own source for
+  /// this tab (and its retries). An unavailable source opens the tab in an
+  /// error state and dials nothing; it never falls back to another source.
   Future<void> openTerminalTab(
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
+    HostConnectionSource? sourceOverride,
+  }) => _openHostBySource(
+    _hostSavedNow(host),
+    onTabOpened: onTabOpened,
+    userStarted: userStarted,
+    activate: activate,
+    sourceOverride: sourceOverride,
+  );
+
+  /// The Files page's connect: [openTerminalTab], except that SFTP and SCP
+  /// need an SSH connection on this client, so a Host that would open in
+  /// Server Sync connects over the relay (Server source) or by the Local
+  /// rule without Server Sync instead (design §9, I30).
+  Future<void> openTerminalTabForFiles(
+    HostRecord host, {
+    void Function(String tabId)? onTabOpened,
   }) {
     host = _hostSavedNow(host);
-    if (serverHostedClient && canStartCloudSsh(host)) {
-      return openServerSyncTab(host, onTabOpened: onTabOpened, activate: activate);
+    if (!connectionSourcePlan(host).serverSync) {
+      return openTerminalTab(host, onTabOpened: onTabOpened);
+    }
+    return _openHostBySource(
+      host,
+      onTabOpened: onTabOpened,
+      allowServerSync: false,
+    );
+  }
+
+  /// The transport plan of [host] now (design §13.3). [allowServerSync]
+  /// false keeps a client-side connection (saved Workspace panes, retries).
+  RemoteSourcePlan connectionSourcePlan(
+    HostRecord host, {
+    HostConnectionSource? sourceOverride,
+    bool allowServerSync = true,
+  }) {
+    final requester = _sourceRequester;
+    final String? requesterUnavailable;
+    if (remoteEgressRequesterForTesting != null ||
+        remoteAccess.requesterAvailable) {
+      requesterUnavailable = null;
+    } else {
+      requesterUnavailable =
+          remoteAccess.unavailableReason ?? RemoteErrorCode.disabled;
+    }
+    return SourceRouter.plan(
+      host,
+      RemoteSourceContext(
+        web: serverHostedClient,
+        selfDeviceId: session?.deviceId ?? identity?.deviceId,
+        serverCapabilities: instance?.capabilities.toSet() ?? const {},
+        cloudSshStartable: canStartCloudSsh(host),
+        requesterUnavailable: requesterUnavailable,
+        device: requester.directory.device,
+        allowServerSync: allowServerSync,
+      ),
+      override: sourceOverride,
+    );
+  }
+
+  /// Device name for remote-access messages, from the directory.
+  String? _sourceDeviceName(String? deviceId) => deviceId == null
+      ? null
+      : _sourceRequester.directory.device(deviceId)?.name;
+
+  String _sourcePlanErrorText(
+    HostRecord host,
+    String code, {
+    String? deviceId,
+    String? deviceName,
+  }) => remoteSourceErrorText(
+    code,
+    deviceName: deviceName ?? _sourceDeviceName(deviceId),
+    hostName: host.name,
+  );
+
+  /// [reuseTab]: the retry of a tab whose source was unavailable; it is
+  /// decided again like a new connect (directory, acknowledgement).
+  Future<void> _openHostBySource(
+    HostRecord host, {
+    String? expectedVaultId,
+    void Function(String tabId)? onTabOpened,
+    bool userStarted = true,
+    bool activate = true,
+    HostConnectionSource? sourceOverride,
+    bool allowServerSync = true,
+    TerminalTabSession? reuseTab,
+  }) async {
+    var plan = connectionSourcePlan(
+      host,
+      sourceOverride: sourceOverride,
+      allowServerSync: allowServerSync,
+    );
+    if (plan.route == RemoteSourceRoute.device && plan.deviceId != null) {
+      // Availability from a directory at most 10 s old (design §13.3).
+      final directory = _sourceRequester.directory;
+      final fetched = directory.fetchedAt;
+      if (directory.device(plan.deviceId!) == null ||
+          fetched == null ||
+          DateTime.now().difference(fetched) > const Duration(seconds: 10)) {
+        try {
+          await directory.refresh().timeout(const Duration(seconds: 5));
+        } on Object {
+          // The plan below reports what is known.
+        }
+        if (expectedVaultId != null && activeVault?.id != expectedVaultId) {
+          throw StateError(currentL10n.theVaultWasSwitchedWhilePreparing);
+        }
+        plan = connectionSourcePlan(
+          host,
+          sourceOverride: sourceOverride,
+          allowServerSync: allowServerSync,
+        );
+      }
+    }
+    void fail(String code, String message, {String? deviceId}) {
+      if (reuseTab != null) {
+        reuseTab.remoteDeviceId = deviceId;
+        _failSourceTab(reuseTab, code, message);
+        return;
+      }
+      _openSourceErrorTab(
+        host,
+        code,
+        message,
+        onTabOpened: onTabOpened,
+        activate: activate,
+        sourceOverride: sourceOverride,
+        deviceId: deviceId,
+        allowServerSync: allowServerSync,
+      );
+    }
+
+    final failure = plan.errorCode;
+    if (failure != null) {
+      fail(
+        failure,
+        _sourcePlanErrorText(
+          host,
+          failure,
+          deviceId: plan.deviceId,
+          deviceName: plan.deviceName,
+        ),
+        deviceId: plan.deviceId,
+      );
+      return;
+    }
+    if (plan.requiresServerAck) {
+      switch (await _serverSourceAcknowledgement(host, userStarted)) {
+        case _ServerSourceAck.declined:
+          return;
+        case _ServerSourceAck.unconfirmed:
+          fail(
+            RemoteErrorCode.serverSourceUnconfirmed,
+            _sourcePlanErrorText(host, RemoteErrorCode.serverSourceUnconfirmed),
+          );
+          return;
+        case _ServerSourceAck.acknowledged:
+          host = _hostSavedNow(host);
+      }
+      if (expectedVaultId != null && activeVault?.id != expectedVaultId) {
+        throw StateError(currentL10n.theVaultWasSwitchedWhilePreparing);
+      }
+      if (reuseTab != null && !_isTerminalTabOpen(reuseTab)) return;
+    }
+    if (plan.serverSync) {
+      // A Server Sync window is its own kind of tab.
+      if (reuseTab != null) await closeTerminalTab(reuseTab.id);
+      return openServerSyncTab(
+        host,
+        onTabOpened: onTabOpened,
+        activate: activate,
+      );
+    }
+    if (reuseTab != null) {
+      return host.protocol.isTerminal
+          ? _openTerminalTab(host, reuseTab: reuseTab, sourcePlan: plan)
+          : _openDesktopTab(
+              host,
+              reuseTab: reuseTab,
+              userStarted: userStarted,
+              sourcePlan: plan,
+            );
     }
     return _openTerminalTab(
       host,
+      expectedVaultId: expectedVaultId,
       onTabOpened: onTabOpened,
       userStarted: userStarted,
       activate: activate,
+      sourcePlan: plan,
+      sourceOverride: sourceOverride,
     );
+  }
+
+  /// A tab whose Connection Source cannot be used: it shows [message] with
+  /// Retry and Edit host, and nothing is dialled (design I27).
+  void _openSourceErrorTab(
+    HostRecord host,
+    String code,
+    String message, {
+    void Function(String tabId)? onTabOpened,
+    bool activate = true,
+    HostConnectionSource? sourceOverride,
+    String? deviceId,
+    bool allowServerSync = true,
+  }) {
+    final tab = _addDeviceTab(host, activate: activate);
+    tab.sourceOverride = sourceOverride;
+    tab.remoteDeviceId = deviceId;
+    tab.sourceAllowsServerSync = allowServerSync;
+    _failSourceTab(tab, code, message);
+    onTabOpened?.call(tab.id);
+    notifyListeners();
+  }
+
+  void _failSourceTab(
+    TerminalTabSession tab,
+    String code,
+    String message, {
+    int? attempt,
+  }) {
+    tab.sourceErrorCode = code;
+    tab.state = 'failed';
+    tab.errorMessage = message;
+    tab.recovery?.update(connected: false);
+    final progress = tab.connectProgress;
+    progress.fail(
+      attempt != null && progress.isCurrent(attempt)
+          ? attempt
+          : progress.begin(),
+      message,
+    );
+    _notifyListenersIfAlive();
+  }
+
+  /// The source plan of a retry, reconnect or direct call of an existing
+  /// tab (the plan is not handed in): computed again, never Server Sync.
+  /// Null after [reuseTab] (or a new error tab) reported why the source is
+  /// unavailable; a Server source needs an acknowledgement known already.
+  RemoteSourcePlan? _checkedSourcePlan(
+    HostRecord host, {
+    TerminalTabSession? reuseTab,
+    HostConnectionSource? sourceOverride,
+    void Function(String tabId)? onTabOpened,
+    bool activate = true,
+  }) {
+    final override = reuseTab?.sourceOverride ?? sourceOverride;
+    final plan = connectionSourcePlan(
+      host,
+      sourceOverride: override,
+      allowServerSync: false,
+    );
+    var code = plan.errorCode;
+    if (code == null &&
+        plan.requiresServerAck &&
+        !_serverSourceAcknowledgedCached(host)) {
+      code = RemoteErrorCode.serverSourceUnconfirmed;
+    }
+    if (code == null) {
+      reuseTab?.sourceErrorCode = null;
+      return plan;
+    }
+    final message = _sourcePlanErrorText(
+      host,
+      code,
+      deviceId: plan.deviceId,
+      deviceName: plan.deviceName,
+    );
+    if (reuseTab != null) {
+      reuseTab.remoteDeviceId = plan.deviceId;
+      _failSourceTab(reuseTab, code, message);
+    } else {
+      _openSourceErrorTab(
+        host,
+        code,
+        message,
+        onTabOpened: onTabOpened,
+        activate: activate,
+        sourceOverride: override,
+        deviceId: plan.deviceId,
+      );
+    }
+    return null;
+  }
+
+  /// SshService `useRelay` for [plan]: null keeps the platform default.
+  bool? _sshUseRelay(RemoteSourcePlan plan) => switch (plan.route) {
+    RemoteSourceRoute.local => null,
+    RemoteSourceRoute.server => true,
+    RemoteSourceRoute.device => false,
+  };
+
+  /// The hop-0 socket of a `device:<id>` plan: an `egress.tcp` channel
+  /// through that remote client, with prompts in [tabId]'s pane.
+  SshDirectSocketConnector? _sourceSocketConnector(
+    RemoteSourcePlan plan, {
+    required String? tabId,
+    required String protocol,
+    Future<void>? cancel,
+  }) {
+    final deviceId = plan.deviceId;
+    if (plan.route != RemoteSourceRoute.device || deviceId == null) {
+      return null;
+    }
+    return (host, port) => _openRemoteEgress(
+      deviceId,
+      host,
+      port,
+      protocol: protocol,
+      tabId: tabId,
+      cancel: cancel,
+    );
+  }
+
+  Future<RemoteEgressSocket> _openRemoteEgress(
+    String deviceId,
+    String host,
+    int port, {
+    required String protocol,
+    String? tabId,
+    Future<void>? cancel,
+  }) async => RemoteEgressSocket(
+    await _openRemoteEgressChannel(
+      deviceId,
+      host,
+      port,
+      protocol: protocol,
+      tabId: tabId,
+      cancel: cancel,
+    ),
+  );
+
+  Future<RemoteChannel> _openRemoteEgressChannel(
+    String deviceId,
+    String host,
+    int port, {
+    required String protocol,
+    String? tabId,
+    Future<void>? cancel,
+  }) async {
+    try {
+      return await openRemoteEgressChannel(
+        requester: _sourceRequester,
+        deviceId: deviceId,
+        host: host,
+        port: port,
+        protocol: protocol,
+        pinPrompt: (request) => _remoteAccessHost.askRemotePin(tabId, request),
+        cancel: cancel,
+      );
+    } on RemoteAccessException catch (error) {
+      if (error.deviceId != null) rethrow;
+      throw RemoteAccessException(
+        error.code,
+        retryAfter: error.retryAfter,
+        attemptsLeft: error.attemptsLeft,
+        deviceId: deviceId,
+      );
+    }
+  }
+
+  String? _serverSourceAckScopeNow() {
+    final space = instance?.serverSpaceId;
+    final account = session?.accountId;
+    final device = session?.deviceId ?? identity?.deviceId;
+    if (space == null || space.isEmpty || account == null || device == null) {
+      return null;
+    }
+    return serverSourceAckScope(
+      serverSpaceId: space,
+      accountId: account,
+      deviceId: device,
+    );
+  }
+
+  bool _serverSourceAcknowledgedCached(HostRecord host) {
+    final scope = _serverSourceAckScopeNow();
+    return scope != null &&
+        _serverSourceAcks.isAcknowledgedCached(scope, host.id);
+  }
+
+  /// Whether this device acknowledged the Server source of [host] (I35).
+  Future<bool> isServerSourceAcknowledged(HostRecord host) async {
+    final scope = _serverSourceAckScopeNow();
+    if (scope == null) return false;
+    try {
+      await _serverSourceAckSeeding;
+    } on Object {
+      // Seeding failed: nothing was acknowledged by it.
+    }
+    try {
+      return await _serverSourceAcks.isAcknowledged(scope, host.id);
+    } on Object {
+      return _serverSourceAcks.isAcknowledgedCached(scope, host.id);
+    }
+  }
+
+  /// Records that the user chose or confirmed Server for [host] on this
+  /// device (the editor, the one-time dialog, C7's source picker).
+  Future<void> acknowledgeServerSource(HostRecord host) async {
+    final scope = _serverSourceAckScopeNow();
+    if (scope == null) return;
+    try {
+      await _serverSourceAcks.acknowledge(scope, host.id);
+    } on Object {
+      // Kept in memory for this process; asked again after a restart.
+    }
+  }
+
+  Future<_ServerSourceAck> _serverSourceAcknowledgement(
+    HostRecord host,
+    bool userStarted,
+  ) async {
+    if (await isServerSourceAcknowledged(host)) {
+      return _ServerSourceAck.acknowledged;
+    }
+    final ask = askServerSourceConfirm;
+    if (!userStarted || ask == null || _serverSourceAckScopeNow() == null) {
+      return _ServerSourceAck.unconfirmed;
+    }
+    final pending = _serverSourceConfirmations[host.id] ??= () async {
+      try {
+        return await ask(host);
+      } finally {
+        _serverSourceConfirmations.remove(host.id);
+      }
+    }();
+    if (!await pending) return _ServerSourceAck.declined;
+    await acknowledgeServerSource(host);
+    return _ServerSourceAck.acknowledged;
+  }
+
+  /// Acknowledges the Server hosts of the loaded Vault once per Vault and
+  /// scope: hosts that were Server when this version first loaded it (I35).
+  void _seedServerSourceAcks() {
+    final scope = _serverSourceAckScopeNow();
+    final vaultId = activeVault?.id;
+    if (scope == null || vaultId == null || hosts.isEmpty) return;
+    final serverHosts = [
+      for (final host in hosts)
+        if (HostConnectionSource.ofHost(host) == HostConnectionSource.server)
+          host.id,
+    ];
+    final previous = _serverSourceAckSeeding;
+    _serverSourceAckSeeding = () async {
+      try {
+        await previous;
+      } on Object {
+        // Independent of an earlier Vault's seeding.
+      }
+      await _serverSourceAcks.seed(scope, vaultId, serverHosts);
+    }();
+    _serverSourceAckSeeding.ignore();
   }
 
   /// [host] as it is saved in the current scope. A Host that is not saved
@@ -22520,11 +23185,24 @@ class AppController extends ChangeNotifier {
     TerminalTabSession? reuseTab,
     bool userStarted = true,
     bool activate = true,
+    RemoteSourcePlan? sourcePlan,
+    HostConnectionSource? sourceOverride,
   }) async {
     if (reuseTab == null && userStarted &&
         (expectedVaultId == null || expectedVaultId == activeVault?.id)) {
       noteHostRequested(host);
     }
+    // Retries and reconnects decide the source again (no plan handed in).
+    final plan =
+        sourcePlan ??
+        _checkedSourcePlan(
+          host,
+          reuseTab: reuseTab,
+          sourceOverride: sourceOverride,
+          onTabOpened: onTabOpened,
+          activate: activate,
+        );
+    if (plan == null) return;
     final reuseGeneration = reuseTab?.connectionGeneration;
     if (host.protocol == HostProtocol.telnet) {
       return _openTelnetTab(
@@ -22533,6 +23211,8 @@ class AppController extends ChangeNotifier {
         onTabOpened: onTabOpened,
         reuseTab: reuseTab,
         activate: activate,
+        sourcePlan: plan,
+        sourceOverride: sourceOverride,
       );
     }
     if (host.protocol != HostProtocol.ssh) {
@@ -22542,6 +23222,8 @@ class AppController extends ChangeNotifier {
         reuseTab: reuseTab,
         userStarted: userStarted,
         activate: activate,
+        sourcePlan: plan,
+        sourceOverride: sourceOverride,
       );
     }
     final initialKnownHostAccountId = session?.accountId;
@@ -22599,6 +23281,9 @@ class AppController extends ChangeNotifier {
           onTabOpened,
           activate: activate,
         );
+        earlyTab.sourceOverride = sourceOverride;
+        earlyTab.remoteDeviceId = plan.deviceId;
+        earlyTab.sourceRoute = plan.route;
         earlyAttempt = earlyTab.connectProgress.attempt;
       }
     } else if (reuseTab.connectProgress.isVisible) {
@@ -22736,6 +23421,10 @@ class AppController extends ChangeNotifier {
     tab.host = host;
     tab.state = 'connecting';
     tab.errorMessage = null;
+    if (reuseTab == null) tab.sourceOverride = sourceOverride;
+    tab.remoteDeviceId = plan.deviceId;
+    tab.sourceRoute = plan.route;
+    tab.sourceErrorCode = null;
     tab.connectionCancellation = SshConnectCancellation();
     tab.sshAuthenticationCancelled = Completer<void>();
     tab.connectionCredentialFingerprints.clear();
@@ -22856,6 +23545,15 @@ class AppController extends ChangeNotifier {
                   api: client!,
                   deviceId: identity!.deviceId,
                   knownHostDecisionLock: _knownHostDecisionLock,
+                  // Local: direct (browser: relay); Server: relay; a remote
+                  // client: hop 0 through its egress (design §7.6).
+                  useRelay: _sshUseRelay(plan),
+                  directSocketConnector: _sourceSocketConnector(
+                    plan,
+                    tabId: id,
+                    protocol: 'ssh',
+                    cancel: connectCancellation.whenCancelled,
+                  ),
                 ).connect(
                   host: host,
                   credential: credential,
@@ -25612,6 +26310,12 @@ class AppController extends ChangeNotifier {
   SyncRepository _requireRepository() =>
       _repository ?? (throw StateError(currentL10n.unlockTheVaultFirst));
   String friendlyError(Object error) {
+    if (error is RemoteAccessException) {
+      return remoteSourceErrorText(
+        error,
+        deviceName: _sourceDeviceName(error.deviceId),
+      );
+    }
     if (error is PasswordVaultKeyUnavailableException) {
       return currentL10n.passwordVaultKeyNotSyncedYet;
     }

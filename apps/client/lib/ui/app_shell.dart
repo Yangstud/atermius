@@ -895,7 +895,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
       sessionHostId: (s) => s.host?.id,
       isConnected: (s) =>
           !s.closed && s.state == 'connected' && s.connection != null,
-      connect: () => app.openTerminalTab(host),
+      connect: () => app.openTerminalTabForFiles(host),
     );
     if (!mounted ||
         scope != _currentFilesScope ||

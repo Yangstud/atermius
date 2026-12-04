@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
+import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/ssh/cloud_ssh.dart';
 import 'package:aterm_client/storage/secure_store.dart';
@@ -125,6 +126,7 @@ class _App extends Fake implements AppController {
     void Function(String)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
+    HostConnectionSource? sourceOverride,
   }) async {
     actions.add('device:${host.id}');
   }

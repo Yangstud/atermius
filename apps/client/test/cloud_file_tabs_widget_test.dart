@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
+import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/platform/files_window_launch.dart';
 import 'package:aterm_client/ssh/port_forward_runtime.dart';
@@ -1112,6 +1113,7 @@ class _TestApp extends AppController {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
+    HostConnectionSource? sourceOverride,
   }) {
     attempts.add(host.id);
     if (host.id == failedHost)

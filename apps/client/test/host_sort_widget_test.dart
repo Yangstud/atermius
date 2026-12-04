@@ -1,6 +1,7 @@
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/domain/host_sort.dart';
+import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/storage/client_database.dart';
@@ -33,6 +34,7 @@ class _SortApp extends AppController {
     void Function(String)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
+    HostConnectionSource? sourceOverride,
   }) async {
     noteHostRequested(host);
     throw StateError('fixture connection failed');
