@@ -19402,6 +19402,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudSshEmpty => '実行中のクラウドウィンドウはありません';
 
   @override
+  String get cloudSshRememberChoice => '選択はこのホストに保存されます。編集画面で変更できます。';
+
+  @override
+  String get cloudSshAskFirst => '初回接続時に選択';
+
+  @override
+  String get cloudSshConnectionMode => '接続元';
+
+  @override
   String get cloudSshConnectTitle => 'サーバーに接続';
 
   @override

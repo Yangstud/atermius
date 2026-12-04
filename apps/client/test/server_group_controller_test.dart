@@ -44,6 +44,50 @@ void main() {
     sodium = await SodiumSumoInit.init();
   });
 
+  test('remembered SSH mode persists and preserves a sibling edit', () async {
+    final (app, database, repository, identity, key) = await _fixture(sodium);
+    final sibling = AppController(
+      sodium: sodium,
+      database: database,
+      secureStore: ClientSecureStore(),
+      repositoryForTesting: repository,
+    )..activeVault = app.activeVault;
+    const original = HostRecord(
+      id: _thirdId,
+      name: 'SSH',
+      address: 'ssh.test',
+      username: 'root',
+      manifest: {'custom': 'keep'},
+    );
+    try {
+      await app.saveHost(original);
+      await _acknowledgeLocalCreate(database, _thirdId);
+      await sibling.reloadRecords();
+      await sibling.saveHost(
+        sibling.hosts.single.copyWith(name: 'Renamed elsewhere'),
+      );
+      await app.rememberHostCloudSshChoice(original, false);
+      expect(app.hosts.single.name, 'Renamed elsewhere');
+      expect(app.hosts.single.prefersCloudSsh, isFalse);
+      expect(app.hosts.single.manifest?['custom'], 'keep');
+      await sibling.reloadRecords();
+      expect(sibling.hosts.single.prefersCloudSsh, isFalse);
+      final device = app.hosts.single;
+      await app.saveHostFromEditor(
+        original: device,
+        edited: device.copyWithCloudSshPreference(true),
+      );
+      await sibling.reloadRecords();
+      expect(sibling.hosts.single.prefersCloudSsh, isTrue);
+    } finally {
+      sibling.dispose();
+      app.dispose();
+      identity.dispose();
+      key.fillRange(0, key.length, 0);
+      await database.close();
+    }
+  });
+
   test(
     'create and edit Groups use encrypted records and revision CAS',
     () async {

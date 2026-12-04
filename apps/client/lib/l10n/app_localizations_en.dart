@@ -20597,6 +20597,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudSshEmpty => 'No cloud windows running';
 
   @override
+  String get cloudSshRememberChoice =>
+      'Your choice is saved for this host. You can change it in Edit.';
+
+  @override
+  String get cloudSshAskFirst => 'Choose on first connection';
+
+  @override
+  String get cloudSshConnectionMode => 'Connect from';
+
+  @override
   String get cloudSshConnectTitle => 'Connect to server';
 
   @override

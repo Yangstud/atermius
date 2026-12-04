@@ -1,5 +1,6 @@
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
+import 'package:aterm_client/domain/host_sort.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/storage/client_database.dart';
@@ -7,12 +8,18 @@ import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/host_editor_panel.dart';
+import 'package:aterm_client/ssh/cloud_ssh.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 const _host = HostRecord(
   id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -31,6 +38,21 @@ class _Controller extends AppController {
   final connections = <HostRecord>[];
   HostRecord? saved;
   bool cloudEnabled = true;
+  bool runningCloudAvailable = false;
+  bool windowRunning = true;
+  final joined = <String>[];
+  @override
+  bool get cloudSshAvailable => runningCloudAvailable;
+  @override
+  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) =>
+      saveHostFromEditor(
+        original: host,
+        edited: host.copyWithCloudSshPreference(cloud),
+      );
+  @override
+  Future<void> joinCloudSshSession(CloudSshSession session) async {
+    joined.add(session.id);
+  }
 
   @override
   bool canStartCloudSsh(HostRecord host) =>
@@ -59,7 +81,10 @@ class _Controller extends AppController {
 }
 
 void main() {
-  Future<_Controller> mount(WidgetTester tester) async {
+  Future<_Controller> mount(
+    WidgetTester tester, {
+    bool runningCloud = false,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final db = ClientDatabase.forTesting(NativeDatabase.memory());
@@ -78,6 +103,38 @@ void main() {
             membershipVersion: '1',
           );
     app.hosts.add(_host);
+    if (runningCloud) {
+      app.runningCloudAvailable = true;
+      app.hosts.add(
+        const HostRecord(
+          id: 'direct',
+          name: 'Alpha direct',
+          address: 'direct.test',
+        ),
+      );
+      app.api = ApiClient(
+        baseUrl: 'https://server.test',
+        client: MockClient(
+          (request) async => http.Response(
+            jsonEncode({
+              'sessions': [
+                if (app.windowRunning)
+                  {
+                    'session_id': 'running-window',
+                    'host_id': _host.id,
+                    'host_name': _host.name,
+                    'window_name': 'Window',
+                    'state': 'running',
+                    'attached_devices': 1,
+                  },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+    }
     addTearDown(() async {
       app.dispose();
       await db.close();
@@ -120,7 +177,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Connect via cloud'));
       await tester.pumpAndSettle();
-      expect(app.connections, [_host]);
+      expect(app.connections.single.id, _host.id);
+      expect(app.saved?.prefersCloudSsh, isTrue);
       expect(find.byKey(const ValueKey('ssh-connect-device')), findsNothing);
       expect(find.byKey(const ValueKey('ssh-connect-cloud')), findsNothing);
     });
@@ -142,51 +200,120 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('host_editor_connect_cloud')));
     await tester.pumpAndSettle();
     expect(app.saved?.name, 'Updated SSH host');
+    expect(app.saved?.prefersCloudSsh, isTrue);
     expect(app.connections.single, same(app.saved));
     expect(find.byType(HostEditorPanel), findsNothing);
   });
 
-  testWidgets('iPhone editor also saves before requesting cloud connection', (
+  testWidgets('cloud windows use ordinary cards, rank first and reattach', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    var requested = false;
-    HostRecord? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: AppLocalizationSetup.delegates,
-        supportedLocales: AppLocalizationSetup.locales,
-        theme: ThemeData(platform: TargetPlatform.iOS),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                result = await showHostEditorPanel(
-                  context,
-                  existing: _host,
-                  groups: [],
-                  hosts: [_host],
-                  onConnectViaCloudRequested: () => requested = true,
-                );
-              },
-              child: const Text('Open editor'),
+    final sort = HostSortController()..select(HostSortOrder.nameAscending);
+    HostSortController.debugInstance = sort;
+    addTearDown(() {
+      HostSortController.debugInstance = null;
+      sort.dispose();
+    });
+    final app = await mount(tester, runningCloud: true);
+    final direct = find.byKey(const ValueKey('host_connect_direct'));
+    expect(
+      tester.getTopLeft(card()).dy,
+      lessThanOrEqualTo(tester.getTopLeft(direct).dy),
+    );
+    expect(
+      tester.getTopLeft(card()).dx,
+      lessThan(tester.getTopLeft(direct).dx),
+    );
+    final cloudCard = tester.widget<Card>(
+      find.ancestor(of: card(), matching: find.byType(Card)).first,
+    );
+    final directCard = tester.widget<Card>(
+      find.ancestor(of: direct, matching: find.byType(Card)).first,
+    );
+    expect(cloudCard.color, isNotNull);
+    expect(cloudCard.color, isNot(directCard.color));
+    expect(
+      find.byKey(ValueKey('host-cloud-badge-${_host.id}')),
+      findsOneWidget,
+    );
+    expect(find.text('Cloud running servers'), findsNothing);
+    await tester.tap(card());
+    await tester.pumpAndSettle();
+    expect(app.joined, ['running-window']);
+    expect(app.connections, isEmpty);
+    app.windowRunning = false;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('host-cloud-badge-${_host.id}')), findsNothing);
+    expect(
+      tester
+          .widget<Card>(
+            find.ancestor(of: card(), matching: find.byType(Card)).first,
+          )
+          .color,
+      directCard.color,
+    );
+    expect(
+      tester.getTopLeft(direct).dx,
+      lessThan(tester.getTopLeft(card()).dx),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final viaCloud in [true, false]) {
+    testWidgets('iPhone editor saves connection mode viaCloud=$viaCloud', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var requested = false;
+      HostRecord? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizationSetup.delegates,
+          supportedLocales: AppLocalizationSetup.locales,
+          theme: ThemeData(platform: TargetPlatform.iOS),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showHostEditorPanel(
+                    context,
+                    existing: _host.copyWithCloudSshPreference(true),
+                    groups: [],
+                    hosts: [_host],
+                    onConnectViaCloudRequested: () => requested = true,
+                  );
+                },
+                child: const Text('Open editor'),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
-    final action = find.byKey(const ValueKey('host_editor_connect_cloud'));
-    await tester.ensureVisible(action);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    expect(requested, isTrue);
-    expect(result?.id, _host.id);
-    expect(find.byType(HostEditorPanel), findsNothing);
-  });
+      );
+      await tester.tap(find.text('Open editor'));
+      await tester.pumpAndSettle();
+      if (!viaCloud) {
+        await tester.tap(
+          find.byKey(const ValueKey('host_editor_connection_mode')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Connect from this device').last);
+        await tester.pumpAndSettle();
+      }
+      final action = find.byKey(
+        ValueKey(viaCloud ? 'host_editor_connect_cloud' : 'host_editor_save'),
+      );
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(requested, viaCloud);
+      expect(result?.id, _host.id);
+      expect(result?.prefersCloudSsh, viaCloud);
+      expect(find.byType(HostEditorPanel), findsNothing);
+    });
+  }
 
   testWidgets('cloud action is hidden when this workspace cannot use it', (
     tester,

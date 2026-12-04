@@ -235,7 +235,7 @@ void main() {
           );
           expect(find.byType(HomeAddSharingRow), findsNothing);
           expect(find.byType(WindowCombinationsStrip), findsNothing);
-          expect(find.byType(CloudSshRunningSection), findsNothing);
+          expect(find.byType(CloudSshHostList), findsNothing);
           expect(
             find.byKey(const ValueKey('cloud_group_connect_group-ops')),
             findsNothing,

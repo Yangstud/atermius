@@ -70,6 +70,7 @@ Future<HostRecord?> showHostEditorPanel(
   List<HostSaveVaultChoice> saveVaultChoices = const [],
   VoidCallback? onShowHistory,
   VoidCallback? onConnectViaCloudRequested,
+  bool cloudSshAvailable = false,
 }) => showAppDialog<HostRecord>(
   context: context,
   motion: AppDialogMotion.sideSheet,
@@ -89,6 +90,7 @@ Future<HostRecord?> showHostEditorPanel(
     saveVaultChoices: saveVaultChoices,
     onShowHistory: onShowHistory,
     onConnectViaCloudRequested: onConnectViaCloudRequested,
+    cloudSshAvailable: cloudSshAvailable,
   ),
 );
 
@@ -111,6 +113,7 @@ class HostEditorPanel extends StatefulWidget {
     this.saveVaultChoices = const [],
     this.onShowHistory,
     this.onConnectViaCloudRequested,
+    this.cloudSshAvailable = false,
   });
 
   /// Opens the version history of the [existing] Host (null hides the
@@ -120,6 +123,7 @@ class HostEditorPanel extends StatefulWidget {
   /// Selects the save-and-connect action. The caller receives the validated
   /// Host through the normal dialog result before establishing a connection.
   final VoidCallback? onConnectViaCloudRequested;
+  final bool cloudSshAvailable;
 
   /// For a NEW Host: the Vault to save into, chosen from [saveVaultChoices]
   /// (shown only when there is more than one). The caller reads the value
@@ -166,6 +170,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
   late String? _groupId;
   late String? _jumpHostId;
   late bool _legacySshEnabled;
+  late bool? _prefersCloudSsh;
   String? _formError;
   bool _editingPrivateKey = false;
 
@@ -205,6 +210,26 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     _ => true,
   };
 
+  bool get _showsCloudSshChoice =>
+      _protocol == HostProtocol.ssh &&
+      (widget.cloudSshAvailable ||
+          _prefersCloudSsh != null ||
+          widget.onConnectViaCloudRequested != null);
+
+  String get _cloudSshMode => switch (_prefersCloudSsh) {
+    true => 'cloud',
+    false => 'device',
+    null => 'ask',
+  };
+
+  void _setCloudSshMode(String mode) {
+    _prefersCloudSsh = switch (mode) {
+      'cloud' => true,
+      'device' => false,
+      _ => null,
+    };
+  }
+
   void _iosSetState(VoidCallback fn) => setState(fn);
 
   @override
@@ -212,6 +237,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     super.initState();
     final item = widget.existing ?? widget.initialDraft;
     _protocol = item?.protocol ?? widget.initialProtocol;
+    _prefersCloudSsh = item?.prefersCloudSsh;
     _rdpSettings = item == null ? RdpSettings.defaults : RdpSettings.of(item);
     _vncSettings = item == null ? VncSettings.defaults : VncSettings.of(item);
     _mapLocalDisks = RdpLocalDrivesController.instance.enabled(
@@ -446,6 +472,41 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                               : null,
                         ),
                         fieldGap,
+                        if (_showsCloudSshChoice) ...[
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              '${widget.keyPrefix}_connection_mode',
+                            ),
+                            initialValue: _cloudSshMode,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: context.l10n.cloudSshConnectionMode,
+                              helperText: context.l10n.cloudSshRememberChoice,
+                              helperMaxLines: 3,
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: 'ask',
+                                child: Text(context.l10n.cloudSshAskFirst),
+                              ),
+                              DropdownMenuItem(
+                                value: 'device',
+                                child: Text(context.l10n.cloudSshDirect),
+                              ),
+                              DropdownMenuItem(
+                                value: 'cloud',
+                                enabled: _jumpHostId == null,
+                                child: Text(context.l10n.cloudSshStart),
+                              ),
+                            ],
+                            onChanged: canEdit
+                                ? (mode) => setState(() {
+                                    if (mode != null) _setCloudSshMode(mode);
+                                  })
+                                : null,
+                          ),
+                          fieldGap,
+                        ],
                         _field(
                           _name,
                           context.l10n.displayName,
@@ -1004,56 +1065,69 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
             : '',
       _ => _username.text.trim(),
     };
-    final host = HostRecord(
-      id: widget.existing?.id ?? _uuid.v4(),
-      name: _name.text.trim(),
-      address: _address.text.trim(),
-      port: port ?? 0,
-      protocol: _protocol,
-      rdpCertificateSha256:
-          _protocol == HostProtocol.rdp &&
-              _rdpFingerprint.text.trim().isNotEmpty
-          ? _rdpFingerprint.text.trim().replaceAll(':', '').toLowerCase()
-          : null,
-      username: username,
-      groupId: _groupId,
-      credentialId: _protocol == HostProtocol.ssh && _source.startsWith('k:')
-          ? _source.substring(2)
-          : null,
-      login:
-          _protocol == HostProtocol.telnet ||
-              (_protocol == HostProtocol.ssh && _source != _sourceOwn) ||
-              (_kind == AuthKind.password
-                  ? _password.text.isEmpty
-                  : _privateKey.text.isEmpty)
-          ? null
-          : HostLogin(
-              kind: _kind,
-              password: _kind == AuthKind.password ? _password.text : null,
-              privateKey: _kind == AuthKind.privateKey
-                  ? _privateKey.text
+    final host =
+        HostRecord(
+              id: widget.existing?.id ?? _uuid.v4(),
+              name: _name.text.trim(),
+              address: _address.text.trim(),
+              port: port ?? 0,
+              protocol: _protocol,
+              rdpCertificateSha256:
+                  _protocol == HostProtocol.rdp &&
+                      _rdpFingerprint.text.trim().isNotEmpty
+                  ? _rdpFingerprint.text
+                        .trim()
+                        .replaceAll(':', '')
+                        .toLowerCase()
                   : null,
-              passphrase:
-                  _kind == AuthKind.privateKey && _passphrase.text.isNotEmpty
-                  ? _passphrase.text
+              username: username,
+              groupId: _groupId,
+              credentialId:
+                  _protocol == HostProtocol.ssh && _source.startsWith('k:')
+                  ? _source.substring(2)
                   : null,
-            ),
-      jumpHostId: _jumpHostId,
-      authKind: _protocol == HostProtocol.ssh && _source != _sourceOwn
-          ? widget.existing?.authKind ?? _kind
-          : _kind,
-      color: widget.existing?.color ?? 0,
-      tags: parseHostTags(_tags.text),
-      portForwardProfiles: _protocol == HostProtocol.ssh
-          ? widget.existing?.portForwardProfiles ?? const []
-          : const [],
-      isFavorite: widget.existing?.isFavorite ?? false,
-      lastConnected: widget.existing?.lastConnected,
-      revisionId: widget.existing?.revisionId,
-      baseRevisionId: widget.existing?.baseRevisionId,
-      online: widget.existing?.online ?? false,
-      manifest: _manifestForSave(),
-    ).copyWithLegacySsh(_legacySshEnabled);
+              login:
+                  _protocol == HostProtocol.telnet ||
+                      (_protocol == HostProtocol.ssh &&
+                          _source != _sourceOwn) ||
+                      (_kind == AuthKind.password
+                          ? _password.text.isEmpty
+                          : _privateKey.text.isEmpty)
+                  ? null
+                  : HostLogin(
+                      kind: _kind,
+                      password: _kind == AuthKind.password
+                          ? _password.text
+                          : null,
+                      privateKey: _kind == AuthKind.privateKey
+                          ? _privateKey.text
+                          : null,
+                      passphrase:
+                          _kind == AuthKind.privateKey &&
+                              _passphrase.text.isNotEmpty
+                          ? _passphrase.text
+                          : null,
+                    ),
+              jumpHostId: _jumpHostId,
+              authKind: _protocol == HostProtocol.ssh && _source != _sourceOwn
+                  ? widget.existing?.authKind ?? _kind
+                  : _kind,
+              color: widget.existing?.color ?? 0,
+              tags: parseHostTags(_tags.text),
+              portForwardProfiles: _protocol == HostProtocol.ssh
+                  ? widget.existing?.portForwardProfiles ?? const []
+                  : const [],
+              isFavorite: widget.existing?.isFavorite ?? false,
+              lastConnected: widget.existing?.lastConnected,
+              revisionId: widget.existing?.revisionId,
+              baseRevisionId: widget.existing?.baseRevisionId,
+              online: widget.existing?.online ?? false,
+              manifest: _manifestForSave(),
+            )
+            .copyWithLegacySsh(_legacySshEnabled)
+            .copyWithCloudSshPreference(
+              connectViaCloud ? true : _prefersCloudSsh,
+            );
     final issue =
         (_protocol == HostProtocol.rdp ? _rdpSettings.validate() : null) ??
         (_protocol == HostProtocol.vnc ? _vncSettings.validate() : null) ??

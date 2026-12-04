@@ -24,10 +24,12 @@ class HostSystemIcon extends StatelessWidget {
     this.plain = false,
     this.fallbackIcon,
     this.fallbackColor,
+    this.cloud = false,
     super.key,
   }) : assert(size > 0);
   final HostRecord host;
   final double size;
+  final bool cloud;
 
   /// Only the picture, without the tooltip and semantics label naming the
   /// operating system. For places that describe themselves, such as a tab.
@@ -50,7 +52,7 @@ class HostSystemIcon extends StatelessWidget {
     final color = mark != null
         ? Color(mark.color)
         : _systemColor(system, context.palette.accentText);
-    final picture = mark != null
+    final glyph = mark != null
         ? CustomPaint(
             key: ValueKey('host-system-mark-${system!.markId}'),
             size: Size.square(size),
@@ -74,6 +76,33 @@ class HostSystemIcon extends StatelessWidget {
             size: Size.square(size),
             painter: _SystemMark(system.family, color),
           );
+    final picture = cloud
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              glyph,
+              Positioned(
+                right: -3,
+                bottom: -3,
+                child: DecoratedBox(
+                  key: ValueKey('host-cloud-badge-${host.id}'),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: BorderRadius.circular(size),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(1),
+                    child: Icon(
+                      Icons.cloud,
+                      size: size * .55,
+                      color: context.palette.hostBlue,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : glyph;
     if (plain) return picture;
     final label = system == null
         ? context.l10n.operatingSystemNotIdentifiedYet
@@ -82,7 +111,9 @@ class HostSystemIcon extends StatelessWidget {
         ? '${system.displayName} · ${system.version}'
         : system.displayName;
     return Semantics(
-      label: context.l10n.operatingSystemLabel(label),
+      label: cloud
+          ? '${context.l10n.operatingSystemLabel(label)} · ${context.l10n.cloudSshStart}'
+          : context.l10n.operatingSystemLabel(label),
       child: Tooltip(message: label, child: picture),
     );
   }

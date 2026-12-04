@@ -32458,6 +32458,24 @@ abstract class AppLocalizations {
   /// **'No cloud windows running'**
   String get cloudSshEmpty;
 
+  /// No description provided for @cloudSshRememberChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Your choice is saved for this host. You can change it in Edit.'**
+  String get cloudSshRememberChoice;
+
+  /// No description provided for @cloudSshAskFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose on first connection'**
+  String get cloudSshAskFirst;
+
+  /// No description provided for @cloudSshConnectionMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect from'**
+  String get cloudSshConnectionMode;
+
   /// No description provided for @cloudSshConnectTitle.
   ///
   /// In en, this message translates to:

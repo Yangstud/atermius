@@ -1,5 +1,6 @@
 import 'workspace_chrome_surface.dart';
 import 'cloud_ssh.dart';
+import '../ssh/cloud_ssh.dart' show CloudSshSession;
 import '../domain/host_sort.dart';
 import 'app_notice.dart';
 import 'dialog_frames.dart';
@@ -2709,6 +2710,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         canDisconnect: tab.host?.protocol.isTerminal == true && tab.console == null &&
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
                         canEndCloudSsh: tab.canEndCloudSsh,
+                        isCloud: tab.cloudVaultId != null,
                         canOpenFiles: tab.moved != null
                             ? tab.moved!.canOpenFiles
                             : tab.cloudVaultId == null && tab.host?.protocol == HostProtocol.ssh &&
@@ -4404,11 +4406,35 @@ class _HostsPageState extends State<_HostsPage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: HostSortController.instance,
-    builder: (context, _) => _buildHosts(context),
+    builder: (context, _) => widget.files || !app.cloudSshAvailable
+        ? _buildHosts(context, const [])
+        : CloudSshHostList(
+            key: ValueKey((
+              app,
+              app.api,
+              app.session?.accountId,
+              app.currentVaultId,
+              app.vaultSelectionGeneration,
+            )),
+            app: app,
+            builder: _buildHosts,
+          ),
   );
 
-  Widget _buildHosts(BuildContext context) {
+  Widget _buildHosts(BuildContext context, List<CloudSshSession> cloudSessions) {
     final files = widget.files;
+    final cloudWindows = <String, List<CloudSshSession>>{};
+    for (final session in cloudSessions) {
+      (cloudWindows[session.hostId] ??= []).add(session);
+    }
+    final runningCloudHosts = {...cloudWindows.keys};
+    if (!files) {
+      for (final tab in app.visibleTerminalTabs) {
+        if (tab.cloudSession != null && !tab.cloudEnded && !tab.closed) {
+          runningCloudHosts.add(tab.cloudSession!.hostId);
+        }
+      }
+    }
     final canWrite = app.activeVault?.canWrite == true;
     final jumpHostRouteIssues = app.jumpHostRouteIssues;
     final hostGroupReferenceIssues = app.hostGroupReferenceIssues;
@@ -4429,7 +4455,7 @@ class _HostsPageState extends State<_HostsPage> {
     final hosts = files
         ? app.hosts.where((host) => host.protocol == HostProtocol.ssh).toList()
         : app.hosts;
-    final visible = HostSortController.instance.sorted(
+    var visible = HostSortController.instance.sorted(
       hosts
           .where(
             (host) => command != null
@@ -4441,6 +4467,13 @@ class _HostsPageState extends State<_HostsPage> {
           .toList(),
       scope: app.hostSortScope,
     );
+    if (!files && runningCloudHosts.isNotEmpty) {
+      // Stable partition: keep the selected sort within each group.
+      visible = [
+        ...visible.where((host) => runningCloudHosts.contains(host.id)),
+        ...visible.where((host) => !runningCloudHosts.contains(host.id)),
+      ];
+    }
     // Looked up once per page build, not once per card: with hundreds of
     // Hosts a scan of every group and host for each card made each rebuild
     // of the page (a keystroke in the search field, a sync notification)
@@ -4491,7 +4524,10 @@ class _HostsPageState extends State<_HostsPage> {
                         ? null
                         : files
                         ? () => _chooseFiles(visible.first)
-                        : () => _connect(visible.first),
+                        : () => _connect(
+                            visible.first,
+                            windows: cloudWindows[visible.first.id] ?? const [],
+                          ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -4499,10 +4535,6 @@ class _HostsPageState extends State<_HostsPage> {
               ],
             ),
           ),
-          if (app.cloudSshAvailable && !files) ...[
-            const SizedBox(height: 10),
-            CloudSshRunningSection(key: ValueKey('cloud-ssh-${app.session?.accountId}-${app.currentVaultId}'), app: app),
-          ],
           if (!files) ...[
             const SizedBox(height: 10),
             HomeAddSharingRow(
@@ -4719,6 +4751,10 @@ class _HostsPageState extends State<_HostsPage> {
               key: key,
               child: _HostCard(
                 host: host,
+                cloudRunning: !files && runningCloudHosts.contains(host.id),
+                cloudPreferred: !files &&
+                    app.canStartCloudSsh(host) &&
+                    host.prefersCloudSsh == true,
                 compact: compact,
                 canWrite: canWrite,
                 groupName: groupNames[host.groupId],
@@ -4728,7 +4764,10 @@ class _HostsPageState extends State<_HostsPage> {
                     : hostNames[host.jumpHostId] ??
                           context.l10n.unavailableJumpHost,
                 jumpHostRouteIssue: jumpHostRouteIssues[host.id],
-                onConnect: () => _connect(host),
+                onConnect: () => _connect(
+                  host,
+                  windows: cloudWindows[host.id] ?? const [],
+                ),
                 onConnectViaCloud: app.canStartCloudSsh(host)
                     ? () => _connect(host, viaCloud: true)
                     : null,
@@ -4824,11 +4863,28 @@ class _HostsPageState extends State<_HostsPage> {
     );
   }
 
-  Future<void> _connect(HostRecord host, {bool viaCloud = false}) async {
+  Future<void> _connect(
+    HostRecord host, {
+    bool viaCloud = false,
+    List<CloudSshSession> windows = const [],
+  }) async {
     if (!_connectingHosts.add(host.id)) return;
+    final vault = app.currentVaultId, account = app.session?.accountId;
+    final api = app.api, generation = app.vaultSelectionGeneration;
     try {
       if (viaCloud) {
+        await app.rememberHostCloudSshChoice(host, true);
+        if (!mounted ||
+            app.workspaceLocked ||
+            app.currentVaultId != vault ||
+            app.session?.accountId != account ||
+            !identical(app.api, api) ||
+            app.vaultSelectionGeneration != generation) {
+          return;
+        }
         await app.openServerSyncTab(host);
+      } else if (windows.isNotEmpty && host.prefersCloudSsh != false) {
+        await openRunningCloudSshHost(context, app, host, windows);
       } else {
         await connectHostWithCloudChoice(context, app, host);
       }
@@ -6756,6 +6812,8 @@ String _groupMutationError(AppController app, Object error) {
 class _HostCard extends StatelessWidget {
   const _HostCard({
     required this.host,
+    this.cloudRunning = false,
+    this.cloudPreferred = false,
     this.compact = false,
     required this.canWrite,
     required this.groupName,
@@ -6776,6 +6834,8 @@ class _HostCard extends StatelessWidget {
     this.onPutInVault,
   });
   final HostRecord host;
+  final bool cloudRunning;
+  final bool cloudPreferred;
   final bool compact;
   final bool canWrite;
   final String? groupName;
@@ -6914,6 +6974,12 @@ class _HostCard extends StatelessWidget {
           ),
         ),
         child: Card(
+          color: cloudRunning
+              ? context.palette.tinted(
+                  context.palette.hostBlue,
+                  base: HostCardMetrics.cardFill(context),
+                )
+              : null,
           clipBehavior: Clip.antiAlias,
           margin: EdgeInsets.zero,
           child: InkWell(
@@ -6945,6 +7011,7 @@ class _HostCard extends StatelessWidget {
                           ),
                           child: HostSystemIcon(
                             host: host,
+                            cloud: cloudRunning || cloudPreferred,
                             size: metrics.glyphSize,
                           ),
                         ),
@@ -28744,6 +28811,7 @@ Future<bool> _showCloudHostEditor(
         HostKeychainChoice(id: item.id, label: '${item.name} (${item.username})'),
     ],
     onValidate: app.validateHostReferences,
+    cloudSshAvailable: app.cloudSshAvailable,
     canEdit: app.activeVault?.canWrite == true,
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,

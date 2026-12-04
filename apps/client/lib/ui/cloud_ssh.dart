@@ -15,6 +15,7 @@ Future<void> connectHostWithCloudChoice(
   AppController app,
   HostRecord host,
 ) async {
+  host = app.hosts.where((saved) => saved.id == host.id).firstOrNull ?? host;
   if (!app.canStartCloudSsh(host)) {
     await app.openTerminalTab(host);
     return;
@@ -26,12 +27,22 @@ Future<void> connectHostWithCloudChoice(
   final vaultId = app.currentVaultId;
   final accountId = app.session?.accountId;
   final api = app.api;
+  final generation = app.vaultSelectionGeneration;
   bool current() =>
       !app.workspaceLocked &&
       app.currentVaultId == vaultId &&
       app.session?.accountId == accountId &&
+      app.vaultSelectionGeneration == generation &&
       identical(app.api, api);
 
+  if (host.prefersCloudSsh case final cloud?) {
+    if (cloud) {
+      await app.openServerSyncTab(host);
+    } else {
+      await app.openTerminalTab(host);
+    }
+    return;
+  }
   final preferCloud = await app.prefersCloudSsh();
   if (!context.mounted || !current()) return;
   if (preferCloud && app.canStartCloudSsh(host)) {
@@ -42,7 +53,9 @@ Future<void> connectHostWithCloudChoice(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(context.l10n.cloudSshConnectTitle),
-      content: Text(context.l10n.cloudSshTrustNotice),
+      content: Text(
+        '${context.l10n.cloudSshTrustNotice}\n\n${context.l10n.cloudSshRememberChoice}',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
@@ -62,6 +75,8 @@ Future<void> connectHostWithCloudChoice(
     ),
   );
   if (cloud == null || !context.mounted || !current()) return;
+  await app.rememberHostCloudSshChoice(host, cloud);
+  if (!context.mounted || !current()) return;
   if (cloud) {
     await app.openServerSyncTab(host);
   } else {
@@ -147,18 +162,21 @@ class _CloudSshConnectionSettingState extends State<CloudSshConnectionSetting> {
   );
 }
 
-class CloudSshRunningSection extends StatefulWidget {
-  const CloudSshRunningSection({super.key, required this.app});
+/// Supplies running cloud windows to the ordinary Host list.
+class CloudSshHostList extends StatefulWidget {
+  const CloudSshHostList({super.key, required this.app, required this.builder});
   final AppController app;
+  final Widget Function(BuildContext, List<CloudSshSession>) builder;
+
   @override
-  State<CloudSshRunningSection> createState() => _CloudSshRunningSectionState();
+  State<CloudSshHostList> createState() => _CloudSshHostListState();
 }
 
-class _CloudSshRunningSectionState extends State<CloudSshRunningSection> {
+class _CloudSshHostListState extends State<CloudSshHostList> {
   List<CloudSshSession> _sessions = [];
-  String? _error;
   Timer? _timer;
   bool _loading = false;
+
   @override
   void initState() {
     super.initState();
@@ -181,155 +199,97 @@ class _CloudSshRunningSectionState extends State<CloudSshRunningSection> {
     _loading = true;
     final vault = app.currentVaultId;
     final account = app.session?.accountId;
+    final generation = app.vaultSelectionGeneration;
     final api = app.api!;
     bool current() =>
         mounted &&
         !app.workspaceLocked &&
         app.currentVaultId == vault &&
         app.session?.accountId == account &&
+        app.vaultSelectionGeneration == generation &&
         identical(app.api, api);
     try {
       final sessions = await CloudSshApi(api, vault).list();
       if (current()) {
-        setState(() {
-          _sessions = sessions;
-          _error = null;
-        });
+        setState(
+          () => _sessions = sessions
+              .where((session) => session.state == 'running')
+              .toList(),
+        );
       }
-    } catch (error) {
-      if (current()) {
-        setState(() => _error = app.friendlyError(error));
-      }
+    } catch (_) {
+      // Keep the last successful snapshot during a temporary network outage.
     } finally {
       _loading = false;
     }
   }
 
-  Future<void> _enter(CloudSshSession session) async {
-    try {
-      await widget.app.joinCloudSshSession(session);
-    } catch (error) {
-      if (mounted) AppNotices.of(context).show(widget.app.friendlyError(error));
-    }
-  }
-
-  Future<void> _choose(List<CloudSshSession> windows) async {
-    final app = widget.app;
-    final vault = app.currentVaultId;
-    final account = app.session?.accountId;
-    final api = app.api;
-    final host = app.hosts
-        .where((h) => h.id == windows.first.hostId)
-        .firstOrNull;
-    final selection = await showAppDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.cloudSshChooseWindow),
-        content: SizedBox(
-          width: 420,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final window in windows)
-                ListTile(
-                  key: ValueKey('cloud-ssh-window-${window.id}'),
-                  leading: const Icon(Icons.terminal),
-                  title: Text(window.windowName),
-                  onTap: () => Navigator.pop(context, window.id),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.l10n.cancel),
-          ),
-          if (host != null && app.canStartCloudSsh(host))
-            FilledButton(
-              onPressed: () => Navigator.pop(context, 'new'),
-              child: Text(context.l10n.cloudSshNewWindow),
-            ),
-        ],
-      ),
-    );
-    if (!mounted ||
-        selection == null ||
-        app.workspaceLocked ||
-        app.currentVaultId != vault ||
-        app.session?.accountId != account ||
-        !identical(app.api, api)) {
-      return;
-    }
-    if (selection == 'new' && host != null) {
-      try {
-        await widget.app.openCloudSshTab(host);
-      } catch (error) {
-        if (mounted) {
-          AppNotices.of(context).show(widget.app.friendlyError(error));
-        }
-      }
-    } else {
-      final session = windows.where((s) => s.id == selection).firstOrNull;
-      if (session != null) await _enter(session);
-    }
-  }
-
   @override
-  Widget build(BuildContext context) {
-    if (!widget.app.cloudSshAvailable) return const SizedBox.shrink();
-    final grouped = <String, List<CloudSshSession>>{};
-    for (final session in _sessions) {
-      (grouped[session.hostId] ??= []).add(session);
-    }
-    return Card(
-      key: const ValueKey('cloud-ssh-running'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => widget.builder(context, _sessions);
+}
+
+/// Re-enters the window behind an ordinary Host card. Multiple windows keep
+/// their existing chooser, including the action to create another window.
+Future<void> openRunningCloudSshHost(
+  BuildContext context,
+  AppController app,
+  HostRecord host,
+  List<CloudSshSession> windows,
+) async {
+  if (windows.isEmpty) return;
+  if (windows.length == 1) {
+    await app.joinCloudSshSession(windows.single);
+    return;
+  }
+  final vault = app.currentVaultId;
+  final account = app.session?.accountId;
+  final generation = app.vaultSelectionGeneration;
+  final api = app.api;
+  final selection = await showAppDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.l10n.cloudSshChooseWindow),
+      content: SizedBox(
+        width: 420,
+        child: ListView(
+          shrinkWrap: true,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.cloud_outlined, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.l10n.cloudSshRunning,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                IconButton(
-                  onPressed: _refresh,
-                  tooltip: context.l10n.refresh,
-                  icon: const Icon(Icons.refresh, size: 18),
-                ),
-              ],
-            ),
-            if (_error != null) Text(_error!),
-            if (grouped.isEmpty && _error == null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(context.l10n.cloudSshEmpty),
-              ),
-            for (final windows in grouped.values)
+            for (final window in windows)
               ListTile(
-                key: ValueKey('cloud-ssh-host-${windows.first.hostId}'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(windows.first.hostName),
-                subtitle: Text(
-                  windows.length == 1
-                      ? windows.first.windowName
-                      : context.l10n.cloudSshChooseWindow,
-                ),
-                trailing: Text('${windows.length}'),
-                onTap: () => windows.length == 1
-                    ? _enter(windows.first)
-                    : _choose(windows),
+                key: ValueKey('cloud-ssh-window-${window.id}'),
+                leading: const Icon(Icons.terminal),
+                title: Text(window.windowName),
+                onTap: () => Navigator.pop(context, window.id),
               ),
           ],
         ),
       ),
-    );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.l10n.cancel),
+        ),
+        if (app.canStartCloudSsh(host))
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'new'),
+            child: Text(context.l10n.cloudSshNewWindow),
+          ),
+      ],
+    ),
+  );
+  if (!context.mounted ||
+      selection == null ||
+      app.workspaceLocked ||
+      app.currentVaultId != vault ||
+      app.session?.accountId != account ||
+      app.vaultSelectionGeneration != generation ||
+      !identical(app.api, api)) {
+    return;
+  }
+  if (selection == 'new') {
+    await app.openCloudSshTab(host);
+  } else {
+    final session = windows.where((s) => s.id == selection).firstOrNull;
+    if (session != null) await app.joinCloudSshSession(session);
   }
 }

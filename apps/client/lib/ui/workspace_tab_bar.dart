@@ -46,6 +46,7 @@ class WorkspaceTab {
     this.canOpenFiles = true,
     this.canDisconnect = false,
     this.canEndCloudSsh = false,
+    this.isCloud = false,
     this.icon,
     this.host,
     this.members = const [],
@@ -62,6 +63,7 @@ class WorkspaceTab {
   final FileWorkspaceController? fileController;
   final bool canDisconnect;
   final bool canEndCloudSsh;
+  final bool isCloud;
   final IconData? icon;
 
   /// The Host this tab is a session of. Its tab shows the same icon as the
@@ -116,6 +118,7 @@ class _TabIcon extends StatelessWidget {
     if (host == null) return Icon(glyph, size: size, color: color);
     final icon = HostSystemIcon(
       host: host,
+      cloud: tab.isCloud,
       size: size,
       plain: true,
       fallbackIcon: glyph,

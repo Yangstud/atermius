@@ -11,6 +11,34 @@ void main() {
     address: 'windows.example',
     username: 'demo',
   );
+  testWidgets('cloud initiation adds a bottom-right badge to the host icon', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HostSystemIcon(host: host, cloud: true)),
+      ),
+    );
+    final badge = find.byKey(const ValueKey('host-cloud-badge-host'));
+    expect(badge, findsOneWidget);
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+    final position = tester.widget<Positioned>(
+      find.ancestor(of: badge, matching: find.byType(Positioned)).first,
+    );
+    expect(position.right, isNotNull);
+    expect(position.bottom, isNotNull);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HostSystemIcon(
+            host: host.copyWithCloudSshPreference(true),
+            cloud: false,
+          ),
+        ),
+      ),
+    );
+    expect(badge, findsNothing);
+  });
   testWidgets(
     'unknown hosts use server icon without guessing from name or address',
     (tester) async {
@@ -20,7 +48,10 @@ void main() {
         ),
       );
       expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
-      expect(find.byTooltip('Operating system not identified yet'), findsOneWidget);
+      expect(
+        find.byTooltip('Operating system not identified yet'),
+        findsOneWidget,
+      );
     },
   );
   testWidgets(

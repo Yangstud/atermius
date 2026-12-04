@@ -9,6 +9,7 @@ void main() {
     HostRecord original, {
     CredentialRecord? credential,
     List<HostKeychainChoice> keychain = const [],
+    bool cloudSshAvailable = false,
     Future<void> Function()? interact,
   }) async {
     HostRecord? saved;
@@ -25,6 +26,7 @@ void main() {
                   hosts: [],
                   initialCredential: credential,
                   keychain: keychain,
+                  cloudSshAvailable: cloudSshAvailable,
                 );
               },
               child: const Text('Edit'),
@@ -61,6 +63,46 @@ void main() {
     isFavorite: true,
   );
 
+  testWidgets('connection mode can be changed and reset in Edit', (
+    tester,
+  ) async {
+    var host = referencing
+        .copyWith(manifest: {'custom': 'keep'})
+        .copyWithCloudSshPreference(true);
+    for (final mode in ['device', 'ask', 'cloud']) {
+      final saved = await editWith(
+        tester,
+        host,
+        cloudSshAvailable: true,
+        interact: () async {
+          final field = find.byKey(
+            const ValueKey('host_editor_connection_mode'),
+          );
+          await tester.ensureVisible(field);
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          final item = find.text(switch (mode) {
+            'device' => 'Connect from this device',
+            'cloud' => 'Server Sync',
+            _ => 'Choose on first connection',
+          }).last;
+          await tester.tap(item);
+          await tester.pumpAndSettle();
+        },
+      );
+      host = HostRecord.fromJson(saved!.toJson());
+      expect(host.prefersCloudSsh, mode == 'ask' ? null : mode == 'cloud');
+      expect(host.manifest?['custom'], 'keep');
+    }
+    expect(
+      host
+          .copyWith(protocol: HostProtocol.telnet)
+          .copyWithCloudSshPreference(true)
+          .manifest,
+      {'custom': 'keep'},
+    );
+  });
+
   testWidgets('legacy SSH defaults on and saves an explicit opt-out', (
     tester,
   ) async {
@@ -79,7 +121,9 @@ void main() {
     final loaded = HostRecord.fromJson(saved!.toJson());
     expect(loaded.legacySshEnabled, isFalse);
     expect(loaded.manifest?['custom'], 'keep');
-    final enabled = HostRecord.fromJson(loaded.copyWithLegacySsh(true).toJson());
+    final enabled = HostRecord.fromJson(
+      loaded.copyWithLegacySsh(true).toJson(),
+    );
     expect(enabled.legacySshEnabled, isTrue);
     final telnet = enabled.copyWith(protocol: HostProtocol.telnet);
     expect(telnet.legacySshEnabled, isFalse);
@@ -104,7 +148,10 @@ void main() {
       name: 'Desktop',
       address: 'desktop.example.test',
       protocol: HostProtocol.rdp,
-      manifest: {'rdp_settings_v1': future, 'host_os_v1': {'family': 'windows'}},
+      manifest: {
+        'rdp_settings_v1': future,
+        'host_os_v1': {'family': 'windows'},
+      },
     );
     final saved = await editWith(
       tester,
@@ -137,7 +184,10 @@ void main() {
           findsOneWidget,
         );
         // Secrets of the shared item are not copied into Host fields.
-        expect(find.byKey(const ValueKey('host_editor_password')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('host_editor_password')),
+          findsNothing,
+        );
         expect(find.text('key-material'), findsNothing);
         await tester.enterText(
           find.byKey(const ValueKey('host_editor_name')),
@@ -187,7 +237,13 @@ void main() {
     );
     final saved = await editWith(
       tester,
-      const HostRecord(id: 'host', name: 'Server', address: 'example.test', username: 'root', credentialId: 'shared'),
+      const HostRecord(
+        id: 'host',
+        name: 'Server',
+        address: 'example.test',
+        username: 'root',
+        credentialId: 'shared',
+      ),
       credential: passwordShared,
       keychain: const [HostKeychainChoice(id: 'shared', label: 'Shared')],
       interact: () async {

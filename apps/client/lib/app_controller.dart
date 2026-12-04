@@ -8463,6 +8463,7 @@ class AppController extends ChangeNotifier {
   static List<(String, String)> get _hostEditorManifestEntries => [
     (rdpSettingsManifestKey, currentL10n.rdpOptions),
     (vncSettingsManifestKey, currentL10n.vncDisplay),
+    (HostRecord.sshConnectionModeKey, currentL10n.cloudSshConnectionMode),
   ];
 
   ({
@@ -21073,6 +21074,17 @@ class AppController extends ChangeNotifier {
       throw StateError(currentL10n.theWorkspaceChanged);
     }
     return secureStore.setPrefersCloudSsh(baseUrl, account, enabled);
+  }
+
+  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) {
+    final scopeCurrent = _captureTerminalConnectScope();
+    return _serializeGroupMutation(() {
+      if (!scopeCurrent()) throw StateError(currentL10n.theWorkspaceChanged);
+      return _saveHostFromEditor(
+        original: host,
+        edited: host.copyWithCloudSshPreference(cloud),
+      );
+    });
   }
 
   CloudSshApi _cloudApiFor(TerminalTabSession tab) {

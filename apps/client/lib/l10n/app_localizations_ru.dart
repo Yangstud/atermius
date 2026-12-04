@@ -20686,6 +20686,16 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cloudSshEmpty => 'Нет запущенных облачных окон';
 
   @override
+  String get cloudSshRememberChoice =>
+      'Выбор сохраняется для этого хоста. Его можно изменить в редакторе.';
+
+  @override
+  String get cloudSshAskFirst => 'Выбрать при первом подключении';
+
+  @override
+  String get cloudSshConnectionMode => 'Источник подключения';
+
+  @override
   String get cloudSshConnectTitle => 'Подключение к серверу';
 
   @override

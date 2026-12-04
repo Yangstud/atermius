@@ -18456,6 +18456,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudSshEmpty => '暂无正在运行的云端窗口';
 
   @override
+  String get cloudSshRememberChoice => '自动记住此主机的选择，可在编辑页面修改。';
+
+  @override
+  String get cloudSshAskFirst => '首次连接时选择';
+
+  @override
+  String get cloudSshConnectionMode => '连接发起方式';
+
+  @override
   String get cloudSshConnectTitle => '连接服务器';
 
   @override

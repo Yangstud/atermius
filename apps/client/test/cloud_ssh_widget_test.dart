@@ -22,6 +22,8 @@ const _host = HostRecord(id: 'host', name: 'Server', address: 'server.test');
 class _App extends Fake implements AppController {
   final actions = <String>[];
   bool preferCloud = false;
+  HostRecord savedHost = _host;
+  int generation = 0;
   final tab = TerminalTabSession(id: 'tab', host: _host)
     ..cloudSession = CloudSshSession.fromJson({
       'session_id': 'cloud-window',
@@ -56,7 +58,14 @@ class _App extends Fake implements AppController {
   @override
   ApiClient get api => _api;
   @override
-  List<HostRecord> get hosts => [_host];
+  List<HostRecord> get hosts => [savedHost];
+  @override
+  int get vaultSelectionGeneration => generation;
+  @override
+  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) async {
+    savedHost = host.copyWithCloudSshPreference(cloud);
+  }
+
   @override
   Future<void> joinCloudSshSession(CloudSshSession session) async {
     actions.add('join:${session.id}');
@@ -154,22 +163,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.actions, ['end:tab']);
   });
-  testWidgets('cloud initiation is an explicit mode choice', (tester) async {
-    final app = _App();
-    await mount(tester, (context) {
-      connectHostWithCloudChoice(context, app, _host);
+  for (final cloud in [true, false]) {
+    testWidgets('first choice is remembered for cloud=$cloud', (tester) async {
+      final app = _App();
+      await mount(tester, (context) {
+        connectHostWithCloudChoice(context, app, _host);
+      });
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('uses your SSH login'), findsOneWidget);
+      await tester.tap(
+        find.byKey(
+          ValueKey(cloud ? 'ssh-connect-cloud' : 'ssh-connect-device'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(app.savedHost.prefersCloudSsh, cloud);
+      expect(app.actions, [cloud ? 'cloud:host' : 'device:host']);
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(app.actions, List.filled(2, cloud ? 'cloud:host' : 'device:host'));
     });
+  }
+
+  testWidgets('cancelling leaves the first choice unset', (tester) async {
+    final app = _App();
+    await mount(
+      tester,
+      (context) => connectHostWithCloudChoice(context, app, _host),
+    );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('uses your SSH login'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(app.savedHost.prefersCloudSsh, isNull);
+    expect(app.actions, isEmpty);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ssh-connect-cloud')), findsOneWidget);
+  });
+
+  testWidgets('changing workspace invalidates the pending first choice', (
+    tester,
+  ) async {
+    final app = _App();
+    await mount(
+      tester,
+      (context) => connectHostWithCloudChoice(context, app, _host),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    app.generation++;
     await tester.tap(find.byKey(const ValueKey('ssh-connect-cloud')));
     await tester.pumpAndSettle();
-    expect(app.actions, ['cloud:host']);
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('ssh-connect-device')));
-    await tester.pumpAndSettle();
-    expect(app.actions, ['cloud:host', 'device:host']);
+    expect(app.savedHost.prefersCloudSsh, isNull);
+    expect(app.actions, isEmpty);
   });
   testWidgets('hosted Web SSH opens Server Sync without a mode dialog', (
     tester,
@@ -183,6 +232,22 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(app.actions, ['cloud:host']);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('a saved direct choice overrides the account cloud default', (
+    tester,
+  ) async {
+    final app = _App()
+      ..preferCloud = true
+      ..savedHost = _host.copyWithCloudSshPreference(false);
+    await mount(
+      tester,
+      (context) => connectHostWithCloudChoice(context, app, _host),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(app.actions, ['device:host']);
     expect(find.byType(AlertDialog), findsNothing);
   });
 
@@ -250,7 +315,13 @@ void main() {
           body: WorkspaceTabBar(
             tabs: const [
               WorkspaceTab(id: 'home', title: 'Hosts', isHome: true),
-              WorkspaceTab(id: 'tab', title: 'Server', canEndCloudSsh: true),
+              WorkspaceTab(
+                id: 'tab',
+                title: 'Server',
+                host: _host,
+                canEndCloudSsh: true,
+                isCloud: true,
+              ),
             ],
             selectedId: 'tab',
             onSelect: (_) {},
@@ -262,6 +333,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     final tab = find.byKey(const ValueKey('workspace-tab-tab'));
+    expect(
+      find.descendant(
+        of: tab,
+        matching: find.byKey(const ValueKey('host-cloud-badge-host')),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.descendant(of: tab, matching: find.byType(IconButton)),
     );
@@ -286,13 +364,28 @@ void main() {
       final app = _App();
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: CloudSshRunningSection(app: app)),
+          home: Scaffold(
+            body: CloudSshHostList(
+              app: app,
+              builder: (context, sessions) => TextButton(
+                onPressed: sessions.isEmpty
+                    ? null
+                    : () => openRunningCloudSshHost(
+                        context,
+                        app,
+                        _host,
+                        sessions,
+                      ),
+                child: const Text('Server'),
+              ),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('cloud-ssh-host-host')), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('cloud-ssh-host-host')));
+      expect(find.text('Server'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cloud-ssh-running')), findsNothing);
+      await tester.tap(find.text('Server'));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('cloud-ssh-window-window-one')),

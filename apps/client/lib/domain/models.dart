@@ -476,6 +476,26 @@ class HostRecord {
       readAnsibleInventoryMetadata(manifest);
 
   static const _legacySshKey = 'ssh_legacy_algorithms';
+  static const sshConnectionModeKey = 'ssh_connection_mode';
+
+  /// Null until this Host's first connection choice has been saved.
+  bool? get prefersCloudSsh => protocol != HostProtocol.ssh
+      ? null
+      : switch (manifest?[sshConnectionModeKey]) {
+          'cloud' => true,
+          'device' => false,
+          _ => null,
+        };
+
+  HostRecord copyWithCloudSshPreference(bool? cloud) {
+    final settings = {...?manifest};
+    if (cloud == null || protocol != HostProtocol.ssh) {
+      settings.remove(sshConnectionModeKey);
+    } else {
+      settings[sshConnectionModeKey] = cloud ? 'cloud' : 'device';
+    }
+    return copyWith(manifest: settings, clearManifest: settings.isEmpty);
+  }
 
   bool get legacySshEnabled =>
       protocol == HostProtocol.ssh && manifest?[_legacySshKey] != false;
