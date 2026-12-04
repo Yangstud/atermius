@@ -1,16 +1,16 @@
 // Injection point for the C1 security core. RemoteAccessController needs
 // more from C1 than the shared §21.2 interfaces (peer key pins, advert
-// signing, label opening, the requester-side grant hand-off), so it asks for
-// this suite, built per account scope by a [RemoteSecuritySuiteFactory].
-// app_controller.dart passes C1's factory; until C1 is wired, the factory is
-// null and the controller reports PLATFORM_UNSUPPORTED.
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
+// signing, label opening), so it asks for this suite, built per account
+// scope by a [RemoteSecuritySuiteFactory]. c1_security_suite.dart builds it
+// from the C1 classes; without a factory the controller reports
+// PLATFORM_UNSUPPORTED.
 import 'package:flutter/foundation.dart';
 
 import '../../crypto/vault_crypto.dart';
 import '../contracts.dart';
+import '../crypto/session_label.dart';
+
+export '../crypto/fingerprint.dart' show remoteKeyFingerprint;
 
 /// Everything C1 needs to bind its stores and keys to one account scope.
 @immutable
@@ -27,6 +27,8 @@ class RemoteSecurityContext {
     required this.writeDeviceSecret,
     required this.revocationEpoch,
     required this.accountDevices,
+    this.storageRoot,
+    this.instanceId = '',
   });
 
   /// `remoteAccessScopeName(...)`; also the suffix of the PIN-store secret
@@ -51,6 +53,13 @@ class RemoteSecurityContext {
 
   /// `GET /api/v1/devices` (active check and directory platform, §10.1).
   final Future<List<Map<String, dynamic>>> Function() accountDevices;
+
+  /// The app-support directory that holds `remote-access-v1/`, or null
+  /// on Web and in in-memory tests.
+  final String? storageRoot;
+
+  /// This process's instance id (the replay guard records it).
+  final String instanceId;
 }
 
 @immutable
@@ -127,19 +136,12 @@ abstract interface class RemoteSecuritySuite {
   RemotePeerPins get peerPins;
 
   /// `Ed25519(device key, "atermius-remote-advert-v1\x00" || JCS(advert))`
-  /// as b64u (protocol §7). Throws while the workspace is locked.
-  Future<String> signAdvert(Map<String, Object?> advert);
-
-  /// Requester side: the target announced the grant of a full handshake on
-  /// [linkId] (CTRL `grant`, protocol §12). C1 files the grant secret it
-  /// derived on that link as the resumption secret for [peerDeviceId].
-  void acceptGrant({
-    required String linkId,
-    required String peerDeviceId,
-    required String grantId,
-    required DateTime expiresAt,
-    required Duration idleTtl,
-  });
+  /// as b64u (protocol §7). Returns the object that was signed (send it as
+  /// `advert`) and the signature. Throws while the workspace is locked or
+  /// when [advert] breaks a field rule.
+  Future<({Map<String, Object?> advert, String signature})> signAdvert(
+    Map<String, Object?> advert,
+  );
 
   /// Opens a `label_ct` (protocol §8); null when it does not open.
   String? openSessionLabel({
@@ -156,33 +158,14 @@ typedef RemoteSecuritySuiteFactory = Future<RemoteSecuritySuite> Function(
   RemoteSecurityContext context,
 );
 
-/// Short fingerprint (protocol §10.9): `SHA256:` and the first 16 characters
-/// of the unpadded standard base64 of SHA-256(signing public key).
-String remoteKeyFingerprint(List<int> signingPublicKey) {
-  final digest = sha256.convert(signingPublicKey).bytes;
-  return 'SHA256:${base64.encode(digest).replaceAll('=', '').substring(0, 16)}';
-}
-
 /// `K_label = HKDF-SHA256(ikm = account_key, salt = "atermius-ra-v1 label",
-/// info = account_id, 32)` (protocol §8).
-Uint8List remoteSessionLabelKey(List<int> accountKey, String accountId) {
-  final prk = Hmac(
-    sha256,
-    utf8.encode('atermius-ra-v1 label'),
-  ).convert(accountKey).bytes;
-  final info = utf8.encode(accountId);
-  final output = <int>[];
-  var previous = <int>[];
-  for (var counter = 1; output.length < 32; counter++) {
-    previous = Hmac(sha256, prk).convert([...previous, ...info, counter]).bytes;
-    output.addAll(previous);
-  }
-  return Uint8List.fromList(output.sublist(0, 32));
-}
+/// info = account_id, 32)` (protocol §8), computed by C1.
+Uint8List remoteSessionLabelKey(List<int> accountKey, String accountId) =>
+    RemoteSessionLabel.deriveKey(Uint8List.fromList(accountKey), accountId);
 
-/// Where the C1 security core registers itself. The AppController wiring
-/// uses [factory] when no factory is passed explicitly; while it is null,
-/// Remote Access reports PLATFORM_UNSUPPORTED (it fails closed).
+/// Test or platform override of the suite factory. AppController uses it
+/// before its default ([c1SecuritySuiteFactory] over the app's sodium);
+/// without any factory Remote Access reports PLATFORM_UNSUPPORTED.
 abstract final class RemoteSecuritySuites {
   static RemoteSecuritySuiteFactory? factory;
 }

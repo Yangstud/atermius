@@ -372,6 +372,8 @@ class RemoteAccessController extends ChangeNotifier
           writeDeviceSecret: host.writeDeviceSecret,
           revocationEpoch: () => scope.settings.revocationEpoch,
           accountDevices: host.accountDevices,
+          storageRoot: root,
+          instanceId: instanceId,
         ),
       );
     } on Object {
@@ -1044,15 +1046,15 @@ class RemoteAccessController extends ChangeNotifier
         'seq': stored.advertSeq,
         'issued_at': _timestamp(clock.now()),
       };
-      final signature = await suite.signAdvert(advert);
+      final signed = await suite.signAdvert(advert);
       try {
         await scope.control.request({
           'type': 'advertise',
-          'advert': advert,
-          'signature': signature,
+          'advert': signed.advert,
+          'signature': signed.signature,
         });
         scope.advertisedKey = key;
-        scope.lastAdvert = advert;
+        scope.lastAdvert = signed.advert;
         _event('advertised');
         return;
       } on RemoteControlError catch (error) {

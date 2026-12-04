@@ -312,6 +312,12 @@ void main() {
       expect(open.serverGrant!.host, '10.0.0.5');
       expect(open.serverGrant!.port, 3389);
       expect(open.requesterPlatform, 'web');
+      final grants = rig.suite.linkSecurity.grants;
+      expect(grants.openLinks[issued.grantId], 1, reason: 'bridge counted');
+      peer.sendJson(LinkFrameType.close, 1, {'code': 'eof'});
+      await peer.closed;
+      await pump();
+      expect(grants.openLinks[issued.grantId], 0, reason: 'released');
     });
 
     for (final kind in [
@@ -803,6 +809,12 @@ void main() {
       await peer.nextOf(LinkFrameType.accept, channel: 1);
       final open = egress.opens.single;
       expect(open.grantId, isNotEmpty);
+      final grants = rig.suite.linkSecurity.grants;
+      expect(grants.openLinks[open.grantId], 1);
+      rig.dispatcher.disconnect(peer.linkId);
+      await peer.closed;
+      await pump();
+      expect(grants.openLinks[open.grantId], 0, reason: 'linkClosed called');
       expect(
         rig.suite.linkSecurity.grants.isValid(open.grantId, 'dev-b'),
         true,

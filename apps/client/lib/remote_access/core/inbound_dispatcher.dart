@@ -257,6 +257,9 @@ class RemoteInboundDispatcher {
       connection.fail(RemoteErrorCode.peerDenied);
       return;
     }
+    // target() counted this link against the grant's idle lifetime; it is
+    // released when the link ends (contract §21.2 linkOpened/linkClosed).
+    unawaited(connection.done.then((_) => security.grants.linkClosed(grantId)));
     link
       ..secured = secured
       ..grantId = grantId
@@ -479,6 +482,11 @@ class RemoteInboundDispatcher {
       return;
     }
     final grant = security!.grants.grant(consumed.grantId);
+    final boundGrant = consumed.grantId;
+    security.grants.linkOpened(boundGrant);
+    unawaited(
+      connection.done.then((_) => security.grants.linkClosed(boundGrant)),
+    );
     link
       ..grantId = consumed.grantId
       ..serverGrant = consumed.use

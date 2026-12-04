@@ -99,6 +99,7 @@ import 'sync/sync_repository.dart';
 import 'sync/sync_repository_e2e_hook.dart';
 import 'l10n/l10n.dart';
 import 'remote_access/contracts.dart';
+import 'remote_access/core/c1_security_suite.dart';
 import 'remote_access/core/control_socket.dart' show RemoteSocketConnector;
 import 'remote_access/core/remote_access_api.dart' show RemoteAccessApi;
 import 'remote_access/core/remote_access_controller.dart';
@@ -1265,7 +1266,9 @@ class AppController extends ChangeNotifier {
     remoteAccess = RemoteAccessController(
       host: _AppRemoteAccessHost(this),
       securityFactory:
-          remoteSecuritySuiteFactoryForTesting ?? RemoteSecuritySuites.factory,
+          remoteSecuritySuiteFactoryForTesting ??
+          RemoteSecuritySuites.factory ??
+          c1SecuritySuiteFactory(() async => sodium),
       apiFactory: remoteAccessApiForTesting,
       connector: remoteSocketConnectorForTesting,
     );

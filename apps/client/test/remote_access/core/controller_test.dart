@@ -255,6 +255,13 @@ void main() {
       await waitUntil(() => offer.declined != null);
       expect(offer.declined, RemoteErrorCode.peerDenied);
       expect(a.controller.requesters.single.state, RemoteRequesterState.denied);
+      // The requester learns it at once (4403), not after the pairing
+      // timeout.
+      final b = await requester();
+      await expectLater(
+        egress(b, a),
+        throwsA(isA<RemoteAccessException>()),
+      ).timeout(const Duration(seconds: 3));
     });
 
     test('malformed offers are ignored', () async {

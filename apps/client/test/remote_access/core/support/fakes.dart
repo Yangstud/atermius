@@ -367,15 +367,24 @@ class FakeRemoteServer {
     if (!_changes.isClosed) _changes.add(null);
   }
 
-  void addDevice(String deviceId, {String platform = 'linux', String? name}) {
+  void addDevice(
+    String deviceId, {
+    String platform = 'linux',
+    String? name,
+    List<int>? signingPublicKey,
+  }) {
     accountDevices[deviceId] = {
       'device_id': deviceId,
       'user_id': accountId,
       'status': 'active',
       'signing_public_key': base64Url
-          .encode(sha256.convert(utf8.encode('key:$deviceId')).bytes)
+          .encode(
+            signingPublicKey ??
+                sha256.convert(utf8.encode('key:$deviceId')).bytes,
+          )
           .replaceAll('=', ''),
       'platform': platform,
+      'activity': {'platform': platform},
       'name': name ?? 'Device $deviceId',
     };
   }
@@ -597,6 +606,11 @@ class FakeRemoteServer {
               : link!.targetDeviceId;
           if (expectedDevice != deviceId) {
             unawaited(socket.close(4401));
+            return;
+          }
+          if (link!.declined != null) {
+            // Declined before this socket arrived (protocol §6.3).
+            unawaited(socket.close(4403));
             return;
           }
           if (role == 'requester') {
@@ -843,6 +857,17 @@ class FakeGrantBook extends ChangeNotifier implements RemoteGrantBook {
   @override
   void touch(String grantId) {}
 
+  /// Open links per grant (linkOpened / linkClosed bookkeeping).
+  final openLinks = <String, int>{};
+
+  @override
+  void linkOpened(String grantId) =>
+      openLinks[grantId] = (openLinks[grantId] ?? 0) + 1;
+
+  @override
+  void linkClosed(String grantId) =>
+      openLinks[grantId] = (openLinks[grantId] ?? 0) - 1;
+
   @override
   void revoke(String grantId) {
     if (_grants.remove(grantId) != null) _revoked.add(grantId);
@@ -964,6 +989,8 @@ class FakeLinkSecurity implements RemoteLinkSecurity {
             tier: tier,
             peerPlatform: peerPlatform,
             grantId: null,
+            acceptGrant: (grant) =>
+                suite.acceptedGrants.add(grant['grant_id']! as String),
           );
       }
     }
@@ -1048,6 +1075,7 @@ class FakeLinkSecurity implements RemoteLinkSecurity {
     if (finished['msg'] != 'finished') reject(RemoteErrorCode.protocolError);
     _send(transport, {'msg': 'finished'});
     final grantId = grants.issue(context.peerDeviceId, tier, web: web);
+    grants.linkOpened(grantId);
     return RemoteSecuredLink(
       cipher: FakeCipher(context.linkId, requester: false),
       auth: auth,
@@ -1186,22 +1214,15 @@ class FakeSecuritySuite implements RemoteSecuritySuite {
   bool closed = false;
 
   @override
-  Future<String> signAdvert(Map<String, Object?> advert) async {
+  Future<({Map<String, Object?> advert, String signature})> signAdvert(
+    Map<String, Object?> advert,
+  ) async {
     if (context.identity() == null) {
       throw StateError('locked');
     }
     signedAdverts.add(advert);
-    return fakeAdvertSignature(advert);
+    return (advert: advert, signature: fakeAdvertSignature(advert));
   }
-
-  @override
-  void acceptGrant({
-    required String linkId,
-    required String peerDeviceId,
-    required String grantId,
-    required DateTime expiresAt,
-    required Duration idleTtl,
-  }) => acceptedGrants.add(grantId);
 
   @override
   String? openSessionLabel({
@@ -1310,7 +1331,10 @@ class FakeHost implements RemoteAccessHost {
   /// Like AppController: the identity outlives the lock flag long enough
   /// for the locked advert to be signed.
   DeviceIdentity? get deviceIdentity =>
-      signedIn ? FakeIdentity(deviceIdValue) : null;
+      signedIn ? realIdentity ?? FakeIdentity(deviceIdValue) : null;
+
+  /// A real identity (C1 wiring tests); a stub otherwise.
+  DeviceIdentity? realIdentity;
 
   @override
   bool get accountWorkspace => signedIn;

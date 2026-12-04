@@ -19,6 +19,7 @@ class RemoteOutboundLink {
   final String key;
   final RemoteLinkConnection connection;
   final RemoteSecuredLink secured;
+  bool _grantDelivered = false;
   Timer? _linger;
   Completer<Map<String, Object?>>? _serverGrant;
   Future<void> _serverGrantChain = Future.value();
@@ -253,6 +254,7 @@ class RemoteLinkPool {
               selfDeviceId: selfDeviceId,
               selfPlatform: selfPlatform,
               peerDeviceId: target.deviceId,
+              peerInstanceId: connection.peerInstanceId,
             ),
             transport: connection,
             expectation: expectation(target.deviceId),
@@ -319,18 +321,18 @@ class RemoteLinkPool {
         final expires = message['expires_at'];
         final idle = message['idle_ttl'];
         final expiresAt = expires is String ? DateTime.tryParse(expires) : null;
-        if (grantId is String &&
+        // Once per link, after a full handshake (contract §21.2): C1 binds
+        // it to the resumption secret that handshake derived.
+        final accept = link.secured.acceptGrant;
+        if (accept != null &&
+            !link._grantDelivered &&
+            grantId is String &&
             grantId.length <= 64 &&
             expiresAt != null &&
             idle is int &&
             idle > 0) {
-          suite().acceptGrant(
-            linkId: link.linkId,
-            peerDeviceId: link.peerDeviceId,
-            grantId: grantId,
-            expiresAt: expiresAt,
-            idleTtl: Duration(seconds: idle),
-          );
+          link._grantDelivered = true;
+          accept(Map<String, Object?>.of(message));
         }
       case 'server_grant':
       case 'server_grant.denied':
