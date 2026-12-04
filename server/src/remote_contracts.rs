@@ -61,6 +61,9 @@ pub(crate) struct AcceptingTarget {
     pub user_id: String,
     pub device_id: String,
     pub instance_id: String,
+    /// Login session of the instance's control socket. The target's link
+    /// ticket is bound to it and the link watches it (design §10).
+    pub session_id: String,
     pub advert_seq: i64,
     pub features: Vec<String>,
 }

@@ -3846,6 +3846,238 @@ paths:
         '101': {description: WebSocket upgraded after Origin validation and pre-auth admission}
         '403': {description: ORIGIN_DENIED}
         '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY or PG_SYNC_SCOPE_LIMITED}
+  /remote/links:
+    post:
+      summary: Request a link to one of the caller's devices
+      description: >-
+        Present only with the remote_access capability; otherwise 503
+        REMOTE_ACCESS_DISABLED (PG_SYNC_SCOPE_LIMITED on the PostgreSQL
+        runtime). The requester is the bearer session's device. The target must
+        be another active device of the same account whose primary instance
+        (target_instance_id null) or named instance is connected and accepting;
+        any other account's device id gets the same 404. The server issues a
+        one-use requester ticket (returned here) and a target ticket bound to
+        the target instance's login session (sent only inside link.offer on the
+        target's control socket); both expire after 30 seconds, capped by their
+        sessions' refresh expiry, and are kept only as SHA-256 hashes.
+        request_id is idempotent for 60 seconds per user: while the link is
+        pending and its requester has not connected, a repeat returns 201 with
+        the same link_id and target and a fresh ticket that replaces the earlier
+        one (the earlier ticket then closes with 4401); afterwards it returns
+        409 REMOTE_LINK_PENDING_GONE and creates nothing. Both link sockets must
+        connect within 20 seconds of the request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target_device_id, request_id]
+              properties:
+                target_device_id: {type: string, format: uuid}
+                target_instance_id: {type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{22}$'}
+                requester_instance_id: {type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{22}$'}
+                request_id: {type: string, format: uuid}
+      responses:
+        '201':
+          description: Link created (or re-ticketed for a repeated request_id)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [link_id, ticket, expires_at, connect_path, terminator, target]
+                properties:
+                  link_id: {type: string, format: uuid}
+                  ticket: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+                  expires_at: {type: string, format: date-time}
+                  connect_path: {type: string, enum: [/remote/v1/link]}
+                  terminator: {type: string, enum: [device]}
+                  target:
+                    type: object
+                    additionalProperties: false
+                    required: [device_id, instance_id]
+                    properties:
+                      device_id: {type: string, format: uuid}
+                      instance_id: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+        '400': {description: REMOTE_INVALID_REQUEST}
+        '401': {description: AUTH_REQUIRED}
+        '404': {description: REMOTE_DEVICE_NOT_FOUND (not an active device of this account)}
+        '409': {description: REMOTE_LOOP, REMOTE_TARGET_OFFLINE, REMOTE_ACCESS_OFF, REMOTE_INSTANCE_GONE or REMOTE_LINK_PENDING_GONE}
+        '429': {description: REMOTE_RATE_LIMITED (30 per user or 10 per pair per minute, with Retry-After) or REMOTE_LIMIT_REACHED (per-user active links, 4 per pair, 32 pending per user)}
+        '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY (256 links on the server or 4096 tickets outstanding) or PG_SYNC_SCOPE_LIMITED}
+    get:
+      summary: List the links of the caller's device
+      description: >-
+        Present only with the remote_access capability. Lists pending and open
+        links in which the bearer session's device is the requester or the
+        target, with byte counters; never another device's links.
+      responses:
+        '200':
+          description: Links of the caller's device
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [links]
+                properties:
+                  links:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [link_id, role, peer_device_id, terminator, state, opened_at, channels_open, bytes_to_target, bytes_to_requester]
+                      properties:
+                        link_id: {type: string, format: uuid}
+                        role: {type: string, enum: [requester, target]}
+                        peer_device_id: {type: string, format: uuid}
+                        terminator: {type: string, enum: [device, server]}
+                        state: {type: string, enum: [pending, open]}
+                        opened_at: {type: string, format: date-time}
+                        channels_open: {type: integer, minimum: 0, maximum: 16}
+                        bytes_to_target: {type: integer, minimum: 0}
+                        bytes_to_requester: {type: integer, minimum: 0}
+        '401': {description: AUTH_REQUIRED}
+        '503': {description: REMOTE_ACCESS_DISABLED or PG_SYNC_SCOPE_LIMITED}
+  /remote/links/{link_id}:
+    delete:
+      summary: Close a link of the caller's device
+      description: >-
+        Closes both link sockets with 4410. Only the requester or target device
+        of the link may close it; anything else is 404 like an unknown link.
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204': {description: The link was closed}
+        '401': {description: AUTH_REQUIRED}
+        '404': {description: REMOTE_LINK_NOT_FOUND}
+        '503': {description: REMOTE_ACCESS_DISABLED or PG_SYNC_SCOPE_LIMITED}
+  /remote/desktop-tickets:
+    post:
+      summary: Issue a server desktop bridge ticket (Web requesters)
+      description: >-
+        Requires the remote_access_server_desktop capability (otherwise 409
+        REMOTE_FEATURE_UNAVAILABLE, or 503 REMOTE_ACCESS_DISABLED without
+        remote_access). server_grant is the one-use token the target issued on
+        a device-terminated link; the server does not validate it, keeps it only
+        in memory until it is presented to the target in server_open, and never
+        logs it. The returned one-use desktop ticket (30 seconds, capped by the
+        session's refresh expiry) opens /remote/v1/desktop. request_id follows
+        the POST /remote/links rule: a repeat while the bridge is pending mints
+        a fresh ticket and invalidates the previous one. The target must
+        advertise the server_desktop feature.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target_device_id, server_grant, protocol, request_id]
+              properties:
+                target_device_id: {type: string, format: uuid}
+                target_instance_id: {type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{22}$'}
+                server_grant: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+                protocol: {type: string, enum: [rdp, vnc]}
+                request_id: {type: string, format: uuid}
+      responses:
+        '201':
+          description: Desktop ticket issued
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ticket, expires_at, connect_path]
+                properties:
+                  ticket: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+                  expires_at: {type: string, format: date-time}
+                  connect_path: {type: string, enum: [/remote/v1/desktop]}
+        '400': {description: REMOTE_INVALID_REQUEST}
+        '401': {description: AUTH_REQUIRED}
+        '404': {description: REMOTE_DEVICE_NOT_FOUND}
+        '409': {description: REMOTE_FEATURE_UNAVAILABLE, REMOTE_LOOP, REMOTE_TARGET_OFFLINE, REMOTE_ACCESS_OFF, REMOTE_INSTANCE_GONE or REMOTE_LINK_PENDING_GONE}
+        '429': {description: REMOTE_RATE_LIMITED (10 per user per minute, with Retry-After) or REMOTE_LIMIT_REACHED}
+        '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY (32 bridges on the server or 4 per user) or PG_SYNC_SCOPE_LIMITED}
+  /remote/v1/link:
+    servers:
+      - url: /
+    get:
+      summary: Remote access link WebSocket
+      security: []
+      description: >-
+        Outside the /api/v1 prefix; requires the remote_access capability
+        (otherwise 503 REMOTE_ACCESS_DISABLED). Origin is accepted exactly when
+        it equals ATERMIUS_PUBLIC_ORIGIN or is absent (403 ORIGIN_DENIED
+        otherwise). Until its first frame the socket holds only a pre-auth
+        permit shared with /remote/v1/desktop (128 per server, 8 per client
+        network; 503 REMOTE_BUSY without one). Within 10 seconds the first text
+        frame (at most 1024 bytes) must be {"type":"link","v":1,"ticket":t43};
+        the ticket decides the role, is consumed once, and the target ticket is
+        accepted only for the device and login session it was issued to.
+        Unknown, reused, replaced or expired tickets and invalid sessions close
+        with 4401. The first socket may receive {"type":"waiting"}; once both
+        sockets are connected each receives linked. Afterwards only binary
+        frames with the 14-byte header of protocol §9.2 are allowed (bodies of
+        at most 32,784 bytes, messages of at most 36,864 bytes); the server
+        validates the header, per-direction seq continuity, the handshake phase
+        and the channel state machine, forwards every accepted frame in order
+        with awaited writes, and closes the link with 4400 on any violation.
+        The server pings every 30 seconds and closes after 75 seconds without a
+        pong; a write stalled for 30 seconds, 120 seconds without a channel
+        after both sides left the handshake phase, a handshake phase longer
+        than 150 seconds and 24 hours of lifetime close with 4408; 16 GiB in
+        total closes with 4429. A peer that sends LINK_CLOSE and closes with
+        1000, 4400, 4403, 4408 or 4500 has that code copied to the other
+        socket, any other close gives 4410. Remote Access turned off or locked
+        on the target and device revocation close the link within one second;
+        an invalid login session within three seconds. Single-node only.
+      x-websocket-origin: exactly-one-configured-public-origin-or-none
+      x-websocket-first-frame: {type: link, v: 1, ticket: base64url-no-pad-32-bytes}
+      x-websocket-first-frame-timeout-seconds: 10
+      x-websocket-first-frame-max-bytes: 1024
+      x-websocket-server-frames:
+        waiting: {type: waiting}
+        linked: {type: linked, link_id: uuid, role: requester-or-target, terminator: device-or-server, peer: {device_id: uuid, instance_id: iid-or-null, kind: device-or-server}, max_frame_body: 32784}
+      x-websocket-binary-frame: {version: 1, type: u8, channel_id: u32-be, seq: u64-be, body: bytes-0-32784}
+      x-websocket-close-codes: {'1000': LINK_CLOSED, '4400': PROTOCOL_ERROR, '4401': AUTH_REQUIRED-or-SESSION_INVALID, '4403': REVOKED-or-REFUSED, '4404': PEER_REMOVED, '4408': TIMEOUT, '4409': DUPLICATE, '4410': LINK_CLOSED-by-DELETE-or-peer, '4429': LIMIT, '4500': INTERNAL}
+      responses:
+        '101': {description: WebSocket upgraded after Origin validation and pre-auth admission}
+        '403': {description: ORIGIN_DENIED}
+        '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY or PG_SYNC_SCOPE_LIMITED}
+  /remote/v1/desktop:
+    servers:
+      - url: /
+    get:
+      summary: Server desktop bridge WebSocket (Web requesters)
+      security: []
+      description: >-
+        Requires the remote_access_server_desktop capability (otherwise 503
+        REMOTE_ACCESS_DISABLED). Same Origin rule and shared pre-auth pool as
+        /remote/v1/link. The client protocol is that of /desktop/v1/connect:
+        the first text frame is the raw desktop ticket (within 10 seconds), the
+        second a DesktopHello JSON (within 10 seconds), then the binary
+        Guacamole stream, at most 96 KiB per message, with input filtered as on
+        /desktop/v1/connect. The server offers a server-terminated link to the
+        target, presents the grant in server_open, opens one plaintext
+        egress.tcp channel and only after the target's ACCEPT binds a one-shot
+        listener on its guacd-facing address that accepts a single connection
+        from guacd's address within 10 seconds. While the bridge is enabled
+        that address is part of the fixed Relay destination floor for every
+        port.
+      x-websocket-origin: exactly-one-configured-public-origin-or-none
+      x-websocket-first-frame: base64url-no-pad-32-bytes
+      x-websocket-first-frame-timeout-seconds: 10
+      x-websocket-close-codes: {'1000': NORMAL, '4400': PROTOCOL_ERROR, '4401': AUTH_REQUIRED, '4403': GRANT_REJECTED-or-REVOKED-or-REMOTE_ACCESS_OFF, '4404': TARGET_NOT_CONNECTED, '4408': TIMEOUT, '4429': LIMIT, '4502': UPSTREAM}
+      responses:
+        '101': {description: WebSocket upgraded after Origin validation and pre-auth admission}
+        '403': {description: ORIGIN_DENIED}
+        '503': {description: REMOTE_ACCESS_DISABLED, REMOTE_BUSY or PG_SYNC_SCOPE_LIMITED}
   /audit:
     get:
       summary: List authorized audit metadata
@@ -5235,7 +5467,7 @@ components:
           uniqueItems: true
           items:
             type: string
-            enum: [ciphertext_sync, instance_signing_key, instance_key_transitions, snapshots, revision_history, conflict_history, encrypted_objects, signed_membership, device_capability_reports, notifications, relay, web_static, credential_visibility]
+            enum: [ciphertext_sync, instance_signing_key, instance_key_transitions, snapshots, revision_history, conflict_history, encrypted_objects, signed_membership, device_capability_reports, notifications, relay, web_static, credential_visibility, server_desktop, remote_access, remote_access_server_desktop]
         credential_visibility_default:
           $ref: '#/components/schemas/CredentialVisibilityMode'
           description: Present only with the credential_visibility capability (SQLite runtime); the mode new accounts receive unless their invitation names one. Clients show the admin_visible notice before registration.

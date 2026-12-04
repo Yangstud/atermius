@@ -125,7 +125,7 @@ pub(crate) fn is_forbidden_ip(ip: IpAddr) -> bool {
 /// user asked for; there is no administrator policy or deployment allowlist,
 /// only the fixed floor of special-purpose addresses in [`is_forbidden_ip`].
 pub(crate) fn relay_target_allowed(ip: IpAddr, port: u16) -> bool {
-    port != 0 && !is_forbidden_ip(ip)
+    port != 0 && !is_forbidden_ip(ip) && !crate::remote_link::bridge_floor::is_bridge_ip(ip)
 }
 
 /// Relay is served when the deployment enables it and configures the public
@@ -1469,6 +1469,35 @@ mod tests {
             }
             assert!(!relay_target_allowed(ip, 0), "{value}:0 must be denied");
         }
+    }
+
+    #[test]
+    fn relay_floor_refuses_the_desktop_bridge_address_on_every_port_while_enabled() {
+        // A TEST-NET address no other test uses: the floor is process-wide.
+        let bridge: IpAddr = "203.0.113.77".parse().unwrap();
+        let mapped: IpAddr = "::ffff:203.0.113.77".parse().unwrap();
+        assert!(relay_target_allowed(bridge, 3389));
+        let floor = crate::remote_link::bridge_floor::floor_for_test(bridge);
+        for port in [1, 22, 3389, 5900, 40000, 65535] {
+            assert!(
+                !relay_target_allowed(bridge, port),
+                "bridge:{port} must be denied"
+            );
+            assert!(
+                !relay_target_allowed(mapped, port),
+                "mapped bridge:{port} must be denied"
+            );
+        }
+        assert!(
+            relay_target_allowed("203.0.113.78".parse().unwrap(), 3389),
+            "only the bridge address joins the floor"
+        );
+        assert!(
+            !is_forbidden_ip(bridge),
+            "the static floor itself is unchanged"
+        );
+        floor.release();
+        assert!(relay_target_allowed(bridge, 3389));
     }
 
     #[tokio::test]

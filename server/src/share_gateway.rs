@@ -272,6 +272,7 @@ pub(crate) fn address_allowed(state: &AppState, ip: IpAddr, port: u16) -> bool {
     port != 0
         && cloud.allow_ports.contains(&port)
         && !crate::relay::is_forbidden_ip(ip)
+        && !crate::remote_link::bridge_floor::is_bridge_ip(ip)
         && !cloud.deny_cidrs.iter().any(|network| network.contains(&ip))
         && cloud.allow_cidrs.iter().any(|network| network.contains(&ip))
 }

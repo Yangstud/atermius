@@ -150,6 +150,8 @@ mod password_keyring;
 mod relay;
 // Remote access control and state planes (SQLite runtime only).
 mod remote_access;
+// Remote access data plane: links, frame pump and the desktop bridge.
+mod remote_link;
 mod workspace_admin;
 mod secure_file;
 mod security_policy;
@@ -260,6 +262,8 @@ pub struct AppState {
     /// Remote access control and state planes. Configured from
     /// `ATERMIUS_REMOTE_ACCESS_*`; tests switch it with `set_config`.
     pub remote_access: Arc<remote_access::RemoteHub>,
+    /// Remote access data plane (links and the server desktop bridge).
+    pub remote_links: Arc<remote_link::LinkRegistry>,
     pub notification_connections: Arc<Mutex<HashMap<String, usize>>>,
     pub notification_connection_slots: Arc<Semaphore>,
     pub notification_query_slots: Arc<Semaphore>,
@@ -959,9 +963,27 @@ pub(crate) async fn open_state_with_restore_policy(
             pg_sync_pool.is_some(),
         )
         .await?;
+    let remote_links = Arc::new(remote_link::LinkRegistry::new(
+        remote_access.clone() as Arc<dyn remote_contracts::TargetRouter>,
+        &config,
+    ));
+    remote_link::bridge_floor::init(
+        &config,
+        remote_contracts::TargetRouter::enabled(remote_access.as_ref())
+            && remote_contracts::TargetRouter::config(remote_access.as_ref()).server_desktop,
+    );
+    {
+        let links = Arc::downgrade(&remote_links);
+        remote_access.set_link_decline_handler(move |decline| {
+            if let Some(links) = links.upgrade() {
+                links.declined(decline);
+            }
+        });
+    }
     Ok(AppState {
         device_trusted_proxies: Arc::new(device_activity::trusted_proxies_from_env()),
         remote_access,
+        remote_links,
         sync_repository,
         pg_sync_only: pg_sync_pool.is_some(),
         pg_sync_auth,
@@ -1571,6 +1593,20 @@ pub async fn router(state: AppState) -> Router {
             post(remote_access::api::create_control_ticket),
         )
         .route("/remote/v1/control", get(remote_access::control::connect))
+        .route(
+            "/api/v1/remote/links",
+            get(remote_link::api::list_links).post(remote_link::api::create_link),
+        )
+        .route(
+            "/api/v1/remote/links/{link_id}",
+            delete(remote_link::api::delete_link),
+        )
+        .route(
+            "/api/v1/remote/desktop-tickets",
+            post(remote_link::api::create_desktop_ticket),
+        )
+        .route("/remote/v1/link", get(remote_link::connect))
+        .route("/remote/v1/desktop", get(remote_link::connect_desktop))
         .route("/api/v1/audit", get(audit::list_audit))
         .fallback(spa_fallback);
     if state.pg_sync_only {
@@ -3047,6 +3083,9 @@ async fn instance_info(
             c.push("workspace_agent_admin_v1");
             if !state.pg_sync_only && relay::relay_available(&state) {
                 c.push("relay");
+                if state.config.guacd_address.is_some() {
+                    c.push("server_desktop");
+                }
             }
             if state.config.public_origin.is_some() {
                 c.push("notifications");
@@ -3065,6 +3104,9 @@ async fn instance_info(
                 && state.config.public_origin.is_some()
             {
                 c.push("remote_access");
+                if state.remote_links.server_desktop_available() {
+                    c.push("remote_access_server_desktop");
+                }
             }
             if cloud_ssh::available(&state) {
                 c.push("cloud_ssh");

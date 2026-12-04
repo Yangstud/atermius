@@ -1183,6 +1183,7 @@ impl TargetRouter for RemoteHub {
             user_id: device.user_id.clone(),
             device_id: target_device_id.to_owned(),
             instance_id: connection.instance_id.clone(),
+            session_id: connection.principal.session_id.clone(),
             advert_seq: advert.advert.seq,
             features: advert.advert.features.clone(),
         })

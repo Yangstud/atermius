@@ -265,6 +265,39 @@ struct AdminMetricsValues {
     vault_quota_bytes: i64,
     relay_enabled: bool,
     backup_last_success_timestamp_seconds: i64,
+    /// Present only while remote access is enabled (SQLite runtime).
+    remote_access: Option<RemoteAccessMetrics>,
+}
+
+/// In-process remote access gauges (design §19).
+#[derive(Clone, Copy)]
+struct RemoteAccessMetrics {
+    control_connections: usize,
+    online_devices: usize,
+    accepting_devices: usize,
+    active_links: usize,
+    pending_links: usize,
+    server_desktop_bridges: usize,
+    link_bytes_total: u64,
+}
+
+fn remote_access_metrics(state: &AppState) -> Option<RemoteAccessMetrics> {
+    if state.pg_sync_only
+        || !crate::remote_contracts::TargetRouter::enabled(state.remote_access.as_ref())
+    {
+        return None;
+    }
+    let hub = state.remote_access.stats();
+    let links = state.remote_links.stats();
+    Some(RemoteAccessMetrics {
+        control_connections: hub.control_connections,
+        online_devices: hub.online_devices,
+        accepting_devices: hub.accepting_devices,
+        active_links: links.active_links,
+        pending_links: links.pending_links,
+        server_desktop_bridges: links.server_desktop_bridges,
+        link_bytes_total: links.link_bytes_total,
+    })
 }
 
 fn prometheus_metrics_response(values: AdminMetricsValues) -> Response {
@@ -331,6 +364,39 @@ fn prometheus_metrics_response(values: AdminMetricsValues) -> Response {
         "{metrics}# HELP atermius_backup_last_success_timestamp_seconds Unix timestamp of the most recently recorded successful encrypted backup creation; 0 means none is recorded. This does not indicate off-host replication or restore verification.\n# TYPE atermius_backup_last_success_timestamp_seconds gauge\natermius_backup_last_success_timestamp_seconds {}\n",
         values.backup_last_success_timestamp_seconds,
     );
+    let metrics = match values.remote_access {
+        None => metrics,
+        Some(remote) => format!(
+            "{metrics}# HELP atermius_remote_access_control_connections Remote access control sockets connected to this process.\n\
+            # TYPE atermius_remote_access_control_connections gauge\n\
+            atermius_remote_access_control_connections {}\n\
+            # HELP atermius_remote_access_online_devices Devices with at least one remote access control socket.\n\
+            # TYPE atermius_remote_access_online_devices gauge\n\
+            atermius_remote_access_online_devices {}\n\
+            # HELP atermius_remote_access_accepting_devices Devices whose primary instance accepts remote links.\n\
+            # TYPE atermius_remote_access_accepting_devices gauge\n\
+            atermius_remote_access_accepting_devices {}\n\
+            # HELP atermius_remote_access_active_links Paired remote links.\n\
+            # TYPE atermius_remote_access_active_links gauge\n\
+            atermius_remote_access_active_links {}\n\
+            # HELP atermius_remote_access_pending_links Remote links waiting for pairing.\n\
+            # TYPE atermius_remote_access_pending_links gauge\n\
+            atermius_remote_access_pending_links {}\n\
+            # HELP atermius_remote_access_server_desktop_bridges Server desktop bridges, pending or open.\n\
+            # TYPE atermius_remote_access_server_desktop_bridges gauge\n\
+            atermius_remote_access_server_desktop_bridges {}\n\
+            # HELP atermius_remote_access_link_bytes_total Bytes forwarded on remote links by this process; resets on restart.\n\
+            # TYPE atermius_remote_access_link_bytes_total counter\n\
+            atermius_remote_access_link_bytes_total {}\n",
+            remote.control_connections,
+            remote.online_devices,
+            remote.accepting_devices,
+            remote.active_links,
+            remote.pending_links,
+            remote.server_desktop_bridges,
+            remote.link_bytes_total,
+        ),
+    };
     (
         StatusCode::OK,
         [
@@ -410,6 +476,7 @@ async fn postgres_metrics(state: &AppState, headers: &HeaderMap) -> Result<Respo
         vault_quota_bytes: snapshot.vault_quota_bytes,
         relay_enabled: snapshot.relay_enabled,
         backup_last_success_timestamp_seconds: snapshot.backup_last_success_timestamp_seconds,
+        remote_access: None,
     }))
 }
 
@@ -765,6 +832,7 @@ pub async fn metrics(
         vault_quota_bytes: value("vault_quota_bytes"),
         relay_enabled: crate::relay::relay_available(&state),
         backup_last_success_timestamp_seconds: backup_last_success,
+        remote_access: remote_access_metrics(&state),
     }))
 }
 
@@ -4179,6 +4247,66 @@ mod job_tests {
             assert!(!exposition.contains(&private_value));
         }
         assert!(!exposition.contains("provider-error-secret-marker"));
+    }
+
+    #[tokio::test]
+    async fn metrics_emit_remote_access_series_only_while_remote_access_is_enabled() {
+        // Remote access needs the public origin when the state is opened.
+        let data_dir =
+            std::env::temp_dir().join(format!("atermius-admin-remote-metrics-{}", Uuid::new_v4()));
+        crate::secure_file::create_private_data_dir(&data_dir).unwrap();
+        let database_url = format!("sqlite://{}/atermius.db?mode=rwc", data_dir.display());
+        let mut config = test_config(data_dir.clone());
+        config.public_origin = Some("https://app.example.test".into());
+        config.admin_usernames = vec!["remote-metrics-admin@example.test".to_owned()];
+        let state = crate::open_state(&database_url, config).await.unwrap();
+        let (_, _, admin_access) =
+            seed_admin_session(&state, "remote-metrics-admin@example.test").await;
+        let app = crate::router(state.clone()).await;
+        let (status, body) = call_api(
+            app.clone(),
+            Method::GET,
+            "/api/v1/admin/metrics",
+            Some(&admin_access),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let exposition = String::from_utf8(body).unwrap();
+        assert!(
+            !exposition.contains("atermius_remote_access_"),
+            "{exposition}"
+        );
+
+        state.remote_access.set_config(crate::RemoteAccessConfig {
+            enabled: true,
+            ..crate::RemoteAccessConfig::default()
+        });
+        let (status, body) = call_api(
+            app,
+            Method::GET,
+            "/api/v1/admin/metrics",
+            Some(&admin_access),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let exposition = String::from_utf8(body).unwrap();
+        for series in [
+            "atermius_remote_access_control_connections 0\n",
+            "atermius_remote_access_online_devices 0\n",
+            "atermius_remote_access_accepting_devices 0\n",
+            "atermius_remote_access_active_links 0\n",
+            "atermius_remote_access_pending_links 0\n",
+            "atermius_remote_access_server_desktop_bridges 0\n",
+            "atermius_remote_access_link_bytes_total 0\n",
+        ] {
+            assert!(
+                exposition.contains(series),
+                "{series} missing from {exposition}"
+            );
+        }
+        assert!(exposition.contains("# TYPE atermius_remote_access_link_bytes_total counter\n"));
+        state.db.close().await;
+        let _ = std::fs::remove_dir_all(&data_dir);
     }
 
     #[tokio::test]

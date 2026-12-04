@@ -543,6 +543,7 @@ fn offer(link_id: Uuid, user: &str, target_device: &str, instance: &str) -> Link
             user_id: user.into(),
             device_id: target_device.into(),
             instance_id: instance.into(),
+            session_id: format!("session-{target_device}"),
             advert_seq: 1,
             features: vec![],
         },
