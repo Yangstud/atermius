@@ -16,6 +16,7 @@ import 'dart:convert';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:intl/intl.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -97,6 +98,12 @@ import 'sync/device_redaction_capability_publisher.dart';
 import 'sync/sync_repository.dart';
 import 'sync/sync_repository_e2e_hook.dart';
 import 'l10n/l10n.dart';
+import 'remote_access/contracts.dart';
+import 'remote_access/core/control_socket.dart' show RemoteSocketConnector;
+import 'remote_access/core/remote_access_api.dart' show RemoteAccessApi;
+import 'remote_access/core/remote_access_controller.dart';
+import 'remote_access/core/remote_access_host.dart';
+import 'remote_access/core/remote_security_suite.dart';
 // credential-visibility
 import 'credential_visibility/credential_escrow_crypto.dart'
     show selectEscrowVaultKey;
@@ -1196,6 +1203,12 @@ class AppController extends ChangeNotifier {
     @visibleForTesting MobilePushRegistration? mobilePushRegistrationForTesting,
     @visibleForTesting this.mobilePushAutoSyncForTesting,
     @visibleForTesting this.desktopConnectionForTesting,
+    @visibleForTesting this.remoteAccessStoragePathForTesting,
+    @visibleForTesting
+    RemoteSecuritySuiteFactory? remoteSecuritySuiteFactoryForTesting,
+    @visibleForTesting
+    RemoteAccessApi Function(RemoteAccessHost host)? remoteAccessApiForTesting,
+    @visibleForTesting RemoteSocketConnector? remoteSocketConnectorForTesting,
     SyncPreferenceStore? syncPreferenceStore,
   }) : crypto = VaultCrypto(sodium),
        recoveryCrypto = AccountRecoveryCrypto(sodium),
@@ -1248,6 +1261,103 @@ class AppController extends ChangeNotifier {
     _sessionCredentialsObserver;
     if (syncPreferenceStore != null) {
       unawaited(_loadAutomaticSyncPreference());
+    }
+    remoteAccess = RemoteAccessController(
+      host: _AppRemoteAccessHost(this),
+      securityFactory:
+          remoteSecuritySuiteFactoryForTesting ?? RemoteSecuritySuites.factory,
+      apiFactory: remoteAccessApiForTesting,
+      connector: remoteSocketConnectorForTesting,
+    );
+    _installRemoteAccessHandlers();
+  }
+
+  /// Remote Access core (design §21.4): requester and settings APIs.
+  late final RemoteAccessController remoteAccess;
+
+  /// Overrides the app-support directory of the remote-access files (tests).
+  @visibleForTesting
+  final Future<String?> Function()? remoteAccessStoragePathForTesting;
+
+  /// Requester-side PIN and confirmation prompts, installed by the shell
+  /// (pane-scoped). Null: requester prompts fail with PIN_CANCELLED.
+  Future<String?> Function(String? tabId, RemotePinRequest request)?
+  askRemotePin;
+
+  /// Target-side Allow/Deny prompt, installed by the shell. Null: approvals
+  /// return null (PEER_NOT_ALLOWED, nothing persisted).
+  RemoteAllowPrompt? askRemoteAllow;
+
+  /// KDF parameters of the last successful unlock, for local password checks.
+  KdfParameters? _remoteAccessKdf;
+
+  bool get remoteAccessAvailable => remoteAccess.available;
+
+  /// Verifies the account password locally by unwrapping the account key
+  /// (I11): no server round trip when the KDF parameters are cached.
+  Future<bool> verifyAccountPasswordLocally(String password) async {
+    final profile = account;
+    if (profile == null || password.isEmpty) return false;
+    Future<bool> attempt(KdfParameters params) async {
+      try {
+        final key = await crypto.unwrapAccountKey(
+          password: password,
+          params: params,
+          envelope: profile.accountKeyEnvelope,
+        );
+        key.fillRange(0, key.length, 0);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final cached = _remoteAccessKdf;
+    if (cached != null && await attempt(cached)) return true;
+    final username = _authenticatedUsername;
+    final client = api;
+    if (username == null || client == null) return false;
+    try {
+      final prelogin = await client.prelogin(username);
+      if (prelogin['account_id'] != profile.accountId) return false;
+      final params = KdfParameters.fromJson(
+        Map<String, dynamic>.from(prelogin['kdf'] as Map),
+      );
+      if (!await attempt(params)) return false;
+      _remoteAccessKdf = params;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Each remote-access slice appends one registration line here (§21.4).
+  void _installRemoteAccessHandlers() {}
+
+  void _showRemoteAccessNotice(String text, {required bool error}) {
+    if (_controllerDisposed) return;
+    if (error) {
+      errorMessage = text;
+      notifyListeners();
+    } else {
+      _setNotice(text);
+    }
+  }
+
+  Future<void> _seedRemotePeerPin(
+    Object? deviceId,
+    Object? key,
+    Object? platform,
+  ) async {
+    if (deviceId is! String || key is! String) return;
+    try {
+      await remoteAccess.peerPins.seedFromEnrollment(
+        deviceId,
+        key,
+        platform is String ? platform : 'unknown',
+      );
+    } catch (_) {
+      // Seeding is an optimization over first-use pinning (protocol §10.9).
     }
   }
 
@@ -5012,6 +5122,7 @@ class AppController extends ChangeNotifier {
         params: params,
         envelope: account!.accountKeyEnvelope,
       );
+      _remoteAccessKdf = params;
       if (accountKey.length != 32) {
         throw FormatException(currentL10n.invalidAccountKeyLength);
       }
@@ -5072,6 +5183,7 @@ class AppController extends ChangeNotifier {
       );
       key.fillRange(0, key.length, 0);
     }
+    _remoteAccessKdf = params;
     await _finishUnlockedWorkspace();
     await _rememberAccountKey();
   }
@@ -5237,6 +5349,11 @@ class AppController extends ChangeNotifier {
         currentL10n.theApproverCertificateSignatureIsInvalid,
       );
     }
+    await _seedRemotePeerPin(
+      approverId,
+      approver['signing_public_key'],
+      approver['platform'],
+    );
 
     final actualEnvelopes = <String, Map<String, dynamic>>{};
     for (final vault in _vaultDescriptors) {
@@ -14315,6 +14432,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _startSyncHints() {
+    unawaited(remoteAccess.start());
     _reconcileMobilePushListeningScope();
     _startDeviceActivity();
     if (_controllerDisposed || _lockedUnlockInProgress) {
@@ -14389,6 +14507,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _reportDeviceActivity(ApiClient client, AuthSession auth) async {
+    // The authenticated control socket reports device activity itself (I25).
+    if (remoteAccess.controlAuthenticated) return;
     bool isCurrent() =>
         identical(api, client) &&
         identical(_deviceActivityClient, client) &&
@@ -17901,6 +18021,11 @@ class AppController extends ChangeNotifier {
         utf8.encode(canonicalJson(certificatePayload)),
       ),
       secretKey: identity!.signing.secretKey,
+    );
+    await _seedRemotePeerPin(
+      publicCard.deviceId,
+      device['signing_public_key'],
+      device['platform'],
     );
     final recipientId = publicCard.deviceId;
     final recipientEncryptionKey = publicCard.encryptionPublicKey;
@@ -24123,6 +24248,7 @@ class AppController extends ChangeNotifier {
       _automaticSync.stop();
       _syncHints.stop();
       _stopDeviceActivity();
+      unawaited(remoteAccess.stop());
       if (client != null && endingSession != null && mobilePushSupported) {
         await _stopMobilePushForSession(client: client, auth: endingSession);
       }
@@ -24246,6 +24372,7 @@ class AppController extends ChangeNotifier {
     }
     _stopVaultPresenceHeartbeats(clearState: true);
     _stopDeviceActivity();
+    unawaited(remoteAccess.stop());
     _pendingAccountPasswordChange = null;
     accountPasswordChangeBusy = false;
     api?.accessToken = null;
@@ -24443,6 +24570,7 @@ class AppController extends ChangeNotifier {
     await _waitForLockedReceiveCompletion();
     _stopVaultPresenceHeartbeats(clearState: true);
     _stopDeviceActivity();
+    unawaited(remoteAccess.stop());
     _pendingAccountPasswordChange = null;
     cancelPreparedAccountRecovery(force: true);
     accountPasswordChangeBusy = false;
@@ -24648,6 +24776,8 @@ class AppController extends ChangeNotifier {
     final lockingSession = session!;
     final lockingAuthGeneration = _authContextGeneration;
     workspaceLocked = true;
+    // Remote Access goes offline before the keys are retired (I31, §7.3b).
+    await remoteAccess.suspend(RemoteErrorCode.deviceLocked);
     final lockingClient = api;
     var rememberedKeyRevocationFailed = false;
     bool lockScopeIsCurrent() =>
@@ -25339,6 +25469,7 @@ class AppController extends ChangeNotifier {
     _automaticSync.stop();
     _syncHints.stop();
     _stopDeviceActivity();
+    remoteAccess.dispose();
     _stopVaultPresenceHeartbeats(clearState: true);
     _resetAdminRestoreStage();
     _resetInstanceAdminMetricsCredential();
@@ -25418,4 +25549,132 @@ class AppController extends ChangeNotifier {
 /// A version restore whose result equals the latest head; nothing to write.
 class _NothingToRestore implements Exception {
   const _NothingToRestore();
+}
+
+/// RemoteAccessHost over this AppController (design §21.4).
+class _AppRemoteAccessHost implements RemoteAccessHost {
+  _AppRemoteAccessHost(this._app) {
+    unawaited(
+      deviceActivityPayload()
+          .then((payload) {
+            final name = payload['device_name'];
+            if (name is String && name.isNotEmpty) _defaultName = name;
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  final AppController _app;
+  String? _defaultName;
+
+  @override
+  ApiClient? get api => _app.api;
+
+  @override
+  String? get accountId => _app.session?.accountId;
+
+  @override
+  String? get deviceId => _app.session?.deviceId;
+
+  @override
+  String? get serverSpaceId => _app.instance?.serverSpaceId;
+
+  /// The live identity: it is disposed and cleared after
+  /// RemoteAccessController.suspend has signed its `locked: true` advert.
+  @override
+  DeviceIdentity? get deviceIdentity => _app.identity;
+
+  @override
+  Set<String> get serverCapabilities =>
+      _app.instance?.capabilities.toSet() ?? const <String>{};
+
+  @override
+  bool get accountWorkspace => _app.session != null && _app.api != null;
+
+  @override
+  Listenable get workspaceUnlocked => _app;
+
+  @override
+  bool get unlocked =>
+      !_app.workspaceLocked &&
+      _app.identity != null &&
+      _app.stage == ClientStage.workspace;
+
+  @override
+  Future<String?> storagePath() async {
+    final override = _app.remoteAccessStoragePathForTesting;
+    if (override != null) return override();
+    if (kIsWeb) return null;
+    try {
+      return (await getApplicationSupportDirectory()).path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> accountDevices() async {
+    final client = _app.api;
+    if (client == null) return const [];
+    return client.devices();
+  }
+
+  @override
+  Future<bool> verifyAccountPasswordLocally(String password) =>
+      _app.verifyAccountPasswordLocally(password);
+
+  @override
+  Future<Uint8List?> sessionLabelKey() async {
+    final key = _app._accountKey;
+    final account = _app.session?.accountId;
+    if (key == null || account == null || _app.workspaceLocked) return null;
+    return remoteSessionLabelKey(key, account);
+  }
+
+  @override
+  Future<String?> readDeviceSecret(String name) =>
+      _app.secureStore.readDeviceSecret(name);
+
+  @override
+  Future<void> writeDeviceSecret(String name, String value) =>
+      _app.secureStore.writeDeviceSecret(name, value);
+
+  @override
+  String defaultDeviceName() => _defaultName ?? platform;
+
+  @override
+  String get platform {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'android',
+      TargetPlatform.iOS => 'ios',
+      TargetPlatform.macOS => 'macos',
+      TargetPlatform.windows => 'windows',
+      TargetPlatform.linux || TargetPlatform.fuchsia => 'linux',
+    };
+  }
+
+  @override
+  void showNotice(String text, {bool error = false}) =>
+      _app._showRemoteAccessNotice(text, error: error);
+
+  @override
+  Future<void> refreshSession() async {
+    await _app._refreshSessionForSyncHint();
+  }
+
+  @override
+  Future<String?> askRemotePin(String? tabId, RemotePinRequest request) {
+    final prompt = _app.askRemotePin;
+    // No prompt installed: null cancels, which fails with PIN_CANCELLED.
+    if (prompt == null) return Future.value();
+    return prompt(tabId, request);
+  }
+
+  @override
+  Future<bool?> askRemoteAllow(RemoteAllowRequest request) async {
+    final prompt = _app.askRemoteAllow;
+    if (prompt == null) return null;
+    return prompt(request);
+  }
 }
