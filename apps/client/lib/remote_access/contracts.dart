@@ -646,6 +646,7 @@ class RemoteLinkContext {
     required this.selfDeviceId,
     required this.selfPlatform,
     required this.peerDeviceId,
+    this.peerInstanceId,
   });
 
   /// Canonical lowercase UUID.
@@ -654,6 +655,10 @@ class RemoteLinkContext {
   final String selfDeviceId;
   final String selfPlatform;
   final String peerDeviceId;
+  /// Requester side: the target instance from `linked.peer.instance_id`.
+  /// Resumption secrets are kept per target instance (grants are per
+  /// instance, I12); null keys them by device only.
+  final String? peerInstanceId;
 }
 
 /// Seals and opens post-handshake frames of one link (C1).
@@ -676,6 +681,7 @@ class RemoteSecuredLink {
     required this.peerPlatform,
     required this.grantId,
     this.grantExpiresAt,
+    this.acceptGrant,
   });
 
   final RemoteFrameCipher cipher;
@@ -685,9 +691,16 @@ class RemoteSecuredLink {
   /// says so, protocol §10.1). Requester side: the target's platform.
   final String peerPlatform;
   /// Target side: always set (also for Web requesters, whose grant is not
-  /// sent). Requester side: null for Web or when no grant was sent.
+  /// sent). Requester side: the resumed grant for `auth: resume`, otherwise
+  /// null (a full handshake's grant arrives later as CTRL, see
+  /// [acceptGrant]).
   final String? grantId;
   final DateTime? grantExpiresAt;
+  /// Requester side, full handshake with a resumable grant offered
+  /// (`policy.grant_ttl > 0`): C2 passes the target's channel-0 CTRL
+  /// `{t: grant, ...}` (protocol §12) here once; C1 binds it to the
+  /// resumption secret derived by this handshake. Null otherwise.
+  final void Function(Map<String, Object?> grant)? acceptGrant;
 
   bool get pinVerified => auth == RemoteLinkAuth.pin;
 }
@@ -722,6 +735,12 @@ abstract interface class RemoteGrantBook implements Listenable {
   bool isValid(String grantId, String requesterDeviceId);
   RemoteGrantView? grant(String grantId);
   void touch(String grantId);
+  /// The idle lifetime (30 min; Web 60 s) runs only while a grant has no
+  /// open link. `RemoteLinkSecurity.target` counts the link it returns;
+  /// C2 calls [linkClosed] when that link closes, and [linkOpened] /
+  /// [linkClosed] around a server-terminated link bound to the grant.
+  void linkOpened(String grantId);
+  void linkClosed(String grantId);
   void revoke(String grantId);
   void revokeDevice(String requesterDeviceId);
   void revokeAll();
