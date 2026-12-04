@@ -1,8 +1,6 @@
 import 'terminal_tools_sidebar.dart' show TerminalToolsInset;
 import 'app_menu.dart';
 
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
