@@ -19609,4 +19609,16 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get saveAndConnectViaCloud => '変更を保存してサーバーから接続します。';
+
+  @override
+  String get keybarWinGuidance => 'Win: タップで次のキーのみ、ダブルタップでロック';
+
+  @override
+  String get keybarLockWinModifier => 'Win 修飾キーを固定';
+
+  @override
+  String get keybarReleaseModifiersWithWin => 'Ctrl・Alt・Shift・Win を解除';
+
+  @override
+  String get desktopKeyboardPanMoveHint => '長押ししてからドラッグすると、このボタンを移動できます';
 }

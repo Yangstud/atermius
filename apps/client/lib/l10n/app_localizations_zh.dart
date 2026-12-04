@@ -18656,4 +18656,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get saveAndConnectViaCloud => '保存修改并由服务端发起连接。';
+
+  @override
+  String get keybarWinGuidance => 'Win：轻点仅作用于下一个按键，双击锁定';
+
+  @override
+  String get keybarLockWinModifier => '锁定 Win 修饰键';
+
+  @override
+  String get keybarReleaseModifiersWithWin => '释放 Ctrl、Alt、Shift 和 Win';
+
+  @override
+  String get desktopKeyboardPanMoveHint => '长按后拖动可移动此按钮';
 }

@@ -7,17 +7,26 @@ import 'package:aterm_client/desktop/desktop_touch_input.dart';
 import 'package:aterm_client/desktop/desktop_view.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
+import 'package:aterm_client/storage/terminal_keybar_store.dart';
+import 'package:aterm_client/storage/desktop_pan_handle_store.dart';
+import 'package:aterm_client/desktop/desktop_pan_handle.dart';
+import 'package:aterm_client/platform/local_clipboard.dart';
+import 'package:aterm_client/ui/app_motion.dart';
+import 'package:aterm_client/ui/touch_keybar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_local_clipboard.dart';
+
 class _Session extends DesktopSession {
   _Session({
     this.protocol = HostProtocol.rdp,
     this.localScaling = DesktopLocalScaling.fit,
-  }) {
+    LocalClipboard? clipboard,
+  }) : super(localClipboard: clipboard) {
     state = 'connected';
     display.layer(0).resize(1000, 800);
   }
@@ -38,8 +47,13 @@ Future<_Session> _mount(
   DesktopLocalScaling scaling = DesktopLocalScaling.fit,
   bool safeArea = false,
   Locale? locale,
+  LocalClipboard? clipboard,
 }) async {
-  final session = _Session(protocol: protocol, localScaling: scaling);
+  final session = _Session(
+    protocol: protocol,
+    localScaling: scaling,
+    clipboard: clipboard,
+  );
   await tester.pumpWidget(
     MaterialApp(
       locale: locale,
@@ -97,8 +111,24 @@ void _ime(WidgetTester tester, String committed, [String composing = '']) {
   );
 }
 
+late MemoryTerminalKeybarStore _keybarStore;
+late MemoryDesktopPanHandleStore _handleStore;
+
 void main() {
   setUp(() {
+    // Device preferences shared with the SSH keybar, fresh for every test.
+    _keybarStore = MemoryTerminalKeybarStore();
+    TerminalKeybarPreferences.debugInstance = TerminalKeybarPreferences(
+      storeFactory: () => _keybarStore,
+    );
+    _handleStore = MemoryDesktopPanHandleStore();
+    DesktopPanHandlePosition.debugInstance = DesktopPanHandlePosition(
+      storeFactory: () => _handleStore,
+    );
+    addTearDown(() {
+      TerminalKeybarPreferences.debugInstance = null;
+      DesktopPanHandlePosition.debugInstance = null;
+    });
     DesktopMobileControlsState.imeMode = DesktopImeMode.composed;
     addTearDown(
       () => DesktopMobileControlsState.imeMode = DesktopImeMode.composed,
@@ -392,12 +422,15 @@ void main() {
         'without resizing the remote', (tester) async {
       final session = await openOverKeyboard(tester);
       // 1000x800 remote fitted to 390 wide: picture is 390x312 at y 266..578;
-      // keyboard (320) and key bar (96) leave y < 428 visible, 150 is hidden.
+      // keyboard (320) and the collapsed key bar (one 48 px row) leave
+      // y < 476 visible, 102 is hidden.
       expect(handle, findsOneWidget);
       final keybar = tester.getRect(
         find.byKey(const ValueKey('desktop_special_keybar')),
       );
+      expect(keybar.top, 476);
       expect(tester.getRect(handle).bottom, lessThanOrEqualTo(keybar.top));
+      final lastRow = keybar.top - 2;
       session.sent.clear();
 
       // Before sliding, the last visible row shows remote y of about 410.
@@ -410,11 +443,11 @@ void main() {
       await tester.drag(handle, const Offset(0, -500));
       await tester.pump();
       // The bottom edge of the remote screen now sits right above the bar.
-      expect(await remoteY(tester, session, 426), closeTo(795, 5));
+      expect(await remoteY(tester, session, lastRow), closeTo(795, 5));
       // ...and it cannot be pulled further up than that.
       await tester.drag(handle, const Offset(0, -300));
       await tester.pump();
-      expect(await remoteY(tester, session, 426), closeTo(795, 5));
+      expect(await remoteY(tester, session, lastRow), closeTo(795, 5));
 
       // Dragging down brings the top back.
       await tester.drag(handle, const Offset(0, 500));
@@ -438,13 +471,15 @@ void main() {
       await tester.pump();
       expect(handle, findsOneWidget);
       session.sent.clear();
-      await tester.drag(handle, const Offset(0, -120));
+      // 102 px of the picture are hidden under the one-row bar.
+      await tester.drag(handle, const Offset(0, -51));
       await tester.pump();
       // Sliding is local: no pointer, key or size traffic to the remote.
       expect(session.sent, isEmpty);
       final semantics = tester.getSemantics(handle);
       expect(semantics.label, 'Slide the remote screen');
-      expect(semantics.value, '80%');
+      expect(semantics.value, '50%');
+      expect(semantics.hint, 'Touch and hold, then drag to move this handle');
 
       // Closing the keyboard uncovers everything: no handle, picture back.
       await tester.tap(find.byKey(const ValueKey('desktop_keyboard_toggle')));
@@ -553,6 +588,116 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a long press picks the handle up: it shrinks, follows the '
+        'finger and stays there; a plain drag still slides', (tester) async {
+      final session = await openOverKeyboard(tester);
+      // Default place: right of the preedit text, clear of the dock, 8 px
+      // above the one-row key bar (top 476).
+      final start = tester.getRect(handle);
+      expect(start, const Rect.fromLTWH(286, 420, 48, 48));
+      final before = await remoteY(tester, session, 426);
+      session.sent.clear();
+      AnimatedScale scale() => tester.widget<AnimatedScale>(
+        find.descendant(
+          of: find.byKey(const ValueKey('desktop_keyboard_pan_slot')),
+          matching: find.byType(AnimatedScale),
+        ),
+      );
+      expect(scale().scale, 1);
+
+      final press = await tester.startGesture(start.center);
+      await tester.pump(kLongPressTimeout);
+      // Picked up: the handle shrinks with a short animation.
+      expect(scale().scale, MotionPickUp.scale);
+      await tester.pump(MotionDurations.quick ~/ 2);
+      final halfway = tester.getRect(handle).width;
+      expect(halfway, lessThan(48));
+      expect(halfway, greaterThan(48 * MotionPickUp.scale));
+      await tester.pump(MotionDurations.quick);
+      expect(
+        tester.getRect(handle).width,
+        closeTo(48 * MotionPickUp.scale, .01),
+      );
+      expect(tester.getRect(handle).center, start.center);
+
+      // It follows the finger; the picture stays where it is.
+      await press.moveBy(const Offset(-200, -150));
+      await tester.pump();
+      expect(
+        tester.getRect(handle).center,
+        start.center - const Offset(200, 150),
+      );
+      await press.up();
+      await tester.pump();
+      expect(scale().scale, 1);
+      await tester.pump(MotionDurations.quick);
+      expect(tester.getRect(handle), const Rect.fromLTWH(86, 270, 48, 48));
+      expect(session.sent, isEmpty);
+      expect(await remoteY(tester, session, 426), before);
+
+      // Kept on this device as a fraction of the room above the keys.
+      final saved = DesktopPanHandlePosition.parse(_handleStore.value)!;
+      expect(saved.dx, closeTo(86 / 342, .001));
+      expect(saved.dy, closeTo(270 / 420, .001));
+
+      // A plain drag still slides the remote screen and leaves the handle.
+      await tester.drag(handle, const Offset(0, -51));
+      await tester.pump();
+      expect(tester.getRect(handle), const Rect.fromLTWH(86, 270, 48, 48));
+      expect(
+        await remoteY(tester, session, 426),
+        closeTo(before + 51 / .39, 4),
+      );
+
+      // The next remote desktop view (or app run) finds it there.
+      await tester.pumpWidget(const SizedBox.shrink());
+      DesktopPanHandlePosition.debugInstance = DesktopPanHandlePosition(
+        storeFactory: () => _handleStore,
+      );
+      await openOverKeyboard(tester);
+      // Stored to four decimals.
+      final restored = tester.getRect(handle);
+      expect(restored.left, closeTo(86, .05));
+      expect(restored.top, closeTo(270, .05));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a moved handle stays in the view above the keys, also after '
+        'the window changes size', (tester) async {
+      await openOverKeyboard(tester);
+      Rect keybar() =>
+          tester.getRect(find.byKey(const ValueKey('desktop_special_keybar')));
+      Future<void> move(Offset by) async {
+        final press = await tester.startGesture(tester.getCenter(handle));
+        await tester.pump(kLongPressTimeout);
+        await press.moveBy(by);
+        await tester.pump();
+        await press.up();
+        await tester.pump();
+        await tester.pump(MotionDurations.quick);
+      }
+
+      await move(const Offset(2000, 2000));
+      var rect = tester.getRect(handle);
+      expect(rect.right, 390);
+      expect(rect.bottom, keybar().top - 8);
+      expect(DesktopPanHandlePosition.instance.fraction, const Offset(1, 1));
+      await move(const Offset(-2000, -2000));
+      expect(tester.getRect(handle).topLeft, Offset.zero);
+      expect(DesktopPanHandlePosition.instance.fraction, Offset.zero);
+
+      // In the bottom-right corner it stays in that corner of a resized
+      // window, above the keys.
+      await move(const Offset(2000, 2000));
+      tester.view.physicalSize = const Size(600, 1000);
+      await tester.pump();
+      await tester.pump();
+      rect = tester.getRect(handle);
+      expect(rect.right, 600);
+      expect(rect.bottom, keybar().top - 8);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a keyboard that resizes the view covers nothing: no handle', (
       tester,
     ) async {
@@ -642,8 +787,9 @@ void main() {
           reason: 'IME and special keys must not resize the remote desktop',
         );
       } else {
-        expect(tester.getSize(surface).height, original.height - 320 - 96);
-        expect(requests.last, ['size', 390, 428]);
+        // Keyboard and the collapsed (one-row) key bar.
+        expect(tester.getSize(surface).height, original.height - 320 - 48);
+        expect(requests.last, ['size', 390, 476]);
       }
       expect(
         tester
@@ -714,7 +860,7 @@ void main() {
   }
 
   testWidgets(
-    'phone keeps arrows visible and wide key labels scroll; each key has one actionable semantics node',
+    'phone key rows scroll like the SSH keybar; each key has one actionable semantics node',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -724,22 +870,32 @@ void main() {
       try {
         await _mount(tester);
         await _open(tester);
-        for (final code in [65507, 65361, 65362, 65363, 65364]) {
-          final rect = tester.getRect(
-            find.byKey(ValueKey('desktop_key_$code')),
-          );
-          expect(rect.left, greaterThanOrEqualTo(0));
-          expect(rect.right, lessThanOrEqualTo(390));
-        }
-        final ctrl = tester.getSemantics(
-          find.byKey(const ValueKey('desktop_key_65507')),
-        );
+        final ctrlKey = find.byKey(const ValueKey('desktop_key_65507'));
+        final ctrlRect = tester.getRect(ctrlKey);
+        expect(ctrlRect.left, greaterThanOrEqualTo(0));
+        expect(ctrlRect.right, lessThanOrEqualTo(390));
+        final ctrl = tester.getSemantics(ctrlKey);
         expect(ctrl.label, 'Ctrl');
         expect(ctrl.value, 'Off');
         expect(ctrl.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
         // Ahem/large fonts make word labels wider than Roboto. Keep the
-        // 390px case and prove those keys remain reachable without shrinking.
+        // 390px case and prove the keys remain reachable without shrinking.
+        for (final code in [65361, 65362, 65364, 65363]) {
+          final arrow = find.byKey(ValueKey('desktop_key_$code'));
+          await tester.ensureVisible(arrow);
+          await tester.pump();
+          final rect = tester.getRect(arrow);
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(390));
+          expect(rect.width, greaterThanOrEqualTo(48));
+          final node = tester.getSemantics(arrow).getSemanticsData();
+          expect(node.hasAction(SemanticsAction.tap), isTrue);
+        }
+        // Del is one of the extra keys behind More.
         final delete = find.byKey(const ValueKey('desktop_key_65535'));
+        expect(delete, findsNothing);
+        await tester.tap(find.text('More'));
+        await tester.pump();
         await tester.ensureVisible(delete);
         await tester.pump();
         expect(tester.getRect(delete).right, lessThanOrEqualTo(390));
@@ -1219,7 +1375,8 @@ void main() {
           );
           expect(bar.left, 0);
           expect(bar.right, 390);
-          expect(bar.height, 96);
+          // Collapsed, as the SSH keybar: one row of keys.
+          expect(bar.height, 48);
           for (final (tip, value, icon) in [
             (composedTip, composedValue, Icons.translate),
             (directTip, directValue, Icons.abc),
@@ -1242,8 +1399,8 @@ void main() {
               node.getSemanticsData().hasAction(SemanticsAction.tap),
               isTrue,
             );
-            // The common keys stay on screen next to it.
-            for (final sym in [65507, 65361, 65362, 65363, 65364]) {
+            // Esc and Ctrl stay on screen next to it.
+            for (final sym in [65307, 65507]) {
               final key = tester.getRect(
                 find.byKey(ValueKey('desktop_key_$sym')),
               );
@@ -1295,6 +1452,384 @@ void main() {
       expect(rect.left, 0);
       expect(bar.contains(rect.center), isTrue);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('the edge dock shrinks while it is dragged and settles back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _mount(tester);
+    final dock = find.byKey(const ValueKey('desktop_edge_dock'));
+    final block = find
+        .descendant(of: dock, matching: find.byType(Material))
+        .first;
+    double scale() => tester
+        .widget<AnimatedScale>(
+          find.descendant(of: dock, matching: find.byType(AnimatedScale)),
+        )
+        .scale;
+    expect(scale(), 1);
+    final drag = await tester.startGesture(tester.getCenter(dock));
+    await drag.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    expect(scale(), MotionPickUp.scale);
+    await tester.pump(MotionDurations.quick);
+    expect(tester.getRect(block).width, closeTo(48 * MotionPickUp.scale, .01));
+    await drag.moveBy(const Offset(-300, 0));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(scale(), 1);
+    await tester.pump(MotionDurations.quick);
+    expect(tester.getRect(block).width, 48);
+    // The drag itself still docks it to the nearest edge.
+    expect(tester.getRect(dock).left, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('the SSH keybar on a remote desktop', () {
+    Finder key(int sym) => find.byKey(ValueKey('desktop_key_$sym'));
+    final bar = find.byKey(const ValueKey('desktop_special_keybar'));
+
+    Future<void> tablet(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1280);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    Future<void> tapKey(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pump();
+      await tester.tap(finder);
+      await tester.pump();
+    }
+
+    Future<void> expand(WidgetTester tester) async {
+      await tester.tap(find.text('More'));
+      await tester.pump();
+    }
+
+    testWidgets('same component, keys, order and device preferences as SSH', (
+      tester,
+    ) async {
+      await tablet(tester);
+      await _mount(tester);
+      await _open(tester);
+      expect(tester.widget(bar), isA<TouchKeybar>());
+      // The SSH order, with Win after Shift; arrows drawn as on SSH.
+      final order = [
+        find.text('Esc'),
+        find.text('Ctrl'),
+        find.text('Alt'),
+        find.text('Shift'),
+        find.text('Win'),
+        find.text('Tab'),
+        key(0xff51),
+        key(0xff52),
+        key(0xff54),
+        key(0xff53),
+        find.text('Paste'),
+        find.text('Reset'),
+      ];
+      var x = double.negativeInfinity;
+      for (final finder in order) {
+        expect(find.descendant(of: bar, matching: finder), findsOneWidget);
+        final left = tester.getRect(finder).left;
+        expect(left, greaterThan(x));
+        x = left;
+      }
+      expect(
+        find.descendant(of: key(0xff51), matching: find.byType(CustomPaint)),
+        findsWidgets,
+      );
+      expect(find.text('F1'), findsNothing);
+      await expand(tester);
+      for (final label in [
+        'Home',
+        'End',
+        'PgUp',
+        'PgDn',
+        'Ins',
+        'Del',
+        '⌫',
+        'Enter',
+        'F1',
+        'F12',
+        'Less',
+      ]) {
+        expect(
+          find.descendant(of: bar, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      // The pin keeps the extra keys open in every keybar of the device.
+      await tester.tap(find.byKey(const ValueKey('terminal-keybar-pin')));
+      await tester.pump();
+      expect(TerminalKeybarPreferences.instance.pinned, isTrue);
+      expect(_keybarStore.value, 'pinned');
+      // The dock's keyboard button shows and hides it: the bar has none.
+      expect(
+        find.byKey(const ValueKey('terminal-keybar-keyboard')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('desktop_keyboard_toggle')));
+      await tester.pump();
+      expect(bar, findsNothing);
+      expect(tester.testTextInput.hasAnyClients, isFalse);
+      await _open(tester);
+      expect(find.text('Less'), findsOneWidget);
+      expect(find.text('F12'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keys send their keysyms; soft modifiers wrap the next key', (
+      tester,
+    ) async {
+      await tablet(tester);
+      final semantics = tester.ensureSemantics();
+      try {
+        final session = await _mount(tester);
+        await _open(tester);
+        await expand(tester);
+        for (final sym in [
+          0xff1b, // Esc
+          0xff09, // Tab
+          0xff51, 0xff52, 0xff54, 0xff53, // arrows
+          0xff50, 0xff57, 0xff55, 0xff56, // Home End PgUp PgDn
+          0xff63, 0xffff, 0xff08, 0xff0d, // Ins Del Backspace Enter
+          for (var f = 0xffbe; f <= 0xffc9; f++) f, // F1-F12
+        ]) {
+          session.sent.clear();
+          await tapKey(tester, key(sym));
+          expect(session.keys, _strokes([sym]), reason: '$sym');
+        }
+
+        // Armed: pressed at once, released right after the next key.
+        session.sent.clear();
+        await tapKey(tester, key(0xffe3));
+        expect(session.keys, [
+          ['key', 0xffe3, 1],
+        ]);
+        await tapKey(tester, key(0xff51));
+        expect(session.keys, [
+          ['key', 0xffe3, 1],
+          ..._strokes([0xff51]),
+          ['key', 0xffe3, 0],
+        ]);
+
+        // A double tap locks until the modifier is tapped again.
+        await tester.pump(kDoubleTapTimeout);
+        session.sent.clear();
+        await tapKey(tester, key(0xffe1));
+        await tapKey(tester, key(0xffe1));
+        expect(
+          find.byKey(const ValueKey('terminal-keybar-lock-shift')),
+          findsOneWidget,
+        );
+        await tapKey(tester, key(0xff57));
+        await tapKey(tester, key(0xff57));
+        expect(session.keys, [
+          ['key', 0xffe1, 1],
+          ..._strokes([0xff57, 0xff57]),
+        ]);
+        await tapKey(tester, key(0xffe1));
+        expect(session.keys.last, ['key', 0xffe1, 0]);
+
+        // Win is a soft modifier of the remote desktop.
+        await tester.pump(kDoubleTapTimeout);
+        session.sent.clear();
+        await tapKey(tester, key(0xffeb));
+        final win = tester.getSemantics(key(0xffeb)).getSemanticsData();
+        expect(win.label, 'Win');
+        expect(win.value, 'Next key only');
+        await tapKey(tester, key(0xff1b));
+        expect(session.keys, [
+          ['key', 0xffeb, 1],
+          ..._strokes([0xff1b]),
+          ['key', 0xffeb, 0],
+        ]);
+
+        // Reset releases what is held.
+        await tester.pump(kDoubleTapTimeout);
+        session.sent.clear();
+        await tapKey(tester, key(0xffe3));
+        await tapKey(tester, key(0xffe9));
+        await tapKey(tester, find.text('Reset'));
+        expect(session.keys, [
+          ['key', 0xffe3, 1],
+          ['key', 0xffe9, 1],
+          ['key', 0xffe3, 0],
+          ['key', 0xffe9, 0],
+        ]);
+        expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('held arrows and Backspace repeat; an armed modifier applies '
+        'to the first stroke only', (tester) async {
+      await tablet(tester);
+      final session = await _mount(tester);
+      await _open(tester);
+      await expand(tester);
+      await tester.ensureVisible(key(0xff08));
+      await tester.pump();
+      session.sent.clear();
+      final hold = await tester.startGesture(tester.getCenter(key(0xff08)));
+      await tester.pump(const Duration(milliseconds: 380));
+      expect(session.keys, _strokes([0xff08]));
+      await tester.pump(const Duration(milliseconds: 55 * 3));
+      expect(session.keys, _strokes(List.filled(4, 0xff08)));
+      await hold.up();
+      await tester.pump();
+      // Letting go adds no extra stroke.
+      expect(session.keys, _strokes(List.filled(4, 0xff08)));
+
+      session.sent.clear();
+      await tapKey(tester, key(0xffe1));
+      await tester.ensureVisible(key(0xff51));
+      await tester.pump();
+      final arrow = await tester.startGesture(tester.getCenter(key(0xff51)));
+      await tester.pump(const Duration(milliseconds: 380 + 55));
+      await arrow.up();
+      await tester.pump();
+      expect(session.keys, [
+        ['key', 0xffe1, 1],
+        ..._strokes([0xff51]),
+        ['key', 0xffe1, 0],
+        ..._strokes([0xff51]),
+      ]);
+    });
+
+    testWidgets('Paste puts the local clipboard on the remote one, then '
+        'types Ctrl+V', (tester) async {
+      await tablet(tester);
+      final clipboard = FakeLocalClipboard(text: 'hello');
+      final session = await _mount(tester, clipboard: clipboard);
+      await _open(tester);
+      session.sent.clear();
+      await tapKey(tester, find.text('Paste'));
+      expect(session.sent, [
+        ['clipboard', 0, 'text/plain'],
+        ['blob', 0, 'aGVsbG8='],
+        ['end', 0],
+      ]);
+      // The remote clipboard takes the text before the shortcut asks for it.
+      expect(session.keys, isEmpty);
+      await tester.pump(DesktopViewState.pasteShortcutDelay);
+      expect(session.keys, [
+        ['key', 0xffe3, 1],
+        ['key', 0x76, 1],
+        ['key', 0x76, 0],
+        ['key', 0xffe3, 0],
+      ]);
+
+      // A soft Ctrl the bar holds stays held.
+      session.sent.clear();
+      await tester.pump(kDoubleTapTimeout);
+      await tapKey(tester, key(0xffe3));
+      await tapKey(tester, find.text('Paste'));
+      await tester.pump(DesktopViewState.pasteShortcutDelay);
+      expect(session.keys, [
+        ['key', 0xffe3, 1],
+        ['key', 0x76, 1],
+        ['key', 0x76, 0],
+      ]);
+
+      // Nothing to paste: nothing is typed.
+      await tapKey(tester, find.text('Reset'));
+      clipboard.text = null;
+      session.sent.clear();
+      await tapKey(tester, find.text('Paste'));
+      await tester.pump(DesktopViewState.pasteShortcutDelay);
+      expect(session.sent, isEmpty);
+    });
+
+    testWidgets('a pinned keybar opens with two rows; the picture makes room', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      _keybarStore.value = 'pinned';
+      await DesktopKeyboardController.instance.select(
+        DesktopKeyboardMode.resize,
+      );
+      final session = await _mount(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      final surface = find.byKey(const ValueKey('desktop_remote_surface'));
+      final original = tester.getSize(surface);
+      await _open(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pump();
+      // The key bar reports its height after the frame that laid it out.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Less'), findsOneWidget);
+      expect(tester.getRect(bar).height, 96);
+      expect(tester.getRect(bar).bottom, 524);
+      expect(tester.getSize(surface).height, original.height - 320 - 96);
+      expect(session.sent.where((e) => e.first == 'size').last, [
+        'size',
+        390,
+        428,
+      ]);
+      // Little room left for the picture: a single row.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.getRect(bar).height, 48);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('DesktopPanHandlePosition', () {
+    test('parses two finite fractions and clamps them', () {
+      expect(
+        DesktopPanHandlePosition.parse('0.25,0.75'),
+        const Offset(.25, .75),
+      );
+      expect(DesktopPanHandlePosition.parse('2,-1'), const Offset(1, 0));
+      for (final bad in [
+        null,
+        '',
+        '0.5',
+        'a,b',
+        '1,2,3',
+        'NaN,0',
+        'Infinity,0',
+      ]) {
+        expect(DesktopPanHandlePosition.parse(bad), isNull, reason: bad);
+      }
+    });
+
+    test('loads the stored place, stores moves and lets a move made while '
+        'loading win', () async {
+      final store = MemoryDesktopPanHandleStore('0.1,0.2');
+      final position = DesktopPanHandlePosition(storeFactory: () => store);
+      await position.ensureLoaded();
+      expect(position.fraction, const Offset(.1, .2));
+      await position.set(const Offset(.5, 1.5));
+      expect(position.fraction, const Offset(.5, 1));
+      expect(store.value, '0.5000,1.0000');
+
+      final racing = DesktopPanHandlePosition(storeFactory: () => store);
+      final loading = racing.ensureLoaded();
+      final move = racing.set(const Offset(.9, .9));
+      await loading;
+      await move;
+      expect(racing.fraction, const Offset(.9, .9));
+      expect(store.value, '0.9000,0.9000');
+
+      final empty = DesktopPanHandlePosition(
+        storeFactory: () => MemoryDesktopPanHandleStore('junk'),
+      );
+      await empty.ensureLoaded();
+      expect(empty.fraction, isNull);
     });
   });
 

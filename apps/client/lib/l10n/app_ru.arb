@@ -5521,5 +5521,9 @@
   "deviceCodeReturn": "Назад",
   "deviceCodeApproveAgain": "Подтвердить другое устройство",
   "connectViaCloud": "Подключиться через облако",
-  "saveAndConnectViaCloud": "Сохранить изменения и подключиться с сервера."
+  "saveAndConnectViaCloud": "Сохранить изменения и подключиться с сервера.",
+  "keybarWinGuidance": "Win: нажмите для следующей клавиши, дважды — чтобы зафиксировать",
+  "keybarLockWinModifier": "Зафиксировать модификатор Win",
+  "keybarReleaseModifiersWithWin": "Отпустить Ctrl, Alt, Shift и Win",
+  "desktopKeyboardPanMoveHint": "Нажмите и удерживайте, затем перетащите, чтобы переместить этот значок"
 }

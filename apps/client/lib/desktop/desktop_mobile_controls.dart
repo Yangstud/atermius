@@ -3,15 +3,59 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:xterm/xterm.dart' show TerminalKey;
 
 import '../l10n/l10n.dart';
 import '../platform/window_keyboard_insets.dart';
 import '../ui/app_density.dart';
+import '../ui/app_motion.dart';
+import '../ui/touch_keybar.dart';
+import 'desktop_pan_handle.dart';
 
-enum _Latch { off, armed, locked }
+/// X11 keysyms of the keybar's soft modifiers (the left-hand keys), pressed
+/// on the remote desktop while the modifier is armed or locked.
+const desktopModifierKeysyms = <KeybarModifier, int>{
+  KeybarModifier.ctrl: 0xffe3, // Control_L
+  KeybarModifier.alt: 0xffe9, // Alt_L
+  KeybarModifier.shift: 0xffe1, // Shift_L
+  KeybarModifier.meta: 0xffeb, // Super_L, the Windows key
+};
+
+/// The X11 keysym a remote desktop receives for a keybar key, or null for a
+/// key the keybar does not have.
+int? desktopKeysymOf(TerminalKey key) => switch (key) {
+  TerminalKey.escape => 0xff1b,
+  TerminalKey.tab => 0xff09,
+  TerminalKey.enter => 0xff0d,
+  TerminalKey.backspace => 0xff08,
+  TerminalKey.insert => 0xff63,
+  TerminalKey.delete => 0xffff,
+  TerminalKey.home => 0xff50,
+  TerminalKey.end => 0xff57,
+  TerminalKey.pageUp => 0xff55,
+  TerminalKey.pageDown => 0xff56,
+  TerminalKey.arrowLeft => 0xff51,
+  TerminalKey.arrowUp => 0xff52,
+  TerminalKey.arrowRight => 0xff53,
+  TerminalKey.arrowDown => 0xff54,
+  TerminalKey.f1 => 0xffbe,
+  TerminalKey.f2 => 0xffbf,
+  TerminalKey.f3 => 0xffc0,
+  TerminalKey.f4 => 0xffc1,
+  TerminalKey.f5 => 0xffc2,
+  TerminalKey.f6 => 0xffc3,
+  TerminalKey.f7 => 0xffc4,
+  TerminalKey.f8 => 0xffc5,
+  TerminalKey.f9 => 0xffc6,
+  TerminalKey.f10 => 0xffc7,
+  TerminalKey.f11 => 0xffc8,
+  TerminalKey.f12 => 0xffc9,
+  _ => null,
+};
 
 /// How the soft keyboard of a remote desktop delivers what is typed.
 enum DesktopImeMode {
@@ -24,6 +68,12 @@ enum DesktopImeMode {
 
 /// A pane-local IME client. The dock always stays on an edge of the pane;
 /// keyboard events go to its session, never through the SSH terminal input.
+///
+/// While the keyboard is open the SSH terminal's keybar ([TouchKeybar]) sits
+/// above it, with the same keys, soft modifiers and preferences. Its keys
+/// reach the remote desktop as X11 keysyms ([desktopKeysymOf]); a soft
+/// modifier is the real key, held down remotely while it is armed or locked
+/// and released after the next key ([desktopModifierKeysyms]).
 class DesktopMobileControls extends StatefulWidget {
   const DesktopMobileControls({
     super.key,
@@ -36,6 +86,9 @@ class DesktopMobileControls extends StatefulWidget {
     required this.onTogglePointer,
     required this.onKeyboardChanged,
     required this.keybarHeight,
+    this.keybarRows = 2,
+    this.onKeybarHeightChanged,
+    this.onPaste,
     this.panHandle,
     this.menu,
   });
@@ -49,7 +102,16 @@ class DesktopMobileControls extends StatefulWidget {
   final bool connected, trackpad;
   final VoidCallback onTogglePointer;
   final ValueChanged<bool> onKeyboardChanged;
+
+  /// Height of the open keybar, as last reported to [onKeybarHeightChanged].
   final double keybarHeight;
+
+  /// At most this many rows of keys; the rest scroll sideways.
+  final int keybarRows;
+  final ValueChanged<double>? onKeybarHeightChanged;
+
+  /// The keybar's Paste key.
+  final Future<void> Function()? onPaste;
   final Widget? panHandle;
   final Widget? menu;
   @override
@@ -95,20 +157,30 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
     );
   }
 
-  int? _lastModifier;
-  Timer? _doubleTap;
-  final _modifiers = <int, _Latch>{
-    0xffe3: _Latch.off,
-    0xffe9: _Latch.off,
-    0xffe1: _Latch.off,
-    0xffeb: _Latch.off,
-  };
+  /// The keybar's soft modifiers, pressed remotely while they apply.
+  late final _latches = KeybarModifierLatches(
+    modifiers: const [
+      KeybarModifier.ctrl,
+      KeybarModifier.alt,
+      KeybarModifier.shift,
+      KeybarModifier.meta,
+    ],
+    onTransition: (modifier, active) =>
+        _key(desktopModifierKeysyms[modifier]!, active),
+  );
+
+  /// The edge dock follows a drag.
+  bool _dockMoving = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.focus.addListener(_focusChanged);
+    // Read before the keyboard first opens, so neither the key rows nor the
+    // slide handle jump into place then.
+    unawaited(TerminalKeybarPreferences.instance.ensureLoaded());
+    unawaited(DesktopPanHandlePosition.instance.ensureLoaded());
   }
 
   @override
@@ -245,44 +317,35 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
     consumeModifiers();
   }
 
-  void consumeModifiers() {
-    _doubleTap?.cancel();
-    _lastModifier = null;
-    var changed = false;
-    for (final sym in _modifiers.keys) {
-      if (_modifiers[sym] == _Latch.armed) {
-        _key(sym, false);
-        _modifiers[sym] = _Latch.off;
-        changed = true;
-      }
-    }
-    if (changed && mounted) setState(() {});
+  /// Releases armed (not locked) soft modifiers once a key went out.
+  void consumeModifiers() => _latches.consumeArmed();
+
+  void _releaseModifiers() => _latches.releaseAll();
+
+  /// Pastes what was just put on the remote clipboard: Ctrl+V. A soft Ctrl
+  /// the keybar holds down stays held.
+  void sendPasteShortcut() {
+    if (!widget.connected) return;
+    const control = 0xffe3, v = 0x76;
+    final held = _latches.isActive(KeybarModifier.ctrl);
+    if (!held) _key(control, true);
+    _key(v, true);
+    _key(v, false);
+    if (!held) _key(control, false);
   }
 
-  void _modifier(int sym) {
-    final previous = _modifiers[sym]!;
-    final next = previous == _Latch.off
-        ? _Latch.armed
-        : previous == _Latch.armed && _lastModifier == sym
-        ? _Latch.locked
-        : _Latch.off;
-    _doubleTap?.cancel();
-    _lastModifier = next == _Latch.armed ? sym : null;
-    if (_lastModifier != null) {
-      _doubleTap = Timer(kDoubleTapTimeout, () => _lastModifier = null);
-    }
-    if (previous == _Latch.off) _key(sym, true);
-    if (next == _Latch.off) _key(sym, false);
-    setState(() => _modifiers[sym] = next);
+  void _sendKey(TerminalKey key) {
+    final sym = desktopKeysymOf(key);
+    if (sym != null) stroke(sym);
   }
 
-  void _releaseModifiers() {
-    _doubleTap?.cancel();
-    _lastModifier = null;
-    for (final sym in _modifiers.keys) {
-      if (_modifiers[sym] != _Latch.off) _key(sym, false);
-      _modifiers[sym] = _Latch.off;
-    }
+  Key? _keyFor(Object key) {
+    final sym = switch (key) {
+      final KeybarModifier modifier => desktopModifierKeysyms[modifier],
+      final TerminalKey key => desktopKeysymOf(key),
+      _ => null,
+    };
+    return sym == null ? null : ValueKey('desktop_key_$sym');
   }
 
   /// Also called before replacing or closing the owning DesktopSession.
@@ -321,7 +384,7 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
         range.isValid &&
         !range.isCollapsed &&
         range.end <= value.text.length &&
-        !_modifiers.values.any((value) => value != _Latch.off);
+        !_latches.anyActive;
     // Preedit belongs to the IME. Only text in front of it is final.
     var committed = composing
         ? value.text.substring(0, range.start)
@@ -344,9 +407,7 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
         9 => 0xff09,
         8 => 0xff08,
         _ =>
-          rune <= 255 &&
-                  (!widget.unicodeText ||
-                      _modifiers.values.any((value) => value != _Latch.off))
+          rune <= 255 && (!widget.unicodeText || _latches.anyActive)
               ? rune
               : 0x01000000 | rune,
       });
@@ -394,75 +455,10 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
   @override
   void dispose() {
     releaseInput(notify: false);
+    _latches.dispose();
     widget.focus.removeListener(_focusChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
-  }
-
-  Widget _keyButton(String label, int sym) {
-    final latch = _modifiers[sym];
-    final active = latch != null && latch != _Latch.off;
-    final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      excludeSemantics: true,
-      onTap: () => latch == null ? stroke(sym) : _modifier(sym),
-      label: label,
-      toggled: latch == null ? null : active,
-      value: latch == null
-          ? null
-          : latch == _Latch.locked
-          ? context.l10n.keybarModifierLocked
-          : active
-          ? context.l10n.keybarModifierArmed
-          : context.l10n.keybarModifierOff,
-      child: TextButton(
-        key: ValueKey('desktop_key_$sym'),
-        onPressed: () => latch == null ? stroke(sym) : _modifier(sym),
-        style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          foregroundColor: active ? colors.onPrimary : colors.onSurface,
-          backgroundColor: active ? colors.primary : Colors.transparent,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                decoration: latch == _Latch.armed
-                    ? TextDecoration.underline
-                    : TextDecoration.none,
-              ),
-            ),
-            if (latch == _Latch.locked) const Icon(Icons.lock, size: 12),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _imeModeButton() {
-    final direct = imeMode == DesktopImeMode.direct;
-    final l10n = context.l10n;
-    final action = direct
-        ? l10n.desktopImeModeUseComposed
-        : l10n.desktopImeModeUseDirect;
-    return Semantics(
-      button: true,
-      excludeSemantics: true,
-      onTap: _toggleImeMode,
-      label: action,
-      value: direct ? l10n.desktopImeModeDirect : l10n.desktopImeModeComposed,
-      child: IconButton(
-        key: const ValueKey('desktop_ime_mode_toggle'),
-        tooltip: action,
-        onPressed: _toggleImeMode,
-        icon: Icon(direct ? Icons.abc : Icons.translate),
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-      ),
-    );
   }
 
   /// What the IME is composing, just above the key bar: the remote desktop
@@ -505,66 +501,40 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
     );
   }
 
+  /// The SSH terminal's keybar, sending keysyms. The input mode switch sits
+  /// in front of its keys, so it is always reachable.
   Widget _keybar() {
-    // Put the common keys at the start of both rows on a phone. Function
-    // keys remain available by horizontal scrolling without hiding arrows.
-    final first = <(String, int)>[
-      ('Ctrl', 0xffe3),
-      ('Alt', 0xffe9),
-      ('Shift', 0xffe1),
-      ('Win', 0xffeb),
-      ('Esc', 0xff1b),
-      ('Tab', 0xff09),
-      ('Del', 0xffff),
-      ('PgUp', 0xff55),
-      ('PgDn', 0xff56),
-      ('Ins', 0xff63),
-      for (var i = 1; i <= 6; i++) ('F$i', 0xffbd + i),
-    ];
-    final second = <(String, int)>[
-      ('←', 0xff51),
-      ('↓', 0xff54),
-      ('↑', 0xff52),
-      ('→', 0xff53),
-      ('Enter', 0xff0d),
-      ('Home', 0xff50),
-      ('End', 0xff57),
-      ('⌫', 0xff08),
-      for (var i = 7; i <= 12; i++) ('F$i', 0xffbd + i),
-    ];
-    final rows = widget.keybarHeight >= 96
-        ? [first, second]
-        : [
-            [...first, ...second],
-          ];
-    return Material(
-      key: const ValueKey('desktop_special_keybar'),
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (index, row) in rows.indexed)
-            SizedBox(
-              height: 48,
-              child: Row(
-                children: [
-                  // Outside the scrolling keys, so it is always reachable.
-                  if (index == 0) _imeModeButton(),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final key in row) _keyButton(key.$1, key.$2),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (index == 0 && widget.panHandle != null) widget.panHandle!,
-                ],
-              ),
-            ),
+    final l10n = context.l10n;
+    final direct = imeMode == DesktopImeMode.direct;
+    return _ReportHeight(
+      onHeight: widget.onKeybarHeightChanged,
+      child: TouchKeybar(
+        key: const ValueKey('desktop_special_keybar'),
+        modifiers: _latches,
+        readOnly: !widget.connected,
+        // Opaque: no blur over the live remote picture.
+        blurBackdrop: false,
+        maxRows: widget.keybarRows,
+        // The bar exists only while the keyboard is open. The dock's button
+        // shows and hides both, so the bar leaves its room to keys.
+        keyboardShown: true,
+        onKey: _sendKey,
+        onPaste: widget.onPaste,
+        leading: [
+          TouchKeybarAction(
+            key: const ValueKey('desktop_ime_mode_toggle'),
+            icon: direct ? Icons.abc : Icons.translate,
+            label: direct
+                ? l10n.desktopImeModeUseComposed
+                : l10n.desktopImeModeUseDirect,
+            value: direct
+                ? l10n.desktopImeModeDirect
+                : l10n.desktopImeModeComposed,
+            onPressed: _toggleImeMode,
+          ),
         ],
+        trailing: widget.panHandle,
+        keyFor: _keyFor,
       ),
     );
   }
@@ -655,6 +625,9 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
               top: y.toDouble(),
               child: GestureDetector(
                 key: const ValueKey('desktop_edge_dock'),
+                onPanStart: (_) => setState(() => _dockMoving = true),
+                onPanEnd: (_) => setState(() => _dockMoving = false),
+                onPanCancel: () => setState(() => _dockMoving = false),
                 onPanUpdate: (details) {
                   final box = context.findRenderObject()! as RenderBox;
                   final point = box.globalToLocal(details.globalPosition);
@@ -674,31 +647,34 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
                         .key;
                   });
                 },
-                child: Material(
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh
-                      .withValues(alpha: .94),
-                  elevation: 3,
-                  // A floating block: the block radius, no outline.
-                  borderRadius: BorderRadius.circular(
-                    AppDensity.of(context).radiusLg,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: SizedBox(
-                    width: math.min(dockSize.width, available.width),
-                    height: math.min(dockSize.height, available.height),
-                    child: SingleChildScrollView(
-                      scrollDirection: vertical
-                          ? Axis.vertical
-                          : Axis.horizontal,
-                      child: vertical
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: buttons,
-                            )
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: buttons,
-                            ),
+                child: MotionPickUp(
+                  active: _dockMoving,
+                  child: Material(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh
+                        .withValues(alpha: .94),
+                    elevation: _dockMoving ? 6 : 3,
+                    // A floating block: the block radius, no outline.
+                    borderRadius: BorderRadius.circular(
+                      AppDensity.of(context).radiusLg,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(
+                      width: math.min(dockSize.width, available.width),
+                      height: math.min(dockSize.height, available.height),
+                      child: SingleChildScrollView(
+                        scrollDirection: vertical
+                            ? Axis.vertical
+                            : Axis.horizontal,
+                        child: vertical
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: buttons,
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: buttons,
+                              ),
+                      ),
                     ),
                   ),
                 ),
@@ -709,4 +685,41 @@ class DesktopMobileControlsState extends State<DesktopMobileControls>
       },
     ),
   );
+}
+
+/// Tells [onHeight] the laid-out height of [child] after the frame, once per
+/// change: the remote desktop lays its picture out around the keybar.
+class _ReportHeight extends SingleChildRenderObjectWidget {
+  const _ReportHeight({required this.onHeight, required super.child});
+
+  final ValueChanged<double>? onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderReportHeight(onHeight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderReportHeight renderObject,
+  ) => renderObject.onHeight = onHeight;
+}
+
+class _RenderReportHeight extends RenderProxyBox {
+  _RenderReportHeight(this.onHeight);
+
+  ValueChanged<double>? onHeight;
+  double? _reported;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = size.height;
+    if (height == _reported) return;
+    _reported = height;
+    // Layout must not rebuild the ancestors; they hear of it after the frame.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (attached && _reported == height) onHeight?.call(height);
+    });
+  }
 }

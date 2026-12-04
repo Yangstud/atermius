@@ -273,6 +273,41 @@ class MotionSwitcher extends StatelessWidget {
       );
 }
 
+/// A floating control picked up to be moved (a long press on the remote
+/// desktop's slide handle, a drag of its edge dock): it shrinks a little and
+/// fades slightly while it follows the finger, then settles back when let go.
+/// Paint-only, so the control keeps its hit target. Without animations the
+/// change is instant; with a screen reader it only fades.
+class MotionPickUp extends StatelessWidget {
+  const MotionPickUp({super.key, required this.active, required this.child});
+
+  static const double scale = .8;
+  static const double opacity = .9;
+
+  final bool active;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final level = AppMotion.levelOf(context);
+    final duration = level == MotionLevel.off
+        ? Duration.zero
+        : MotionDurations.quick;
+    final curve = active ? MotionCurves.enter : MotionCurves.exit;
+    return AnimatedOpacity(
+      opacity: active ? opacity : 1,
+      duration: duration,
+      curve: curve,
+      child: AnimatedScale(
+        scale: active && level != MotionLevel.fadeOnly ? scale : 1,
+        duration: duration,
+        curve: curve,
+        child: child,
+      ),
+    );
+  }
+}
+
 class _OutgoingGuard extends AnimatedWidget {
   const _OutgoingGuard({
     required Animation<double> animation,

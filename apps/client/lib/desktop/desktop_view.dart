@@ -8,6 +8,7 @@ import '../platform/wheel_scroll_lines.dart';
 import '../platform/window_keyboard_insets.dart';
 import '../domain/models.dart';
 import 'desktop_mobile_controls.dart';
+import 'desktop_pan_handle.dart';
 import 'desktop_keyboard_mode.dart';
 import 'keyboard_capture.dart';
 import 'desktop_touch_input.dart';
@@ -77,6 +78,9 @@ class DesktopViewState extends State<DesktopView>
     implements RdpPermissionPrompter {
   final _mobile = GlobalKey<DesktopMobileControlsState>();
   bool _keyboardOpen = false;
+
+  /// Height of the open keybar as laid out: one row until it reports.
+  double _keybarExtent = kMinInteractiveDimension;
   bool _pointerInside = false;
   late final DesktopTouchInput _touch;
   final _directTouch = DesktopDirectTouch();
@@ -245,7 +249,14 @@ class DesktopViewState extends State<DesktopView>
     if (next != _keyboardPan) setState(() => _keyboardPan = next);
   }
 
-  Widget _keyboardPanHandle({required bool fourWay}) {
+  /// The grip that slides the picture under the keyboard. Where it floats
+  /// ([movable]) a long press picks the grip itself up instead
+  /// ([DesktopMovableHandle]); [moving] is true meanwhile.
+  Widget _keyboardPanHandle({
+    required bool fourWay,
+    bool movable = false,
+    bool moving = false,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final bounds = _keyboardPanBounds;
     final stepY = math.max(24.0, bounds.height / 4);
@@ -256,6 +267,7 @@ class DesktopViewState extends State<DesktopView>
     return Semantics(
       slider: true,
       label: context.l10n.desktopKeyboardPan,
+      hint: movable ? context.l10n.desktopKeyboardPanMoveHint : null,
       value: percent(_keyboardPan.dy),
       increasedValue: percent(_keyboardPan.dy - stepY),
       decreasedValue: percent(_keyboardPan.dy + stepY),
@@ -281,7 +293,8 @@ class DesktopViewState extends State<DesktopView>
         child: Material(
           color: colors.surfaceContainerHigh.withValues(alpha: 0.86),
           shape: const StadiumBorder(),
-          elevation: 2,
+          // Lifted while it is being moved.
+          elevation: moving ? 6 : 2,
           child: SizedBox(
             width: 48,
             height: 48,
@@ -947,6 +960,51 @@ class DesktopViewState extends State<DesktopView>
     });
   }
 
+  /// Puts the local clipboard's text on the remote clipboard. Explains an
+  /// empty or refused clipboard instead of doing nothing.
+  Future<bool> _sendLocalClipboard() async {
+    final receiver = session;
+    final text = await readClipboardForPaste(
+      context,
+      maxBytes: desktopClipboardMaxBytes,
+      clipboard: receiver.deviceClipboard,
+    );
+    if (!mounted || text == null || !identical(receiver, session)) {
+      return false;
+    }
+    try {
+      receiver.paste(text);
+      return true;
+    } catch (error) {
+      if (mounted) {
+        AppNotices.of(context).show(
+          error is FormatException
+              ? error.message
+              : context.l10n.couldntSendClipboardText,
+        );
+      }
+      return false;
+    }
+  }
+
+  /// How long the remote clipboard gets to take the text before the paste
+  /// shortcut asks for it.
+  static const pasteShortcutDelay = Duration(milliseconds: 200);
+
+  /// The keybar's Paste key: the local clipboard goes to the remote one, then
+  /// Ctrl+V pastes it where the remote cursor is.
+  Future<void> _pasteFromKeybar() async {
+    final receiver = session;
+    if (!await _sendLocalClipboard()) return;
+    await Future<void>.delayed(pasteShortcutDelay);
+    if (!mounted ||
+        !identical(receiver, session) ||
+        receiver.state != 'connected') {
+      return;
+    }
+    _mobile.currentState?.sendPasteShortcut();
+  }
+
   /// The session menu. A workspace pane shows it in its handle actions
   /// ([inPaneActions]), a child window in its caption row (one navigation
   /// row); only a view without either floats it over the desktop corner.
@@ -977,23 +1035,7 @@ class DesktopViewState extends State<DesktopView>
             session.send(['key', key, 0]);
           }
         } else if (value == 'paste') {
-          // Explains an empty or refused clipboard instead of doing nothing.
-          final text = await readClipboardForPaste(
-            context,
-            maxBytes: desktopClipboardMaxBytes,
-            clipboard: session.deviceClipboard,
-          );
-          if (!mounted || text == null) return;
-          try {
-            session.paste(text);
-          } catch (error) {
-            if (!mounted) return;
-            AppNotices.of(context).show(
-              error is FormatException
-                  ? error.message
-                  : context.l10n.couldntSendClipboardText,
-            );
-          }
+          await _sendLocalClipboard();
         } else if (value == 'copy') {
           final text = session.display.clipboard;
           if (text.isEmpty) {
@@ -1149,8 +1191,11 @@ class DesktopViewState extends State<DesktopView>
               ? (top + pane.maxHeight - keyboardTop).clamp(0.0, pane.maxHeight)
               : 0.0;
           final visibleHeight = math.max(0.0, pane.maxHeight - overlap);
+          // Two rows of keys at most, one where the remote picture has
+          // little room left; the keybar reports the height it took.
+          final keybarRows = visibleHeight >= 280 ? 2 : 1;
           final keybarHeight = _mobilePlatform && _keyboardOpen
-              ? (visibleHeight >= 280 ? 96.0 : 48.0)
+              ? _keybarExtent
               : 0.0;
           final panInKeybar =
               keyboardOverlay && fourWay && visibleHeight - keybarHeight < 56;
@@ -1512,6 +1557,13 @@ class DesktopViewState extends State<DesktopView>
                     connected: session.state == 'connected',
                     trackpad: _touch.trackpad,
                     keybarHeight: keybarHeight,
+                    keybarRows: keybarRows,
+                    onKeybarHeightChanged: (height) {
+                      if (mounted && height != _keybarExtent) {
+                        setState(() => _keybarExtent = height);
+                      }
+                    },
+                    onPaste: _pasteFromKeybar,
                     panHandle: panInKeybar
                         ? _keyboardPanHandle(fourWay: true)
                         : null,
@@ -1540,14 +1592,37 @@ class DesktopViewState extends State<DesktopView>
               if (keyboardOverlay &&
                   !panInKeybar &&
                   (fourWay || _keyboardPanBounds.height > 0))
-                Positioned(
-                  key: const ValueKey('desktop_keyboard_pan_slot'),
-                  // Keep the grip clear of IME preedit text and the edge dock.
-                  right: fourWay
-                      ? math.min(56.0, math.max(0.0, pane.maxWidth - 48))
-                      : 8,
-                  bottom: overlap + keybarHeight + 8,
-                  child: _keyboardPanHandle(fourWay: fourWay),
+                Positioned.fill(
+                  child: DesktopMovableHandle(
+                    slotKey: const ValueKey('desktop_keyboard_pan_slot'),
+                    // Anywhere above the keyboard and its keys.
+                    room: Rect.fromLTRB(
+                      0,
+                      0,
+                      math.max(0.0, pane.maxWidth - 48),
+                      math.max(
+                        0.0,
+                        pane.maxHeight - overlap - keybarHeight - 8 - 48,
+                      ),
+                    ),
+                    // Until moved, clear of IME preedit text and the edge dock.
+                    fallback: Offset(
+                      pane.maxWidth -
+                          48 -
+                          (fourWay
+                              ? math.min(
+                                  56.0,
+                                  math.max(0.0, pane.maxWidth - 48),
+                                )
+                              : 8),
+                      pane.maxHeight - overlap - keybarHeight - 8 - 48,
+                    ),
+                    builder: (context, moving) => _keyboardPanHandle(
+                      fourWay: fourWay,
+                      movable: true,
+                      moving: moving,
+                    ),
+                  ),
                 ),
               if (widget.embeddedMenu && !_mobilePlatform && _paneSlot == null)
                 Positioned(

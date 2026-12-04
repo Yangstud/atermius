@@ -20812,4 +20812,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get saveAndConnectViaCloud =>
       'Save changes and connect from the server.';
+
+  @override
+  String get keybarWinGuidance =>
+      'Win: tap for the next key only, double-tap to lock';
+
+  @override
+  String get keybarLockWinModifier => 'Lock Win modifier';
+
+  @override
+  String get keybarReleaseModifiersWithWin =>
+      'Release Ctrl, Alt, Shift and Win';
+
+  @override
+  String get desktopKeyboardPanMoveHint =>
+      'Touch and hold, then drag to move this handle';
 }

@@ -20902,4 +20902,19 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get saveAndConnectViaCloud =>
       'Сохранить изменения и подключиться с сервера.';
+
+  @override
+  String get keybarWinGuidance =>
+      'Win: нажмите для следующей клавиши, дважды — чтобы зафиксировать';
+
+  @override
+  String get keybarLockWinModifier => 'Зафиксировать модификатор Win';
+
+  @override
+  String get keybarReleaseModifiersWithWin =>
+      'Отпустить Ctrl, Alt, Shift и Win';
+
+  @override
+  String get desktopKeyboardPanMoveHint =>
+      'Нажмите и удерживайте, затем перетащите, чтобы переместить этот значок';
 }

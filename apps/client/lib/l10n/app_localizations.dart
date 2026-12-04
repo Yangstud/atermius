@@ -32823,6 +32823,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save changes and connect from the server.'**
   String get saveAndConnectViaCloud;
+
+  /// Remote desktop keybar Windows (Super) key tooltip explaining one-shot tap and double-tap lock.
+  ///
+  /// In en, this message translates to:
+  /// **'Win: tap for the next key only, double-tap to lock'**
+  String get keybarWinGuidance;
+
+  /// Accessibility action that locks the Windows (Super) key of the remote desktop keybar.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock Win modifier'**
+  String get keybarLockWinModifier;
+
+  /// Tooltip of the remote desktop keybar Reset key, which also releases the Windows (Super) key.
+  ///
+  /// In en, this message translates to:
+  /// **'Release Ctrl, Alt, Shift and Win'**
+  String get keybarReleaseModifiersWithWin;
+
+  /// Accessibility hint of the remote desktop slide handle: a long press picks the handle itself up.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch and hold, then drag to move this handle'**
+  String get desktopKeyboardPanMoveHint;
 }
 
 class _AppLocalizationsDelegate

@@ -5521,5 +5521,9 @@
   "deviceCodeReturn": "返回",
   "deviceCodeApproveAgain": "再次批准",
   "connectViaCloud": "通过云端连接",
-  "saveAndConnectViaCloud": "保存修改并由服务端发起连接。"
+  "saveAndConnectViaCloud": "保存修改并由服务端发起连接。",
+  "keybarWinGuidance": "Win：轻点仅作用于下一个按键，双击锁定",
+  "keybarLockWinModifier": "锁定 Win 修饰键",
+  "keybarReleaseModifiersWithWin": "释放 Ctrl、Alt、Shift 和 Win",
+  "desktopKeyboardPanMoveHint": "长按后拖动可移动此按钮"
 }

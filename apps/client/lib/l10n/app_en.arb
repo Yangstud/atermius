@@ -17371,5 +17371,21 @@
     }
   },
   "connectViaCloud": "Connect via cloud",
-  "saveAndConnectViaCloud": "Save changes and connect from the server."
+  "saveAndConnectViaCloud": "Save changes and connect from the server.",
+  "keybarWinGuidance": "Win: tap for the next key only, double-tap to lock",
+  "@keybarWinGuidance": {
+    "description": "Remote desktop keybar Windows (Super) key tooltip explaining one-shot tap and double-tap lock."
+  },
+  "keybarLockWinModifier": "Lock Win modifier",
+  "@keybarLockWinModifier": {
+    "description": "Accessibility action that locks the Windows (Super) key of the remote desktop keybar."
+  },
+  "keybarReleaseModifiersWithWin": "Release Ctrl, Alt, Shift and Win",
+  "@keybarReleaseModifiersWithWin": {
+    "description": "Tooltip of the remote desktop keybar Reset key, which also releases the Windows (Super) key."
+  },
+  "desktopKeyboardPanMoveHint": "Touch and hold, then drag to move this handle",
+  "@desktopKeyboardPanMoveHint": {
+    "description": "Accessibility hint of the remote desktop slide handle: a long press picks the handle itself up."
+  }
 }
