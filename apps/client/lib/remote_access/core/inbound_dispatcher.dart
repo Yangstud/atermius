@@ -127,9 +127,12 @@ class RemoteInboundDispatcher {
   final Map<String, RemoteChannelHandler> _handlers = {};
   final Map<String, RemoteInboundLink> _links = {};
 
-  Iterable<RemoteInboundLink> get links => _links.values;
+  /// Open links. A link leaves this list in the same turn it is closed
+  /// (revoke, Remote Access off, lock), before its socket finishes.
+  Iterable<RemoteInboundLink> get links =>
+      _links.values.where((link) => !link.connection.isClosed);
   int get channelCount =>
-      _links.values.fold(0, (total, link) => total + link._live.length);
+      links.fold(0, (total, link) => total + link._live.length);
   Set<String> get registeredKinds => _handlers.keys.toSet();
 
   void registerHandler(RemoteChannelHandler handler) {

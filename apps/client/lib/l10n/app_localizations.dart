@@ -32931,6 +32931,378 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Background service is on. Use the Atermius icon here to open the window again or to quit.'**
   String get appTrayNoticeBody;
+
+  /// No description provided for @remoteAccessErrorGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access failed ({code})'**
+  String remoteAccessErrorGeneric(String code);
+
+  /// No description provided for @remoteAccessErrorUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access is not available on this server'**
+  String get remoteAccessErrorUnavailable;
+
+  /// No description provided for @remoteAccessErrorDeviceNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} is no longer available'**
+  String remoteAccessErrorDeviceNotFound(String device);
+
+  /// No description provided for @remoteAccessErrorRequestExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection request expired. Try again.'**
+  String get remoteAccessErrorRequestExpired;
+
+  /// No description provided for @remoteAccessErrorLoop.
+  ///
+  /// In en, this message translates to:
+  /// **'This device cannot connect to itself remotely'**
+  String get remoteAccessErrorLoop;
+
+  /// No description provided for @remoteAccessErrorOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} is offline'**
+  String remoteAccessErrorOffline(String device);
+
+  /// No description provided for @remoteAccessErrorTurnedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access was turned off on {device}'**
+  String remoteAccessErrorTurnedOff(String device);
+
+  /// No description provided for @remoteAccessErrorLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} is locked'**
+  String remoteAccessErrorLocked(String device);
+
+  /// No description provided for @remoteAccessErrorInstanceGone.
+  ///
+  /// In en, this message translates to:
+  /// **'The window on {device} that held this session was closed'**
+  String remoteAccessErrorInstanceGone(String device);
+
+  /// No description provided for @remoteAccessErrorFeatureUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} does not offer this feature'**
+  String remoteAccessErrorFeatureUnavailable(String device);
+
+  /// No description provided for @remoteAccessErrorLimitReached.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many remote connections. Close some and try again.'**
+  String get remoteAccessErrorLimitReached;
+
+  /// No description provided for @remoteAccessErrorRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many attempts. Try again in {seconds} s.'**
+  String remoteAccessErrorRateLimited(int seconds);
+
+  /// No description provided for @remoteAccessErrorBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'The server is busy. Try again later.'**
+  String get remoteAccessErrorBusy;
+
+  /// No description provided for @remoteAccessErrorTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} did not answer in time'**
+  String remoteAccessErrorTimeout(String device);
+
+  /// No description provided for @remoteAccessErrorAccountMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} belongs to another account'**
+  String remoteAccessErrorAccountMismatch(String device);
+
+  /// No description provided for @remoteAccessErrorPeerUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} does not recognize this device'**
+  String remoteAccessErrorPeerUnknown(String device);
+
+  /// No description provided for @remoteAccessErrorKeyChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The key of {device} has changed. The connection was refused.'**
+  String remoteAccessErrorKeyChanged(String device);
+
+  /// No description provided for @remoteAccessErrorDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} has denied this device'**
+  String remoteAccessErrorDenied(String device);
+
+  /// No description provided for @remoteAccessErrorNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} did not allow this device'**
+  String remoteAccessErrorNotAllowed(String device);
+
+  /// No description provided for @remoteAccessErrorReplayed.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection attempt was refused as a replay'**
+  String get remoteAccessErrorReplayed;
+
+  /// No description provided for @remoteAccessErrorBadSignature.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} could not be verified'**
+  String remoteAccessErrorBadSignature(String device);
+
+  /// No description provided for @remoteAccessErrorIncompatible.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} runs an incompatible version'**
+  String remoteAccessErrorIncompatible(String device);
+
+  /// No description provided for @remoteAccessErrorRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Access to {device} was revoked'**
+  String remoteAccessErrorRevoked(String device);
+
+  /// No description provided for @remoteAccessErrorPinRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} requires a PIN'**
+  String remoteAccessErrorPinRequired(String device);
+
+  /// No description provided for @remoteAccessErrorPinInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong PIN'**
+  String get remoteAccessErrorPinInvalid;
+
+  /// No description provided for @remoteAccessErrorPinInvalidAttempts.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong PIN. {count} attempts left before a delay.'**
+  String remoteAccessErrorPinInvalidAttempts(int count);
+
+  /// No description provided for @remoteAccessErrorPinLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN locked on {device}. Try again in {seconds} s.'**
+  String remoteAccessErrorPinLocked(String device, int seconds);
+
+  /// No description provided for @remoteAccessErrorPinLockedLater.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN locked on {device}. Try again later.'**
+  String remoteAccessErrorPinLockedLater(String device);
+
+  /// No description provided for @remoteAccessErrorPinHardLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN locked on {device}. Reset it on that device.'**
+  String remoteAccessErrorPinHardLocked(String device);
+
+  /// No description provided for @remoteAccessErrorPinChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The PIN on {device} changed. Try again.'**
+  String remoteAccessErrorPinChanged(String device);
+
+  /// No description provided for @remoteAccessErrorCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection cancelled'**
+  String get remoteAccessErrorCancelled;
+
+  /// No description provided for @remoteAccessErrorPinAttemptsExhausted.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong PINs for {device}. Wait 15 minutes.'**
+  String remoteAccessErrorPinAttemptsExhausted(String device);
+
+  /// No description provided for @remoteAccessErrorTargetUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} could not prove that it knows the PIN. The connection was stopped.'**
+  String remoteAccessErrorTargetUnverified(String device);
+
+  /// No description provided for @remoteAccessErrorUnverifiedDeclined.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection to the unverified device was cancelled'**
+  String get remoteAccessErrorUnverifiedDeclined;
+
+  /// No description provided for @remoteAccessErrorHandshakeRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} is receiving too many connection attempts. Try again later.'**
+  String remoteAccessErrorHandshakeRateLimited(String device);
+
+  /// No description provided for @remoteAccessErrorHandshakeTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to {device} timed out'**
+  String remoteAccessErrorHandshakeTimeout(String device);
+
+  /// No description provided for @remoteAccessErrorUnsupportedKind.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} does not support this request'**
+  String remoteAccessErrorUnsupportedKind(String device);
+
+  /// No description provided for @remoteAccessErrorFeatureOff.
+  ///
+  /// In en, this message translates to:
+  /// **'This is turned off on {device}'**
+  String remoteAccessErrorFeatureOff(String device);
+
+  /// No description provided for @remoteAccessErrorSessionNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The session no longer exists on {device}'**
+  String remoteAccessErrorSessionNotFound(String device);
+
+  /// No description provided for @remoteAccessErrorSessionNotAttachable.
+  ///
+  /// In en, this message translates to:
+  /// **'This session cannot be opened remotely'**
+  String get remoteAccessErrorSessionNotAttachable;
+
+  /// No description provided for @remoteAccessErrorTargetForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'This address is not allowed'**
+  String get remoteAccessErrorTargetForbidden;
+
+  /// No description provided for @remoteAccessErrorTargetUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} cannot reach the address'**
+  String remoteAccessErrorTargetUnreachable(String device);
+
+  /// No description provided for @remoteAccessErrorEgressTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting from {device} timed out'**
+  String remoteAccessErrorEgressTimeout(String device);
+
+  /// No description provided for @remoteAccessErrorDnsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} could not resolve the host name'**
+  String remoteAccessErrorDnsFailed(String device);
+
+  /// No description provided for @remoteAccessErrorSerialBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'The serial port on {device} is in use'**
+  String remoteAccessErrorSerialBusy(String device);
+
+  /// No description provided for @remoteAccessErrorSerialUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The serial port is not available on {device}'**
+  String remoteAccessErrorSerialUnavailable(String device);
+
+  /// No description provided for @remoteAccessErrorConsoleUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} cannot start a console'**
+  String remoteAccessErrorConsoleUnsupported(String device);
+
+  /// No description provided for @remoteAccessErrorChannelLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many open remote sessions on {device}'**
+  String remoteAccessErrorChannelLimit(String device);
+
+  /// No description provided for @remoteAccessErrorControlBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Someone else is controlling this session'**
+  String get remoteAccessErrorControlBusy;
+
+  /// No description provided for @remoteAccessErrorServerGrantInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} refused the server desktop request'**
+  String remoteAccessErrorServerGrantInvalid(String device);
+
+  /// No description provided for @remoteAccessErrorSlowConsumer.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection was too slow and was closed. Open it again to continue.'**
+  String get remoteAccessErrorSlowConsumer;
+
+  /// No description provided for @remoteAccessErrorProtocol.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to {device} failed (protocol error)'**
+  String remoteAccessErrorProtocol(String device);
+
+  /// No description provided for @remoteAccessErrorClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to {device} was closed'**
+  String remoteAccessErrorClosed(String device);
+
+  /// No description provided for @remoteAccessErrorInternal.
+  ///
+  /// In en, this message translates to:
+  /// **'An internal error occurred on {device}'**
+  String remoteAccessErrorInternal(String device);
+
+  /// No description provided for @remoteAccessErrorPasswordInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong account password'**
+  String get remoteAccessErrorPasswordInvalid;
+
+  /// No description provided for @remoteAccessErrorPlatformUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access is not supported on this device'**
+  String get remoteAccessErrorPlatformUnsupported;
+
+  /// No description provided for @remoteAccessErrorNoAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access needs an account workspace'**
+  String get remoteAccessErrorNoAccount;
+
+  /// No description provided for @remoteAccessErrorServerSourceUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm connecting through the server first'**
+  String get remoteAccessErrorServerSourceUnconfirmed;
+
+  /// No description provided for @remoteAccessErrorUnknownDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown device'**
+  String get remoteAccessErrorUnknownDevice;
+
+  /// No description provided for @remoteAccessErrorConnectedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} connected remotely'**
+  String remoteAccessErrorConnectedNotice(String device);
+
+  /// No description provided for @remoteAccessErrorPinLockedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Several wrong PIN attempts. The PIN is locked for now.'**
+  String get remoteAccessErrorPinLockedNotice;
+
+  /// No description provided for @remoteAccessErrorPinHardLockedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong PIN attempts. Reset the PIN to allow remote access again.'**
+  String get remoteAccessErrorPinHardLockedNotice;
 }
 
 class _AppLocalizationsDelegate

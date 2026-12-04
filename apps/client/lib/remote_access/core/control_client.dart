@@ -317,7 +317,7 @@ class RemoteControlClient {
         ),
       ]).timeout(welcomeTimeout);
       if (generation != _generation) {
-        await subscription.cancel();
+        unawaited(subscription.cancel());
         unawaited(socket.close(1000));
         return _Outcome.backoff;
       }
@@ -330,7 +330,9 @@ class RemoteControlClient {
       unawaited(socket.close(1000));
     }
     await closed.future;
-    await subscription.cancel();
+    // Not awaited: the stream is done, and a finished subscription's cancel
+    // future belongs to the root zone (it would stall fake-clock tests).
+    unawaited(subscription.cancel());
     if (identical(_socket, socket)) _socket = null;
     final wasAuthenticated = _authenticated;
     _authenticated = false;

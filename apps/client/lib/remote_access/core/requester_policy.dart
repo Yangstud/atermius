@@ -61,7 +61,10 @@ class RemoteRequesterPolicy implements RemoteRequesterGate {
   Future<bool?> _ask(RemoteAllowRequest request) async {
     bool? answer;
     try {
-      answer = await _prompt(request).timeout(timeout, onTimeout: () => null);
+      // Re-wrapped so a prompt future of a narrower type (or a prompt that
+      // throws synchronously) cannot escape the timeout.
+      final pending = _prompt(request).then<bool?>((value) => value);
+      answer = await pending.timeout(timeout, onTimeout: () => null);
     } on Object {
       answer = null;
     }

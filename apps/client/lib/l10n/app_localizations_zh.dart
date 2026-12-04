@@ -18712,4 +18712,275 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appTrayNoticeBody => '后台服务已开启。可通过这里的 Atermius 图标重新打开窗口或退出。';
+
+  @override
+  String remoteAccessErrorGeneric(String code) {
+    return '远程访问失败（$code）';
+  }
+
+  @override
+  String get remoteAccessErrorUnavailable => '此服务器不提供远程访问';
+
+  @override
+  String remoteAccessErrorDeviceNotFound(String device) {
+    return '$device 已不可用';
+  }
+
+  @override
+  String get remoteAccessErrorRequestExpired => '连接请求已过期，请重试。';
+
+  @override
+  String get remoteAccessErrorLoop => '此设备不能远程连接到自身';
+
+  @override
+  String remoteAccessErrorOffline(String device) {
+    return '$device 离线';
+  }
+
+  @override
+  String remoteAccessErrorTurnedOff(String device) {
+    return '$device 已关闭远程访问';
+  }
+
+  @override
+  String remoteAccessErrorLocked(String device) {
+    return '$device 已锁定';
+  }
+
+  @override
+  String remoteAccessErrorInstanceGone(String device) {
+    return '$device 上承载此会话的窗口已关闭';
+  }
+
+  @override
+  String remoteAccessErrorFeatureUnavailable(String device) {
+    return '$device 不提供此功能';
+  }
+
+  @override
+  String get remoteAccessErrorLimitReached => '远程连接过多。请关闭部分连接后重试。';
+
+  @override
+  String remoteAccessErrorRateLimited(int seconds) {
+    return '尝试次数过多。请在 $seconds 秒后重试。';
+  }
+
+  @override
+  String get remoteAccessErrorBusy => '服务器繁忙，请稍后重试。';
+
+  @override
+  String remoteAccessErrorTimeout(String device) {
+    return '$device 未及时响应';
+  }
+
+  @override
+  String remoteAccessErrorAccountMismatch(String device) {
+    return '$device 属于其他账户';
+  }
+
+  @override
+  String remoteAccessErrorPeerUnknown(String device) {
+    return '$device 无法识别此设备';
+  }
+
+  @override
+  String remoteAccessErrorKeyChanged(String device) {
+    return '$device 的密钥已变化，连接已被拒绝。';
+  }
+
+  @override
+  String remoteAccessErrorDenied(String device) {
+    return '$device 已拒绝此设备';
+  }
+
+  @override
+  String remoteAccessErrorNotAllowed(String device) {
+    return '$device 未允许此设备';
+  }
+
+  @override
+  String get remoteAccessErrorReplayed => '连接尝试被判定为重放而被拒绝';
+
+  @override
+  String remoteAccessErrorBadSignature(String device) {
+    return '无法验证 $device';
+  }
+
+  @override
+  String remoteAccessErrorIncompatible(String device) {
+    return '$device 运行的版本不兼容';
+  }
+
+  @override
+  String remoteAccessErrorRevoked(String device) {
+    return '对 $device 的访问已被撤销';
+  }
+
+  @override
+  String remoteAccessErrorPinRequired(String device) {
+    return '$device 需要 PIN';
+  }
+
+  @override
+  String get remoteAccessErrorPinInvalid => 'PIN 错误';
+
+  @override
+  String remoteAccessErrorPinInvalidAttempts(int count) {
+    return 'PIN 错误。再错 $count 次将需要等待。';
+  }
+
+  @override
+  String remoteAccessErrorPinLocked(String device, int seconds) {
+    return '$device 上的 PIN 已锁定。请在 $seconds 秒后重试。';
+  }
+
+  @override
+  String remoteAccessErrorPinLockedLater(String device) {
+    return '$device 上的 PIN 已锁定，请稍后重试。';
+  }
+
+  @override
+  String remoteAccessErrorPinHardLocked(String device) {
+    return '$device 上的 PIN 已锁定，请在该设备上重置。';
+  }
+
+  @override
+  String remoteAccessErrorPinChanged(String device) {
+    return '$device 上的 PIN 已更改，请重试。';
+  }
+
+  @override
+  String get remoteAccessErrorCancelled => '连接已取消';
+
+  @override
+  String remoteAccessErrorPinAttemptsExhausted(String device) {
+    return '$device 的 PIN 错误次数过多，请等待 15 分钟。';
+  }
+
+  @override
+  String remoteAccessErrorTargetUnverified(String device) {
+    return '$device 无法证明其知道该 PIN，连接已中止。';
+  }
+
+  @override
+  String get remoteAccessErrorUnverifiedDeclined => '已取消连接到未验证的设备';
+
+  @override
+  String remoteAccessErrorHandshakeRateLimited(String device) {
+    return '$device 收到的连接尝试过多，请稍后重试。';
+  }
+
+  @override
+  String remoteAccessErrorHandshakeTimeout(String device) {
+    return '连接 $device 超时';
+  }
+
+  @override
+  String remoteAccessErrorUnsupportedKind(String device) {
+    return '$device 不支持此请求';
+  }
+
+  @override
+  String remoteAccessErrorFeatureOff(String device) {
+    return '此功能已在 $device 上关闭';
+  }
+
+  @override
+  String remoteAccessErrorSessionNotFound(String device) {
+    return '该会话在 $device 上已不存在';
+  }
+
+  @override
+  String get remoteAccessErrorSessionNotAttachable => '此会话无法远程打开';
+
+  @override
+  String get remoteAccessErrorTargetForbidden => '不允许连接此地址';
+
+  @override
+  String remoteAccessErrorTargetUnreachable(String device) {
+    return '$device 无法访问该地址';
+  }
+
+  @override
+  String remoteAccessErrorEgressTimeout(String device) {
+    return '从 $device 发起的连接超时';
+  }
+
+  @override
+  String remoteAccessErrorDnsFailed(String device) {
+    return '$device 无法解析主机名';
+  }
+
+  @override
+  String remoteAccessErrorSerialBusy(String device) {
+    return '$device 上的串口正被占用';
+  }
+
+  @override
+  String remoteAccessErrorSerialUnavailable(String device) {
+    return '$device 上的串口不可用';
+  }
+
+  @override
+  String remoteAccessErrorConsoleUnsupported(String device) {
+    return '$device 无法启动控制台';
+  }
+
+  @override
+  String remoteAccessErrorChannelLimit(String device) {
+    return '$device 上打开的远程会话过多';
+  }
+
+  @override
+  String get remoteAccessErrorControlBusy => '其他人正在控制此会话';
+
+  @override
+  String remoteAccessErrorServerGrantInvalid(String device) {
+    return '$device 拒绝了服务端桌面请求';
+  }
+
+  @override
+  String get remoteAccessErrorSlowConsumer => '连接过慢已被关闭，请重新打开以继续。';
+
+  @override
+  String remoteAccessErrorProtocol(String device) {
+    return '与 $device 的连接失败（协议错误）';
+  }
+
+  @override
+  String remoteAccessErrorClosed(String device) {
+    return '与 $device 的连接已关闭';
+  }
+
+  @override
+  String remoteAccessErrorInternal(String device) {
+    return '$device 发生内部错误';
+  }
+
+  @override
+  String get remoteAccessErrorPasswordInvalid => '账户密码错误';
+
+  @override
+  String get remoteAccessErrorPlatformUnsupported => '此设备不支持远程访问';
+
+  @override
+  String get remoteAccessErrorNoAccount => '远程访问需要账户工作区';
+
+  @override
+  String get remoteAccessErrorServerSourceUnconfirmed => '请先确认通过服务端连接';
+
+  @override
+  String get remoteAccessErrorUnknownDevice => '未知设备';
+
+  @override
+  String remoteAccessErrorConnectedNotice(String device) {
+    return '$device 已远程连接';
+  }
+
+  @override
+  String get remoteAccessErrorPinLockedNotice => '多次输入错误 PIN，PIN 已暂时锁定。';
+
+  @override
+  String get remoteAccessErrorPinHardLockedNotice =>
+      'PIN 错误次数过多。请重置 PIN 以重新允许远程访问。';
 }

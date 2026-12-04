@@ -19666,4 +19666,279 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get appTrayNoticeBody =>
       'バックグラウンドサービスがオンです。ここの Atermius アイコンからウィンドウを再表示したり終了したりできます。';
+
+  @override
+  String remoteAccessErrorGeneric(String code) {
+    return 'リモートアクセスに失敗しました（$code）';
+  }
+
+  @override
+  String get remoteAccessErrorUnavailable => 'このサーバーではリモートアクセスを利用できません';
+
+  @override
+  String remoteAccessErrorDeviceNotFound(String device) {
+    return '$device は利用できなくなりました';
+  }
+
+  @override
+  String get remoteAccessErrorRequestExpired =>
+      '接続リクエストの有効期限が切れました。もう一度お試しください。';
+
+  @override
+  String get remoteAccessErrorLoop => 'このデバイスは自分自身にリモート接続できません';
+
+  @override
+  String remoteAccessErrorOffline(String device) {
+    return '$device はオフラインです';
+  }
+
+  @override
+  String remoteAccessErrorTurnedOff(String device) {
+    return '$device でリモートアクセスがオフになりました';
+  }
+
+  @override
+  String remoteAccessErrorLocked(String device) {
+    return '$device はロックされています';
+  }
+
+  @override
+  String remoteAccessErrorInstanceGone(String device) {
+    return 'このセッションを保持していた $device のウィンドウは閉じられました';
+  }
+
+  @override
+  String remoteAccessErrorFeatureUnavailable(String device) {
+    return '$device はこの機能を提供していません';
+  }
+
+  @override
+  String get remoteAccessErrorLimitReached =>
+      'リモート接続が多すぎます。いくつか閉じてからもう一度お試しください。';
+
+  @override
+  String remoteAccessErrorRateLimited(int seconds) {
+    return '試行回数が多すぎます。$seconds 秒後にもう一度お試しください。';
+  }
+
+  @override
+  String get remoteAccessErrorBusy => 'サーバーが混み合っています。しばらくしてからお試しください。';
+
+  @override
+  String remoteAccessErrorTimeout(String device) {
+    return '$device から時間内に応答がありませんでした';
+  }
+
+  @override
+  String remoteAccessErrorAccountMismatch(String device) {
+    return '$device は別のアカウントに属しています';
+  }
+
+  @override
+  String remoteAccessErrorPeerUnknown(String device) {
+    return '$device はこのデバイスを認識していません';
+  }
+
+  @override
+  String remoteAccessErrorKeyChanged(String device) {
+    return '$device の鍵が変わりました。接続は拒否されました。';
+  }
+
+  @override
+  String remoteAccessErrorDenied(String device) {
+    return '$device はこのデバイスを拒否しました';
+  }
+
+  @override
+  String remoteAccessErrorNotAllowed(String device) {
+    return '$device はこのデバイスを許可しませんでした';
+  }
+
+  @override
+  String get remoteAccessErrorReplayed => '接続の試行はリプレイとして拒否されました';
+
+  @override
+  String remoteAccessErrorBadSignature(String device) {
+    return '$device を検証できませんでした';
+  }
+
+  @override
+  String remoteAccessErrorIncompatible(String device) {
+    return '$device は互換性のないバージョンを実行しています';
+  }
+
+  @override
+  String remoteAccessErrorRevoked(String device) {
+    return '$device へのアクセスは取り消されました';
+  }
+
+  @override
+  String remoteAccessErrorPinRequired(String device) {
+    return '$device には PIN が必要です';
+  }
+
+  @override
+  String get remoteAccessErrorPinInvalid => 'PIN が違います';
+
+  @override
+  String remoteAccessErrorPinInvalidAttempts(int count) {
+    return 'PIN が違います。あと $count 回間違えると待ち時間が発生します。';
+  }
+
+  @override
+  String remoteAccessErrorPinLocked(String device, int seconds) {
+    return '$device の PIN はロックされています。$seconds 秒後にもう一度お試しください。';
+  }
+
+  @override
+  String remoteAccessErrorPinLockedLater(String device) {
+    return '$device の PIN はロックされています。しばらくしてからお試しください。';
+  }
+
+  @override
+  String remoteAccessErrorPinHardLocked(String device) {
+    return '$device の PIN はロックされています。そのデバイスでリセットしてください。';
+  }
+
+  @override
+  String remoteAccessErrorPinChanged(String device) {
+    return '$device の PIN が変更されました。もう一度お試しください。';
+  }
+
+  @override
+  String get remoteAccessErrorCancelled => '接続はキャンセルされました';
+
+  @override
+  String remoteAccessErrorPinAttemptsExhausted(String device) {
+    return '$device の PIN を何度も間違えました。15 分待ってください。';
+  }
+
+  @override
+  String remoteAccessErrorTargetUnverified(String device) {
+    return '$device は PIN を知っていることを証明できませんでした。接続を中止しました。';
+  }
+
+  @override
+  String get remoteAccessErrorUnverifiedDeclined => '未確認のデバイスへの接続をキャンセルしました';
+
+  @override
+  String remoteAccessErrorHandshakeRateLimited(String device) {
+    return '$device への接続試行が多すぎます。しばらくしてからお試しください。';
+  }
+
+  @override
+  String remoteAccessErrorHandshakeTimeout(String device) {
+    return '$device への接続がタイムアウトしました';
+  }
+
+  @override
+  String remoteAccessErrorUnsupportedKind(String device) {
+    return '$device はこのリクエストに対応していません';
+  }
+
+  @override
+  String remoteAccessErrorFeatureOff(String device) {
+    return 'この機能は $device でオフになっています';
+  }
+
+  @override
+  String remoteAccessErrorSessionNotFound(String device) {
+    return 'このセッションは $device にもう存在しません';
+  }
+
+  @override
+  String get remoteAccessErrorSessionNotAttachable => 'このセッションはリモートで開けません';
+
+  @override
+  String get remoteAccessErrorTargetForbidden => 'このアドレスは許可されていません';
+
+  @override
+  String remoteAccessErrorTargetUnreachable(String device) {
+    return '$device からそのアドレスに到達できません';
+  }
+
+  @override
+  String remoteAccessErrorEgressTimeout(String device) {
+    return '$device からの接続がタイムアウトしました';
+  }
+
+  @override
+  String remoteAccessErrorDnsFailed(String device) {
+    return '$device はホスト名を解決できませんでした';
+  }
+
+  @override
+  String remoteAccessErrorSerialBusy(String device) {
+    return '$device のシリアルポートは使用中です';
+  }
+
+  @override
+  String remoteAccessErrorSerialUnavailable(String device) {
+    return '$device ではそのシリアルポートを利用できません';
+  }
+
+  @override
+  String remoteAccessErrorConsoleUnsupported(String device) {
+    return '$device ではコンソールを開始できません';
+  }
+
+  @override
+  String remoteAccessErrorChannelLimit(String device) {
+    return '$device で開いているリモートセッションが多すぎます';
+  }
+
+  @override
+  String get remoteAccessErrorControlBusy => '他のユーザーがこのセッションを操作しています';
+
+  @override
+  String remoteAccessErrorServerGrantInvalid(String device) {
+    return '$device はサーバーデスクトップの要求を拒否しました';
+  }
+
+  @override
+  String get remoteAccessErrorSlowConsumer =>
+      '接続が遅すぎたため閉じられました。続けるにはもう一度開いてください。';
+
+  @override
+  String remoteAccessErrorProtocol(String device) {
+    return '$device との接続に失敗しました（プロトコルエラー）';
+  }
+
+  @override
+  String remoteAccessErrorClosed(String device) {
+    return '$device との接続は閉じられました';
+  }
+
+  @override
+  String remoteAccessErrorInternal(String device) {
+    return '$device で内部エラーが発生しました';
+  }
+
+  @override
+  String get remoteAccessErrorPasswordInvalid => 'アカウントのパスワードが違います';
+
+  @override
+  String get remoteAccessErrorPlatformUnsupported => 'このデバイスはリモートアクセスに対応していません';
+
+  @override
+  String get remoteAccessErrorNoAccount => 'リモートアクセスにはアカウントのワークスペースが必要です';
+
+  @override
+  String get remoteAccessErrorServerSourceUnconfirmed => '先にサーバー経由の接続を確認してください';
+
+  @override
+  String get remoteAccessErrorUnknownDevice => '不明なデバイス';
+
+  @override
+  String remoteAccessErrorConnectedNotice(String device) {
+    return '$device がリモート接続しました';
+  }
+
+  @override
+  String get remoteAccessErrorPinLockedNotice =>
+      'PIN の入力ミスが続いたため、PIN は一時的にロックされました。';
+
+  @override
+  String get remoteAccessErrorPinHardLockedNotice =>
+      'PIN の入力ミスが多すぎます。リモートアクセスを再び許可するには PIN をリセットしてください。';
 }

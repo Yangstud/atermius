@@ -490,7 +490,7 @@ class RemoteAccessController extends ChangeNotifier
     scope.aggregateTimer?.cancel();
     scope.stateTimer?.cancel();
     for (final subscription in scope.subscriptions) {
-      await subscription.cancel();
+      unawaited(subscription.cancel());
     }
     await scope.control.stop();
     await scope.election.stop();

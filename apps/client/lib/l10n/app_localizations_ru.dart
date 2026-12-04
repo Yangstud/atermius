@@ -20962,4 +20962,289 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get appTrayNoticeBody =>
       'Фоновая служба включена. С помощью значка Atermius здесь можно снова открыть окно или выйти.';
+
+  @override
+  String remoteAccessErrorGeneric(String code) {
+    return 'Сбой удалённого доступа ($code)';
+  }
+
+  @override
+  String get remoteAccessErrorUnavailable =>
+      'Удалённый доступ недоступен на этом сервере';
+
+  @override
+  String remoteAccessErrorDeviceNotFound(String device) {
+    return 'Устройство $device больше недоступно';
+  }
+
+  @override
+  String get remoteAccessErrorRequestExpired =>
+      'Срок запроса на подключение истёк. Повторите попытку.';
+
+  @override
+  String get remoteAccessErrorLoop =>
+      'Устройство не может удалённо подключиться к самому себе';
+
+  @override
+  String remoteAccessErrorOffline(String device) {
+    return 'Устройство $device не в сети';
+  }
+
+  @override
+  String remoteAccessErrorTurnedOff(String device) {
+    return 'На устройстве $device удалённый доступ выключен';
+  }
+
+  @override
+  String remoteAccessErrorLocked(String device) {
+    return 'Устройство $device заблокировано';
+  }
+
+  @override
+  String remoteAccessErrorInstanceGone(String device) {
+    return 'Окно на устройстве $device, где шёл этот сеанс, закрыто';
+  }
+
+  @override
+  String remoteAccessErrorFeatureUnavailable(String device) {
+    return 'Устройство $device не предоставляет эту функцию';
+  }
+
+  @override
+  String get remoteAccessErrorLimitReached =>
+      'Слишком много удалённых подключений. Закройте часть и повторите попытку.';
+
+  @override
+  String remoteAccessErrorRateLimited(int seconds) {
+    return 'Слишком много попыток. Повторите через $seconds с.';
+  }
+
+  @override
+  String get remoteAccessErrorBusy => 'Сервер занят. Повторите попытку позже.';
+
+  @override
+  String remoteAccessErrorTimeout(String device) {
+    return 'Устройство $device не ответило вовремя';
+  }
+
+  @override
+  String remoteAccessErrorAccountMismatch(String device) {
+    return 'Устройство $device принадлежит другой учётной записи';
+  }
+
+  @override
+  String remoteAccessErrorPeerUnknown(String device) {
+    return 'Устройство $device не знает это устройство';
+  }
+
+  @override
+  String remoteAccessErrorKeyChanged(String device) {
+    return 'Ключ устройства $device изменился. Подключение отклонено.';
+  }
+
+  @override
+  String remoteAccessErrorDenied(String device) {
+    return 'Устройство $device запретило доступ этому устройству';
+  }
+
+  @override
+  String remoteAccessErrorNotAllowed(String device) {
+    return 'Устройство $device не разрешило доступ этому устройству';
+  }
+
+  @override
+  String get remoteAccessErrorReplayed =>
+      'Попытка подключения отклонена как повтор';
+
+  @override
+  String remoteAccessErrorBadSignature(String device) {
+    return 'Не удалось проверить устройство $device';
+  }
+
+  @override
+  String remoteAccessErrorIncompatible(String device) {
+    return 'На устройстве $device несовместимая версия';
+  }
+
+  @override
+  String remoteAccessErrorRevoked(String device) {
+    return 'Доступ к устройству $device отозван';
+  }
+
+  @override
+  String remoteAccessErrorPinRequired(String device) {
+    return 'Устройство $device требует PIN-код';
+  }
+
+  @override
+  String get remoteAccessErrorPinInvalid => 'Неверный PIN-код';
+
+  @override
+  String remoteAccessErrorPinInvalidAttempts(int count) {
+    return 'Неверный PIN-код. До задержки осталось попыток: $count.';
+  }
+
+  @override
+  String remoteAccessErrorPinLocked(String device, int seconds) {
+    return 'PIN-код на устройстве $device заблокирован. Повторите через $seconds с.';
+  }
+
+  @override
+  String remoteAccessErrorPinLockedLater(String device) {
+    return 'PIN-код на устройстве $device заблокирован. Повторите позже.';
+  }
+
+  @override
+  String remoteAccessErrorPinHardLocked(String device) {
+    return 'PIN-код на устройстве $device заблокирован. Сбросьте его на том устройстве.';
+  }
+
+  @override
+  String remoteAccessErrorPinChanged(String device) {
+    return 'PIN-код на устройстве $device изменён. Повторите попытку.';
+  }
+
+  @override
+  String get remoteAccessErrorCancelled => 'Подключение отменено';
+
+  @override
+  String remoteAccessErrorPinAttemptsExhausted(String device) {
+    return 'Слишком много неверных PIN-кодов для $device. Подождите 15 минут.';
+  }
+
+  @override
+  String remoteAccessErrorTargetUnverified(String device) {
+    return 'Устройство $device не подтвердило знание PIN-кода. Подключение остановлено.';
+  }
+
+  @override
+  String get remoteAccessErrorUnverifiedDeclined =>
+      'Подключение к непроверенному устройству отменено';
+
+  @override
+  String remoteAccessErrorHandshakeRateLimited(String device) {
+    return 'Устройство $device получает слишком много попыток подключения. Повторите позже.';
+  }
+
+  @override
+  String remoteAccessErrorHandshakeTimeout(String device) {
+    return 'Время подключения к устройству $device истекло';
+  }
+
+  @override
+  String remoteAccessErrorUnsupportedKind(String device) {
+    return 'Устройство $device не поддерживает этот запрос';
+  }
+
+  @override
+  String remoteAccessErrorFeatureOff(String device) {
+    return 'Эта функция выключена на устройстве $device';
+  }
+
+  @override
+  String remoteAccessErrorSessionNotFound(String device) {
+    return 'Этого сеанса больше нет на устройстве $device';
+  }
+
+  @override
+  String get remoteAccessErrorSessionNotAttachable =>
+      'Этот сеанс нельзя открыть удалённо';
+
+  @override
+  String get remoteAccessErrorTargetForbidden => 'Этот адрес запрещён';
+
+  @override
+  String remoteAccessErrorTargetUnreachable(String device) {
+    return 'Устройство $device не может связаться с этим адресом';
+  }
+
+  @override
+  String remoteAccessErrorEgressTimeout(String device) {
+    return 'Время подключения с устройства $device истекло';
+  }
+
+  @override
+  String remoteAccessErrorDnsFailed(String device) {
+    return 'Устройство $device не смогло разрешить имя хоста';
+  }
+
+  @override
+  String remoteAccessErrorSerialBusy(String device) {
+    return 'Последовательный порт на устройстве $device занят';
+  }
+
+  @override
+  String remoteAccessErrorSerialUnavailable(String device) {
+    return 'Последовательный порт недоступен на устройстве $device';
+  }
+
+  @override
+  String remoteAccessErrorConsoleUnsupported(String device) {
+    return 'Устройство $device не может запустить консоль';
+  }
+
+  @override
+  String remoteAccessErrorChannelLimit(String device) {
+    return 'Слишком много открытых удалённых сеансов на устройстве $device';
+  }
+
+  @override
+  String get remoteAccessErrorControlBusy =>
+      'Этим сеансом сейчас управляет кто-то другой';
+
+  @override
+  String remoteAccessErrorServerGrantInvalid(String device) {
+    return 'Устройство $device отклонило запрос серверного рабочего стола';
+  }
+
+  @override
+  String get remoteAccessErrorSlowConsumer =>
+      'Подключение было слишком медленным и закрыто. Откройте его снова, чтобы продолжить.';
+
+  @override
+  String remoteAccessErrorProtocol(String device) {
+    return 'Сбой подключения к устройству $device (ошибка протокола)';
+  }
+
+  @override
+  String remoteAccessErrorClosed(String device) {
+    return 'Подключение к устройству $device закрыто';
+  }
+
+  @override
+  String remoteAccessErrorInternal(String device) {
+    return 'На устройстве $device произошла внутренняя ошибка';
+  }
+
+  @override
+  String get remoteAccessErrorPasswordInvalid =>
+      'Неверный пароль учётной записи';
+
+  @override
+  String get remoteAccessErrorPlatformUnsupported =>
+      'Это устройство не поддерживает удалённый доступ';
+
+  @override
+  String get remoteAccessErrorNoAccount =>
+      'Для удалённого доступа нужно рабочее пространство учётной записи';
+
+  @override
+  String get remoteAccessErrorServerSourceUnconfirmed =>
+      'Сначала подтвердите подключение через сервер';
+
+  @override
+  String get remoteAccessErrorUnknownDevice => 'Неизвестное устройство';
+
+  @override
+  String remoteAccessErrorConnectedNotice(String device) {
+    return 'Устройство $device подключилось удалённо';
+  }
+
+  @override
+  String get remoteAccessErrorPinLockedNotice =>
+      'Несколько неверных попыток ввода PIN-кода. PIN-код временно заблокирован.';
+
+  @override
+  String get remoteAccessErrorPinHardLockedNotice =>
+      'Слишком много неверных попыток ввода PIN-кода. Сбросьте PIN-код, чтобы снова разрешить удалённый доступ.';
 }

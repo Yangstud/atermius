@@ -90,19 +90,40 @@ class NativeRemoteScopeStore extends RemoteScopeStore {
   @override
   Future<RemoteSettingsData> updateSettings(
     RemoteSettingsData Function(RemoteSettingsData current) change,
-  ) => _lock.run(_settingsNamespace, () async {
-    final text = await _readSettingsText();
-    final current = RemoteSettingsData.parse(text, deviceId: deviceId);
-    final next = change(current);
-    final encoded = jsonEncode(next.toJson());
-    if (encoded != text) {
-      await _writeAtomically(_settingsFile, encoded);
-      // Deliver this process's own change at once rather than at the next
-      // poll; the poll then sees no difference.
-      _deliver(encoded);
-    }
-    return next;
-  });
+  ) => _serialized(
+    p.join(directory.path, 'settings'),
+    () => _lock.run(_settingsNamespace, () async {
+      final text = await _readSettingsText();
+      final current = RemoteSettingsData.parse(text, deviceId: deviceId);
+      final next = change(current);
+      final encoded = jsonEncode(next.toJson());
+      if (encoded != text) {
+        await _writeAtomically(_settingsFile, encoded);
+        // Deliver this process's own change at once rather than at the next
+        // poll; the poll then sees no difference.
+        _deliver(encoded);
+      }
+      return next;
+    }),
+  );
+
+  /// ProcessFileLock wants callers to queue writers locally; several stores
+  /// of one process (windows of one device, tests) share the queue per
+  /// directory.
+  static final Map<String, Future<void>> _tails = {};
+
+  static Future<T> _serialized<T>(String key, Future<T> Function() action) {
+    final previous = _tails[key] ?? Future<void>.value();
+    final result = previous.then((_) => action());
+    final tail = result.then<void>((_) {}, onError: (Object _) {});
+    _tails[key] = tail;
+    unawaited(
+      tail.whenComplete(() {
+        if (identical(_tails[key], tail)) _tails.remove(key);
+      }),
+    );
+    return result;
+  }
 
   @override
   Stream<RemoteSettingsData> watchSettings() {
