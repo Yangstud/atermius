@@ -12,6 +12,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -144,7 +145,13 @@ def verify(conf, web_root):
                 time.sleep(0.1)
             index = (web_root/'index.html').read_bytes()
             text = index.decode()
-            assert text.index('share-bootstrap.js') < text.index('flutter_bootstrap.js')
+            bootstrap = re.search(
+                r'''<script\b[^>]*\bsrc=["'](flutter_bootstrap(?:\.[A-Za-z0-9_-]{1,64})?\.js)["']''',
+                text,
+            )
+            assert bootstrap is not None, 'Flutter bootstrap script is missing'
+            assert text.index('share-bootstrap.js') < bootstrap.start()
+            assert (web_root/bootstrap[1]).is_file(), 'Flutter bootstrap file is missing'
             paths = ['/s/example-link', '/s/unknown-address?preview=true', '/join', '/join/']
             for path in paths:
                 status, headers, body = get(path)
@@ -161,6 +168,7 @@ def verify(conf, web_root):
                 assert "frame-ancestors 'none'" in csp
             assert seen['requests'] == [], 'Landing pages must not call/redeem against API'
             assert get('/share-bootstrap.js')[0] == 200
+            assert get('/'+bootstrap[1])[0] == 200
             assert get('/api/v1/instance')[2] == b'{"fixture":true}'
             websocket_paths = ['/gateway/v1/connect', '/cloud-ssh/v1/connect']
             for endpoint in websocket_paths:
