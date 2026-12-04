@@ -1097,4 +1097,36 @@ class ClientSecureStore {
 
   Future<SavedServerSelection?> lastServerSelection() async =>
       SavedServerSelection.decode(await lastServer());
+
+  /// Keychain items that never migrate to another device or a backup and
+  /// stay readable after the first unlock (auto start in the background).
+  static const _deviceSecretIos = IOSOptions(
+    accessibility: KeychainAccessibility.first_unlock_this_device,
+  );
+  static const _deviceSecretMac = MacOsOptions(
+    accessibility: KeychainAccessibility.first_unlock_this_device,
+  );
+
+  static String _deviceSecretKey(String name) {
+    if (!RegExp(r'^[A-Za-z0-9._-]{1,128}$').hasMatch(name)) {
+      throw ArgumentError.value(name, 'name');
+    }
+    return 'atermius.v1.device-secret.$name';
+  }
+
+  /// A generic device-local secret, such as the remote-access PIN-store key
+  /// `remote_pin_store_v1.<scope>` (remote access design §16). Names are
+  /// scoped by their callers; this-device-only on iOS and macOS.
+  Future<String?> readDeviceSecret(String name) => _storage.read(
+    key: _deviceSecretKey(name),
+    iOptions: _deviceSecretIos,
+    mOptions: _deviceSecretMac,
+  );
+
+  Future<void> writeDeviceSecret(String name, String value) => _storage.write(
+    key: _deviceSecretKey(name),
+    value: value,
+    iOptions: _deviceSecretIos,
+    mOptions: _deviceSecretMac,
+  );
 }

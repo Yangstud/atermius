@@ -34,15 +34,21 @@ IOWebSocketChannel connectServerIoWebSocket(
   Uri uri, {
   InsecureServerPermission? insecure,
   Map<String, dynamic>? headers,
+  Duration? pingInterval,
 }) {
   if (insecure == null || !_needsScopedClient(uri, insecure)) {
-    return IOWebSocketChannel.connect(uri, headers: headers);
+    return IOWebSocketChannel.connect(
+      uri,
+      headers: headers,
+      pingInterval: pingInterval,
+    );
   }
   final client = _scopedHttpClient(insecure);
   final channel = IOWebSocketChannel.connect(
     uri,
     headers: headers,
     customClient: client,
+    pingInterval: pingInterval,
   );
   // The upgraded socket is detached from the client during the handshake, so
   // the client can be released as soon as the handshake has settled.

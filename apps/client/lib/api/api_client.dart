@@ -5562,6 +5562,27 @@ class ApiClient {
     return base.replace(scheme: websocketScheme, pathSegments: pathSegments);
   }
 
+  /// A WebSocket endpoint of this server under any reverse-proxy path
+  /// prefix, for example `remote/v1/control`. Same scheme rules as
+  /// [relayUri]: `wss` for HTTPS, `ws` only for loopback development or the
+  /// development-only insecure option.
+  Uri serverWebSocketUri(String path) {
+    final base = Uri.parse(baseUrl);
+    final websocketScheme = switch (base.scheme) {
+      'https' => 'wss',
+      'http' when _isLoopback(base.host) || insecureServer != null => 'ws',
+      'http' => throw const FormatException(
+        'Server WebSockets require HTTPS outside localhost development.',
+      ),
+      _ => throw const FormatException('Unsupported server URL scheme.'),
+    };
+    final pathSegments = base.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    pathSegments.addAll(path.split('/').where((segment) => segment.isNotEmpty));
+    return base.replace(scheme: websocketScheme, pathSegments: pathSegments);
+  }
+
   static List<Map<String, dynamic>> _list(
     Map<String, dynamic> value,
     String key,
