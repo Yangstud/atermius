@@ -17648,5 +17648,12 @@
   "remoteSessionTakeControl": "Take control",
   "remoteSessionTakeOverTitle": "Take over control?",
   "remoteSessionTakeOverMessage": "Another device is controlling this session. It becomes view-only.",
-  "remoteSessionTakeOver": "Take over"
+  "remoteSessionTakeOver": "Take over",
+  "remoteEgressServerUnavailable": "Server connections aren't available on this server",
+  "remoteEgressServerUnconfirmed": "Confirm the Server connection for {host} in Atermius first",
+  "@remoteEgressServerUnconfirmed": {"placeholders": {"host": {"type": "String"}}},
+  "remoteEgressTurnedOff": "{device} has turned off remote access",
+  "@remoteEgressTurnedOff": {"placeholders": {"device": {"type": "String"}}},
+  "remoteEgressDesktopBridgeUnavailable": "Remote desktops through {device} aren't available in the browser on this server",
+  "@remoteEgressDesktopBridgeUnavailable": {"placeholders": {"device": {"type": "String"}}}
 }

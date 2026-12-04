@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../api/api_client.dart';
+import '../api/insecure_server.dart';
 import '../api/server_transport.dart';
 import '../domain/host_operating_system.dart';
 import '../domain/models.dart';
@@ -30,6 +31,7 @@ import 'rdp_local_drives.dart';
 import 'rdp_permissions.dart';
 import 'rdp_settings.dart';
 import '../l10n/l10n.dart';
+import '../remote_access/egress/server_desktop_via_remote.dart';
 
 class RdpCertificateRequest {
   RdpCertificateRequest({required this.host, required this.sha256});
@@ -49,6 +51,7 @@ class DesktopSession extends ChangeNotifier {
     this.onUserReconnect,
     this.latestHost,
     this.openSshTunnel,
+    this.openRemoteRoute,
     this.localDrives,
     this.permissions,
     this.permissionViewWait = const Duration(seconds: 2),
@@ -62,6 +65,14 @@ class DesktopSession extends ChangeNotifier {
 
   final Future<DesktopSshTunnel> Function(HostRecord, SshConnectCancellation)?
   openSshTunnel;
+
+  /// The route through a remote client (design §7.6): a loopback listener
+  /// whose connections are carried by `egress.tcp` channels. When set, a
+  /// Host without a jump host connects through it like through a jump-host
+  /// tunnel; a Host with one uses [openSshTunnel], whose first hop the
+  /// owner dials through the same remote client.
+  final Future<DesktopSshTunnel> Function(HostRecord, SshConnectCancellation)?
+  openRemoteRoute;
   SshConnectCancellation? _tunnelCancellation;
   DesktopSshTunnel? _tunnel;
 
@@ -390,6 +401,16 @@ class DesktopSession extends ChangeNotifier {
   bool get fileClipboardEnabled =>
       rdpConfig?.text.contains('\nclipboard_files=1\n') == true;
   bool get isDirect => _direct != null;
+
+  /// True while a direct engine connection (RDP engine or RFB) drives the
+  /// display; false for guacd paths (server gateway, local guacd, bridge).
+  /// Only such sessions emit [frameUpdates] for desktop attach (C5).
+  bool get directEngineActive =>
+      _direct != null && !_closed && state != 'disconnected';
+
+  /// Loopback port of the route the current RDP attempt was given as
+  /// `ssh_tunnel_port` (jump host or remote client); null when direct.
+  int? rdpTunnelPort;
   String state = 'connecting';
   String? error;
   ValueChanged<String>? _onNotice;
@@ -511,41 +532,102 @@ class DesktopSession extends ChangeNotifier {
       final relay = api.relayUri();
       final segments = relay.pathSegments.toList();
       segments[segments.length - 3] = 'desktop';
-      final channel = connectServerWebSocket(
+      await _openServerDesktop(
         relay.replace(pathSegments: segments),
+        ticket.value,
+        host,
         // Same development-only, origin-scoped permission as the API.
         insecure: api.insecureServer,
-      );
-      _channel = channel;
-      await channel.ready.timeout(const Duration(seconds: 15));
-      if (_closed) {
-        await channel.sink.close();
-        return;
-      }
-      channel.sink.add(ticket.value);
-      channel.sink.add(
-        jsonEncode({
-          'protocol': host.protocol.name,
-          if (host.rdpCertificateSha256 != null)
-            'certificate_sha256': host.rdpCertificateSha256,
-          'username': host.username,
-          'password': host.login?.password ?? '',
-          'width': 1280,
-          'height': 800,
-        }),
-      );
-      _write = channel.sink.add;
-      _closeTransport = () => channel.sink.close();
-      _listen(
-        channel.stream.map((event) {
-          if (event is! List<int>)
-            throw const FormatException('Invalid desktop frame');
-          return event;
-        }),
       );
     } catch (_) {
       _fail(currentL10n.unableToConnectCheckTheDesktop);
     }
+  }
+
+  /// Browser RDP/VNC through a remote client (design §7.9b): [openBridge]
+  /// obtains a one-use server grant from the device and a desktop ticket;
+  /// the server's guacd then dials through that device. Every reconnect
+  /// asks for a new grant. [describeError] turns a failure into the text
+  /// shown (it knows the device's name).
+  Future<void> connectViaRemoteServer(
+    HostRecord host, {
+    required Future<RemoteDesktopBridgeTicket> Function(HostRecord host)
+    openBridge,
+    required String Function(Object error) describeError,
+  }) async {
+    useWindowsSystemCursor = host.protocol == HostProtocol.vnc;
+    _reconnectHostId = host.id;
+    _reconnect = (latest) => connectViaRemoteServer(
+      latest ?? host,
+      openBridge: openBridge,
+      describeError: describeError,
+    );
+    if (_closed) return;
+    if (host.jumpHostId != null) {
+      _fail(currentL10n.desktopJumpNativeRequired);
+      return;
+    }
+    if (host.protocol.isTerminal || host.validate() != null) {
+      _fail(currentL10n.invalidRemoteDesktopHostSettings);
+      return;
+    }
+    final RemoteDesktopBridgeTicket bridge;
+    try {
+      bridge = await openBridge(host);
+    } catch (error) {
+      _fail(describeError(error));
+      return;
+    }
+    if (_closed) return;
+    try {
+      await _openServerDesktop(
+        bridge.socketUri,
+        bridge.ticket,
+        host,
+        insecure: bridge.insecure,
+      );
+    } catch (_) {
+      _fail(currentL10n.unableToConnectCheckTheDesktop);
+    }
+  }
+
+  /// The server desktop socket (`/desktop/v1/connect` or
+  /// `/remote/v1/desktop`): frame 1 the ticket, frame 2 the DesktopHello,
+  /// then the Guacamole stream.
+  Future<void> _openServerDesktop(
+    Uri uri,
+    String ticket,
+    HostRecord host, {
+    InsecureServerPermission? insecure,
+  }) async {
+    final channel = connectServerWebSocket(uri, insecure: insecure);
+    _channel = channel;
+    await channel.ready.timeout(const Duration(seconds: 15));
+    if (_closed) {
+      await channel.sink.close();
+      return;
+    }
+    channel.sink.add(ticket);
+    channel.sink.add(
+      jsonEncode({
+        'protocol': host.protocol.name,
+        if (host.rdpCertificateSha256 != null)
+          'certificate_sha256': host.rdpCertificateSha256,
+        'username': host.username,
+        'password': host.login?.password ?? '',
+        'width': 1280,
+        'height': 800,
+      }),
+    );
+    _write = channel.sink.add;
+    _closeTransport = () => channel.sink.close();
+    _listen(
+      channel.stream.map((event) {
+        if (event is! List<int>)
+          throw const FormatException('Invalid desktop frame');
+        return event;
+      }),
+    );
   }
 
   /// Close code/reason of a gateway connection (e.g. 4403 revoked).
@@ -668,8 +750,13 @@ class DesktopSession extends ChangeNotifier {
       gatewayPort = 4822;
     }
     var endpoint = host;
-    if (host.jumpHostId != null) {
-      final open = openSshTunnel;
+    // A jump host, or a remote client (design §7.6): the engine dials a
+    // loopback listener that carries the connection.
+    final viaJump = host.jumpHostId != null;
+    final routed = viaJump || openRemoteRoute != null;
+    rdpTunnelPort = null;
+    if (routed) {
+      final open = viaJump ? openSshTunnel : openRemoteRoute;
       if (open == null || kIsWeb) {
         _fail(currentL10n.desktopJumpNativeRequired);
         return;
@@ -699,7 +786,12 @@ class DesktopSession extends ChangeNotifier {
           unawaited(
             opened.ended.then((reason) {
               if (!_closed && identical(_tunnel, opened)) {
-                _fail(reason ?? currentL10n.desktopJumpFailed);
+                _fail(
+                  reason ??
+                      (viaJump
+                          ? currentL10n.desktopJumpFailed
+                          : currentL10n.theRemoteDesktopConnectionFailed),
+                );
               }
             }),
           );
@@ -711,7 +803,9 @@ class DesktopSession extends ChangeNotifier {
                       ? e.message
                       : e is SshPortForwardException
                       ? e.message
-                      : currentL10n.desktopJumpFailed),
+                      : viaJump
+                      ? currentL10n.desktopJumpFailed
+                      : currentL10n.theRemoteDesktopConnectionFailed),
             );
           }
           return;
@@ -767,10 +861,13 @@ class DesktopSession extends ChangeNotifier {
           );
           // Closed or superseded while local disks were listed.
           if (built == null) return;
+          // The engine dials the route's listener; the certificate pin
+          // still checks the real host name.
+          if (routed) rdpTunnelPort = endpoint.port;
           if (!testing) {
-            config = host.jumpHostId == null
-                ? built
-                : '${built}ssh_tunnel_port=${endpoint.port}\n';
+            config = routed
+                ? '${built}ssh_tunnel_port=${endpoint.port}\n'
+                : built;
           }
         } on FormatException catch (e) {
           _fail(currentL10n.invalidRdpOptionsMessage(e.message));

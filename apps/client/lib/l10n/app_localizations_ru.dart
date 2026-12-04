@@ -21642,4 +21642,23 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get remoteSessionTakeOver => 'Перехватить';
+
+  @override
+  String get remoteEgressServerUnavailable =>
+      'Подключения через сервер недоступны на этом сервере';
+
+  @override
+  String remoteEgressServerUnconfirmed(String host) {
+    return 'Сначала подтвердите в Atermius подключение к $host через сервер';
+  }
+
+  @override
+  String remoteEgressTurnedOff(String device) {
+    return 'На устройстве $device выключен удалённый доступ';
+  }
+
+  @override
+  String remoteEgressDesktopBridgeUnavailable(String device) {
+    return 'На этом сервере удалённый рабочий стол через $device недоступен в браузере';
+  }
 }

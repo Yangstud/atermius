@@ -5714,5 +5714,9 @@
   "remoteSessionTakeControl": "Взять управление",
   "remoteSessionTakeOverTitle": "Перехватить управление?",
   "remoteSessionTakeOverMessage": "Этим сеансом управляет другое устройство. После перехвата оно сможет только просматривать.",
-  "remoteSessionTakeOver": "Перехватить"
+  "remoteSessionTakeOver": "Перехватить",
+  "remoteEgressServerUnavailable": "Подключения через сервер недоступны на этом сервере",
+  "remoteEgressServerUnconfirmed": "Сначала подтвердите в Atermius подключение к {host} через сервер",
+  "remoteEgressTurnedOff": "На устройстве {device} выключен удалённый доступ",
+  "remoteEgressDesktopBridgeUnavailable": "На этом сервере удалённый рабочий стол через {device} недоступен в браузере"
 }

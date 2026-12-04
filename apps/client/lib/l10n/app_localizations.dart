@@ -33981,6 +33981,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Take over'**
   String get remoteSessionTakeOver;
+
+  /// No description provided for @remoteEgressServerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Server connections aren\'t available on this server'**
+  String get remoteEgressServerUnavailable;
+
+  /// No description provided for @remoteEgressServerUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm the Server connection for {host} in Atermius first'**
+  String remoteEgressServerUnconfirmed(String host);
+
+  /// No description provided for @remoteEgressTurnedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} has turned off remote access'**
+  String remoteEgressTurnedOff(String device);
+
+  /// No description provided for @remoteEgressDesktopBridgeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote desktops through {device} aren\'t available in the browser on this server'**
+  String remoteEgressDesktopBridgeUnavailable(String device);
 }
 
 class _AppLocalizationsDelegate

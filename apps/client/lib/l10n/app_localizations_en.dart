@@ -21550,4 +21550,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteSessionTakeOver => 'Take over';
+
+  @override
+  String get remoteEgressServerUnavailable =>
+      'Server connections aren\'t available on this server';
+
+  @override
+  String remoteEgressServerUnconfirmed(String host) {
+    return 'Confirm the Server connection for $host in Atermius first';
+  }
+
+  @override
+  String remoteEgressTurnedOff(String device) {
+    return '$device has turned off remote access';
+  }
+
+  @override
+  String remoteEgressDesktopBridgeUnavailable(String device) {
+    return 'Remote desktops through $device aren\'t available in the browser on this server';
+  }
 }

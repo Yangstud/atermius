@@ -20321,4 +20321,22 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteSessionTakeOver => '引き継ぐ';
+
+  @override
+  String get remoteEgressServerUnavailable => 'このサーバーではサーバー経由の接続を利用できません';
+
+  @override
+  String remoteEgressServerUnconfirmed(String host) {
+    return '先に Atermius で $host へのサーバー経由の接続を確認してください';
+  }
+
+  @override
+  String remoteEgressTurnedOff(String device) {
+    return '$device はリモートアクセスをオフにしています';
+  }
+
+  @override
+  String remoteEgressDesktopBridgeUnavailable(String device) {
+    return 'このサーバーでは、ブラウザーから $device 経由のリモートデスクトップを利用できません';
+  }
 }

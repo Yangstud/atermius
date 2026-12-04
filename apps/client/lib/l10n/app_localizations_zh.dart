@@ -19358,4 +19358,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteSessionTakeOver => '接管';
+
+  @override
+  String get remoteEgressServerUnavailable => '此服务器不支持通过服务器连接';
+
+  @override
+  String remoteEgressServerUnconfirmed(String host) {
+    return '请先在 Atermius 中确认通过服务器连接 $host';
+  }
+
+  @override
+  String remoteEgressTurnedOff(String device) {
+    return '$device 已关闭远程访问';
+  }
+
+  @override
+  String remoteEgressDesktopBridgeUnavailable(String device) {
+    return '此服务器不支持在浏览器中通过 $device 打开远程桌面';
+  }
 }

@@ -5714,5 +5714,9 @@
   "remoteSessionTakeControl": "获取控制权",
   "remoteSessionTakeOverTitle": "要接管控制权吗？",
   "remoteSessionTakeOverMessage": "另一台设备正在控制此会话，接管后它将变为仅查看。",
-  "remoteSessionTakeOver": "接管"
+  "remoteSessionTakeOver": "接管",
+  "remoteEgressServerUnavailable": "此服务器不支持通过服务器连接",
+  "remoteEgressServerUnconfirmed": "请先在 Atermius 中确认通过服务器连接 {host}",
+  "remoteEgressTurnedOff": "{device} 已关闭远程访问",
+  "remoteEgressDesktopBridgeUnavailable": "此服务器不支持在浏览器中通过 {device} 打开远程桌面"
 }

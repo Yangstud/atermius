@@ -5714,5 +5714,9 @@
   "remoteSessionTakeControl": "操作権を取得",
   "remoteSessionTakeOverTitle": "操作権を引き継ぎますか？",
   "remoteSessionTakeOverMessage": "別のデバイスがこのセッションを操作しています。引き継ぐとそのデバイスは表示のみになります。",
-  "remoteSessionTakeOver": "引き継ぐ"
+  "remoteSessionTakeOver": "引き継ぐ",
+  "remoteEgressServerUnavailable": "このサーバーではサーバー経由の接続を利用できません",
+  "remoteEgressServerUnconfirmed": "先に Atermius で {host} へのサーバー経由の接続を確認してください",
+  "remoteEgressTurnedOff": "{device} はリモートアクセスをオフにしています",
+  "remoteEgressDesktopBridgeUnavailable": "このサーバーでは、ブラウザーから {device} 経由のリモートデスクトップを利用できません"
 }

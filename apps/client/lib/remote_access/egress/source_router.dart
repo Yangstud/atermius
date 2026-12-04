@@ -1,0 +1,255 @@
+// Connection Source → transport (design §13.3, §7.6, §7.9; I27, I28, I30).
+// Pure: AppController.openTerminalTab asks it once per attempt, and an
+// unavailable source never falls back to another one.
+import 'package:flutter/foundation.dart';
+
+import '../../domain/connection_source.dart';
+import '../../domain/models.dart';
+import '../../l10n/l10n.dart';
+import '../contracts.dart';
+import '../core/remote_access_l10n.dart';
+
+/// Server capability of the relay (`/relay/v1/connect`).
+const remoteSourceRelayCapability = 'relay';
+
+/// Server capability of Server Sync (server-held SSH PTY).
+const remoteSourceCloudSshCapability = 'cloud_ssh';
+
+/// Client-local failure codes of [SourceRouter] (never on the wire).
+abstract final class RemoteSourceError {
+  /// The server lacks the capability a Server source needs.
+  static const serverUnavailable = 'SERVER_SOURCE_UNAVAILABLE';
+
+  /// A browser cannot reach this desktop through the device: the server or
+  /// the device does not offer the server bridge (§7.9b).
+  static const desktopBridgeUnavailable = 'REMOTE_DESKTOP_BRIDGE_UNAVAILABLE';
+
+  /// A browser cannot route a desktop's jump host through a device.
+  static const desktopJumpInBrowser = 'REMOTE_DESKTOP_JUMP_IN_BROWSER';
+}
+
+enum RemoteSourceRoute {
+  /// This device dials (Web: the relay / desktop gateway as today).
+  local,
+
+  /// The server dials: Server Sync, relay or the server desktop gateway.
+  server,
+
+  /// A remote client dials through `egress.tcp`.
+  device,
+}
+
+@immutable
+class RemoteSourcePlan {
+  const RemoteSourcePlan({
+    required this.source,
+    required this.route,
+    this.deviceId,
+    this.deviceName,
+    this.serverSync = false,
+    this.requiresServerAck = false,
+    this.desktopBridge = false,
+    this.errorCode,
+  });
+
+  /// The explicit source after the I28 identity rule (null: unset).
+  final HostConnectionSource? source;
+  final RemoteSourceRoute route;
+
+  /// The remote client of a [RemoteSourceRoute.device] plan.
+  final String? deviceId;
+  final String? deviceName;
+
+  /// Open through Server Sync (`openServerSyncTab`).
+  final bool serverSync;
+
+  /// An explicit Server source: credentials go to the server only after
+  /// this device acknowledged it for the host (I35).
+  final bool requiresServerAck;
+
+  /// Web RDP/VNC through a remote client: the server-terminated bridge.
+  final bool desktopBridge;
+
+  /// Set when the source cannot be used: the tab shows the error and
+  /// nothing is dialled. A [RemoteErrorCode] or a [RemoteSourceError].
+  final String? errorCode;
+
+  bool get available => errorCode == null;
+}
+
+/// What the router needs to know about this client and the server.
+@immutable
+class RemoteSourceContext {
+  const RemoteSourceContext({
+    required this.web,
+    required this.selfDeviceId,
+    required this.serverCapabilities,
+    required this.cloudSshStartable,
+    required this.requesterUnavailable,
+    required this.device,
+    this.allowServerSync = true,
+  });
+
+  /// The server-hosted browser client.
+  final bool web;
+  final String? selfDeviceId;
+  final Set<String> serverCapabilities;
+
+  /// `canStartCloudSsh(host)`: SSH without jump host, port forwards or
+  /// certificate, and Server Sync available in this Vault.
+  final bool cloudSshStartable;
+
+  /// Null when the requester side of Remote Access works here, otherwise
+  /// why not (a [RemoteErrorCode]).
+  final String? requesterUnavailable;
+
+  /// The directory entry of a device, or null when it is unknown.
+  final RemoteDeviceView? Function(String deviceId) device;
+
+  /// False for paths that need a client-side connection (saved Workspace
+  /// panes, retries of an existing tab): never Server Sync.
+  final bool allowServerSync;
+}
+
+abstract final class SourceRouter {
+  static RemoteSourcePlan plan(
+    HostRecord host,
+    RemoteSourceContext context, {
+    HostConnectionSource? override,
+  }) {
+    var source = override ?? HostConnectionSource.ofHost(host);
+    final self = context.selfDeviceId?.toLowerCase();
+    if (source?.kind == HostConnectionSourceKind.device &&
+        self != null &&
+        source!.deviceId == self) {
+      source = HostConnectionSource.local; // I28: the identity case
+    }
+    final capabilities = context.serverCapabilities;
+    final ssh = host.protocol == HostProtocol.ssh;
+    final desktop = !host.protocol.isTerminal;
+    switch (source?.kind) {
+      case null || HostConnectionSourceKind.local:
+        return RemoteSourcePlan(
+          source: source,
+          route: RemoteSourceRoute.local,
+          // Today's rule: the browser's Local SSH is Server Sync.
+          serverSync:
+              ssh &&
+              context.web &&
+              context.allowServerSync &&
+              context.cloudSshStartable,
+        );
+      case HostConnectionSourceKind.server:
+        final String? missing;
+        var serverSync = false;
+        if (ssh &&
+            context.allowServerSync &&
+            context.cloudSshStartable &&
+            capabilities.contains(remoteSourceCloudSshCapability)) {
+          serverSync = true;
+          missing = null;
+        } else if (desktop) {
+          missing =
+              capabilities.contains(
+                RemoteAccessProtocol.serverDesktopGatewayCapability,
+              )
+              ? null
+              : RemoteSourceError.serverUnavailable;
+        } else {
+          // SSH without Server Sync, SFTP/SCP on it, and Telnet: relay.
+          missing = capabilities.contains(remoteSourceRelayCapability)
+              ? null
+              : RemoteSourceError.serverUnavailable;
+        }
+        return RemoteSourcePlan(
+          source: source,
+          route: RemoteSourceRoute.server,
+          serverSync: serverSync,
+          requiresServerAck: true,
+          errorCode: missing,
+        );
+      case HostConnectionSourceKind.device:
+        final deviceId = source!.deviceId!;
+        final view = context.device(deviceId);
+        RemoteSourcePlan failed(String code) => RemoteSourcePlan(
+          source: source,
+          route: RemoteSourceRoute.device,
+          deviceId: deviceId,
+          deviceName: view?.name,
+          errorCode: code,
+        );
+        if (!capabilities.contains(RemoteAccessProtocol.capability)) {
+          return failed(RemoteErrorCode.disabled);
+        }
+        final unavailable = context.requesterUnavailable;
+        if (unavailable != null) return failed(unavailable);
+        if (view == null) return failed(RemoteErrorCode.deviceNotFound);
+        final availability = switch (view.availability) {
+          RemoteDeviceAvailability.available => null,
+          RemoteDeviceAvailability.offline => RemoteErrorCode.targetOffline,
+          RemoteDeviceAvailability.remoteAccessOff =>
+            RemoteErrorCode.remoteAccessOff,
+          RemoteDeviceAvailability.locked => RemoteErrorCode.deviceLocked,
+          RemoteDeviceAvailability.pinLocked => RemoteErrorCode.pinHardLocked,
+          RemoteDeviceAvailability.unknownDevice =>
+            RemoteErrorCode.deviceNotFound,
+        };
+        if (availability != null) return failed(availability);
+        if (!view.features.contains(RemoteFeature.egress)) {
+          return failed(RemoteErrorCode.featureUnavailable);
+        }
+        var bridge = false;
+        if (desktop && context.web) {
+          if (host.jumpHostId != null) {
+            return failed(RemoteSourceError.desktopJumpInBrowser);
+          }
+          if (!capabilities.contains(
+                RemoteAccessProtocol.serverDesktopCapability,
+              ) ||
+              !view.features.contains(RemoteFeature.serverDesktop)) {
+            return failed(RemoteSourceError.desktopBridgeUnavailable);
+          }
+          bridge = true;
+        }
+        return RemoteSourcePlan(
+          source: source,
+          route: RemoteSourceRoute.device,
+          deviceId: deviceId,
+          deviceName: view.name,
+          desktopBridge: bridge,
+        );
+    }
+  }
+}
+
+/// Text for a failed [RemoteSourcePlan] code, or for a remote-access error
+/// ([RemoteAccessException] or code) of a connection through a device.
+String remoteSourceErrorText(
+  Object error, {
+  String? deviceName,
+  String? hostName,
+  AppLocalizations? l10n,
+}) {
+  final strings = l10n ?? currentL10n;
+  final code = switch (error) {
+    RemoteAccessException(:final code) => code,
+    String value => value,
+    _ => RemoteErrorCode.internal,
+  };
+  final device = deviceName == null || deviceName.trim().isEmpty
+      ? strings.remoteAccessErrorUnknownDevice
+      : deviceName;
+  return switch (code) {
+    RemoteSourceError.serverUnavailable =>
+      strings.remoteEgressServerUnavailable,
+    RemoteSourceError.desktopBridgeUnavailable =>
+      strings.remoteEgressDesktopBridgeUnavailable(device),
+    RemoteSourceError.desktopJumpInBrowser => strings.desktopJumpNativeRequired,
+    RemoteErrorCode.serverSourceUnconfirmed =>
+      strings.remoteEgressServerUnconfirmed(
+        hostName == null || hostName.trim().isEmpty ? '—' : hostName,
+      ),
+    RemoteErrorCode.remoteAccessOff => strings.remoteEgressTurnedOff(device),
+    _ => remoteAccessErrorText(error, deviceName: deviceName, l10n: strings),
+  };
+}
