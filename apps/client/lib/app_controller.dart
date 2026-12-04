@@ -24968,6 +24968,8 @@ class AppController extends ChangeNotifier {
     if (sshMessage != null) return sshMessage;
     if (error is ApiException) {
       switch (error.code) {
+        case 'CLOUD_SSH_FAILED':
+          return currentL10n.cloudSshConnectionFailed;
         case 'AUTH_REQUIRED':
           return currentL10n.theSignInStateExpiredSign;
         case 'DEVICE_REVOKED':

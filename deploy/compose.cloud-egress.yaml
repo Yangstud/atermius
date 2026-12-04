@@ -1,0 +1,20 @@
+# Optional dual-stack egress for cloud SSH / Relay on Linux Docker hosts.
+# Keep this overlay in the compose invocation when recreating the server.
+# The host must already have working IPv6 connectivity. Change the subnets
+# when they overlap with networks that your SSH targets use.
+services:
+  server:
+    networks:
+      default: {}
+      cloud-egress: {}
+
+networks:
+  cloud-egress:
+    enable_ipv6: true
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "true"
+    ipam:
+      config:
+        - subnet: "${ATERMIUS_CLOUD_EGRESS_IPV4_SUBNET:-172.30.255.0/24}"
+        - subnet: "${ATERMIUS_CLOUD_EGRESS_IPV6_SUBNET:-fd4e:9d81:4af8:1::/64}"

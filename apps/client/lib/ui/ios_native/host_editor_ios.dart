@@ -159,21 +159,17 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
               }),
             ),
             if (_showsCloudSshChoice)
-              IosPickerRow<String>(
-                rowKey: ValueKey('${prefix}_connection_mode'),
-                label: l10n.cloudSshConnectionMode,
-                value: _cloudSshMode,
-                enabled: canEdit,
-                options: [
-                  IosPickerOption(value: 'ask', label: l10n.cloudSshAskFirst),
-                  IosPickerOption(value: 'device', label: l10n.cloudSshDirect),
-                  if (_jumpHostId == null)
-                    IosPickerOption(value: 'cloud', label: l10n.cloudSshStart),
-                ],
-                onChanged: (value) => _iosSetState(() {
-                  _setCloudSshMode(value);
-                  _lastKnownIosDirty = _hasIosUnsavedChanges();
-                }),
+              IosSwitchRow(
+                switchKey: ValueKey('${prefix}_cloud_ssh'),
+                label: l10n.connectViaCloud,
+                subtitle: l10n.cloudSshTrustNotice,
+                value: _prefersCloudSsh ?? false,
+                onChanged: canEdit
+                    ? (value) => _iosSetState(() {
+                        _prefersCloudSsh = value;
+                        _lastKnownIosDirty = _hasIosUnsavedChanges();
+                      })
+                    : null,
               ),
             IosTextFieldRow(
               fieldKey: ValueKey('${prefix}_name'),
@@ -329,21 +325,6 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
                   _groupId = value == _kIosNoneSelection ? null : value;
                   _lastKnownIosDirty = _hasIosUnsavedChanges();
                 }),
-              ),
-            ],
-          ),
-
-        if (widget.onConnectViaCloudRequested != null &&
-            _protocol == HostProtocol.ssh &&
-            _jumpHostId == null)
-          IosListSection(
-            footer: l10n.saveAndConnectViaCloud,
-            children: [
-              IosListRow(
-                key: ValueKey('${prefix}_connect_cloud'),
-                leading: const Icon(Icons.cloud_outlined),
-                title: Text(l10n.connectViaCloud),
-                onTap: canEdit ? () => _save(connectViaCloud: true) : null,
               ),
             ],
           ),

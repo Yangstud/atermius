@@ -28790,7 +28790,6 @@ Future<bool> _showCloudHostEditor(
               icon: teamVaultIcon(app, vault.id),
             ),
         ];
-  var connectViaCloud = false;
   final result = await showHostEditorPanel(
     context,
     existing: existing,
@@ -28815,9 +28814,6 @@ Future<bool> _showCloudHostEditor(
     canEdit: app.activeVault?.canWrite == true,
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
-    onConnectViaCloudRequested: existing != null && app.canStartCloudSsh(existing)
-        ? () => connectViaCloud = true
-        : null,
     onShowHistory: existing != null && app.recordHistorySupported
         ? () => showRecordHistoryDialog(
             context,
@@ -28859,21 +28855,6 @@ Future<bool> _showCloudHostEditor(
       await app.saveHost(result);
     } else {
       await app.saveHostFromEditor(original: original, edited: result);
-    }
-    if (connectViaCloud &&
-        context.mounted &&
-        !app.workspaceLocked &&
-        app.activeVault?.id == vaultId &&
-        app.session?.accountId == accountId &&
-        identical(app.api, api) &&
-        app.vaultSelectionGeneration == selectionGeneration) {
-      try {
-        await app.openServerSyncTab(result);
-      } catch (error) {
-        if (context.mounted) {
-          _snack(context, app.friendlyError(error), error: true);
-        }
-      }
     }
     return true;
   } catch (error) {

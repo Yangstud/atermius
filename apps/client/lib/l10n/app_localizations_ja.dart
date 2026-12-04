@@ -19411,6 +19411,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudSshConnectionMode => '接続元';
 
   @override
+  String get cloudSshConnectionFailed =>
+      'クラウドサーバーで SSH 端末を開けませんでした。サーバーからホストに接続できることと SSH 認証情報を確認してください。プライベートアドレスにはクラウドサーバーからの経路が必要です。';
+
+  @override
   String get cloudSshConnectTitle => 'サーバーに接続';
 
   @override

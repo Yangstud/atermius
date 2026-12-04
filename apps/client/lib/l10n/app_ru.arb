@@ -5464,6 +5464,7 @@
   "cloudSshRememberChoice": "Выбор сохраняется для этого хоста. Его можно изменить в редакторе.",
   "cloudSshAskFirst": "Выбрать при первом подключении",
   "cloudSshConnectionMode": "Источник подключения",
+  "cloudSshConnectionFailed": "Облачный сервер не смог открыть SSH-терминал. Проверьте доступность адреса с сервера и данные входа SSH. Для частных адресов необходим маршрут с облачного сервера.",
   "cloudSshConnectTitle": "Подключение к серверу",
   "cloudSshDirect": "С этого устройства",
   "cloudSshStart": "Server Sync",

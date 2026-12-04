@@ -18465,6 +18465,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudSshConnectionMode => '连接发起方式';
 
   @override
+  String get cloudSshConnectionFailed =>
+      '云端未能打开 SSH 终端。请确认云服务器能访问主机地址，且 SSH 登录信息正确。私网地址需要云服务器具备相应路由。';
+
+  @override
   String get cloudSshConnectTitle => '连接服务器';
 
   @override

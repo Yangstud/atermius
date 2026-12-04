@@ -63,35 +63,33 @@ void main() {
     isFavorite: true,
   );
 
-  testWidgets('connection mode can be changed and reset in Edit', (
-    tester,
-  ) async {
+  testWidgets('cloud switch is saved and restored in Edit', (tester) async {
     var host = referencing
         .copyWith(manifest: {'custom': 'keep'})
         .copyWithCloudSshPreference(true);
-    for (final mode in ['device', 'ask', 'cloud']) {
+    for (final cloud in [false, true, false]) {
       final saved = await editWith(
         tester,
         host,
         cloudSshAvailable: true,
         interact: () async {
-          final field = find.byKey(
-            const ValueKey('host_editor_connection_mode'),
-          );
+          final field = find.byKey(const ValueKey('host_editor_cloud_ssh'));
           await tester.ensureVisible(field);
+          expect(
+            tester.widget<SwitchListTile>(field).value,
+            host.prefersCloudSsh,
+          );
+          expect(
+            find.byKey(const ValueKey('host_editor_connect_cloud')),
+            findsNothing,
+          );
           await tester.tap(field);
           await tester.pumpAndSettle();
-          final item = find.text(switch (mode) {
-            'device' => 'Connect from this device',
-            'cloud' => 'Server Sync',
-            _ => 'Choose on first connection',
-          }).last;
-          await tester.tap(item);
-          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(field).value, cloud);
         },
       );
       host = HostRecord.fromJson(saved!.toJson());
-      expect(host.prefersCloudSsh, mode == 'ask' ? null : mode == 'cloud');
+      expect(host.prefersCloudSsh, cloud);
       expect(host.manifest?['custom'], 'keep');
     }
     expect(

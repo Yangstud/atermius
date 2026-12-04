@@ -578,9 +578,14 @@ async fn open_ssh(
     Ok((ssh, channel))
 }
 async fn expect_success(channel: &mut russh::Channel<client::Msg>) -> Result<(), ApiError> {
-    match channel.wait().await {
-        Some(ChannelMsg::Success) => Ok(()),
-        _ => Err(ssh_error()),
+    loop {
+        match channel.wait().await {
+            Some(ChannelMsg::Success) => return Ok(()),
+            // OpenSSH can adjust its channel window before acknowledging a
+            // PTY/shell request. These notifications are not request replies.
+            Some(ChannelMsg::WindowAdjusted { .. } | ChannelMsg::XonXoff { .. }) => {}
+            _ => return Err(ssh_error()),
+        }
     }
 }
 async fn run_ssh(

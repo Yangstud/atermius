@@ -5464,6 +5464,7 @@
   "cloudSshRememberChoice": "自动记住此主机的选择，可在编辑页面修改。",
   "cloudSshAskFirst": "首次连接时选择",
   "cloudSshConnectionMode": "连接发起方式",
+  "cloudSshConnectionFailed": "云端未能打开 SSH 终端。请确认云服务器能访问主机地址，且 SSH 登录信息正确。私网地址需要云服务器具备相应路由。",
   "cloudSshConnectTitle": "连接服务器",
   "cloudSshDirect": "从本设备连接",
   "cloudSshStart": "Server Sync 连接",

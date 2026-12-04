@@ -32476,6 +32476,12 @@ abstract class AppLocalizations {
   /// **'Connect from'**
   String get cloudSshConnectionMode;
 
+  /// No description provided for @cloudSshConnectionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The cloud server could not open the SSH terminal. Check that the host address is reachable from the server and that its SSH login is correct. Private addresses require a route from the cloud server.'**
+  String get cloudSshConnectionFailed;
+
   /// No description provided for @cloudSshConnectTitle.
   ///
   /// In en, this message translates to:

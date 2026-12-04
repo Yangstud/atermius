@@ -69,7 +69,6 @@ Future<HostRecord?> showHostEditorPanel(
   ValueNotifier<String>? saveVault,
   List<HostSaveVaultChoice> saveVaultChoices = const [],
   VoidCallback? onShowHistory,
-  VoidCallback? onConnectViaCloudRequested,
   bool cloudSshAvailable = false,
 }) => showAppDialog<HostRecord>(
   context: context,
@@ -89,7 +88,6 @@ Future<HostRecord?> showHostEditorPanel(
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
     onShowHistory: onShowHistory,
-    onConnectViaCloudRequested: onConnectViaCloudRequested,
     cloudSshAvailable: cloudSshAvailable,
   ),
 );
@@ -112,7 +110,6 @@ class HostEditorPanel extends StatefulWidget {
     this.saveVault,
     this.saveVaultChoices = const [],
     this.onShowHistory,
-    this.onConnectViaCloudRequested,
     this.cloudSshAvailable = false,
   });
 
@@ -120,9 +117,6 @@ class HostEditorPanel extends StatefulWidget {
   /// button: a new Host, or no history on this workspace).
   final VoidCallback? onShowHistory;
 
-  /// Selects the save-and-connect action. The caller receives the validated
-  /// Host through the normal dialog result before establishing a connection.
-  final VoidCallback? onConnectViaCloudRequested;
   final bool cloudSshAvailable;
 
   /// For a NEW Host: the Vault to save into, chosen from [saveVaultChoices]
@@ -212,23 +206,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
 
   bool get _showsCloudSshChoice =>
       _protocol == HostProtocol.ssh &&
-      (widget.cloudSshAvailable ||
-          _prefersCloudSsh != null ||
-          widget.onConnectViaCloudRequested != null);
-
-  String get _cloudSshMode => switch (_prefersCloudSsh) {
-    true => 'cloud',
-    false => 'device',
-    null => 'ask',
-  };
-
-  void _setCloudSshMode(String mode) {
-    _prefersCloudSsh = switch (mode) {
-      'cloud' => true,
-      'device' => false,
-      _ => null,
-    };
-  }
+      (widget.cloudSshAvailable || _prefersCloudSsh != null);
 
   void _iosSetState(VoidCallback fn) => setState(fn);
 
@@ -473,36 +451,15 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                         ),
                         fieldGap,
                         if (_showsCloudSshChoice) ...[
-                          DropdownButtonFormField<String>(
-                            key: ValueKey(
-                              '${widget.keyPrefix}_connection_mode',
-                            ),
-                            initialValue: _cloudSshMode,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.cloudSshConnectionMode,
-                              helperText: context.l10n.cloudSshRememberChoice,
-                              helperMaxLines: 3,
-                            ),
-                            items: [
-                              DropdownMenuItem(
-                                value: 'ask',
-                                child: Text(context.l10n.cloudSshAskFirst),
-                              ),
-                              DropdownMenuItem(
-                                value: 'device',
-                                child: Text(context.l10n.cloudSshDirect),
-                              ),
-                              DropdownMenuItem(
-                                value: 'cloud',
-                                enabled: _jumpHostId == null,
-                                child: Text(context.l10n.cloudSshStart),
-                              ),
-                            ],
+                          SwitchListTile.adaptive(
+                            key: ValueKey('${widget.keyPrefix}_cloud_ssh'),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(context.l10n.connectViaCloud),
+                            subtitle: Text(context.l10n.cloudSshTrustNotice),
+                            value: _prefersCloudSsh ?? false,
                             onChanged: canEdit
-                                ? (mode) => setState(() {
-                                    if (mode != null) _setCloudSshMode(mode);
-                                  })
+                                ? (value) =>
+                                      setState(() => _prefersCloudSsh = value)
                                 : null,
                           ),
                           fieldGap,
@@ -789,20 +746,6 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                     onPressed: () => Navigator.pop(context),
                     child: Text(context.l10n.cancel2),
                   ),
-                  if (widget.onConnectViaCloudRequested != null &&
-                      _protocol == HostProtocol.ssh &&
-                      _jumpHostId == null)
-                    Tooltip(
-                      message: context.l10n.saveAndConnectViaCloud,
-                      child: OutlinedButton.icon(
-                        key: ValueKey('${widget.keyPrefix}_connect_cloud'),
-                        onPressed: canEdit
-                            ? () => _save(connectViaCloud: true)
-                            : null,
-                        icon: const Icon(Icons.cloud_outlined),
-                        label: Text(context.l10n.connectViaCloud),
-                      ),
-                    ),
                   FilledButton(
                     key: ValueKey('${widget.keyPrefix}_save'),
                     onPressed: canEdit ? _save : null,
@@ -1053,7 +996,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     return manifest;
   }
 
-  void _save({bool connectViaCloud = false}) {
+  void _save() {
     final port = int.tryParse(_port.text.trim());
     final initialHost = widget.existing ?? widget.initialDraft;
     final username = switch (_protocol) {
@@ -1126,7 +1069,9 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
             )
             .copyWithLegacySsh(_legacySshEnabled)
             .copyWithCloudSshPreference(
-              connectViaCloud ? true : _prefersCloudSsh,
+              _showsCloudSshChoice
+                  ? _prefersCloudSsh ?? false
+                  : _prefersCloudSsh,
             );
     final issue =
         (_protocol == HostProtocol.rdp ? _rdpSettings.validate() : null) ??
@@ -1149,7 +1094,6 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
         RdpLocalDrivesController.instance.setEnabled(host.id, _mapLocalDisks),
       );
     }
-    if (connectViaCloud) widget.onConnectViaCloudRequested?.call();
     Navigator.pop(context, host);
   }
 }

@@ -20607,6 +20607,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudSshConnectionMode => 'Connect from';
 
   @override
+  String get cloudSshConnectionFailed =>
+      'The cloud server could not open the SSH terminal. Check that the host address is reachable from the server and that its SSH login is correct. Private addresses require a route from the cloud server.';
+
+  @override
   String get cloudSshConnectTitle => 'Connect to server';
 
   @override

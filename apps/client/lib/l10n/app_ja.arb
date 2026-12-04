@@ -5464,6 +5464,7 @@
   "cloudSshRememberChoice": "選択はこのホストに保存されます。編集画面で変更できます。",
   "cloudSshAskFirst": "初回接続時に選択",
   "cloudSshConnectionMode": "接続元",
+  "cloudSshConnectionFailed": "クラウドサーバーで SSH 端末を開けませんでした。サーバーからホストに接続できることと SSH 認証情報を確認してください。プライベートアドレスにはクラウドサーバーからの経路が必要です。",
   "cloudSshConnectTitle": "サーバーに接続",
   "cloudSshDirect": "このデバイスから接続",
   "cloudSshStart": "Server Sync",

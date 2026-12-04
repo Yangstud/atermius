@@ -166,4 +166,6 @@ cargo +1.94.1 test --locked --manifest-path server/Cargo.toml --jobs 2 -- --test
 
 在 `deploy/.env` 中添加 `ATERMIUS_CLOUD_SSH_ENABLED=true`，并配置客户端实际使用的 `ATERMIUS_PUBLIC_ORIGIN`（非本机部署使用 HTTPS）。重新构建并启动服务端和 Web 镜像后，实例会公布 `cloud_ssh` 能力，运行中的云端主机会在原有主页列表中靠前显示，并带有云标识和不同底色。无需 guacd、tmux 或 SSH 命令行依赖；服务端直接建立 SSH 连接。云端 SSH 沿用 Relay 的目标地址限制，但不依赖 Relay 开关。
 
+云端 SSH 从服务端容器访问主机。连接 IPv6 地址时，宿主机和容器都必须具备 IPv6 出站网络；仅宿主机能访问 IPv6 不够。可在原有 Compose 文件列表末尾添加 `-f deploy/compose.cloud-egress.yaml`（在 `deploy/` 目录运行时省略路径前缀），按实际网络设置 `ATERMIUS_CLOUD_EGRESS_IPV4_SUBNET` 与 `ATERMIUS_CLOUD_EGRESS_IPV6_SUBNET`，避免与目标主机网段重叠。Docker 旧版本还需确认 IPv6 转发和出站 NAT 生效；不要关闭目的地址校验来排查连接问题。私网地址仍需要服务端能路由到该网络。
+
 客户端退出不会终止云端窗口；服务端进程重启会结束现有窗口。此功能要求 SQLite，并允许服务端使用登录凭据和处理终端内容，详见[功能边界](../FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)。更新既有反向代理时，请确保 `/cloud-ssh/` 路径支持 WebSocket Upgrade；仓库的 `deploy/nginx.conf` 已配置。

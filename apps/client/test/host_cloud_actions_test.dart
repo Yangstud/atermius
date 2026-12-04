@@ -8,11 +8,13 @@ import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/host_editor_panel.dart';
+import 'package:aterm_client/ui/ios_native/ios_mode.dart';
 import 'package:aterm_client/ssh/cloud_ssh.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
@@ -84,6 +86,7 @@ void main() {
   Future<_Controller> mount(
     WidgetTester tester, {
     bool runningCloud = false,
+    bool cloudSetting = false,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -103,22 +106,24 @@ void main() {
             membershipVersion: '1',
           );
     app.hosts.add(_host);
-    if (runningCloud) {
+    if (runningCloud || cloudSetting) {
       app.runningCloudAvailable = true;
-      app.hosts.add(
-        const HostRecord(
-          id: 'direct',
-          name: 'Alpha direct',
-          address: 'direct.test',
-        ),
-      );
+      if (runningCloud) {
+        app.hosts.add(
+          const HostRecord(
+            id: 'direct',
+            name: 'Alpha direct',
+            address: 'direct.test',
+          ),
+        );
+      }
       app.api = ApiClient(
         baseUrl: 'https://server.test',
         client: MockClient(
           (request) async => http.Response(
             jsonEncode({
               'sessions': [
-                if (app.windowRunning)
+                if (runningCloud && app.windowRunning)
                   {
                     'session_id': 'running-window',
                     'host_id': _host.id,
@@ -184,10 +189,10 @@ void main() {
     });
   }
 
-  testWidgets('editor validates and saves the draft before cloud connection', (
+  testWidgets('editor saves the cloud switch without starting a connection', (
     tester,
   ) async {
-    final app = await mount(tester);
+    final app = await mount(tester, cloudSetting: true);
     await tester.tap(card(), buttons: kSecondaryMouseButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Edit'));
@@ -197,11 +202,17 @@ void main() {
       find.byKey(const ValueKey('host_editor_name')),
       'Updated SSH host',
     );
-    await tester.tap(find.byKey(const ValueKey('host_editor_connect_cloud')));
+    final option = find.byKey(const ValueKey('host_editor_cloud_ssh'));
+    await tester.ensureVisible(option);
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    expect(app.saved, isNull);
+    expect(app.connections, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('host_editor_save')));
     await tester.pumpAndSettle();
     expect(app.saved?.name, 'Updated SSH host');
     expect(app.saved?.prefersCloudSsh, isTrue);
-    expect(app.connections.single, same(app.saved));
+    expect(app.connections, isEmpty);
     expect(find.byType(HostEditorPanel), findsNothing);
   });
 
@@ -266,7 +277,6 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      var requested = false;
       HostRecord? result;
       await tester.pumpWidget(
         MaterialApp(
@@ -274,19 +284,23 @@ void main() {
           localizationsDelegates: AppLocalizationSetup.delegates,
           supportedLocales: AppLocalizationSetup.locales,
           theme: ThemeData(platform: TargetPlatform.iOS),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async {
-                  result = await showHostEditorPanel(
-                    context,
-                    existing: _host.copyWithCloudSshPreference(true),
-                    groups: [],
-                    hosts: [_host],
-                    onConnectViaCloudRequested: () => requested = true,
-                  );
-                },
-                child: const Text('Open editor'),
+          home: IosNativeScope(
+            enabled: true,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    result = await showHostEditorPanel(
+                      context,
+                      existing:
+                          result ?? _host.copyWithCloudSshPreference(!viaCloud),
+                      groups: [],
+                      hosts: [_host],
+                      cloudSshAvailable: true,
+                    );
+                  },
+                  child: const Text('Open editor'),
+                ),
               ),
             ),
           ),
@@ -294,24 +308,25 @@ void main() {
       );
       await tester.tap(find.text('Open editor'));
       await tester.pumpAndSettle();
-      if (!viaCloud) {
-        await tester.tap(
-          find.byKey(const ValueKey('host_editor_connection_mode')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect from this device').last);
-        await tester.pumpAndSettle();
-      }
-      final action = find.byKey(
-        ValueKey(viaCloud ? 'host_editor_connect_cloud' : 'host_editor_save'),
-      );
+      final option = find.byKey(const ValueKey('host_editor_cloud_ssh'));
+      expect(tester.widget<CupertinoSwitch>(option).value, !viaCloud);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CupertinoSwitch>(option).value, viaCloud);
+      final action = find.byKey(const ValueKey('host_editor_save'));
       await tester.ensureVisible(action);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(requested, viaCloud);
       expect(result?.id, _host.id);
       expect(result?.prefersCloudSsh, viaCloud);
       expect(find.byType(HostEditorPanel), findsNothing);
+      await tester.tap(find.text('Open editor'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CupertinoSwitch>(option).value, viaCloud);
+      expect(
+        find.byKey(const ValueKey('host_editor_connect_cloud')),
+        findsNothing,
+      );
     });
   }
 

@@ -20696,6 +20696,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cloudSshConnectionMode => 'Источник подключения';
 
   @override
+  String get cloudSshConnectionFailed =>
+      'Облачный сервер не смог открыть SSH-терминал. Проверьте доступность адреса с сервера и данные входа SSH. Для частных адресов необходим маршрут с облачного сервера.';
+
+  @override
   String get cloudSshConnectTitle => 'Подключение к серверу';
 
   @override

@@ -7,6 +7,118 @@ use uuid::Uuid;
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires an installed OpenSSH sshd and an isolated local SSH fixture"]
+async fn cloud_ssh_openssh_interoperability() {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        process::{Child, Command, Stdio},
+    };
+    struct Fixture {
+        child: Child,
+        root: std::path::PathBuf,
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+    let root = std::env::temp_dir().join(format!("atermius-cloud-openssh-{}", Uuid::new_v4()));
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let private = include_str!("../tests/fixtures/fcm_test_private.pem");
+    let key_file = root.join("fixture-key");
+    fs::write(&key_file, private).unwrap();
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let public = Command::new("ssh-keygen")
+        .args(["-y", "-f"])
+        .arg(&key_file)
+        .output()
+        .unwrap();
+    assert!(public.status.success());
+    let authorized = root.join("authorized_keys");
+    fs::write(&authorized, public.stdout).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let config = root.join("sshd_config");
+    fs::write(&config, format!(
+        "Port {}\nListenAddress 127.0.0.1\nHostKey {}\nPidFile {}\nAuthorizedKeysFile {}\nStrictModes no\nUsePAM no\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPrintMotd no\nPrintLastLog no\nAllowTcpForwarding no\nX11Forwarding no\nForceCommand /bin/sh\nLogLevel ERROR\n",
+        addr.port(), key_file.display(), root.join("sshd.pid").display(), authorized.display(),
+    )).unwrap();
+    let stderr = fs::File::create(root.join("sshd.log")).unwrap();
+    let child = Command::new("/usr/sbin/sshd")
+        .args(["-D", "-e", "-f"])
+        .arg(&config)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stderr)
+        .spawn()
+        .unwrap();
+    let fixture = Fixture { child, root };
+    timeout(Duration::from_secs(5), async {
+        while tokio::net::TcpStream::connect(addr).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("isolated OpenSSH listener did not start");
+    let user = Command::new("id").arg("-un").output().unwrap();
+    let key = russh::keys::decode_secret_key(private, None).unwrap();
+    let req = StartRequest {
+        session_id: Uuid::new_v4().to_string(),
+        host_id: Uuid::new_v4().to_string(),
+        host_name: "isolated OpenSSH".into(),
+        window_name: "interop".into(),
+        target_host: addr.ip().to_string(),
+        target_port: addr.port(),
+        username: String::from_utf8(user.stdout).unwrap().trim().to_owned(),
+        fingerprint: key
+            .public_key()
+            .fingerprint(russh::keys::HashAlg::Sha256)
+            .to_string(),
+        password: None,
+        private_key: Some(private.to_owned()),
+        passphrase: None,
+        columns: 80,
+        rows: 24,
+    };
+    let (ssh, mut channel) = timeout(Duration::from_secs(8), open_ssh(&req, addr.ip()))
+        .await
+        .unwrap()
+        .expect("authenticated OpenSSH must accept PTY and shell requests");
+    channel
+        .data_bytes(b"printf '__OPENSSH_%s__\\n' 'READY'\r".to_vec())
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(5), async {
+        let mut output = Vec::new();
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Data { data }) => output.extend_from_slice(&data),
+                Some(ChannelMsg::Close | ChannelMsg::Eof) | None => {
+                    panic!("OpenSSH PTY closed early")
+                }
+                _ => {}
+            }
+            if String::from_utf8_lossy(&output).contains("__OPENSSH_READY__") {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("OpenSSH shell did not execute the command");
+    ssh.disconnect(russh::Disconnect::ByApplication, "", "en")
+        .await
+        .unwrap();
+    drop(fixture);
+}
+
 fn room(
     world: &World,
     account: &Account,
