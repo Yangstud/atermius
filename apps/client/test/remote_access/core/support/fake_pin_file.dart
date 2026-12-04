@@ -89,8 +89,18 @@ class FilePinStore implements FakePinStore {
     );
   }
 
+  /// ProcessFileLock wants a local writer queue per directory.
+  static final Map<String, Future<void>> _tails = {};
+
   @override
-  Future<void> update(FakePinRecord Function(FakePinRecord current) change) =>
+  Future<void> update(FakePinRecord Function(FakePinRecord current) change) {
+    final previous = _tails[directory] ?? Future<void>.value();
+    final result = previous.then((_) => _update(change));
+    _tails[directory] = result.catchError((Object _) {});
+    return result;
+  }
+
+  Future<void> _update(FakePinRecord Function(FakePinRecord current) change) =>
       _lock.run('pin', () async {
         final next = change(await read());
         final temp = File('${_file.path}.tmp');

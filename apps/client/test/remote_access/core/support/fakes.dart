@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/api/insecure_server.dart';
@@ -82,6 +81,9 @@ class MemorySocket implements RemoteSocket {
 
   final String label;
   late MemorySocket _peer;
+
+  /// The other end (the client end of a server socket).
+  MemorySocket get peer => _peer;
   final _incoming = StreamController<Object?>();
   final sentText = <String>[];
   final sentBytes = <Uint8List>[];
@@ -216,6 +218,10 @@ class FakeControlConnection {
       unawaited(socket.close(4400));
       return;
     }
+    if (server.dropRequest?.call(this, frame) ?? false) {
+      server._changed();
+      return;
+    }
     final override = server.onRequest?.call(this, frame);
     if (override != null) {
       send({'type': 'error', 'id': id, ...override});
@@ -332,6 +338,10 @@ class FakeRemoteServer {
   final accountDevices = <String, Map<String, dynamic>>{};
   final deletedLinks = <String>[];
   int helloCount = 0;
+
+  /// False: DELETE /remote/links/{id} is recorded but closes nothing (the
+  /// close_links path then has to do the work).
+  bool honourDeletes = true;
   int controlTicketCount = 0;
   int createLinkCount = 0;
   final _changes = StreamController<void>.broadcast();
@@ -343,6 +353,10 @@ class FakeRemoteServer {
     Map<String, Object?> frame,
   )?
   onRequest;
+
+  /// Returns true to leave a request unanswered.
+  bool Function(FakeControlConnection connection, Map<String, Object?> frame)?
+  dropRequest;
 
   /// Throws to fail ticket creation (backoff tests).
   void Function()? onControlTicket;
@@ -528,7 +542,9 @@ class FakeRemoteServer {
 
   /// Sends an offer with a scripted device-terminated requester peer.
   FakeLink offerScriptedLink(String targetDeviceId, String requesterId) {
-    final primary = primaryOf(targetDeviceId)!;
+    // Any socket of the device when none is primary (gate tests).
+    final primary =
+        primaryOf(targetDeviceId) ?? controlsOf(targetDeviceId).first;
     final link = FakeLink(
       linkId: fakeUuid(),
       requesterDeviceId: requesterId,
@@ -719,6 +735,7 @@ class _FakeDeviceApi implements RemoteAccessApi {
   @override
   Future<void> deleteLink(String linkId) async {
     server.deletedLinks.add(linkId);
+    if (!server.honourDeletes) return;
     final link = server.links[linkId];
     if (link == null) {
       throw const RemoteAccessException('REMOTE_LINK_NOT_FOUND');
@@ -1203,7 +1220,11 @@ class FakeSecuritySuite implements RemoteSecuritySuite {
 /// Suites built per controller; PIN state shared per scope (pin.json).
 class FakeSuiteFactory {
   final suites = <String, FakeSecuritySuite>{};
-  final _memoryPins = <String, FakePinStore>{};
+
+  /// One PIN record per device scope across every factory of the process.
+  static final _memoryPins = <String, FakePinStore>{};
+
+  static void reset() => _memoryPins.clear();
 
   Future<RemoteSecuritySuite> call(RemoteSecurityContext context) async {
     final directory = context.scopeDirectory;
@@ -1286,8 +1307,10 @@ class FakeHost implements RemoteAccessHost {
   String? get serverSpaceId => signedIn ? serverSpaceIdValue : null;
 
   @override
+  /// Like AppController: the identity outlives the lock flag long enough
+  /// for the locked advert to be signed.
   DeviceIdentity? get deviceIdentity =>
-      signedIn && !locked ? FakeIdentity(deviceIdValue) : null;
+      signedIn ? FakeIdentity(deviceIdValue) : null;
 
   @override
   bool get accountWorkspace => signedIn;
@@ -1371,6 +1394,23 @@ class EchoHandler implements RemoteChannelHandler {
     );
   }
 }
+
+RemoteSecurityContext fakeSecurityContext({
+  String deviceId = 'dev-a',
+  String? directory,
+}) => RemoteSecurityContext(
+  scopeName: 'scope-$deviceId',
+  scopeDirectory: directory,
+  serverSpaceId: 'space-1',
+  accountId: 'acc-1',
+  deviceId: deviceId,
+  platform: 'linux',
+  identity: () => FakeIdentity(deviceId),
+  readDeviceSecret: (_) async => null,
+  writeDeviceSecret: (_, _) async {},
+  revocationEpoch: () => 0,
+  accountDevices: () async => const [],
+);
 
 String tempDirectory(String prefix) {
   final base = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
