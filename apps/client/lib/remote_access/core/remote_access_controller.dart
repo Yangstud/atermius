@@ -1538,6 +1538,15 @@ class RemoteAccessController extends ChangeNotifier
     ];
   }
 
+  /// The name this device's requester list holds for [deviceId], or null.
+  /// The handshake writes it from the account's device list (activity name,
+  /// then enrollment name), so it also names requesters that never
+  /// advertised, such as a device with Remote Access off (design §13).
+  String? requesterName(String deviceId) {
+    final name = _scope?.settings.requesters[deviceId]?.name.trim();
+    return name == null || name.isEmpty || name == deviceId ? null : name;
+  }
+
   @override
   List<RemoteRequesterView> get requesters {
     final scope = _scope;

@@ -303,6 +303,18 @@ void main() {
     return null;
   }
 
+  /// [deviceId]'s name in the account's device list: its activity name,
+  /// else its enrollment name (design §13).
+  Future<String?> accountNameOf(String deviceId) async {
+    for (final row in await a.app.api!.devices()) {
+      if (row['device_id'] != deviceId) continue;
+      final activity = row['activity'];
+      final name = activity is Map ? activity['device_name'] : null;
+      return name is String && name.isNotEmpty ? name : row['name'] as String?;
+    }
+    return null;
+  }
+
   Future<void> untilActivityNameOfA(String name, Duration timeout) async {
     final watch = Stopwatch()..start();
     while (await activityNameOfA() != name) {
@@ -515,7 +527,13 @@ void main() {
     expect(a.app.page, pageBefore, reason: 'I17');
     expect(notices, hasLength(1));
     expect(notices.single.$1, aTab.id);
-    expect(notices.single.$2, isNotEmpty, reason: 'B\'s name');
+    // B has Remote Access off, so it never advertised: A still names it
+    // (from the account's device list, learnt in the handshake), not by an
+    // ID prefix.
+    expect(b.app.remoteAccess.remoteAccessEnabled, isFalse);
+    expect(notices.single.$2, isNot(b.deviceId.substring(0, 8)));
+    expect(notices.single.$2, await accountNameOf(b.deviceId));
+    expect(a.app.remoteDeviceDisplayName(b.deviceId), notices.single.$2);
     expect(notices.single.$3, 'ra-sshd');
     // B is attached to it, in control, and dials nothing itself.
     expect(tab.remoteSpawnedHost, isTrue);

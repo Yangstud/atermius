@@ -1982,7 +1982,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   );
 
   String _remoteDeviceLabel(String deviceId) =>
-      app.remoteDirectory.device(deviceId)?.name ??
+      app.remoteDeviceDisplayName(deviceId) ??
       context.l10n.connectionSourceUnknownDevice;
 
   /// The device a tab goes through, shows a session of, or (on the target)

@@ -313,6 +313,24 @@ void main() {
     expect(cTab.recovery?.everConnected, isTrue);
   });
 
+  test('C never advertised (Remote Access off on C): A names it from what '
+      'A knows of the account\'s devices, not by an ID prefix', () async {
+    await setUpDevices();
+    a.app.devices = [
+      {'device_id': _devC, 'name': 'Laptop C'},
+    ];
+    final notices = <(String, String, String)>[];
+    a.app.onRemoteHostOpened = (tab, device, host) =>
+        notices.add((tab, device, host));
+    final (aTab, _, _) = await openOnA();
+    expect(a.app.remoteDirectory.device(_devC), isNull, reason: 'no advert');
+    expect(notices, [(aTab.id, 'Laptop C', 'Build box')]);
+    // The tab's remote badge (AppShell) reads the same name.
+    expect(a.app.remoteOpenedForAttached(aTab.id), _devC);
+    expect(a.app.remoteDeviceDisplayName(_devC), 'Laptop C');
+    expect(a.app.remoteDeviceDisplayName(_devA), isNull, reason: 'unknown');
+  });
+
   test('output and input flow both ways; A\'s own keyboard always works, '
       'also while C holds control (I16)', () async {
     await setUpDevices();

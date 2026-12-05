@@ -1795,10 +1795,26 @@ class AppController extends ChangeNotifier {
     return prompt(tabId, request);
   }
 
-  String _remoteDeviceName(String deviceId) {
-    final name = remoteAccess.directory.device(deviceId)?.name;
-    if (name != null && name.isNotEmpty) return name;
-    return deviceId.length > 8 ? deviceId.substring(0, 8) : deviceId;
+  String _remoteDeviceName(String deviceId) =>
+      remoteDeviceDisplayName(deviceId) ??
+      (deviceId.length > 8 ? deviceId.substring(0, 8) : deviceId);
+
+  /// The name of another device of this account in remote-access messages
+  /// and badges: its advert name, else the name the handshake learnt for it
+  /// as a requester of this device, else the account's device list loaded
+  /// here (design §13: advert, activity, enrollment name). A requester with
+  /// Remote Access off never advertises, so only the latter two name it.
+  /// Null when nothing here knows its name.
+  String? remoteDeviceDisplayName(String deviceId) {
+    String? named(String? name) {
+      final value = name?.trim();
+      return value == null || value.isEmpty || value == deviceId ? null : value;
+    }
+
+    return named(remoteAccess.directory.device(deviceId)?.name) ??
+        named(_sourceRequester.directory.device(deviceId)?.name) ??
+        remoteAccess.requesterName(deviceId) ??
+        named(deviceDisplayName(deviceId));
   }
 
   TerminalTabSession _openRemoteTab(String title, RemoteTabBinding binding) {

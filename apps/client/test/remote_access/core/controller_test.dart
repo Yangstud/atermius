@@ -429,6 +429,21 @@ void main() {
       await second.close();
     });
 
+    test('a requester that never advertised (Remote Access off) is named '
+        'from the handshake, as in Active Remote Sessions', () async {
+      final a = await target();
+      a.suite!.peerNames['dev-b'] = 'Laptop B';
+      final b = await requester();
+      expect(a.controller.requesterName('dev-b'), isNull, reason: 'unknown');
+      final channel = await egress(b, a);
+      addTearDown(channel.close);
+      expect(b.controller.remoteAccessEnabled, isFalse);
+      expect(a.controller.directory.device('dev-b'), isNull, reason: 'no advert');
+      expect(a.controller.requesterName('dev-b'), 'Laptop B');
+      expect(a.controller.inboundLinks.single.requesterName, 'Laptop B');
+      expect(a.controller.requesterName('dev-x'), isNull);
+    });
+
     test('Active Remote Sessions name the saved Host of an egress channel, '
         'resolved on the target; an unsaved one shows host:port', () async {
       final a = await target();
