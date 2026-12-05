@@ -20,7 +20,9 @@ use std::{
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_env_filter(atermius_server::log_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env(),
+        ))
         .init();
     let command = std::env::args()
         .nth(1)
