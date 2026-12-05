@@ -3,13 +3,15 @@
 // manifest is synced and field-merged, so another device can switch a host
 // to Server. This device sends nothing until it acknowledged Server for
 // the host: its own editor set it, the user confirmed the one-time dialog,
-// or the host was already Server when this version first loaded the Vault
-// (seeding). Device-local; never synced.
+// or the host was already Server when this version first ran in the scope
+// (seeding: once per scope, from the Vault loaded then; Vaults loaded
+// later are never seeded). Device-local; never synced.
 //
 // Native: `<app support>/connection-source-ack-v1.json`, 0600, written
 // atomically under a process lock. Web: browser storage. Format:
 // {"v": 1, "scopes": {<scope>: {"hosts": {<host id>: "server"},
-//  "seeded": [<vault id>, ...]}}}
+//  "first_run": {"vault": <vault id>, "at": <ISO time>}}}}
+// An older "seeded": [<vault id>, ...] list also marks the first run done.
 import 'dart:async';
 import 'dart:convert';
 
@@ -63,6 +65,9 @@ class ServerSourceAckStore {
   final ServerSourceAckBackend _backend;
   final Map<String, Set<String>> _cache = {};
 
+  /// Scopes whose first run is known to be recorded (no further I/O).
+  final Set<String> _firstRunDone = {};
+
   /// Whether [hostId] is acknowledged in [scope], read from storage now
   /// (another window may have written it).
   Future<bool> isAcknowledged(String scope, String hostId) async {
@@ -89,21 +94,25 @@ class ServerSourceAckStore {
     });
   }
 
-  /// Acknowledges [hostIds] once per ([scope], [vaultId]): the Server hosts
-  /// of a Vault as this version first loaded it.
-  Future<void> seed(
+  /// Seeds the first run of this version in [scope] (design I35): the
+  /// first call ever made for the scope records the first-run marker and
+  /// acknowledges [hostIds], the Server hosts of [vaultId] as loaded now
+  /// (none is fine: the scope is marked all the same). Every later call is
+  /// a no-op, for any Vault, so a host that turned Server after the first
+  /// run (synced from another device or Vault member, or in a Vault this
+  /// device loads for the first time later) always asks once. Returns
+  /// whether this call seeded.
+  Future<bool> seed(
     String scope,
     String vaultId,
     Iterable<String> hostIds,
   ) async {
+    if (_firstRunDone.contains(scope)) return false;
     final ids = hostIds.toList(growable: false);
+    var seeded = false;
     await _backend.update((document) {
       final entry = _scope(document, scope);
-      final seeded = [
-        for (final value in entry['seeded'] as List? ?? const [])
-          if (value is String) value,
-      ];
-      if (seeded.contains(vaultId)) {
+      if (_firstRunRecorded(entry)) {
         _remember(document);
         return null;
       }
@@ -114,10 +123,24 @@ class ServerSourceAckStore {
       while (hosts.length > serverSourceAckMaxHosts) {
         hosts.remove(hosts.keys.first);
       }
-      entry['seeded'] = [...seeded, vaultId];
+      entry['first_run'] = {
+        'vault': vaultId,
+        'at': DateTime.now().toUtc().toIso8601String(),
+      };
+      seeded = true;
       _remember(document);
       return document;
     });
+    _firstRunDone.add(scope);
+    return seeded;
+  }
+
+  /// Whether the first run of this version was already recorded in
+  /// [entry] (also by the per-Vault list of earlier builds).
+  static bool _firstRunRecorded(Map<String, Object?> entry) {
+    if (entry['first_run'] is Map) return true;
+    final legacy = entry['seeded'];
+    return legacy is List && legacy.isNotEmpty;
   }
 
   void _remember(Map<String, Object?> document) {
@@ -125,6 +148,9 @@ class ServerSourceAckStore {
     if (scopes is! Map) return;
     for (final MapEntry(:key, :value) in scopes.entries) {
       if (key is! String || value is! Map) continue;
+      if (_firstRunRecorded(Map<String, Object?>.from(value))) {
+        _firstRunDone.add(key);
+      }
       final hosts = value['hosts'];
       if (hosts is! Map) continue;
       final known = _cache[key] ??= {};

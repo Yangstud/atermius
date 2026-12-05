@@ -23335,12 +23335,15 @@ class AppController extends ChangeNotifier {
     return _ServerSourceAck.acknowledged;
   }
 
-  /// Acknowledges the Server hosts of the loaded Vault once per Vault and
-  /// scope: hosts that were Server when this version first loaded it (I35).
+  /// The first run of this version in the scope acknowledges the Server
+  /// hosts of the Vault loaded then (I35): they were Server before this
+  /// version ran. The store records that first run even when the Vault has
+  /// no hosts, and seeds nothing afterwards, so a later switch to Server
+  /// (synced, or in a Vault first loaded later) always asks once.
   void _seedServerSourceAcks() {
     final scope = _serverSourceAckScopeNow();
     final vaultId = activeVault?.id;
-    if (scope == null || vaultId == null || hosts.isEmpty) return;
+    if (scope == null || vaultId == null) return;
     final serverHosts = [
       for (final host in hosts)
         if (HostConnectionSource.ofHost(host) == HostConnectionSource.server)

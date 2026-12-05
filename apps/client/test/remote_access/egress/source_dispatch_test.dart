@@ -88,6 +88,8 @@ class _Rig {
   static Future<_Rig> create({
     List<String> capabilities = _allCapabilities,
     bool sshTestConnector = true,
+    Future<List<Map<String, dynamic>>> Function(SyncRepository repository)?
+    loadRecords,
   }) async {
     final sodium = await SodiumSumoInit.init();
     final database = ClientDatabase.forTesting(NativeDatabase.memory());
@@ -116,6 +118,7 @@ class _Rig {
             ),
             remoteEgressRequesterForTesting: requester,
             serverSourceAckStoreForTesting: acks,
+            loadRecordsForTesting: loadRecords,
             sshConnectorWithCancellationForTesting: !sshTestConnector
                 ? null
                 : ({
@@ -415,6 +418,80 @@ void main() {
         expect(rig.sshAttempts, hasLength(1));
       },
     );
+
+    test('only the first run seeds: a host switched to Server later, in '
+        'a Vault first loaded afterwards, asks (I35)', () async {
+      const shared = VaultDescriptor(
+        id: '77777777-7777-4777-8777-777777777777',
+        role: 'member',
+        activeKeyEpoch: '1',
+        membershipVersion: '1',
+      );
+      final before = _host('before', source: HostConnectionSource.server);
+      final later = _host('later', source: HostConnectionSource.server);
+      final rows = <String, List<HostRecord>>{
+        _vaultId: [before],
+        shared.id: [],
+      };
+      late _Rig created;
+      created = await _Rig.create(
+        loadRecords: (_) async => [
+          const CredentialRecord(
+            id: 'cred',
+            name: 'Credential',
+            username: 'tester',
+            secret: 'ephemeral-test-secret',
+          ).toJson(),
+          for (final host in rows[created.app.activeVault!.id]!)
+            {...host.toJson(), '_record_id': host.id},
+        ],
+      );
+      rig = created;
+      rig.app.vaults.add(shared);
+      // The upgrade: this version first runs with the personal Vault.
+      await rig.app.reloadRecords();
+      expect(await rig.app.isServerSourceAcknowledged(before), isTrue);
+      // A Vault member switches a host of the shared Vault to Server after
+      // that; this device loads the shared Vault for the first time later.
+      rows[shared.id] = [later];
+      rig.app.activeVault = shared;
+      await rig.app.reloadRecords();
+      expect(rig.app.hosts.map((host) => host.id), ['later']);
+      expect(await rig.app.isServerSourceAcknowledged(later), isFalse);
+      rig.app.askServerSourceConfirm = (asked) async {
+        rig.confirms++;
+        expect(asked.id, later.id);
+        return false;
+      };
+      await rig.open(later);
+      expect(rig.confirms, 1, reason: 'never sent silently');
+      expect(rig.tabs, isEmpty);
+      // MCP fails instead of prompting.
+      await rig.open(later, userStarted: false);
+      expect(rig.confirms, 1);
+      expect(
+        rig.tabs.single.sourceErrorCode,
+        RemoteErrorCode.serverSourceUnconfirmed,
+      );
+      expect(rig.sshAttempts, isEmpty);
+    });
+
+    test('a first run with an empty Vault still records it: Server hosts '
+        'that sync in later ask', () async {
+      final synced = _host('synced', source: HostConnectionSource.server);
+      var loaded = <HostRecord>[];
+      rig = await _Rig.create(
+        loadRecords: (_) async => [
+          for (final host in loaded) {...host.toJson(), '_record_id': host.id},
+        ],
+      );
+      await rig.app.reloadRecords();
+      expect(rig.app.hosts, isEmpty);
+      loaded = [synced];
+      await rig.app.reloadRecords();
+      expect(rig.app.hosts.single.id, synced.id);
+      expect(await rig.app.isServerSourceAcknowledged(synced), isFalse);
+    });
 
     test('choosing Server in the editor acknowledges it', () async {
       rig = await _Rig.create();

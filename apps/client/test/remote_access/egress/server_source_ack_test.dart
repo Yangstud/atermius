@@ -46,19 +46,50 @@ void main() {
     expect(await store.isAcknowledged('other', 'h1'), isFalse);
   });
 
+  test('seeding runs once per scope, at the first run only; later Server '
+      'hosts and later Vaults need a prompt', () async {
+    final store = ServerSourceAckStore.memory();
+    expect(await store.seed('s', 'vault-1', ['h1', 'h2']), isTrue);
+    expect(await store.isAcknowledged('s', 'h1'), isTrue);
+    expect(await store.isAcknowledged('s', 'h2'), isTrue);
+    // A second load with a newly synced Server host does not seed it.
+    expect(await store.seed('s', 'vault-1', ['h1', 'h2', 'h3']), isFalse);
+    expect(await store.isAcknowledged('s', 'h3'), isFalse);
+    // A Vault loaded for the first time after the first run is not seeded:
+    // its Server hosts may have been switched since (I35).
+    expect(await store.seed('s', 'vault-2', ['h9']), isFalse);
+    expect(await store.isAcknowledged('s', 'h9'), isFalse);
+    // Another scope (account, server space or device) has its own first run.
+    expect(await store.seed('other', 'vault-2', ['h9']), isTrue);
+    expect(await store.isAcknowledged('other', 'h9'), isTrue);
+  });
+
+  test('a first run with an empty Vault is recorded all the same', () async {
+    final store = ServerSourceAckStore.memory();
+    expect(await store.seed('s', 'vault-1', const []), isTrue);
+    // The first Server host that syncs in later is not acknowledged.
+    expect(await store.seed('s', 'vault-1', ['h1']), isFalse);
+    expect(await store.isAcknowledged('s', 'h1'), isFalse);
+  });
+
   test(
-    'seeding runs once per vault; later Server hosts need a prompt',
+    'the per-Vault list of earlier builds counts as the first run',
     () async {
-      final store = ServerSourceAckStore.memory();
-      await store.seed('s', 'vault-1', ['h1', 'h2']);
-      expect(await store.isAcknowledged('s', 'h1'), isTrue);
-      expect(await store.isAcknowledged('s', 'h2'), isTrue);
-      // A second load with a newly synced Server host does not seed it.
-      await store.seed('s', 'vault-1', ['h1', 'h2', 'h3']);
-      expect(await store.isAcknowledged('s', 'h3'), isFalse);
-      // Another Vault seeds its own hosts once.
-      await store.seed('s', 'vault-2', ['h9']);
-      expect(await store.isAcknowledged('s', 'h9'), isTrue);
+      final backend = MemoryServerSourceAckBackend();
+      await backend.update(
+        (_) => {
+          'v': 1,
+          'scopes': {
+            's': {
+              'hosts': <String, Object?>{},
+              'seeded': ['vault-1'],
+            },
+          },
+        },
+      );
+      final store = ServerSourceAckStore(backend);
+      expect(await store.seed('s', 'vault-2', ['h9']), isFalse);
+      expect(await store.isAcknowledged('s', 'h9'), isFalse);
     },
   );
 
@@ -86,6 +117,21 @@ void main() {
       if (!Platform.isWindows) {
         expect(file.statSync().mode & 0x3f, 0, reason: 'no group/other');
       }
+    });
+
+    test('the first run is shared by every window', () async {
+      final first = ServerSourceAckStore(
+        FileServerSourceAckBackend(directory.path),
+      );
+      final second = ServerSourceAckStore(
+        FileServerSourceAckBackend(directory.path),
+      );
+      expect(await first.seed('s', 'vault-1', const []), isTrue);
+      expect(await second.seed('s', 'vault-2', ['h1']), isFalse);
+      expect(await second.isAcknowledged('s', 'h1'), isFalse);
+      final file = File('${directory.path}/$serverSourceAckFileName');
+      final document = jsonDecode(await file.readAsString()) as Map;
+      expect(document['scopes']['s']['first_run']['vault'], 'vault-1');
     });
 
     test('concurrent writers keep every acknowledgement', () async {
