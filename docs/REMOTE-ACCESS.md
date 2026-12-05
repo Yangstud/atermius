@@ -20,17 +20,17 @@ Nothing of this is on by default. The target decides who may use it, and a PIN t
 
 ## Turn it on on the target
 
-Open **Settings › Remote Access & Security** on the target. The section has four cards.
+Open **Settings › Remote access & security** on the target. The section has four cards.
 
 **Remote access**
 
-- **Remote Access** turns the device into a target. The status line says *Online*, *Connecting*, *Offline (retrying)*, *Locked: unlock to allow remote access*, *Not available on this server*, *Not supported on this device* or *Only while Atermius is open*. When you turn it on, Atermius offers to set a PIN; you can skip that, and the card then shows *PIN protection is off* until you set one.
-- **Remote Session Sync** lets your other devices see which sessions run here and attach to them. Without it they can still connect through this device and open consoles on it, but they see no session list and cannot attach. Turning Remote Access off turns Session Sync off as well, so turning Remote Access back on never resumes reporting by itself.
-- **Device Name** is the name your other devices show for this one (1–64 characters). It is stored on this device only. Below it is this device's key fingerprint (*Key SHA256:…*), which you can compare with what your other devices show.
+- **Remote access** turns the device into a target. The status line says *Online*, *Connecting*, *Offline (retrying)*, *Locked: unlock to allow remote access*, *Not available on this server*, *Not supported on this device* or *Only while Atermius is open*. When you turn it on, Atermius offers to set a PIN; you can skip that, and the card then shows *PIN protection is off* until you set one.
+- **Remote session sync** lets your other devices see which sessions run here and attach to them. Without it they can still connect through this device and open consoles on it, but they see no session list and cannot attach. Turning Remote access off turns Remote session sync off as well, so turning Remote access back on never resumes reporting by itself.
+- **Device name** is the name your other devices show for this one (1–64 characters). It is stored on this device only. Below it is this device's key fingerprint (*Key SHA256:…*), which you can compare with what your other devices show.
 
 **PIN**
 
-- **PIN Protection** sets a PIN of 6 to 32 characters. The numeric keypad is the default, letters are allowed, and a PIN made of one repeated character is refused. Turning it off needs the current PIN or your account password.
+- **PIN protection** sets a PIN of 6 to 32 characters. The numeric keypad is the default, letters are allowed, and a PIN made of one repeated character is refused. Turning it off needs the current PIN or your account password.
 - **Change PIN** asks for the current PIN and the new one twice.
 - **Reset PIN** is for a forgotten PIN or a hard lock: it asks for your account password, checked on this device without contacting the server, then lets you set a new PIN or leave it off.
 - Setting, changing, turning off or resetting the PIN ends every authorization this device has given, in every window.
@@ -39,23 +39,23 @@ The PIN never leaves the target. Only a verifier derived from it is stored, encr
 
 **Sessions**
 
-- **Active Remote Sessions** lists every device connected to this one right now, from all Atermius windows on this device: the device name and platform (*Web* for browsers), its key fingerprint, what it uses (for example "SSH to db01 through this device", "attached to a local shell"), since when, whether it entered the PIN or was allowed, and *via Server* for desktop connections the server runs on a browser's behalf. **Disconnect** ends that connection; the device may connect again. **Revoke** ends all its connections and puts it on the deny list.
+- **Active remote sessions** lists every device connected to this one right now, from all Atermius windows on this device: the device name and platform (*Web* for browsers), its key fingerprint, what it uses (for example *SSH to db01*, *Console* or *Controlling a terminal*), since when, whether it entered the PIN or was allowed, and *via Server* for desktop connections the server runs on a browser's behalf. **Disconnect** ends that connection; the device may connect again. **Revoke** ends all its connections and puts it on the deny list.
 - **Devices** lists every device that has asked to use this one, with its state (*Allowed*, *Denied* or *PIN only*), platform and fingerprint, and **Allow**, **Deny** and **Allow again**.
-- **Revoke Remote Access** ends every authorization and connection and denies every device listed so far. Each of them needs **Allow again** before it can connect. Remote Access itself stays on.
+- **Revoke remote access** ends every authorization and connection and denies every device listed so far. Each of them needs **Allow again** before it can connect. Remote access itself stays on.
 
-**Startup** — **Background Service** and **Auto Start**, described in [Background and start at login](#background-and-start-at-login).
+**Startup** — **Background service** and **Auto start**, described in [Background and start at login](#background-and-start-at-login).
 
-The settings take effect in every Atermius window of the device within about a second. Atermius never turns Remote Access on by itself: not at start, not through Auto Start, not from the server and not through MCP.
+The settings take effect in every Atermius window of the device within about a second. Atermius never turns Remote access on by itself: not at start, not through Auto start, not from the server and not through MCP.
 
-## Choose how a host connects: Connection Source
+## Choose how a host connects: Connection source
 
-The host editor's **Connection Source** decides where a saved host's connection starts. It replaces the earlier **Connect via cloud** switch and the "this device or the cloud?" question asked at the first connection. It is shown for SSH, Telnet, RDP and VNC hosts in the account workspace; SFTP and SCP follow their SSH host. Local-only profiles do not show it.
+The host editor's **Connection source** decides where a saved host's connection starts. It replaces the earlier **Connect via cloud** switch and the "this device or the cloud?" question asked at the first connection. It is shown for SSH, Telnet, RDP and VNC hosts in the account workspace; SFTP and SCP follow their SSH host. Local-only profiles do not show it.
 
 | Choice | What happens |
 | --- | --- |
 | **Local** | This device connects directly, as before. In the browser it reads *Local (browser via server)*, because a browser has no network of its own: SSH uses Server Sync or the server's Relay as before, Telnet the Relay, RDP and VNC the server's desktop gateway. |
 | **Server** | The server connects: SSH uses Server Sync when the server offers it, otherwise the Relay; Telnet uses the Relay; RDP and VNC use the server's desktop gateway. Shown as *Not available on this server* when the server lacks the feature. |
-| **A device** | Your devices with remote access. The current device is listed first as *&lt;name&gt; (this device)* and simply connects locally. Each device shows its platform, key fingerprint and status: *Available*, *Offline* and *Locked* can be selected with a warning, *Remote access is off* cannot, *PIN locked* can be selected with a warning. The list updates live while the editor is open. |
+| **A device** | Your devices with remote access. The current device is listed first as *&lt;name&gt; (this device)* and simply connects locally. Each device shows its platform, key fingerprint and status: *Online*, *Offline* and *Locked* can be selected with a warning, *Remote access is off* cannot, *PIN locked* can be selected with a warning. The list updates live while the editor is open. |
 
 - A host saved without a choice shows **Local (default)**. An SSH host follows the account preference **Use Server Sync by default** and then shows **Server (default)**.
 - One line under the field says what the choice means: the server's trust notice for Server, *End-to-end encrypted between this device and &lt;name&gt;* for a device, and *Desktop runs on the server via &lt;name&gt;* for RDP or VNC from a browser through a device.
@@ -64,7 +64,7 @@ The host editor's **Connection Source** decides where a saved host's connection 
 - **Connect via cloud** stays in the host menus as an explicit one-off.
 - Host cards and tabs connected through a device show a device badge next to the existing cloud badge.
 - **Older Atermius versions** still read the earlier SSH setting, which is written alongside. An SSH host set to a device is stored for them as "connect from this device", so an older desktop or mobile app connects it directly and never through the server, and saving it in an older editor keeps the device choice. An older version can switch such a host to Server, but not back to Local. An older browser uses Server Sync, which is its Local anyway.
-- Connections started by MCP tools follow the host's Connection Source exactly like a click.
+- Connections started by MCP tools follow the host's Connection source exactly like a click.
 
 ### How each protocol travels through a device
 
@@ -75,14 +75,14 @@ The host editor's **Connection Source** decides where a saved host's connection 
 | VNC, RDP (desktop and mobile apps) | A temporary listener on the requester's loopback address carries the connection to the target. The RDP certificate is still checked against the real host. Linux without the bundled RDP engine uses its local guacd through the same tunnel. |
 | RDP, VNC (browser) | Needs the server desktop bridge; see [Browsers](#browsers). |
 
-The target may reach its own loopback and link-local addresses, so `127.0.0.1` on the target (a local VNC server, SSH on the target itself) and link-local LAN gear work. It refuses multicast, broadcast and unspecified addresses, port 0 and the cloud metadata addresses. The target always dials directly: it never follows a host's Connection Source, never chains through another device and never goes through the server.
+The target may reach its own loopback and link-local addresses, so `127.0.0.1` on the target (a local VNC server, SSH on the target itself) and link-local LAN gear work. It refuses multicast, broadcast and unspecified addresses, port 0 and the cloud metadata addresses. The target always dials directly: it never follows a host's Connection source, never chains through another device and never goes through the server.
 
 ## Remote devices: consoles, serial ports and running sessions
 
-**Remote devices** in the workspace menu lists your devices with their status and fingerprints and, when Session Sync is on there, their sessions.
+**Remote devices** in the workspace menu lists your devices with their status and fingerprints and, when Remote session sync is on there, their sessions.
 
 - **New console** starts a shell on a Windows, Linux or macOS target. **Serial port…** lists the target's serial ports and opens one; the Add menu's **Console on another device…** leads to the same place. The session runs on the device that owns the shell or the port. It appears in the target's tab bar in the background, marked as remote, without changing what the user there is looking at. Closing it on the requester with **End on &lt;device&gt;** ends it; if the connection drops it waits 30 minutes for you to reattach, and if someone at the target selects it, it becomes an ordinary tab there. A port already open on the target is refused as busy, and you can attach to the existing session instead.
-- **View** and **Control** attach to a running session. Viewers see the history and then live output; a desktop is mirrored at a reduced frame rate (8 frames per second by default). Only one remote device controls a session at a time: the others watch (*View only* in their pane), and **Take control** asks before taking over. The person at the target can always type. The terminal size follows the target's visible tab, or the remote controller while that tab is hidden. **Detach** never ends the session on the target, and neither do a dropped connection, a revocation or Remote Access turning off.
+- **View** and **Control** attach to a running session. Viewers see the history and then live output; a desktop is mirrored at a reduced frame rate (8 frames per second by default). Only one remote device controls a session at a time: the others watch (*View only* in their pane), and **Take control** asks before taking over. The tab's menu also offers **Take control** and **Release control**. The person at the target can always type. The terminal size follows the target's visible tab, or the remote controller while that tab is hidden. **Detach** never ends the session on the target, and neither do a dropped connection, a revocation or Remote access turning off.
 - **Files** opens the files of an SSH session's host through the target, with your own SSH connection. It is offered when that host is in your Vault; quick-connect sessions whose login exists only on the target have no Files.
 - Not attachable: views attached from elsewhere, tabs moved from another window, Server Sync tabs (open those through the server as before) and desktops that run through guacd.
 - Sessions in another Atermius window of the target belong to that window, and attaching to them needs its own authorization (with the PIN prompt again when a PIN is set).
@@ -95,7 +95,7 @@ Every connection starts with a handshake that the target checks with both device
 
 **Without a PIN.** The target must allow the requester. The first time a device asks, the target shows *&lt;name&gt; (&lt;platform&gt;, &lt;fingerprint&gt;) wants to use this device remotely* with **Allow** and **Deny**, in the window doing the handshake, for 60 seconds. The requester shows *Waiting for &lt;device&gt; to allow this device*. Allow is remembered; Deny puts the device on the deny list. If nobody answers, or the window is hidden, nothing is remembered and the request is refused. This means an unattended target without a PIN accepts no new devices; devices allowed earlier keep working.
 
-**Verifying the target.** Device keys are learnt from the server's device list the first time they are needed and then kept for good (trust on first use). Two devices of which one approved the other's sign-in already know each other's keys from that approval. Otherwise, the first time a target answers without a PIN, the requester shows *Unverified device &lt;name&gt; · &lt;fingerprint&gt;*: compare the fingerprint with the one in the target's Settings before you continue. If a target that used to ask for a PIN stops asking, the requester asks *PIN protection is off on &lt;device&gt; now. Continue?* A device whose key changes is refused from then on; nothing re-trusts it automatically.
+**Verifying the target.** Device keys are learnt from the server's device list the first time they are needed and then kept for good (trust on first use). Two devices of which one approved the other's sign-in already know each other's keys from that approval. Otherwise, the first time a target answers without a PIN, the requester shows *Unverified device* with the device name and key fingerprint: compare the fingerprint with the one in the target's Settings before you continue. If a target that used to ask for a PIN stops asking, the requester asks *PIN protection is off on &lt;device&gt; now. Continue?* A device whose key changes is refused from then on; nothing re-trusts it automatically.
 
 The prompts, the PIN dialogs and the Allow/Deny question can never be answered through MCP or its UI tools.
 
@@ -119,15 +119,15 @@ A correct PIN resets the count. The target shows a notice when a device locks it
 | --- | --- |
 | **Disconnect** | Ends one connection in whichever window holds it. The authorization stays, so the device may reconnect. |
 | **Revoke** (a session row or a device) | Ends the device's connections and authorizations and denies it. A denied device is refused before any PIN check, with or without a PIN, until you **Allow again**. The server cannot undo a deny. |
-| **Revoke Remote Access** | Ends everything and denies every device the target knows. Remote Access stays on. |
-| **Remote Access off** | Ends every authorization and connection and stops announcing the device. Nobody is denied; nobody can connect while it is off anyway. Sessions started from elsewhere keep running as ordinary local tabs. |
+| **Revoke remote access** | Ends everything and denies every device the target knows. Remote access stays on. |
+| **Remote access** off | Ends every authorization and connection and stops announcing the device. Nobody is denied; nobody can connect while it is off anyway. Sessions started from elsewhere keep running as ordinary local tabs. |
 | PIN set, changed, turned off or reset | Ends every authorization. |
 
 Connections close within about three seconds, in every window of the target. On the requester the tab says why, for example *Remote access was turned off on &lt;device&gt;*.
 
 ### Locking, signing out and revoking a device
 
-- **Locking the workspace** on the target suspends remote access: connections close, the device announces that it is locked (*Locked* on your other devices) and goes offline. The Remote Access switch is unchanged, and unlocking brings the device back online.
+- **Locking the workspace** on the target suspends remote access: connections close, the device announces that it is locked (*Locked* on your other devices) and goes offline. The Remote access switch is unchanged, and unlocking brings the device back online.
 - Revoking a device on the account's **Devices** page, or signing it out, closes its connections within a few seconds, and targets drop its authorizations.
 - Locking or signing out the requester drops its authorizations as well.
 
@@ -135,7 +135,7 @@ Connections close within about three seconds, in every window of the target. On 
 
 The Web client runs code that the server delivers, and it keeps its device key where that code can read it. **A PIN typed into the Web client, and anything a Web device is allowed to do, are therefore only as trustworthy as the server.** A malicious or compromised server could capture the PIN and the browser's device key and later pass the target's checks on its own. Targets therefore treat browsers with care:
 
-- Browser connections are labelled *Web* in Active Remote Sessions.
+- Browser connections are labelled *Web* in Active remote sessions.
 - A browser never receives a reusable authorization: every new connection from it asks for the PIN (or the target's approval) again.
 - A browser gets **limited** access unless it was allowed on the target: connecting hosts through the target and **View** only. It cannot open consoles or serial ports, end sessions or take control. Allowing it on the target's Devices list grants full access, under the same caveat.
 - The deny list blocks browsers like any device.
@@ -163,7 +163,7 @@ The server also stores, per device with remote access, the device's last signed 
 
 ## Platforms
 
-| Platform | As requester | As target | Background Service | Auto Start |
+| Platform | As requester | As target | Background service | Auto start |
 | --- | --- | --- | --- | --- |
 | Windows | everything | connections, shell, COM serial ports, attach to terminals and to desktops run by the built-in engine | tray icon, hide on close | yes |
 | Linux | everything; RDP through the bundled engine, or the local guacd | connections, shell, serial ports (`/dev/ttyS*`, `ttyUSB*`, `ttyACM*`, `ttyAMA*`, `/dev/serial/by-id/*`), attach | tray icon | yes (XDG autostart) |
@@ -173,18 +173,18 @@ The server also stores, per device with remote access, the device's last signed 
 | Browser | limited unless allowed; RDP/VNC need the server bridge | no | — | — |
 
 - **Android serial**: only adapters that already have USB permission are offered to other devices; a remote request never brings up the permission dialog. Open the adapter once on the Android device itself to grant it.
-- **Android background**: Remote Access keeps the background agent running while Background Service is on. Without Background Service, remote access works only while Atermius is open.
+- **Android background**: Remote access keeps the background agent running while Background service is on. Without Background service, remote access works only while Atermius is open.
 - **iOS**: the system closes the connection when Atermius goes to the background, so the device shows as offline then.
 - The macOS and iOS specifics (login item, menu bar item, backup exclusion) have not been tested on real devices yet; Android start at boot still needs verification on Android 14 and 15.
 
 ## Background and start at login
 
-**Settings › Remote Access & Security › Startup** holds two device settings that used to be MCP options. They apply to the whole app:
+**Settings › Remote access & security › Startup** (in a local-only profile, **Settings › Background & startup**) holds two device settings that used to be MCP options. They apply to the whole app:
 
-- **Background Service** keeps Atermius running without a window: closing the main window hides it to the tray (Windows, Linux) or the menu bar (macOS), and on Android the background agent keeps the app alive in the background. Turning it off also turns Auto Start off.
-- **Auto Start** starts Atermius hidden when you sign in to the computer (Windows, Linux, macOS) or when the phone starts (Android). It needs Background Service.
+- **Background service** keeps Atermius running without a window: closing the main window hides it to the tray (Windows, Linux) or the menu bar (macOS), and on Android the background agent keeps the app alive in the background. Turning it off also turns Auto start off.
+- **Auto start** starts Atermius hidden when you sign in to the computer (Windows, Linux, macOS) or when the phone starts (Android). It needs Background service.
 
-Neither one turns Remote Access on. After an automatic start, the device comes online only if the workspace unlocks with the remembered key; after an explicit **Lock**, which forgets that key, it stays offline and Settings shows *Locked: unlock to allow remote access*. The first time this version runs, the previous MCP settings carry over: Background Service is on if MCP was on with its background mode, and Auto Start follows MCP's start-at-login. The MCP page now shows a status row that links here. See [MCP](MCP.md#后台常驻).
+Neither one turns Remote access on. After an automatic start, the device comes online only if the workspace unlocks with the remembered key; after an explicit **Lock**, which forgets that key, it stays offline and Settings shows *Locked: unlock to allow remote access*. The first time this version runs, the previous MCP settings carry over: Background service is on if MCP was on with its background mode, and Auto start follows MCP's start-at-login. The MCP page now shows a status row that links here. See [MCP](MCP.md#后台常驻).
 
 ## Data on the device
 
@@ -212,12 +212,12 @@ Neither one turns Remote Access on. After an automatic start, the device comes o
 | Message | Meaning |
 | --- | --- |
 | *&lt;device&gt; is offline* | The target has no connection to the server. |
-| *…has turned off remote access* | Remote Access is off on the target. |
+| *…has turned off remote access* | Remote access is off on the target. |
 | *…is locked* | The target's workspace is locked. Unlock it there. |
 | *PIN locked on &lt;device&gt;* | Too many wrong PINs; wait, or use Reset PIN on the target after a hard lock. |
 | *Waiting for &lt;device&gt; to allow this device* | The target has no PIN and asks its user. |
 | Not allowed / denied | Nobody allowed the request within 60 seconds, or the target denied this device. Ask for **Allow again** on the target. |
-| *Couldn't verify &lt;device&gt;; it may be impersonated* | The PIN exchange did not prove the target's identity. Atermius does not retry. |
+| *&lt;device&gt; could not prove that it knows the PIN. The connection was stopped.* | The PIN exchange did not prove the target's identity. Atermius does not retry. |
 | Key changed | The target's key differs from the one this device learnt. It is refused for good. |
 | *Confirm the Server connection for &lt;host&gt; in Atermius first* | An MCP-started connection to a Server host this device has not confirmed. |
 
@@ -274,4 +274,4 @@ Idle devices hold one WebSocket each and send nothing but heartbeats.
 
 ### Upgrading
 
-Older clients see no change. Newer clients on an older server hide the remote-access controls and still offer Background Service and Auto Start. The wire format is in [REMOTE-ACCESS-PROTOCOL.md](../protocol/REMOTE-ACCESS-PROTOCOL.md) and the routes are summarized in the [API contract](../protocol/API-CONTRACT.md#remote-access-v1).
+Older clients see no change. Newer clients on an older server hide the remote-access controls and still offer Background service and Auto start. The wire format is in [REMOTE-ACCESS-PROTOCOL.md](../protocol/REMOTE-ACCESS-PROTOCOL.md) and the routes are summarized in the [API contract](../protocol/API-CONTRACT.md#remote-access-v1).

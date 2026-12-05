@@ -34,10 +34,10 @@ around SSH or an OS `telnet` binary. No external program is launched.
 | Native (desktop/mobile), account or LocalVault | Direct TCP (`dart:io` `Socket`), 15 s connect timeout |
 | Web, signed in to a server | Authenticated server Relay: `createRelayTicket` + `connectRelaySocket` (one-use ticket in the first frame; same destination rule, limits and audit as SSH, so port 23 needs no extra configuration). |
 | Web LocalVault profile | Not supported (browsers cannot open raw TCP); an explicit message is shown. |
-| Connection Source **Server** (account, native or Web) | The same authenticated server Relay. The server sees the plaintext Telnet stream. |
-| Connection Source **another device** (account, native or Web) | Telnet still runs on this device, over an end-to-end encrypted channel to that device, which opens the TCP connection from its network ([remote access](REMOTE-ACCESS.md)). The server sees only link metadata; that device sees the plaintext Telnet stream. An unavailable device is an explicit error, never a fallback to Local or Server. |
+| Connection source **Server** (account, native or Web) | The same authenticated server Relay. The server sees the plaintext Telnet stream. |
+| Connection source **another device** (account, native or Web) | Telnet still runs on this device, over an end-to-end encrypted channel to that device, which opens the TCP connection from its network ([remote access](REMOTE-ACCESS.md)). The server sees only link metadata; that device sees the plaintext Telnet stream. An unavailable device is an explicit error, never a fallback to Local or Server. |
 
-The host editor's **Connection Source** picks the row for account hosts; an
+The host editor's **Connection source** picks the row for account hosts; an
 unset source behaves as Local.
 
 ## Supported options (RFC 854/855, RFC 1143 Q method)
@@ -87,7 +87,7 @@ unset source behaves as Local.
 - MCP: sessions report `kind: "telnet"`, `terminal_read`/`terminal_write`
   work, `ssh_exec_available` and `sftp_available` are false.
 - Remote access: a Telnet tab can be viewed or controlled from another of
-  your devices when Remote Session Sync is on there.
+  your devices when Remote session sync is on there.
 
 ## Limitations
 

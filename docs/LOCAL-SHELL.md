@@ -57,6 +57,6 @@ the background with a remote badge, without switching what is shown there.
 reattaching, and selecting it on that device turns it into an ordinary local
 tab. A port already open there is reported as busy, with the option to attach
 to the existing session. A local Shell or serial Console can in turn be viewed
-or controlled from another device when Remote Session Sync is on; serial
+or controlled from another device when Remote session sync is on; serial
 output is passed byte for byte. Browsers can open neither unless the target
 allowed them.

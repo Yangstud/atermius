@@ -89,7 +89,7 @@ If you turn on sync later, you can move your existing local data over yourself. 
 
 ### Can you pick up the same terminal on another device?
 
-Yes. Enable **cloud SSH** on your server, then set a supported host's **Connection Source** to **Server** (or use **Connect via cloud** in its menu). The server keeps the session running, so you can close the tab on your computer and rejoin on your phone with the same account. When you’re done, use **Close cloud window** to end the session.
+Yes. Enable **cloud SSH** on your server, then set a supported host's **Connection source** to **Server** (or use **Connect via cloud** in its menu). The server keeps the session running, so you can close the tab on your computer and rejoin on your phone with the same account. When you’re done, expand the small handle at the top of the pane and choose **End SSH** to end the session.
 
 ```mermaid
 flowchart TD
@@ -104,7 +104,7 @@ flowchart TD
 
 ### Can you use one of your devices from another?
 
-Yes, if your server has remote access turned on. Turn on **Remote Access** on the device you want to use, for example the office PC that can reach your lab network. Then, on your laptop or phone, pick that PC as a host's **Connection Source**: the connection leaves from the PC, while the session and your sign-in details stay on your laptop. From **Remote devices** you can also open a terminal or a serial port on the PC, or watch and take over a session that is already running there.
+Yes, if your server has remote access turned on. Turn on **Remote access** on the device you want to use, for example the office PC that can reach your lab network. Then, on your laptop or phone, pick that PC as a host's **Connection source**: the connection leaves from the PC, while the session and your sign-in details stay on your laptop. From **Remote devices** you can also open a terminal or a serial port on the PC, or watch and take over a session that is already running there.
 
 The device you're using decides who gets in: set a PIN, or approve each new device on its screen. Traffic between your devices is end-to-end encrypted, and the server only passes it along. A browser can only be trusted as much as the server, so browsers get limited access unless you allow more.
 

@@ -54,7 +54,7 @@ flowchart TD
 
 - **远程桌面**可以看到另一台机器的屏幕，也能用键盘和鼠标操作。用 RDP 或 VNC，具体连接方式取决于设备和服务端设置。[远程桌面指南](docs/REMOTE-DESKTOP.md)
 - **已有主机列表**可以从 OpenSSH 或 Termius 导入。[导入和导出](docs/IMPORT_EXPORT.md)
-- **本机终端和串口**也能从主页打开。桌面版支持本机终端，Windows、macOS 和带 USB 转串口适配器的 Android 支持串口。[本机终端](docs/LOCAL-SHELL.md) · [串口](docs/QUICK-CONNECT.md#android-usb-串口)
+- **本机终端和串口**也能从主页打开。桌面版支持本机终端，Windows、macOS、Linux 和带 USB 转串口适配器的 Android 支持串口。[本机终端](docs/LOCAL-SHELL.md) · [串口](docs/QUICK-CONNECT.md#android-usb-串口)
 - **想接 AI 工具**时，可以在桌面和手机 App 里打开 MCP。它在终端里做的操作可以当场看到。[MCP 指南](docs/MCP.md)
 
 ## 什么时候需要 Atermius 服务端？
@@ -89,7 +89,7 @@ flowchart TD
 
 ### 能换台设备接着用同一个终端吗？
 
-可以。先在服务端启用 **云端 SSH**，再用它打开支持的主机。会话在服务端运行，电脑上的标签关了，手机仍可以登录同一账号，接回正在运行的终端。做完后，用 **关闭云端窗口** 结束会话。
+可以。先在服务端启用 **云端 SSH**，再把支持的主机的 **连接来源** 设为 **服务器**（也可以在主机菜单里选 **通过云端连接**）。会话在服务端运行，电脑上的标签关了，手机仍可以登录同一账号，接回正在运行的终端。做完后，展开窗格顶部的小白条，点 **结束 SSH** 结束会话。
 
 ```mermaid
 flowchart TD
@@ -100,7 +100,23 @@ flowchart TD
     C --> D["手机接回同一个终端"]
 ```
 
-[云端 SSH 的开启方法和支持范围](docs/FEATURES.md#cloud-ssh-windows--云端-ssh-窗口)
+[云端 SSH 的开启方法和支持范围](docs/FEATURES.md#server-sync-ssh--服务端同步-ssh)
+
+### 能用另一台自己的设备连吗？
+
+可以，前提是服务端开启了远程访问。在你想借用的那台设备上打开 **远程访问**，比如能连到实验室网络的办公室电脑。然后在笔记本或手机上，把主机的 **连接来源** 选成这台电脑：连接从这台电脑发出，会话和登录资料仍留在你的笔记本上。在 **远程设备** 里，还可以在这台电脑上打开终端或串口，或者查看、接管它上面已经在运行的会话。
+
+谁能连进来由被借用的设备决定：设一个 PIN，或者每台新设备第一次连接时都要在它的屏幕上允许。设备之间的流量端到端加密，服务端只负责转发。浏览器的可信程度只能和服务端相当，所以除非你额外允许，浏览器只有受限的权限。
+
+```mermaid
+flowchart TD
+    accTitle: 经另一台自己的设备连接主机
+    accDescr: 笔记本保留会话和登录资料。加密链路经 Atermius 服务端到达办公室电脑，再由它连接目标主机。
+    A["笔记本（会话和登录资料）"] -->|加密链路| S["Atermius 服务端"]
+    S --> P["办公室电脑"] --> H["实验室网络里的主机"]
+```
+
+[设备间远程访问指南](docs/REMOTE-ACCESS.zh-CN.md)
 
 ### 怎么让同事也能连？
 
@@ -121,6 +137,7 @@ flowchart TD
 | 你想做什么？ | 去哪里看？ |
 | --- | --- |
 | 确认手上的设备支持哪些功能 | [各平台功能对照](docs/FEATURES.md) |
+| 经另一台自己的设备连接主机、打开终端或串口 | [设备间远程访问](docs/REMOTE-ACCESS.zh-CN.md) |
 | 看看项目的测试环境怎么用 | [在线测试环境说明](docs/ONLINE-TEST.md) |
 | 自己编译、改代码或跑测试 | [源码构建](docs/INSTALLATION.md) · [开发与测试](docs/DEVELOPMENT.md) · [GitHub Actions](https://github.com/aterm-project/atermius/actions) |
 | 让外部服务器主动连回，或开通独立的 Debian 工具环境 | [工作区 Agent](workspace-agent/README.md) |

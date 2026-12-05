@@ -29,6 +29,8 @@ dart run tool/web_cache_manifest.dart build/web
 
 推荐按[服务端部署指南](server.md)操作。API 与前端现在位于同一仓库：服务端 Compose 的 `deploy/compose.web.yaml` 使用仓库根目录的 `Dockerfile` 构建前端镜像，并代理 API/WebSocket，形成同一浏览器来源，不再需要同级 `web` 目录。
 
+提供的 `deploy/nginx.conf` 把 `/api/`、`/relay/`、`/desktop/`、`/cloud-ssh/`、`/collaboration/`、`/gateway/`、`/remote/` 和 `/health/` 转发给 API，并保留 WebSocket 升级。自己配置反向代理时也要转发这些前缀；其中 `/remote/` 用于[设备间远程访问](../REMOTE-ACCESS.zh-CN.md)，设备间的连接会持续数小时，读超时请设在一分钟以上。
+
 手动构建镜像时，在仓库根目录执行：
 
 ```sh
@@ -51,7 +53,7 @@ docker build -t atermius-web:local .
 python3 tools/verify_cloud_proxy.py --web-root apps/client/build/web
 ```
 
-只启动可清理的回环测试环境，验证真实 nginx 响应头、API 转发与 WebSocket 回显，不会上线公网，也不代替真实访客/目标连接测试。
+只启动可清理的回环测试环境，验证真实 nginx 响应头、API 转发，以及 `/gateway/`、`/cloud-ssh/` 和三个 `/remote/` 套接字的 WebSocket 往返，不会上线公网，也不代替真实访客/目标连接测试。
 
 更新已有版本前请先阅读[安装总览](../INSTALLATION.md)中的“更新已有版本”。
 

@@ -25,7 +25,7 @@ MCP 和[设备间远程访问](REMOTE-ACCESS.zh-CN.md)共用一个「后台代�
 3. Android 13 及以上首次启用时会请求通知权限，用于显示通知及其 **停止** 按钮。通知无法显示（拒绝通知权限、关闭应用通知、屏蔽对应的通知渠道）时 MCP 仍在后台运行，服务照常列在系统的“使用中的应用”里，可以在那里或应用设置里停止；设置页会说明通知不可见。
 4. 通知中的 **停止**、从最近任务中划掉应用、系统终止前台服务或进程、Flutter 引擎销毁、监听套接字意外关闭，都会停止 MCP。通知里的 **停止** 结束通知列出的所有功能，但只对本次运行有效：MCP 停止监听，远程访问下线，设置里的开关都不变，下次打开 Atermius 并解锁工作区时自动恢复（见 [MCP.md 的「后台常驻」](MCP.md#后台常驻)）。要彻底关闭请在设置里关掉开关。服务使用 `START_NOT_STICKY`，进程被杀后不会自己重启；令牌不变，AI 端配置不用改。
 5. 若前台服务无法启动（被系统拒绝、超时等），MCP 只在应用可见时监听：应用进入后台（`hidden`/`paused`）时暂停，避免进程被冻结后端口占着却不响应；回到前台时自动在同一端口、用同一个令牌恢复。下拉通知栏、权限对话框等短暂遮挡（`inactive`）不会触发暂停。
-6. **开机自动启动**：在 设置 → 远程访问与安全 → 启动 里同时开着「后台服务」和「开机自动启动」时，手机开机后会启动后台代理，并在后台运行 Atermius。工作区能用记住的密钥解锁时，MCP 和远程访问随之启动；否则工作区保持锁定，要等你打开 Atermius 解锁。60 秒内没有任何功能需要后台代理时，它自己停止。这一部分还需在 Android 14、15 真机上验证；若厂商策略阻止开机启动，就退化为下次手动打开时再启动。
+6. **开机自动启动**：在 设置 → 远程访问与安全 → 启动 里同时开着「后台服务」和「自动启动」时，手机开机后会启动后台代理，并在后台运行 Atermius。工作区能用记住的密钥解锁时，MCP 和远程访问随之启动；否则工作区保持锁定，要等你打开 Atermius 解锁。60 秒内没有任何功能需要后台代理时，它自己停止。这一部分还需在 Android 14、15 真机上验证；若厂商策略阻止开机启动，就退化为下次手动打开时再启动。
 7. 应用内锁定、退出、切换 Profile / 账户 / Vault 与桌面端一致，会撤销授权。与 Windows 一致，设备锁屏本身不会停止 MCP；需要锁屏即撤销时请在锁屏前停止服务。
 
 ## 外部 AI 的连接方式
@@ -72,7 +72,7 @@ ssh -N -R 127.0.0.1:8765:127.0.0.1:8765 <用户>@<电脑地址>
 - **通知可被划掉**：Android 14 起用户可以划掉前台服务通知，服务不会因此停止；它仍显示在“使用中的应用”中。需要停止时请使用通知的停止按钮、“使用中的应用”或应用设置。
 - **休眠与省电**：前台服务让进程不被缓存冻结，但应用不持有 WakeLock，屏幕关闭后 CPU 可能进入休眠，请求会延迟到设备被唤醒（USB/ADB 流量通常会唤醒设备）。部分厂商 ROM 的省电策略可能直接结束前台服务或进程；此时监听随进程消失，客户端会收到连接被拒绝；重新启用即可，令牌不变。
 - **其他应用可见**：见上文，回环端口对本机其他应用可达，依赖令牌和 Host/Origin 校验。设备被他人持有并已解锁时，应先停止 MCP。
-- **后台启动受限**：服务通常只在应用可见时启动（用户启用，或打开应用解锁工作区后自动启动）。系统重启后，只有开着「后台服务」和「开机自动启动」时才会由开机广播启动，且需要工作区能用记住的密钥解锁；进程被系统杀掉后不会自己重建，要等用户打开 Atermius。
+- **后台启动受限**：服务通常只在应用可见时启动（用户启用，或打开应用解锁工作区后自动启动）。系统重启后，只有开着「后台服务」和「自动启动」时才会由开机广播启动，且需要工作区能用记住的密钥解锁；进程被系统杀掉后不会自己重建，要等用户打开 Atermius。
 
 ## 验证范围
 
@@ -86,7 +86,7 @@ ssh -N -R 127.0.0.1:8765:127.0.0.1:8765 <用户>@<电脑地址>
 - Enabling MCP (an explicit action while the app is visible) starts the unexported `specialUse` background-agent foreground service with an ongoing notification and a **Stop** action. Android 13+ asks for the notification permission at that moment only.
 - MCP stays alive in the background only while that notification can really be shown (permission granted, app notifications on, MCP channel not blocked). Otherwise it is foreground-only and revoked when the app is hidden/paused. Granting notifications while the app is visible restores background protection; blocking them while protected downgrades to foreground-only in the foreground and revokes immediately in the background.
 - MCP and [remote access](REMOTE-ACCESS.md) share one "background agent" foreground service; its notification lists the active reasons. Notification Stop ends every reason for the current run only (MCP stops listening, remote access goes offline); the stored switches are unchanged and both resume at the next launch. Task removal, service/process death, engine teardown or socket loss also stop MCP; `START_NOT_STICKY`.
-- With Settings › Remote Access & Security › Startup › **Background Service** and **Auto Start** both on, a boot receiver starts the background agent after the phone starts; MCP and remote access come up only if the workspace unlocks with the remembered key. The agent stops itself after 60 s without a reason. Boot start still needs verification on Android 14 and 15.
+- With Settings › Remote access & security › Startup › **Background service** and **Auto start** both on, a boot receiver starts the background agent after the phone starts; MCP and remote access come up only if the workspace unlocks with the remembered key. The agent stops itself after 60 s without a reason. Boot start still needs verification on Android 14 and 15.
 - Without a foreground service or a visible notification, MCP is revoked as soon as the app is hidden. In-app lock/logout/workspace switch revoke as on desktop; device screen lock does not (same as Windows).
 - Forward with identical ports so `Host` stays `127.0.0.1:<port>`: `adb forward tcp:8765 tcp:8765`, or `ssh -L 127.0.0.1:8765:127.0.0.1:8765 …` / `ssh -R 127.0.0.1:8765:127.0.0.1:8765 …`. Never `adb -a`, `ssh -g`, `GatewayPorts`, LAN binds or Host-rewriting proxies.
 - Limits: Play distribution needs a special-use declaration; Android 14+ notifications are dismissible (the service stays in Active apps); no wakelock, so screen-off deep sleep may delay requests; aggressive OEM battery managers may kill the service (token is then gone).

@@ -29,6 +29,8 @@ The browser build belongs to the server that serves it: it opens straight on tha
 
 The recommended setup is the [server installation guide](server.en.md). The API and the frontend now live in the same repository: the server's `deploy/compose.web.yaml` builds the frontend image from the root `Dockerfile` and provides one browser origin for API/WebSocket traffic. A sibling `web` checkout is no longer needed.
 
+The supplied `deploy/nginx.conf` forwards `/api/`, `/relay/`, `/desktop/`, `/cloud-ssh/`, `/collaboration/`, `/gateway/`, `/remote/` and `/health/` to the API with WebSocket upgrade. A reverse proxy of your own must forward the same prefixes; `/remote/` carries [remote access between devices](../REMOTE-ACCESS.md) and its device links stay open for hours, so keep read timeouts above a minute.
+
 For a manual image build, from the repository root:
 
 ```sh
@@ -51,7 +53,7 @@ From the repository root, with Docker available:
 python3 tools/verify_cloud_proxy.py --web-root apps/client/build/web
 ```
 
-This starts only disposable loopback fixtures and checks real nginx headers, API forwarding and a WebSocket echo. It does not deploy a public service or replace a real guest/target test.
+This starts only disposable loopback fixtures and checks real nginx headers, API forwarding and a WebSocket round trip on `/gateway/`, `/cloud-ssh/` and the three `/remote/` sockets. It does not deploy a public service or replace a real guest/target test.
 
 Before updating an existing build, read "Update an existing build" in the [install overview](../INSTALLATION.en.md).
 

@@ -13,6 +13,8 @@ Atermius cloud access. Design background: `docs/cloud-collaboration-design/`
 | Share Hosts with members/teams | Encrypted Vaults stay the unit. "Share only this Host" creates a dedicated sharing Vault with a copy of the selected Host and the dependencies the owner approves. Grants are *desired* access; the Vault key reaches a recipient only after the Vault owner confirms the recipient's device fingerprint (existing signed invitation, token sealed to the device). | grants, membership metadata; never Vault keys or Host records |
 | Temporary browser links | `/s/<slug>#s1.<secret>` (secret only in the fragment). Guests connect through the server's **trusted gateway** (guacd) to an owner-selected SSH or RDP Host. | link metadata; **the gateway can open the sealed Host login and see the session** |
 
+Remote access between one account's own devices (a host's **Connection source** set to another device, **Remote devices**) is a separate feature: the server only routes end-to-end encrypted device links on `/remote/`. See [REMOTE-ACCESS.md](REMOTE-ACCESS.md).
+
 ### Team Vaults
 
 A team Vault is an ordinary encrypted Vault attached to an organization

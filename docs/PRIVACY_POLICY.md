@@ -117,10 +117,10 @@ The App requests operating-system permissions strictly on demand when you invoke
 
 ### 4. Direct Network Connections & Third-Party Sharing
 
-- **Direct Connections:** Native SSH, SFTP, Telnet, RDP, and VNC connections with the Connection Source **Local** are established directly from your device to the remote hosts you configure. We, the developer, do not proxy, inspect, or log your remote sessions.
+- **Direct Connections:** Native SSH, SFTP, Telnet, RDP, and VNC connections with the Connection source **Local** are established directly from your device to the remote hosts you configure. We, the developer, do not proxy, inspect, or log your remote sessions.
 - **Sessions Through the Server You Sign In To:** In the following cases a session passes through the self-hosted server you sign in to and is governed by its administrator; use only infrastructure you trust:
   - Browser SSH, SFTP and Telnet over the byte Relay: the server sees the destination host and port; SSH content stays encrypted, Telnet content is plaintext.
-  - SSH sessions with the Connection Source **Server** (Server Sync), the remote desktop gateway (`guacd`) and temporary guest links: the session runs on the server, which sees its content and login credentials.
+  - SSH sessions with the Connection source **Server** (Server Sync), the remote desktop gateway (`guacd`) and temporary guest links: the session runs on the server, which sees its content and login credentials.
   - Connections through another device of your account (remote access): the server only forwards end-to-end encrypted traffic and sees which devices are linked, timing and sizes, not content. The connection leaves from that device, which sees the destination and the plaintext of protocols without their own encryption, such as Telnet and VNC. Browser RDP/VNC through a device is run by the server, which then sees the screen and login credentials. A PIN typed in a browser, and anything a browser is allowed to do, are only as trustworthy as the server.
 - **Legal Compliance:** We do not share account metadata with third parties except where strictly required by applicable law.
 
