@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -23,6 +24,7 @@ const _host = HostRecord(id: 'host', name: 'Server', address: 'server.test');
 class _App extends Fake implements AppController {
   final actions = <String>[];
   bool preferCloud = false;
+  Completer<bool>? preferenceGate;
   HostRecord savedHost = _host;
   int generation = 0;
   final tab = TerminalTabSession(id: 'tab', host: _host)
@@ -63,11 +65,6 @@ class _App extends Fake implements AppController {
   @override
   int get vaultSelectionGeneration => generation;
   @override
-  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) async {
-    savedHost = host.copyWithCloudSshPreference(cloud);
-  }
-
-  @override
   Future<void> joinCloudSshSession(CloudSshSession session) async {
     actions.add('join:${session.id}');
   }
@@ -77,7 +74,8 @@ class _App extends Fake implements AppController {
   @override
   bool canStartCloudSsh(HostRecord host) => host.protocol == HostProtocol.ssh;
   @override
-  Future<bool> prefersCloudSsh() async => preferCloud;
+  Future<bool> prefersCloudSsh() async =>
+      await preferenceGate?.future ?? preferCloud;
   @override
   Future<void> setPrefersCloudSsh(bool enabled) async => preferCloud = enabled;
   @override
@@ -128,7 +126,7 @@ class _App extends Fake implements AppController {
     bool activate = true,
     HostConnectionSource? sourceOverride,
   }) async {
-    actions.add('device:${host.id}');
+    actions.add('dispatch:${host.id}');
   }
 }
 
@@ -166,90 +164,77 @@ void main() {
     expect(app.actions, ['end:tab']);
   });
   for (final cloud in [true, false]) {
-    testWidgets('first choice is remembered for cloud=$cloud', (tester) async {
-      final app = _App();
+    testWidgets('an unset SSH host follows the account default cloud=$cloud', (
+      tester,
+    ) async {
+      final app = _App()..preferCloud = cloud;
       await mount(tester, (context) {
-        connectHostWithCloudChoice(context, app, _host);
+        connectHostWithSource(context, app, _host);
       });
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('uses your SSH login'), findsOneWidget);
-      await tester.tap(
-        find.byKey(
-          ValueKey(cloud ? 'ssh-connect-cloud' : 'ssh-connect-device'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(app.savedHost.prefersCloudSsh, cloud);
-      expect(app.actions, [cloud ? 'cloud:host' : 'device:host']);
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
+      // No first-choice dialog any more: the source is the editor's field.
       expect(find.byType(AlertDialog), findsNothing);
-      expect(app.actions, List.filled(2, cloud ? 'cloud:host' : 'device:host'));
+      expect(app.savedHost.connectionSource, isNull);
+      expect(app.actions, [cloud ? 'cloud:host' : 'dispatch:host']);
     });
   }
 
-  testWidgets('cancelling leaves the first choice unset', (tester) async {
-    final app = _App();
-    await mount(
+  for (final source in [
+    HostConnectionSource.local,
+    HostConnectionSource.server,
+    HostConnectionSource.device('0f8fad5b-d9cb-469f-a165-70867728950e'),
+  ]) {
+    testWidgets('a saved $source always goes through the single dispatch', (
       tester,
-      (context) => connectHostWithCloudChoice(context, app, _host),
-    );
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(app.savedHost.prefersCloudSsh, isNull);
-    expect(app.actions, isEmpty);
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('ssh-connect-cloud')), findsOneWidget);
-  });
+    ) async {
+      // "Server Sync by default" never applies to a Host with a source:
+      // Server is the dispatch's (with its acknowledgement), a device never
+      // maps to the cloud.
+      final app = _App()
+        ..preferCloud = true
+        ..savedHost = HostConnectionSource.write(_host, source);
+      await mount(
+        tester,
+        (context) => connectHostWithSource(context, app, _host),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(app.actions, ['dispatch:host']);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  }
 
-  testWidgets('changing workspace invalidates the pending first choice', (
+  testWidgets('changing workspace while the default is read drops the connect', (
     tester,
   ) async {
-    final app = _App();
+    final gate = Completer<bool>();
+    final app = _App()..preferenceGate = gate;
     await mount(
       tester,
-      (context) => connectHostWithCloudChoice(context, app, _host),
+      (context) => connectHostWithSource(context, app, _host),
     );
     await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     app.generation++;
-    await tester.tap(find.byKey(const ValueKey('ssh-connect-cloud')));
+    gate.complete(true);
     await tester.pumpAndSettle();
-    expect(app.savedHost.prefersCloudSsh, isNull);
     expect(app.actions, isEmpty);
   });
-  testWidgets('hosted Web SSH opens Server Sync without a mode dialog', (
+
+  testWidgets('hosted Web SSH goes through the dispatch without a dialog', (
     tester,
   ) async {
     debugServerHostedOverride = true;
     addTearDown(() => debugServerHostedOverride = null);
     final app = _App();
     await mount(tester, (context) {
-      connectHostWithCloudChoice(context, app, _host);
+      connectHostWithSource(context, app, _host);
     });
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(app.actions, ['cloud:host']);
-    expect(find.byType(AlertDialog), findsNothing);
-  });
-
-  testWidgets('a saved direct choice overrides the account cloud default', (
-    tester,
-  ) async {
-    final app = _App()
-      ..preferCloud = true
-      ..savedHost = _host.copyWithCloudSshPreference(false);
-    await mount(
-      tester,
-      (context) => connectHostWithCloudChoice(context, app, _host),
-    );
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(app.actions, ['device:host']);
+    // AppController.openTerminalTab opens Server Sync for Web (§13.3).
+    expect(app.actions, ['dispatch:host']);
     expect(find.byType(AlertDialog), findsNothing);
   });
 
@@ -270,7 +255,7 @@ void main() {
     expect(tester.widget<SwitchListTile>(setting).value, isTrue);
 
     await mount(tester, (context) {
-      connectHostWithCloudChoice(context, app, _host);
+      connectHostWithSource(context, app, _host);
     });
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
@@ -278,7 +263,7 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
 
     await mount(tester, (context) {
-      connectHostWithCloudChoice(
+      connectHostWithSource(
         context,
         app,
         const HostRecord(
@@ -291,7 +276,7 @@ void main() {
     });
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(app.actions, ['cloud:host', 'device:telnet']);
+    expect(app.actions, ['cloud:host', 'dispatch:telnet']);
   });
 
   test('cloud default is persisted for a single server and account', () async {

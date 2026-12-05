@@ -35,6 +35,7 @@ import '../web/page_address.dart';
 import '../mcp/app_mcp_workspace.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_workspace.dart';
+import '../mcp/mcp_ui.dart' show McpUiGuard;
 import 'mcp_settings_panel.dart';
 import 'mcp_ui_protected.dart';
 import 'remote_access_pin_dialogs.dart';
@@ -84,6 +85,15 @@ import '../domain/known_host.dart';
 import 'host_login_copy.dart';
 import 'mcp_password_export.dart';
 import '../domain/models.dart';
+import '../domain/connection_source.dart';
+import '../remote_access/attach/remote_tab_binding.dart' show RemoteTabBinding;
+import '../remote_access/attach/terminal_attach_client.dart'
+    show RemoteAttachedConsole;
+import '../remote_access/contracts.dart'
+    show RemoteAccessException, RemoteErrorCode;
+import '../remote_access/core/remote_access_l10n.dart';
+import 'connection_source_field.dart';
+import 'remote_devices_page.dart';
 import '../domain/quick_connect.dart';
 import 'host_search_field.dart';
 import 'host_search_palette.dart';
@@ -529,6 +539,7 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     app.askSshUserInfo = _askSshUserInfo;
     app.askRemotePin = _remotePrompts.askPin;
     app.askRemoteAllow = _remotePrompts.askAllow;
+    app.askServerSourceConfirm = _askServerSourceConfirm;
   }
 
   @override
@@ -558,6 +569,9 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     if (app.askRemotePin == _remotePrompts.askPin) app.askRemotePin = null;
     if (app.askRemoteAllow == _remotePrompts.askAllow) {
       app.askRemoteAllow = null;
+    }
+    if (app.askServerSourceConfirm == _askServerSourceConfirm) {
+      app.askServerSourceConfirm = null;
     }
     _remotePrompts.dispose();
     super.dispose();
@@ -734,6 +748,40 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     return showSshUserInfo(context, host, request, cancelled);
   }
 
+  /// `AppController.askServerSourceConfirm` (design I35): before a Host
+  /// whose source is Server sends its credentials to the server for the
+  /// first time on this device, a dialog in the active pane shows what the
+  /// server gets. The controller asks once per Host and remembers a yes.
+  Future<bool> _askServerSourceConfirm(HostRecord host) async {
+    if (!mounted) return false;
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => McpUiProtected(
+        child: AlertDialog(
+          key: const ValueKey('server_source_confirm'),
+          title: Text(dialog.l10n.connectionSourceConfirmTitle(host.name)),
+          content: Text(dialog.l10n.cloudSshTrustNotice),
+          actions: [
+            TextButton(
+              key: const ValueKey('server_source_confirm_cancel'),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(dialog.l10n.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('server_source_confirm_accept'),
+              onPressed: () {
+                // Sending credentials to the server is the user's decision.
+                if (!McpUiGuard.active) Navigator.pop(dialog, true);
+              },
+              child: Text(dialog.l10n.connectionSourceConfirmAction),
+            ),
+          ],
+        ),
+      ),
+    );
+    return confirmed == true;
+  }
+
   /// Remote access prompts (design §7.5, §7.13): requester prompts open in
   /// the connecting tab's pane, A's Allow/Deny prompt in this window.
   late final _remotePrompts = RemoteAccessPromptHost(
@@ -885,17 +933,24 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     HostRecord host,
     SshTransferProtocol protocol, {
     String? initialPath,
+    HostConnectionSource? sourceOverride,
   }) async {
     final scope = _currentFilesScope;
     if (scope == null) return;
+    final viaDevice = sourceOverride?.deviceId;
     final tab = await resolveHostFileSession<TerminalTabSession>(
       hostId: host.id,
       sessions: () => app.terminalTabs,
       sessionId: (s) => s.id,
-      sessionHostId: (s) => s.host?.id,
+      // Files through another device (I33) reuse only a connection that
+      // already goes through it.
+      sessionHostId: (s) => viaDevice == null || s.remoteDeviceId == viaDevice
+          ? s.host?.id
+          : null,
       isConnected: (s) =>
           !s.closed && s.state == 'connected' && s.connection != null,
-      connect: () => app.openTerminalTabForFiles(host),
+      connect: () =>
+          app.openTerminalTabForFiles(host, sourceOverride: sourceOverride),
     );
     if (!mounted ||
         scope != _currentFilesScope ||
@@ -1843,6 +1898,142 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   }
 
   final Set<String> _endingCloudTabs = {};
+
+  /// The Remote devices page (design §7.7, §7.8) in the current frame;
+  /// [consoleOnly] for "Console on another device".
+  void _showRemoteDevices({bool consoleOnly = false}) => unawaited(
+    showRemoteDevicesPage(
+      context,
+      AppRemoteDevicesHost(
+        app,
+        onOpenFiles: (host, deviceId) => _openHostFiles(
+          host,
+          SshTransferProtocol.sftp,
+          sourceOverride: HostConnectionSource.device(deviceId),
+        ),
+      ),
+      consoleOnly: consoleOnly,
+    ),
+  );
+
+  String _remoteDeviceLabel(String deviceId) =>
+      app.remoteDirectory.device(deviceId)?.name ??
+      context.l10n.connectionSourceUnknownDevice;
+
+  /// The device a tab goes through, shows a session of, or (on the target)
+  /// was started from: the tab's device badge (design §13.3, §9).
+  String? _remoteTabDevice(TerminalTabSession tab) {
+    final id =
+        tab.remote?.deviceId ?? tab.remoteDeviceId ?? app.remoteSpawnedBy(tab.id);
+    return id == null ? null : _remoteDeviceLabel(id);
+  }
+
+  /// Take/Release control, Detach and "End on `<device>`" of a tab attached
+  /// to a session of another device (C4's requester API).
+  List<WorkspaceAction> _remoteTabActions(TerminalTabSession tab) {
+    final binding = tab.remote;
+    if (binding == null || tab.closed) return const [];
+    final console = tab.console;
+    final live = console is RemoteAttachedConsole && !console.isClosed;
+    final holding = live && console.control.value.holding;
+    final l10n = context.l10n;
+    final id = tab.id;
+    return [
+      if (live && holding)
+        WorkspaceAction(
+          'release_control',
+          l10n.remoteDevicesReleaseControl,
+          Icons.pan_tool_outlined,
+          () => _runRemoteTabAction(
+            binding,
+            () => app.releaseRemoteControl(id),
+          ),
+        )
+      else if (live)
+        WorkspaceAction(
+          'take_control',
+          l10n.remoteSessionTakeControl,
+          Icons.keyboard_outlined,
+          () => _takeRemoteTabControl(id, binding),
+        ),
+      WorkspaceAction(
+        'detach',
+        l10n.remoteDevicesDetach,
+        Icons.link_off_rounded,
+        () => _runRemoteTabAction(binding, () => app.detachRemote(id)),
+      ),
+      if (binding.spawned)
+        WorkspaceAction(
+          'end_on_device',
+          l10n.remoteDevicesEndOn(_remoteDeviceLabel(binding.deviceId)),
+          Icons.stop_circle_outlined,
+          () => _runRemoteTabAction(binding, () => app.endRemoteSpawned(id)),
+          destructive: true,
+        ),
+    ];
+  }
+
+  Future<void> _runRemoteTabAction(
+    RemoteTabBinding binding,
+    Future<void> Function() action,
+  ) async {
+    try {
+      await action();
+    } on Object catch (error) {
+      if (!mounted) return;
+      _snack(
+        context,
+        remoteAccessErrorText(
+          error,
+          deviceName: _remoteDeviceLabel(binding.deviceId),
+        ),
+        error: true,
+      );
+    }
+  }
+
+  /// Takes the controller lease; while another device holds it, asks in the
+  /// tab's pane first. Not available to the MCP ui_* tools (I29).
+  Future<void> _takeRemoteTabControl(
+    String tabId,
+    RemoteTabBinding binding,
+  ) async {
+    if (McpUiGuard.active) return;
+    await _runRemoteTabAction(binding, () async {
+      try {
+        await app.takeRemoteControl(tabId);
+      } on RemoteAccessException catch (error) {
+        if (error.code != RemoteErrorCode.controlBusy || !mounted) rethrow;
+        final confirmed = await showAppDialog<bool>(
+          context: context,
+          frameId: tabId,
+          builder: (dialog) => McpUiProtected(
+            child: AlertDialog(
+              title: Text(dialog.l10n.remoteSessionTakeOverTitle),
+              content: Text(dialog.l10n.remoteSessionTakeOverMessage),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: Text(dialog.l10n.cancel),
+                ),
+                FilledButton(
+                  key: const ValueKey('remote_tab_takeover_confirm'),
+                  onPressed: () {
+                    if (!McpUiGuard.active) Navigator.pop(dialog, true);
+                  },
+                  child: Text(dialog.l10n.remoteSessionTakeOver),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (confirmed == true && !McpUiGuard.active) {
+          await app.takeRemoteControl(tabId, takeover: true);
+        }
+      }
+    });
+  }
+
   Future<void> _endCloudWorkspaceTab(String id) async {
     if (!_endingCloudTabs.add(id)) return;
     try {
@@ -2159,7 +2350,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   /// here.
   void _startTerminalTab(HostRecord host) {
     unawaited(
-      connectHostWithCloudChoice(context, app, host).catchError((Object error) {
+      connectHostWithSource(context, app, host).catchError((Object error) {
         if (mounted) _snack(context, app.friendlyError(error), error: true);
       }),
     );
@@ -2201,6 +2392,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       }
       if (app.activeVault?.canWrite != true) throw StateError(context.l10n.hostsCantBeAddedInThe);
       final vaultId = app.activeVault?.id, accountId = app.session?.accountId;
+      final sources = await hostEditorConnectionSources(app);
+      if (!mounted) return;
       final draft = await showHostEditorPanel(
         context,
         initialDraft: command.draft(const Uuid().v4()),
@@ -2208,6 +2401,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         groups: app.groups,
         hosts: app.hosts,
         onValidate: app.validateHostReferences,
+        connectionSources: sources,
       );
       if (draft == null ||
           !mounted ||
@@ -2215,6 +2409,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
           app.session?.accountId != accountId)
         return;
       await app.saveHost(draft);
+      // This device's editor chose Server for it (I35).
+      if (draft.connectionSource == HostConnectionSource.server) {
+        await app.acknowledgeServerSource(draft);
+      }
       if (!mounted ||
           app.activeVault?.id != vaultId ||
           app.session?.accountId != accountId)
@@ -2574,6 +2772,13 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                           ),
                           enabled: app.activeVault?.canWrite == true,
                         ),
+                      if (app.remoteAccess.requesterAvailable)
+                        WorkspaceAction(
+                          'remote_console_on_device',
+                          context.l10n.connectionSourceConsoleOnDevice,
+                          Icons.devices_outlined,
+                          () => _showRemoteDevices(consoleOnly: true),
+                        ),
                       const WorkspaceAction.divider(),
                       WorkspaceAction(
                         'cloud_add_group',
@@ -2627,6 +2832,13 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                     setState(() => _selectedFileId = null);
                     app.showWorkspacePage(page);
                   }, forwarding: _forwardingPageBuilder != null),
+                  if (app.remoteAccess.requesterAvailable)
+                    WorkspaceAction(
+                      'remote_devices_open',
+                      context.l10n.remoteDevicesTitle,
+                      Icons.devices_outlined,
+                      _showRemoteDevices,
+                    ),
                   WorkspaceAction(
                     'cloud_save_window_combination',
                     context.l10n.saveWindowSet,
@@ -2735,6 +2947,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
                         canEndCloudSsh: tab.canEndCloudSsh,
                         isCloud: tab.cloudVaultId != null,
+                        remoteDevice: _remoteTabDevice(tab),
+                        remoteActions: _remoteTabActions(tab),
                         canOpenFiles: tab.moved != null
                             ? tab.moved!.canOpenFiles
                             : tab.cloudVaultId == null && tab.host?.protocol == HostProtocol.ssh &&
@@ -4510,6 +4724,21 @@ class _HostsPageState extends State<_HostsPage> {
     for (final host in app.hosts) {
       hostNames.putIfAbsent(host.id, () => host.name);
     }
+    // The device badge of a Host connecting through another device (design
+    // §13.3); this device itself connects locally (I28).
+    final selfDevice = (app.session?.deviceId ?? app.identity?.deviceId)
+        ?.toLowerCase();
+    String? sourceDevice(HostRecord host) {
+      final source = host.connectionSource;
+      final id = source?.deviceId;
+      if (source?.kind != HostConnectionSourceKind.device ||
+          id == null ||
+          id == selfDevice) {
+        return null;
+      }
+      return app.remoteDirectory.device(id)?.name ??
+          context.l10n.connectionSourceUnknownDevice;
+    }
     final shareAvailable = _cloudShareAvailable(app);
     final putInVaultAvailable = _putInVaultAvailable(app);
     // Where each card is now, so a card keeps its element (hover, ink, an
@@ -4776,9 +5005,13 @@ class _HostsPageState extends State<_HostsPage> {
               child: _HostCard(
                 host: host,
                 cloudRunning: !files && runningCloudHosts.contains(host.id),
-                cloudPreferred: !files &&
-                    app.canStartCloudSsh(host) &&
-                    host.prefersCloudSsh == true,
+                cloudPreferred:
+                    !files &&
+                    host.connectionSource == HostConnectionSource.server &&
+                    (host.protocol == HostProtocol.ssh
+                        ? app.canStartCloudSsh(host)
+                        : app.serverSourceAvailable(host.protocol)),
+                sourceDevice: sourceDevice(host),
                 compact: compact,
                 canWrite: canWrite,
                 groupName: groupNames[host.groupId],
@@ -4897,7 +5130,9 @@ class _HostsPageState extends State<_HostsPage> {
     final api = app.api, generation = app.vaultSelectionGeneration;
     try {
       if (viaCloud) {
-        await app.rememberHostCloudSshChoice(host, true);
+        // The explicit action keeps today's meaning: this Host connects
+        // through the server from now on, and the click acknowledges it.
+        await app.setHostConnectionSource(host, HostConnectionSource.server);
         if (!mounted ||
             app.workspaceLocked ||
             app.currentVaultId != vault ||
@@ -4910,7 +5145,7 @@ class _HostsPageState extends State<_HostsPage> {
       } else if (windows.isNotEmpty && host.prefersCloudSsh != false) {
         await openRunningCloudSshHost(context, app, host, windows);
       } else {
-        await connectHostWithCloudChoice(context, app, host);
+        await connectHostWithSource(context, app, host);
       }
     } catch (error) {
       if (mounted) _snack(context, app.friendlyError(error), error: true);
@@ -6838,6 +7073,7 @@ class _HostCard extends StatelessWidget {
     required this.host,
     this.cloudRunning = false,
     this.cloudPreferred = false,
+    this.sourceDevice,
     this.compact = false,
     required this.canWrite,
     required this.groupName,
@@ -6860,6 +7096,9 @@ class _HostCard extends StatelessWidget {
   final HostRecord host;
   final bool cloudRunning;
   final bool cloudPreferred;
+
+  /// The remote client the Host connects through (device badge).
+  final String? sourceDevice;
   final bool compact;
   final bool canWrite;
   final String? groupName;
@@ -7036,6 +7275,7 @@ class _HostCard extends StatelessWidget {
                           child: HostSystemIcon(
                             host: host,
                             cloud: cloudRunning || cloudPreferred,
+                            device: sourceDevice,
                             size: metrics.glyphSize,
                           ),
                         ),
@@ -17489,6 +17729,7 @@ IconData _auditActionIcon(AuditEvent event) {
   }
   if (action.startsWith('device.')) return Icons.devices_outlined;
   if (action.startsWith('relay.')) return Icons.swap_horiz_rounded;
+  if (action.startsWith('remote_access.')) return Icons.devices_outlined;
   if (action.startsWith('vault.key')) return Icons.vpn_key_outlined;
   if (action.startsWith('vault.member') ||
       action.startsWith('vault.invitation') ||
@@ -17889,6 +18130,11 @@ String _auditActionLabel(String action) => switch (action) {
   'device.sessions_signed_out' => currentL10n.deviceSignedOut,
   'relay.ticket_issued' => currentL10n.sshRelayConnectionTicketIssued,
   'relay.connected' => currentL10n.sshRelayConnected,
+  'remote_access.advert_updated' => currentL10n.remoteDevicesAuditAdvertUpdated,
+  'remote_access.link_opened' => currentL10n.remoteDevicesAuditLinkOpened,
+  'remote_access.link_closed' => currentL10n.remoteDevicesAuditLinkClosed,
+  'remote_access.link_declined' => currentL10n.remoteDevicesAuditLinkDeclined,
+  'remote_access.server_desktop_opened' => currentL10n.remoteDevicesAuditServerDesktopOpened,
   'vault.created' => currentL10n.vaultCreated,
   'vault.invitation_created' => currentL10n.memberInvitationCreated,
   'vault.invitation.created' => currentL10n.memberInvitationCreated,
@@ -28843,6 +29089,22 @@ VoidCallback? _sessionHostEditAction(
   }());
 }
 
+/// The Connection Source choices of the Host editor in this account
+/// workspace (design §13.2; local profiles have their own editor flow and
+/// no field).
+Future<ConnectionSourceOptions> hostEditorConnectionSources(
+  AppController app,
+) async {
+  final sshDefault = app.cloudSshAvailable && await app.prefersCloudSsh();
+  return ConnectionSourceOptions(
+    remoteDirectory: app.remoteDirectory,
+    selfDeviceId: app.session?.deviceId ?? app.identity?.deviceId,
+    serverAvailable: app.serverSourceAvailable,
+    sshDefaultServer: sshDefault,
+    web: serverHostedClient,
+  );
+}
+
 /// Returns whether the Host was saved.
 Future<bool> _showCloudHostEditor(
   BuildContext context,
@@ -28873,6 +29135,8 @@ Future<bool> _showCloudHostEditor(
               icon: teamVaultIcon(app, vault.id),
             ),
         ];
+  final sources = await hostEditorConnectionSources(app);
+  if (!context.mounted) return false;
   final result = await showHostEditorPanel(
     context,
     existing: existing,
@@ -28893,7 +29157,7 @@ Future<bool> _showCloudHostEditor(
         HostKeychainChoice(id: item.id, label: '${item.name} (${item.username})'),
     ],
     onValidate: app.validateHostReferences,
-    cloudSshAvailable: app.cloudSshAvailable,
+    connectionSources: sources,
     canEdit: app.activeVault?.canWrite == true,
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
@@ -28938,6 +29202,12 @@ Future<bool> _showCloudHostEditor(
       await app.saveHost(result);
     } else {
       await app.saveHostFromEditor(original: original, edited: result);
+    }
+    // A new Host this device's editor saved as Server is acknowledged (I35);
+    // saveHostFromEditor records an edited one itself.
+    if (original == null &&
+        result.connectionSource == HostConnectionSource.server) {
+      await app.acknowledgeServerSource(result);
     }
     return true;
   } catch (error) {

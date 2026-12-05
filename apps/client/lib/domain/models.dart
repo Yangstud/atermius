@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'ansible_inventory_metadata.dart';
+import 'connection_source.dart';
 import 'host_operating_system.dart';
 import '../l10n/l10n.dart';
 
@@ -476,25 +477,43 @@ class HostRecord {
       readAnsibleInventoryMetadata(manifest);
 
   static const _legacySshKey = 'ssh_legacy_algorithms';
-  static const sshConnectionModeKey = 'ssh_connection_mode';
 
-  /// Null until this Host's first connection choice has been saved.
+  /// The legacy SSH-only connection choice (`cloud` / `device`), kept in
+  /// step with [HostConnectionSource.manifestKey] (design §13.1).
+  static const sshConnectionModeKey = HostConnectionSource.legacySshKey;
+
+  /// The explicit Connection Source after legacy reconciliation; null when
+  /// unset (Local, or the account's SSH default).
+  HostConnectionSource? get connectionSource =>
+      HostConnectionSource.ofHost(this);
+
+  /// Derived from [connectionSource] for SSH Hosts: Server is true, Local
+  /// and a remote client are false, unset is null (also for other
+  /// protocols).
   bool? get prefersCloudSsh => protocol != HostProtocol.ssh
       ? null
-      : switch (manifest?[sshConnectionModeKey]) {
-          'cloud' => true,
-          'device' => false,
-          _ => null,
+      : switch (connectionSource?.kind) {
+          null => null,
+          HostConnectionSourceKind.server => true,
+          _ => false,
         };
 
+  /// Writes Server (true), Local (false) or unset (null) as this SSH Host's
+  /// Connection Source. Other protocols only lose a stale legacy SSH key.
   HostRecord copyWithCloudSshPreference(bool? cloud) {
-    final settings = {...?manifest};
-    if (cloud == null || protocol != HostProtocol.ssh) {
-      settings.remove(sshConnectionModeKey);
-    } else {
-      settings[sshConnectionModeKey] = cloud ? 'cloud' : 'device';
+    if (protocol != HostProtocol.ssh) {
+      if (manifest?.containsKey(sshConnectionModeKey) != true) return this;
+      final settings = {...?manifest}..remove(sshConnectionModeKey);
+      return copyWith(manifest: settings, clearManifest: settings.isEmpty);
     }
-    return copyWith(manifest: settings, clearManifest: settings.isEmpty);
+    return HostConnectionSource.write(
+      this,
+      switch (cloud) {
+        null => null,
+        true => HostConnectionSource.server,
+        false => HostConnectionSource.local,
+      },
+    );
   }
 
   bool get legacySshEnabled =>

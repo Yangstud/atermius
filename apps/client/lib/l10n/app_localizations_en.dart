@@ -21569,4 +21569,211 @@ class AppLocalizationsEn extends AppLocalizations {
   String remoteEgressDesktopBridgeUnavailable(String device) {
     return 'Remote desktops through $device aren\'t available in the browser on this server';
   }
+
+  @override
+  String get connectionSourceTitle => 'Connection source';
+
+  @override
+  String get connectionSourceLocal => 'Local';
+
+  @override
+  String get connectionSourceLocalWeb => 'Local (browser via server)';
+
+  @override
+  String get connectionSourceLocalDefault => 'Local (default)';
+
+  @override
+  String get connectionSourceLocalWebDefault =>
+      'Local (default, browser via server)';
+
+  @override
+  String get connectionSourceServer => 'Server';
+
+  @override
+  String get connectionSourceServerDefault => 'Server (default)';
+
+  @override
+  String get connectionSourceServerUnavailable =>
+      'Not available on this server';
+
+  @override
+  String connectionSourceThisDevice(String device) {
+    return '$device (this device)';
+  }
+
+  @override
+  String get connectionSourceUnknownDevice => 'Unknown device';
+
+  @override
+  String get connectionSourceStatusOnline => 'Online';
+
+  @override
+  String get connectionSourceStatusOffline => 'Offline';
+
+  @override
+  String get connectionSourceStatusRemoteAccessOff => 'Remote access is off';
+
+  @override
+  String get connectionSourceStatusLocked => 'Locked';
+
+  @override
+  String get connectionSourceStatusPinLocked => 'PIN locked';
+
+  @override
+  String connectionSourceWarningOffline(String device) {
+    return '$device is offline: connecting fails until it is back';
+  }
+
+  @override
+  String connectionSourceWarningLocked(String device) {
+    return '$device is locked: connecting fails until it is unlocked';
+  }
+
+  @override
+  String connectionSourceWarningPinLocked(String device) {
+    return 'The PIN of $device is locked: connecting fails until it is reset there';
+  }
+
+  @override
+  String get connectionSourceWarningUnknown =>
+      'This device is no longer in your account: choose another source';
+
+  @override
+  String get connectionSourceHelperLocal => 'Connects from this device';
+
+  @override
+  String get connectionSourceHelperLocalWeb =>
+      'The browser connects through the server';
+
+  @override
+  String get connectionSourceHelperDefault =>
+      'Not set: follows this device\'s default';
+
+  @override
+  String connectionSourceHelperDevice(String device) {
+    return 'End-to-end encrypted between this device and $device';
+  }
+
+  @override
+  String connectionSourceHelperDesktopBridge(String device) {
+    return 'Desktop runs on the server via $device';
+  }
+
+  @override
+  String connectionSourceConfirmTitle(String host) {
+    return 'Connect $host through the server?';
+  }
+
+  @override
+  String get connectionSourceConfirmAction => 'Connect through server';
+
+  @override
+  String get connectionSourceConsoleOnDevice => 'Console on another device…';
+
+  @override
+  String get remoteDevicesTitle => 'Remote devices';
+
+  @override
+  String get remoteDevicesEmpty => 'No devices with remote access';
+
+  @override
+  String get remoteDevicesUnavailable =>
+      'Remote access isn\'t available on this server';
+
+  @override
+  String get remoteDevicesThisDevice => 'This device';
+
+  @override
+  String remoteDevicesKey(String fingerprint) {
+    return 'Key $fingerprint';
+  }
+
+  @override
+  String get remoteDevicesNewConsole => 'New console';
+
+  @override
+  String get remoteDevicesSerialPort => 'Serial port…';
+
+  @override
+  String get remoteDevicesView => 'View';
+
+  @override
+  String get remoteDevicesControl => 'Control';
+
+  @override
+  String get remoteDevicesFiles => 'Files';
+
+  @override
+  String get remoteDevicesNoSessions => 'No open sessions';
+
+  @override
+  String get remoteDevicesSessionSyncOff => 'Session sync is off';
+
+  @override
+  String get remoteDevicesViaServer => 'via Server';
+
+  @override
+  String get remoteDevicesNotAttachable =>
+      'Can\'t be opened from another device';
+
+  @override
+  String remoteDevicesViewers(int count) {
+    return 'Viewers: $count';
+  }
+
+  @override
+  String get remoteDevicesControlled => 'Controlled from another device';
+
+  @override
+  String remoteDevicesSerialTitle(String device) {
+    return 'Serial port on $device';
+  }
+
+  @override
+  String get remoteDevicesSerialNone => 'No serial ports';
+
+  @override
+  String get remoteDevicesSerialBusy => 'In use';
+
+  @override
+  String get remoteDevicesSerialUnavailable => 'Not available';
+
+  @override
+  String get remoteDevicesOpen => 'Open';
+
+  @override
+  String remoteDevicesTabThrough(String device) {
+    return 'Through $device';
+  }
+
+  @override
+  String get remoteDevicesReleaseControl => 'Release control';
+
+  @override
+  String get remoteDevicesDetach => 'Detach';
+
+  @override
+  String remoteDevicesEndOn(String device) {
+    return 'End on $device';
+  }
+
+  @override
+  String get remoteDevicesAuditAdvertUpdated =>
+      'Remote access settings of a device changed';
+
+  @override
+  String get remoteDevicesAuditLinkOpened =>
+      'Remote connection between devices opened';
+
+  @override
+  String get remoteDevicesAuditLinkClosed =>
+      'Remote connection between devices closed';
+
+  @override
+  String get remoteDevicesAuditLinkDeclined =>
+      'Remote connection between devices declined';
+
+  @override
+  String get remoteDevicesAuditServerDesktopOpened =>
+      'Remote desktop through the server opened via a device';
 }

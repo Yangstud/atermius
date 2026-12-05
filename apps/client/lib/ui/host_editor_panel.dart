@@ -15,10 +15,12 @@ import '../desktop/rdp_local_drives.dart';
 import '../desktop/rdp_permissions.dart';
 import '../desktop/rdp_settings.dart';
 import '../desktop/rdp_settings_editor.dart';
+import '../domain/connection_source.dart';
 import '../domain/models.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
 import 'app_theme.dart';
+import 'connection_source_field.dart';
 import 'ios_native/ios_native.dart';
 import 'jump_host_picker.dart';
 import 'password_field.dart';
@@ -69,7 +71,7 @@ Future<HostRecord?> showHostEditorPanel(
   ValueNotifier<String>? saveVault,
   List<HostSaveVaultChoice> saveVaultChoices = const [],
   VoidCallback? onShowHistory,
-  bool cloudSshAvailable = false,
+  ConnectionSourceOptions? connectionSources,
 }) => showAppDialog<HostRecord>(
   context: context,
   motion: AppDialogMotion.sideSheet,
@@ -88,7 +90,7 @@ Future<HostRecord?> showHostEditorPanel(
     saveVault: saveVault,
     saveVaultChoices: saveVaultChoices,
     onShowHistory: onShowHistory,
-    cloudSshAvailable: cloudSshAvailable,
+    connectionSources: connectionSources,
   ),
 );
 
@@ -110,14 +112,16 @@ class HostEditorPanel extends StatefulWidget {
     this.saveVault,
     this.saveVaultChoices = const [],
     this.onShowHistory,
-    this.cloudSshAvailable = false,
+    this.connectionSources,
   });
 
   /// Opens the version history of the [existing] Host (null hides the
   /// button: a new Host, or no history on this workspace).
   final VoidCallback? onShowHistory;
 
-  final bool cloudSshAvailable;
+  /// The Connection Source choices of an account workspace (design §13.2);
+  /// null hides the field (local profiles).
+  final ConnectionSourceOptions? connectionSources;
 
   /// For a NEW Host: the Vault to save into, chosen from [saveVaultChoices]
   /// (shown only when there is more than one). The caller reads the value
@@ -164,7 +168,8 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
   late String? _groupId;
   late String? _jumpHostId;
   late bool _legacySshEnabled;
-  late bool? _prefersCloudSsh;
+  late HostConnectionSource? _connectionSource;
+  late final HostConnectionSource? _initialConnectionSource;
   String? _formError;
   bool _editingPrivateKey = false;
 
@@ -204,9 +209,12 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     _ => true,
   };
 
-  bool get _showsCloudSshChoice =>
-      _protocol == HostProtocol.ssh &&
-      (widget.cloudSshAvailable || _prefersCloudSsh != null);
+  bool get _showsConnectionSource => widget.connectionSources != null;
+
+  void _setConnectionSource(HostConnectionSource? value) => setState(() {
+    _connectionSource = value;
+    _lastKnownIosDirty = _hasIosUnsavedChanges();
+  });
 
   void _iosSetState(VoidCallback fn) => setState(fn);
 
@@ -215,7 +223,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     super.initState();
     final item = widget.existing ?? widget.initialDraft;
     _protocol = item?.protocol ?? widget.initialProtocol;
-    _prefersCloudSsh = item?.prefersCloudSsh;
+    _connectionSource = _initialConnectionSource = item?.connectionSource;
     _rdpSettings = item == null ? RdpSettings.defaults : RdpSettings.of(item);
     _vncSettings = item == null ? VncSettings.defaults : VncSettings.of(item);
     _mapLocalDisks = RdpLocalDrivesController.instance.enabled(
@@ -450,17 +458,17 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
                               : null,
                         ),
                         fieldGap,
-                        if (_showsCloudSshChoice) ...[
-                          SwitchListTile.adaptive(
-                            key: ValueKey('${widget.keyPrefix}_cloud_ssh'),
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(context.l10n.connectViaCloud),
-                            subtitle: Text(context.l10n.cloudSshTrustNotice),
-                            value: _prefersCloudSsh ?? false,
-                            onChanged: canEdit
-                                ? (value) =>
-                                      setState(() => _prefersCloudSsh = value)
-                                : null,
+                        if (widget.connectionSources case final sources?) ...[
+                          ConnectionSourceField(
+                            fieldKey: ValueKey(
+                              '${widget.keyPrefix}_connection_source',
+                            ),
+                            options: sources,
+                            protocol: _protocol,
+                            value: _connectionSource,
+                            initialValue: _initialConnectionSource,
+                            enabled: canEdit,
+                            onChanged: _setConnectionSource,
                           ),
                           fieldGap,
                         ],
@@ -996,6 +1004,19 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
     return manifest;
   }
 
+  /// Writes the chosen Connection Source (design §13.1). An untouched
+  /// source on an unchanged protocol keeps its stored keys exactly, so
+  /// opening and saving the editor is not a change to it.
+  HostRecord _withConnectionSource(HostRecord host) {
+    if (!_showsConnectionSource) return host;
+    if (widget.existing != null &&
+        _connectionSource == _initialConnectionSource &&
+        _protocol == _initialProtocolValue) {
+      return host;
+    }
+    return HostConnectionSource.write(host, _connectionSource);
+  }
+
   void _save() {
     final port = int.tryParse(_port.text.trim());
     final initialHost = widget.existing ?? widget.initialDraft;
@@ -1008,7 +1029,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
             : '',
       _ => _username.text.trim(),
     };
-    final host =
+    var host =
         HostRecord(
               id: widget.existing?.id ?? _uuid.v4(),
               name: _name.text.trim(),
@@ -1067,12 +1088,8 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
               online: widget.existing?.online ?? false,
               manifest: _manifestForSave(),
             )
-            .copyWithLegacySsh(_legacySshEnabled)
-            .copyWithCloudSshPreference(
-              _showsCloudSshChoice
-                  ? _prefersCloudSsh ?? false
-                  : _prefersCloudSsh,
-            );
+            .copyWithLegacySsh(_legacySshEnabled);
+    host = _withConnectionSource(host);
     final issue =
         (_protocol == HostProtocol.rdp ? _rdpSettings.validate() : null) ??
         (_protocol == HostProtocol.vnc ? _vncSettings.validate() : null) ??

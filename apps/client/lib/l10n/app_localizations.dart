@@ -34005,6 +34005,348 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remote desktops through {device} aren\'t available in the browser on this server'**
   String remoteEgressDesktopBridgeUnavailable(String device);
+
+  /// No description provided for @connectionSourceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection source'**
+  String get connectionSourceTitle;
+
+  /// No description provided for @connectionSourceLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Local'**
+  String get connectionSourceLocal;
+
+  /// No description provided for @connectionSourceLocalWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Local (browser via server)'**
+  String get connectionSourceLocalWeb;
+
+  /// No description provided for @connectionSourceLocalDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Local (default)'**
+  String get connectionSourceLocalDefault;
+
+  /// No description provided for @connectionSourceLocalWebDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Local (default, browser via server)'**
+  String get connectionSourceLocalWebDefault;
+
+  /// No description provided for @connectionSourceServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Server'**
+  String get connectionSourceServer;
+
+  /// No description provided for @connectionSourceServerDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Server (default)'**
+  String get connectionSourceServerDefault;
+
+  /// No description provided for @connectionSourceServerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available on this server'**
+  String get connectionSourceServerUnavailable;
+
+  /// No description provided for @connectionSourceThisDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} (this device)'**
+  String connectionSourceThisDevice(String device);
+
+  /// No description provided for @connectionSourceUnknownDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown device'**
+  String get connectionSourceUnknownDevice;
+
+  /// No description provided for @connectionSourceStatusOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Online'**
+  String get connectionSourceStatusOnline;
+
+  /// No description provided for @connectionSourceStatusOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get connectionSourceStatusOffline;
+
+  /// No description provided for @connectionSourceStatusRemoteAccessOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access is off'**
+  String get connectionSourceStatusRemoteAccessOff;
+
+  /// No description provided for @connectionSourceStatusLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked'**
+  String get connectionSourceStatusLocked;
+
+  /// No description provided for @connectionSourceStatusPinLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN locked'**
+  String get connectionSourceStatusPinLocked;
+
+  /// No description provided for @connectionSourceWarningOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} is offline: connecting fails until it is back'**
+  String connectionSourceWarningOffline(String device);
+
+  /// No description provided for @connectionSourceWarningLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} is locked: connecting fails until it is unlocked'**
+  String connectionSourceWarningLocked(String device);
+
+  /// No description provided for @connectionSourceWarningPinLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The PIN of {device} is locked: connecting fails until it is reset there'**
+  String connectionSourceWarningPinLocked(String device);
+
+  /// No description provided for @connectionSourceWarningUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'This device is no longer in your account: choose another source'**
+  String get connectionSourceWarningUnknown;
+
+  /// No description provided for @connectionSourceHelperLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Connects from this device'**
+  String get connectionSourceHelperLocal;
+
+  /// No description provided for @connectionSourceHelperLocalWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser connects through the server'**
+  String get connectionSourceHelperLocalWeb;
+
+  /// No description provided for @connectionSourceHelperDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set: follows this device\'s default'**
+  String get connectionSourceHelperDefault;
+
+  /// No description provided for @connectionSourceHelperDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-end encrypted between this device and {device}'**
+  String connectionSourceHelperDevice(String device);
+
+  /// No description provided for @connectionSourceHelperDesktopBridge.
+  ///
+  /// In en, this message translates to:
+  /// **'Desktop runs on the server via {device}'**
+  String connectionSourceHelperDesktopBridge(String device);
+
+  /// No description provided for @connectionSourceConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect {host} through the server?'**
+  String connectionSourceConfirmTitle(String host);
+
+  /// No description provided for @connectionSourceConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect through server'**
+  String get connectionSourceConfirmAction;
+
+  /// No description provided for @connectionSourceConsoleOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Console on another device…'**
+  String get connectionSourceConsoleOnDevice;
+
+  /// No description provided for @remoteDevicesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote devices'**
+  String get remoteDevicesTitle;
+
+  /// No description provided for @remoteDevicesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No devices with remote access'**
+  String get remoteDevicesEmpty;
+
+  /// No description provided for @remoteDevicesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access isn\'t available on this server'**
+  String get remoteDevicesUnavailable;
+
+  /// No description provided for @remoteDevicesThisDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'This device'**
+  String get remoteDevicesThisDevice;
+
+  /// No description provided for @remoteDevicesKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Key {fingerprint}'**
+  String remoteDevicesKey(String fingerprint);
+
+  /// No description provided for @remoteDevicesNewConsole.
+  ///
+  /// In en, this message translates to:
+  /// **'New console'**
+  String get remoteDevicesNewConsole;
+
+  /// No description provided for @remoteDevicesSerialPort.
+  ///
+  /// In en, this message translates to:
+  /// **'Serial port…'**
+  String get remoteDevicesSerialPort;
+
+  /// No description provided for @remoteDevicesView.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get remoteDevicesView;
+
+  /// No description provided for @remoteDevicesControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Control'**
+  String get remoteDevicesControl;
+
+  /// No description provided for @remoteDevicesFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Files'**
+  String get remoteDevicesFiles;
+
+  /// No description provided for @remoteDevicesNoSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'No open sessions'**
+  String get remoteDevicesNoSessions;
+
+  /// No description provided for @remoteDevicesSessionSyncOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Session sync is off'**
+  String get remoteDevicesSessionSyncOff;
+
+  /// No description provided for @remoteDevicesViaServer.
+  ///
+  /// In en, this message translates to:
+  /// **'via Server'**
+  String get remoteDevicesViaServer;
+
+  /// No description provided for @remoteDevicesNotAttachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t be opened from another device'**
+  String get remoteDevicesNotAttachable;
+
+  /// No description provided for @remoteDevicesViewers.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewers: {count}'**
+  String remoteDevicesViewers(int count);
+
+  /// No description provided for @remoteDevicesControlled.
+  ///
+  /// In en, this message translates to:
+  /// **'Controlled from another device'**
+  String get remoteDevicesControlled;
+
+  /// No description provided for @remoteDevicesSerialTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Serial port on {device}'**
+  String remoteDevicesSerialTitle(String device);
+
+  /// No description provided for @remoteDevicesSerialNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No serial ports'**
+  String get remoteDevicesSerialNone;
+
+  /// No description provided for @remoteDevicesSerialBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'In use'**
+  String get remoteDevicesSerialBusy;
+
+  /// No description provided for @remoteDevicesSerialUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available'**
+  String get remoteDevicesSerialUnavailable;
+
+  /// No description provided for @remoteDevicesOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get remoteDevicesOpen;
+
+  /// No description provided for @remoteDevicesTabThrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Through {device}'**
+  String remoteDevicesTabThrough(String device);
+
+  /// No description provided for @remoteDevicesReleaseControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Release control'**
+  String get remoteDevicesReleaseControl;
+
+  /// No description provided for @remoteDevicesDetach.
+  ///
+  /// In en, this message translates to:
+  /// **'Detach'**
+  String get remoteDevicesDetach;
+
+  /// No description provided for @remoteDevicesEndOn.
+  ///
+  /// In en, this message translates to:
+  /// **'End on {device}'**
+  String remoteDevicesEndOn(String device);
+
+  /// No description provided for @remoteDevicesAuditAdvertUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access settings of a device changed'**
+  String get remoteDevicesAuditAdvertUpdated;
+
+  /// No description provided for @remoteDevicesAuditLinkOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote connection between devices opened'**
+  String get remoteDevicesAuditLinkOpened;
+
+  /// No description provided for @remoteDevicesAuditLinkClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote connection between devices closed'**
+  String get remoteDevicesAuditLinkClosed;
+
+  /// No description provided for @remoteDevicesAuditLinkDeclined.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote connection between devices declined'**
+  String get remoteDevicesAuditLinkDeclined;
+
+  /// No description provided for @remoteDevicesAuditServerDesktopOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote desktop through the server opened via a device'**
+  String get remoteDevicesAuditServerDesktopOpened;
 }
 
 class _AppLocalizationsDelegate

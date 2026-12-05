@@ -6,22 +6,26 @@ import '../app_controller.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
 import '../ssh/cloud_ssh.dart';
-import '../platform/server_hosted.dart';
 import 'app_motion.dart';
 import 'app_notice.dart';
 
-Future<void> connectHostWithCloudChoice(
+/// Connects [host] by its Connection Source through the single dispatch
+/// (`AppController.openTerminalTab`, design §13.3), which shows an
+/// unavailable source as an error tab and never falls back.
+///
+/// The one rule kept here, because it is a preference of this account on
+/// this device: an SSH Host whose source is unset follows "Use Server Sync
+/// by default" (I4).
+Future<void> connectHostWithSource(
   BuildContext context,
   AppController app,
   HostRecord host,
 ) async {
   host = app.hosts.where((saved) => saved.id == host.id).firstOrNull ?? host;
-  if (!app.canStartCloudSsh(host)) {
+  if (host.protocol != HostProtocol.ssh ||
+      host.connectionSource != null ||
+      !app.canStartCloudSsh(host)) {
     await app.openTerminalTab(host);
-    return;
-  }
-  if (serverHostedClient) {
-    await app.openServerSyncTab(host);
     return;
   }
   final vaultId = app.currentVaultId;
@@ -34,50 +38,9 @@ Future<void> connectHostWithCloudChoice(
       app.session?.accountId == accountId &&
       app.vaultSelectionGeneration == generation &&
       identical(app.api, api);
-
-  if (host.prefersCloudSsh case final cloud?) {
-    if (cloud) {
-      await app.openServerSyncTab(host);
-    } else {
-      await app.openTerminalTab(host);
-    }
-    return;
-  }
   final preferCloud = await app.prefersCloudSsh();
   if (!context.mounted || !current()) return;
   if (preferCloud && app.canStartCloudSsh(host)) {
-    await app.openServerSyncTab(host);
-    return;
-  }
-  final cloud = await showAppDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(context.l10n.cloudSshConnectTitle),
-      content: Text(
-        '${context.l10n.cloudSshTrustNotice}\n\n${context.l10n.cloudSshRememberChoice}',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.cancel),
-        ),
-        TextButton(
-          key: const ValueKey('ssh-connect-device'),
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(context.l10n.cloudSshDirect),
-        ),
-        FilledButton(
-          key: const ValueKey('ssh-connect-cloud'),
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(context.l10n.cloudSshStart),
-        ),
-      ],
-    ),
-  );
-  if (cloud == null || !context.mounted || !current()) return;
-  await app.rememberHostCloudSshChoice(host, cloud);
-  if (!context.mounted || !current()) return;
-  if (cloud) {
     await app.openServerSyncTab(host);
   } else {
     await app.openTerminalTab(host);

@@ -9175,7 +9175,9 @@ class AppController extends ChangeNotifier {
   static List<(String, String)> get _hostEditorManifestEntries => [
     (rdpSettingsManifestKey, currentL10n.rdpOptions),
     (vncSettingsManifestKey, currentL10n.vncDisplay),
-    (HostRecord.sshConnectionModeKey, currentL10n.cloudSshConnectionMode),
+    // The Connection Source and its legacy SSH projection (design §13.1).
+    (HostConnectionSource.manifestKey, currentL10n.connectionSourceTitle),
+    (HostRecord.sshConnectionModeKey, currentL10n.connectionSourceTitle),
   ];
 
   ({
@@ -21899,17 +21901,42 @@ class AppController extends ChangeNotifier {
     return secureStore.setPrefersCloudSsh(baseUrl, account, enabled);
   }
 
-  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) async {
+  /// Saves [source] as the Connection Source of [host] (null: unset), as
+  /// the editor would (design §13.1). Choosing Server here acknowledges it
+  /// on this device (I35): the user picked it, having seen
+  /// `cloudSshTrustNotice`.
+  Future<void> setHostConnectionSource(
+    HostRecord host,
+    HostConnectionSource? source,
+  ) async {
     final scopeCurrent = _captureTerminalConnectScope();
     await _serializeGroupMutation(() {
       if (!scopeCurrent()) throw StateError(currentL10n.theWorkspaceChanged);
       return _saveHostFromEditor(
         original: host,
-        edited: host.copyWithCloudSshPreference(cloud),
+        edited: HostConnectionSource.write(host, source),
       );
     });
-    // The choice dialog showed cloudSshTrustNotice (I35).
-    if (cloud) await acknowledgeServerSource(host);
+    if (source == HostConnectionSource.server) {
+      await acknowledgeServerSource(host);
+    }
+  }
+
+  /// Whether this server offers a Server source for [protocol] (design
+  /// §7.9a): Server Sync or the relay for SSH, the relay for Telnet, the
+  /// desktop gateway for RDP and VNC.
+  bool serverSourceAvailable(HostProtocol protocol) {
+    final capabilities = instance?.capabilities ?? const <String>[];
+    return switch (protocol) {
+      HostProtocol.ssh =>
+        capabilities.contains(remoteSourceRelayCapability) ||
+            (capabilities.contains(remoteSourceCloudSshCapability) &&
+                activeVault?.canWrite == true),
+      HostProtocol.telnet => capabilities.contains(remoteSourceRelayCapability),
+      HostProtocol.rdp || HostProtocol.vnc => capabilities.contains(
+        RemoteAccessProtocol.serverDesktopGatewayCapability,
+      ),
+    };
   }
 
   CloudSshApi _cloudApiFor(TerminalTabSession tab) {
@@ -22705,15 +22732,21 @@ class AppController extends ChangeNotifier {
   Future<void> openTerminalTabForFiles(
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
+    HostConnectionSource? sourceOverride,
   }) {
     host = _hostSavedNow(host);
-    if (!connectionSourcePlan(host).serverSync) {
-      return openTerminalTab(host, onTabOpened: onTabOpened);
+    if (!connectionSourcePlan(host, sourceOverride: sourceOverride).serverSync) {
+      return openTerminalTab(
+        host,
+        onTabOpened: onTabOpened,
+        sourceOverride: sourceOverride,
+      );
     }
     return _openHostBySource(
       host,
       onTabOpened: onTabOpened,
       allowServerSync: false,
+      sourceOverride: sourceOverride,
     );
   }
 
@@ -22747,6 +22780,10 @@ class AppController extends ChangeNotifier {
       override: sourceOverride,
     );
   }
+
+  /// The account's remote clients as Connection Sources use them (the
+  /// editor's device list, the Remote devices page).
+  RemoteDirectory get remoteDirectory => _sourceRequester.directory;
 
   /// Device name for remote-access messages, from the directory.
   String? _sourceDeviceName(String? deviceId) => deviceId == null

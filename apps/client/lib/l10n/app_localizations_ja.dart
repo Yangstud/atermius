@@ -20339,4 +20339,201 @@ class AppLocalizationsJa extends AppLocalizations {
   String remoteEgressDesktopBridgeUnavailable(String device) {
     return 'このサーバーでは、ブラウザーから $device 経由のリモートデスクトップを利用できません';
   }
+
+  @override
+  String get connectionSourceTitle => '接続元';
+
+  @override
+  String get connectionSourceLocal => 'ローカル';
+
+  @override
+  String get connectionSourceLocalWeb => 'ローカル（ブラウザーからサーバー経由）';
+
+  @override
+  String get connectionSourceLocalDefault => 'ローカル（既定）';
+
+  @override
+  String get connectionSourceLocalWebDefault => 'ローカル（既定、ブラウザーからサーバー経由）';
+
+  @override
+  String get connectionSourceServer => 'サーバー';
+
+  @override
+  String get connectionSourceServerDefault => 'サーバー（既定）';
+
+  @override
+  String get connectionSourceServerUnavailable => 'このサーバーでは利用できません';
+
+  @override
+  String connectionSourceThisDevice(String device) {
+    return '$device（このデバイス）';
+  }
+
+  @override
+  String get connectionSourceUnknownDevice => '不明なデバイス';
+
+  @override
+  String get connectionSourceStatusOnline => 'オンライン';
+
+  @override
+  String get connectionSourceStatusOffline => 'オフライン';
+
+  @override
+  String get connectionSourceStatusRemoteAccessOff => 'リモートアクセスはオフです';
+
+  @override
+  String get connectionSourceStatusLocked => 'ロック中';
+
+  @override
+  String get connectionSourceStatusPinLocked => 'PIN がロックされています';
+
+  @override
+  String connectionSourceWarningOffline(String device) {
+    return '$device はオフラインです。オンラインに戻るまで接続できません';
+  }
+
+  @override
+  String connectionSourceWarningLocked(String device) {
+    return '$device はロック中です。ロック解除まで接続できません';
+  }
+
+  @override
+  String connectionSourceWarningPinLocked(String device) {
+    return '$device の PIN がロックされています。そのデバイスでリセットするまで接続できません';
+  }
+
+  @override
+  String get connectionSourceWarningUnknown =>
+      'このデバイスはアカウントにありません。別の接続元を選んでください';
+
+  @override
+  String get connectionSourceHelperLocal => 'このデバイスから接続します';
+
+  @override
+  String get connectionSourceHelperLocalWeb => 'ブラウザーはサーバー経由で接続します';
+
+  @override
+  String get connectionSourceHelperDefault => '未設定：このデバイスの既定に従います';
+
+  @override
+  String connectionSourceHelperDevice(String device) {
+    return 'このデバイスと $device の間はエンドツーエンドで暗号化されます';
+  }
+
+  @override
+  String connectionSourceHelperDesktopBridge(String device) {
+    return 'デスクトップは $device 経由でサーバー上で実行されます';
+  }
+
+  @override
+  String connectionSourceConfirmTitle(String host) {
+    return '$host にサーバー経由で接続しますか？';
+  }
+
+  @override
+  String get connectionSourceConfirmAction => 'サーバー経由で接続';
+
+  @override
+  String get connectionSourceConsoleOnDevice => '別のデバイスのコンソール…';
+
+  @override
+  String get remoteDevicesTitle => 'リモートデバイス';
+
+  @override
+  String get remoteDevicesEmpty => 'リモートアクセスが有効なデバイスはありません';
+
+  @override
+  String get remoteDevicesUnavailable => 'このサーバーではリモートアクセスを利用できません';
+
+  @override
+  String get remoteDevicesThisDevice => 'このデバイス';
+
+  @override
+  String remoteDevicesKey(String fingerprint) {
+    return 'キー $fingerprint';
+  }
+
+  @override
+  String get remoteDevicesNewConsole => '新しいコンソール';
+
+  @override
+  String get remoteDevicesSerialPort => 'シリアルポート…';
+
+  @override
+  String get remoteDevicesView => '表示する';
+
+  @override
+  String get remoteDevicesControl => '操作する';
+
+  @override
+  String get remoteDevicesFiles => 'ファイル';
+
+  @override
+  String get remoteDevicesNoSessions => '開いているセッションはありません';
+
+  @override
+  String get remoteDevicesSessionSyncOff => 'セッション同期はオフです';
+
+  @override
+  String get remoteDevicesViaServer => 'サーバー経由';
+
+  @override
+  String get remoteDevicesNotAttachable => '別のデバイスからは開けません';
+
+  @override
+  String remoteDevicesViewers(int count) {
+    return '閲覧しているデバイス：$count';
+  }
+
+  @override
+  String get remoteDevicesControlled => '別のデバイスが操作中';
+
+  @override
+  String remoteDevicesSerialTitle(String device) {
+    return '$device のシリアルポート';
+  }
+
+  @override
+  String get remoteDevicesSerialNone => 'シリアルポートはありません';
+
+  @override
+  String get remoteDevicesSerialBusy => '使用中です';
+
+  @override
+  String get remoteDevicesSerialUnavailable => '利用できません';
+
+  @override
+  String get remoteDevicesOpen => '開く';
+
+  @override
+  String remoteDevicesTabThrough(String device) {
+    return '$device を経由';
+  }
+
+  @override
+  String get remoteDevicesReleaseControl => '操作権を返す';
+
+  @override
+  String get remoteDevicesDetach => '切り離す';
+
+  @override
+  String remoteDevicesEndOn(String device) {
+    return '$device で終了';
+  }
+
+  @override
+  String get remoteDevicesAuditAdvertUpdated => 'デバイスのリモートアクセス設定が変更されました';
+
+  @override
+  String get remoteDevicesAuditLinkOpened => 'デバイス間のリモート接続を開始しました';
+
+  @override
+  String get remoteDevicesAuditLinkClosed => 'デバイス間のリモート接続を終了しました';
+
+  @override
+  String get remoteDevicesAuditLinkDeclined => 'デバイス間のリモート接続が拒否されました';
+
+  @override
+  String get remoteDevicesAuditServerDesktopOpened =>
+      'デバイス経由でサーバー上のリモートデスクトップを開きました';
 }

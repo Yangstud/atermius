@@ -25,11 +25,17 @@ class HostSystemIcon extends StatelessWidget {
     this.fallbackIcon,
     this.fallbackColor,
     this.cloud = false,
+    this.device,
     super.key,
   }) : assert(size > 0);
   final HostRecord host;
   final double size;
   final bool cloud;
+
+  /// The name of the remote client this Host connects through (its
+  /// Connection Source, or the route of a tab); non-null shows the device
+  /// badge next to the cloud badge (design §13.3).
+  final String? device;
 
   /// Only the picture, without the tooltip and semantics label naming the
   /// operating system. For places that describe themselves, such as a tab.
@@ -76,30 +82,42 @@ class HostSystemIcon extends StatelessWidget {
             size: Size.square(size),
             painter: _SystemMark(system.family, color),
           );
-    final picture = cloud
+    Widget badge(Key key, IconData icon) => DecoratedBox(
+      key: key,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(size),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Icon(icon, size: size * .55, color: context.palette.hostBlue),
+      ),
+    );
+    final picture = cloud || device != null
         ? Stack(
             clipBehavior: Clip.none,
             children: [
               glyph,
-              Positioned(
-                right: -3,
-                bottom: -3,
-                child: DecoratedBox(
-                  key: ValueKey('host-cloud-badge-${host.id}'),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    borderRadius: BorderRadius.circular(size),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(1),
-                    child: Icon(
-                      Icons.cloud,
-                      size: size * .55,
-                      color: context.palette.hostBlue,
-                    ),
+              if (cloud)
+                Positioned(
+                  right: -3,
+                  bottom: -3,
+                  child: badge(
+                    ValueKey('host-cloud-badge-${host.id}'),
+                    Icons.cloud,
                   ),
                 ),
-              ),
+              if (device != null)
+                Positioned(
+                  // Next to the cloud badge when both are shown.
+                  left: cloud ? -3 : null,
+                  right: cloud ? null : -3,
+                  bottom: -3,
+                  child: badge(
+                    ValueKey('host-device-badge-${host.id}'),
+                    Icons.devices_outlined,
+                  ),
+                ),
             ],
           )
         : glyph;
@@ -111,9 +129,11 @@ class HostSystemIcon extends StatelessWidget {
         ? '${system.displayName} · ${system.version}'
         : system.displayName;
     return Semantics(
-      label: cloud
-          ? '${context.l10n.operatingSystemLabel(label)} · ${context.l10n.cloudSshStart}'
-          : context.l10n.operatingSystemLabel(label),
+      label: [
+        context.l10n.operatingSystemLabel(label),
+        if (cloud) context.l10n.cloudSshStart,
+        if (device case final name?) context.l10n.remoteDevicesTabThrough(name),
+      ].join(' · '),
       child: Tooltip(message: label, child: picture),
     );
   }

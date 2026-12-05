@@ -20,8 +20,7 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
         _groupId != _initialGroupId ||
         _jumpHostId != _initialJumpHostId ||
         _legacySshEnabled != _initialLegacySshEnabled ||
-        _prefersCloudSsh !=
-            (widget.existing ?? widget.initialDraft)?.prefersCloudSsh ||
+        _connectionSource != _initialConnectionSource ||
         _rdpSettings != _initialRdpSettings ||
         _vncSettings != _initialVncSettings;
   }
@@ -158,18 +157,15 @@ extension _HostEditorPanelIos on _HostEditorPanelState {
                 _lastKnownIosDirty = _hasIosUnsavedChanges();
               }),
             ),
-            if (_showsCloudSshChoice)
-              IosSwitchRow(
-                switchKey: ValueKey('${prefix}_cloud_ssh'),
-                label: l10n.connectViaCloud,
-                subtitle: l10n.cloudSshTrustNotice,
-                value: _prefersCloudSsh ?? false,
-                onChanged: canEdit
-                    ? (value) => _iosSetState(() {
-                        _prefersCloudSsh = value;
-                        _lastKnownIosDirty = _hasIosUnsavedChanges();
-                      })
-                    : null,
+            if (widget.connectionSources case final sources?)
+              ConnectionSourceIosRow(
+                rowKey: ValueKey('${prefix}_connection_source'),
+                options: sources,
+                protocol: _protocol,
+                value: _connectionSource,
+                initialValue: _initialConnectionSource,
+                enabled: canEdit,
+                onChanged: _setConnectionSource,
               ),
             IosTextFieldRow(
               fieldKey: ValueKey('${prefix}_name'),

@@ -1,5 +1,6 @@
 import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
+import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/host_sort.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
@@ -7,14 +8,15 @@ import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
 import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:aterm_client/ui/connection_source_field.dart';
 import 'package:aterm_client/ui/host_editor_panel.dart';
+import 'package:aterm_client/ui/ios_native/ios_form.dart';
 import 'package:aterm_client/ui/ios_native/ios_mode.dart';
 import 'package:aterm_client/ssh/cloud_ssh.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
@@ -46,11 +48,16 @@ class _Controller extends AppController {
   @override
   bool get cloudSshAvailable => runningCloudAvailable;
   @override
-  Future<void> rememberHostCloudSshChoice(HostRecord host, bool cloud) =>
-      saveHostFromEditor(
-        original: host,
-        edited: host.copyWithCloudSshPreference(cloud),
-      );
+  Future<void> setHostConnectionSource(
+    HostRecord host,
+    HostConnectionSource? source,
+  ) => saveHostFromEditor(
+    original: host,
+    edited: HostConnectionSource.write(host, source),
+  );
+  @override
+  bool serverSourceAvailable(HostProtocol protocol) =>
+      cloudEnabled && protocol == HostProtocol.ssh;
   @override
   Future<void> joinCloudSshSession(CloudSshSession session) async {
     joined.add(session.id);
@@ -183,13 +190,15 @@ void main() {
       await tester.tap(find.text('Connect via cloud'));
       await tester.pumpAndSettle();
       expect(app.connections.single.id, _host.id);
+      // The explicit action keeps the remembered origin: Server from now on.
+      expect(app.saved?.connectionSource, HostConnectionSource.server);
       expect(app.saved?.prefersCloudSsh, isTrue);
       expect(find.byKey(const ValueKey('ssh-connect-device')), findsNothing);
       expect(find.byKey(const ValueKey('ssh-connect-cloud')), findsNothing);
     });
   }
 
-  testWidgets('editor saves the cloud switch without starting a connection', (
+  testWidgets('editor saves the Server source without starting a connection', (
     tester,
   ) async {
     final app = await mount(tester, cloudSetting: true);
@@ -202,15 +211,20 @@ void main() {
       find.byKey(const ValueKey('host_editor_name')),
       'Updated SSH host',
     );
-    final option = find.byKey(const ValueKey('host_editor_cloud_ssh'));
-    await tester.ensureVisible(option);
-    await tester.tap(option);
+    final field = find.byKey(const ValueKey('host_editor_connection_source'));
+    await tester.ensureVisible(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('connection_source_item_server')).last,
+    );
     await tester.pumpAndSettle();
     expect(app.saved, isNull);
     expect(app.connections, isEmpty);
     await tester.tap(find.byKey(const ValueKey('host_editor_save')));
     await tester.pumpAndSettle();
     expect(app.saved?.name, 'Updated SSH host');
+    expect(app.saved?.connectionSource, HostConnectionSource.server);
     expect(app.saved?.prefersCloudSsh, isTrue);
     expect(app.connections, isEmpty);
     expect(find.byType(HostEditorPanel), findsNothing);
@@ -296,7 +310,9 @@ void main() {
                           result ?? _host.copyWithCloudSshPreference(!viaCloud),
                       groups: [],
                       hosts: [_host],
-                      cloudSshAvailable: true,
+                      connectionSources: ConnectionSourceOptions(
+                        serverAvailable: (_) => true,
+                      ),
                     );
                   },
                   child: const Text('Open editor'),
@@ -308,11 +324,19 @@ void main() {
       );
       await tester.tap(find.text('Open editor'));
       await tester.pumpAndSettle();
-      final option = find.byKey(const ValueKey('host_editor_cloud_ssh'));
-      expect(tester.widget<CupertinoSwitch>(option).value, !viaCloud);
+      final option = find.byKey(const ValueKey('host_editor_connection_source'));
+      String shown() => tester.widget<IosPickerRow<String>>(
+        find.ancestor(of: option, matching: find.byType(IosPickerRow<String>)),
+      ).value!;
+      expect(shown(), viaCloud ? 'local' : 'server');
+      await tester.ensureVisible(option);
       await tester.tap(option);
       await tester.pumpAndSettle();
-      expect(tester.widget<CupertinoSwitch>(option).value, viaCloud);
+      await tester.tap(
+        find.byKey(ValueKey('ios_selection_${viaCloud ? 'server' : 'local'}')),
+      );
+      await tester.pumpAndSettle();
+      expect(shown(), viaCloud ? 'server' : 'local');
       final action = find.byKey(const ValueKey('host_editor_save'));
       await tester.ensureVisible(action);
       await tester.tap(action);
@@ -322,7 +346,7 @@ void main() {
       expect(find.byType(HostEditorPanel), findsNothing);
       await tester.tap(find.text('Open editor'));
       await tester.pumpAndSettle();
-      expect(tester.widget<CupertinoSwitch>(option).value, viaCloud);
+      expect(shown(), viaCloud ? 'server' : 'local');
       expect(
         find.byKey(const ValueKey('host_editor_connect_cloud')),
         findsNothing,

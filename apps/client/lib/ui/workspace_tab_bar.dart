@@ -50,6 +50,8 @@ class WorkspaceTab {
     this.icon,
     this.host,
     this.members = const [],
+    this.remoteDevice,
+    this.remoteActions = const [],
   });
   final String id, title;
   final bool isHome, isConnected;
@@ -71,6 +73,14 @@ class WorkspaceTab {
   /// shown while the Host's operating system is not known.
   final HostRecord? host;
   final List<WorkspaceTab> members;
+
+  /// The remote client this tab connects through or is attached to: shows
+  /// the device badge next to the cloud badge (design §13.3, §9).
+  final String? remoteDevice;
+
+  /// Take/Release control, Detach and "End on `<device>`" of a tab showing a
+  /// session of another device, at the top of the tab's menu.
+  final List<WorkspaceAction> remoteActions;
 }
 
 /// Marks [child] as the tab of its session(s) for the MCP `ui_*` tools: an
@@ -115,10 +125,39 @@ class _TabIcon extends StatelessWidget {
             ? Icons.folder_outlined
             : Icons.terminal);
     final host = tab.host;
-    if (host == null) return Icon(glyph, size: size, color: color);
+    if (host == null) {
+      final plain = Icon(glyph, size: size, color: color);
+      if (tab.remoteDevice == null) return plain;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          plain,
+          Positioned(
+            right: -3,
+            bottom: -3,
+            child: DecoratedBox(
+              key: ValueKey('workspace-tab-remote-badge-${tab.id}'),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(size),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(1),
+                child: Icon(
+                  Icons.devices_outlined,
+                  size: size * .55,
+                  color: context.palette.hostBlue,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final icon = HostSystemIcon(
       host: host,
       cloud: tab.isCloud,
+      device: tab.remoteDevice,
       size: size,
       plain: true,
       fallbackIcon: glyph,
@@ -491,7 +530,8 @@ class WorkspaceTabBar extends StatelessWidget {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final localPosition = overlay.globalToLocal(position);
-    final selected = await showMenu<_TabCommand>(
+    // Tab commands, or a remote action of the tab.
+    final selected = await showMenu<Object>(
       popUpAnimationStyle: AppMotion.menuStyle(context),
       context: context,
       shape: workspaceMenuBorder(context),
@@ -501,6 +541,21 @@ class WorkspaceTabBar extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       items: [
+        for (final action in tab.remoteActions)
+          appMenuItem<Object>(
+            context,
+            key: ValueKey('tab_remote_${action.id}'),
+            value: action,
+            enabled: action.enabled,
+            child: AppMenuLabel(
+              action.icon,
+              action.label,
+              color: action.destructive
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+            ),
+          ),
+        if (tab.remoteActions.isNotEmpty) const PopupMenuDivider(height: 8),
         if (!tab.isFile && onDisconnect != null && tab.canDisconnect)
           appMenuItem(
             context,
@@ -601,7 +656,11 @@ class WorkspaceTabBar extends StatelessWidget {
       ],
     );
     if (!context.mounted || selected == null) return;
-    switch (selected) {
+    if (selected is WorkspaceAction) {
+      unawaited(Future.sync(selected.run));
+      return;
+    }
+    switch (selected as _TabCommand) {
       case _TabCommand.disconnect:
         onDisconnect?.call(tab.id);
       case _TabCommand.sftp:

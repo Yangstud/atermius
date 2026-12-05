@@ -7,6 +7,7 @@ import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
 import 'package:aterm_client/desktop/desktop_resolution.dart';
 import 'package:aterm_client/desktop/rdp_settings.dart';
+import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
@@ -66,7 +67,7 @@ void main() {
       await sibling.saveHost(
         sibling.hosts.single.copyWith(name: 'Renamed elsewhere'),
       );
-      await app.rememberHostCloudSshChoice(original, false);
+      await app.setHostConnectionSource(original, HostConnectionSource.local);
       expect(app.hosts.single.name, 'Renamed elsewhere');
       expect(app.hosts.single.prefersCloudSsh, isFalse);
       expect(app.hosts.single.manifest?['custom'], 'keep');

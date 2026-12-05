@@ -1,4 +1,6 @@
+import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/models.dart';
+import 'package:aterm_client/ui/connection_source_field.dart';
 import 'package:aterm_client/ui/host_editor_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +11,7 @@ void main() {
     HostRecord original, {
     CredentialRecord? credential,
     List<HostKeychainChoice> keychain = const [],
-    bool cloudSshAvailable = false,
+    ConnectionSourceOptions? connectionSources,
     Future<void> Function()? interact,
   }) async {
     HostRecord? saved;
@@ -26,7 +28,7 @@ void main() {
                   hosts: [],
                   initialCredential: credential,
                   keychain: keychain,
-                  cloudSshAvailable: cloudSshAvailable,
+                  connectionSources: connectionSources,
                 );
               },
               child: const Text('Edit'),
@@ -63,42 +65,77 @@ void main() {
     isFavorite: true,
   );
 
-  testWidgets('cloud switch is saved and restored in Edit', (tester) async {
-    var host = referencing
-        .copyWith(manifest: {'custom': 'keep'})
-        .copyWithCloudSshPreference(true);
-    for (final cloud in [false, true, false]) {
+  testWidgets('connection source is saved and restored in Edit', (
+    tester,
+  ) async {
+    var host = HostConnectionSource.write(
+      referencing.copyWith(manifest: {'custom': 'keep'}),
+      HostConnectionSource.server,
+    );
+    final options = ConnectionSourceOptions(serverAvailable: (_) => true);
+    for (final next in [
+      HostConnectionSource.local,
+      HostConnectionSource.server,
+      HostConnectionSource.local,
+    ]) {
       final saved = await editWith(
         tester,
         host,
-        cloudSshAvailable: true,
+        connectionSources: options,
         interact: () async {
-          final field = find.byKey(const ValueKey('host_editor_cloud_ssh'));
+          final field = find.byKey(
+            const ValueKey('host_editor_connection_source'),
+          );
           await tester.ensureVisible(field);
           expect(
-            tester.widget<SwitchListTile>(field).value,
-            host.prefersCloudSsh,
+            tester.widget<DropdownButtonFormField<String>>(field).initialValue,
+            host.connectionSource!.storageValue,
           );
-          expect(
-            find.byKey(const ValueKey('host_editor_connect_cloud')),
-            findsNothing,
-          );
+          expect(find.byKey(const ValueKey('host_editor_cloud_ssh')), findsNothing);
           await tester.tap(field);
           await tester.pumpAndSettle();
-          expect(tester.widget<SwitchListTile>(field).value, cloud);
+          await tester.tap(
+            find
+                .byKey(ValueKey('connection_source_item_${next.storageValue}'))
+                .last,
+          );
+          await tester.pumpAndSettle();
         },
       );
       host = HostRecord.fromJson(saved!.toJson());
-      expect(host.prefersCloudSsh, cloud);
+      expect(host.connectionSource, next);
+      expect(host.prefersCloudSsh, next == HostConnectionSource.server);
       expect(host.manifest?['custom'], 'keep');
     }
+    // Leaving SSH drops only the legacy projection (§13.1).
     expect(
       host
           .copyWith(protocol: HostProtocol.telnet)
           .copyWithCloudSshPreference(true)
           .manifest,
-      {'custom': 'keep'},
+      {'custom': 'keep', 'connection_source': 'local'},
     );
+  });
+
+  testWidgets('without source options the field is hidden and kept', (
+    tester,
+  ) async {
+    final host = HostConnectionSource.write(
+      referencing,
+      HostConnectionSource.device('0f8fad5b-d9cb-469f-a165-70867728950e'),
+    );
+    final saved = await editWith(
+      tester,
+      host,
+      interact: () async {
+        expect(
+          find.byKey(const ValueKey('host_editor_connection_source')),
+          findsNothing,
+        );
+      },
+    );
+    expect(saved!.connectionSource, host.connectionSource);
+    expect(saved.manifest, host.manifest);
   });
 
   testWidgets('legacy SSH defaults on and saves an explicit opt-out', (

@@ -10,8 +10,7 @@ import 'ios_native/ios_mode.dart';
 /// Asks which engine opens [host]'s files: SFTP (the default) or SCP. Null
 /// when the user cancels.
 ///
-/// Home "Files" uses it for every shell, the way Hosts asks where a terminal
-/// runs (`connectHostWithCloudChoice`). The dialog covers the frame
+/// Home "Files" uses it for every shell. The dialog covers the frame
 /// [context] is in; an iPhone gets an action sheet instead.
 Future<SshTransferProtocol?> chooseFileEngine(
   BuildContext context,

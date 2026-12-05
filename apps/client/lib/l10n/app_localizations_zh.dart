@@ -19376,4 +19376,199 @@ class AppLocalizationsZh extends AppLocalizations {
   String remoteEgressDesktopBridgeUnavailable(String device) {
     return '此服务器不支持在浏览器中通过 $device 打开远程桌面';
   }
+
+  @override
+  String get connectionSourceTitle => '连接来源';
+
+  @override
+  String get connectionSourceLocal => '本机';
+
+  @override
+  String get connectionSourceLocalWeb => '本机（浏览器经服务器）';
+
+  @override
+  String get connectionSourceLocalDefault => '本机（默认）';
+
+  @override
+  String get connectionSourceLocalWebDefault => '本机（默认，浏览器经服务器）';
+
+  @override
+  String get connectionSourceServer => '服务器';
+
+  @override
+  String get connectionSourceServerDefault => '服务器（默认）';
+
+  @override
+  String get connectionSourceServerUnavailable => '此服务器不支持';
+
+  @override
+  String connectionSourceThisDevice(String device) {
+    return '$device（本设备）';
+  }
+
+  @override
+  String get connectionSourceUnknownDevice => '未知设备';
+
+  @override
+  String get connectionSourceStatusOnline => '在线';
+
+  @override
+  String get connectionSourceStatusOffline => '离线';
+
+  @override
+  String get connectionSourceStatusRemoteAccessOff => '远程访问已关闭';
+
+  @override
+  String get connectionSourceStatusLocked => '已锁定';
+
+  @override
+  String get connectionSourceStatusPinLocked => 'PIN 已锁定';
+
+  @override
+  String connectionSourceWarningOffline(String device) {
+    return '$device 离线：恢复在线前无法连接';
+  }
+
+  @override
+  String connectionSourceWarningLocked(String device) {
+    return '$device 已锁定：解锁前无法连接';
+  }
+
+  @override
+  String connectionSourceWarningPinLocked(String device) {
+    return '$device 的 PIN 已锁定：在该设备上重置前无法连接';
+  }
+
+  @override
+  String get connectionSourceWarningUnknown => '此设备已不在你的账户中：请选择其他来源';
+
+  @override
+  String get connectionSourceHelperLocal => '从本设备连接';
+
+  @override
+  String get connectionSourceHelperLocalWeb => '浏览器通过服务器连接';
+
+  @override
+  String get connectionSourceHelperDefault => '未设置：使用本设备的默认方式';
+
+  @override
+  String connectionSourceHelperDevice(String device) {
+    return '本设备与 $device 之间端到端加密';
+  }
+
+  @override
+  String connectionSourceHelperDesktopBridge(String device) {
+    return '桌面在服务器上运行，经由 $device';
+  }
+
+  @override
+  String connectionSourceConfirmTitle(String host) {
+    return '通过服务器连接 $host？';
+  }
+
+  @override
+  String get connectionSourceConfirmAction => '通过服务器连接';
+
+  @override
+  String get connectionSourceConsoleOnDevice => '其他设备上的控制台…';
+
+  @override
+  String get remoteDevicesTitle => '远程设备';
+
+  @override
+  String get remoteDevicesEmpty => '没有开启远程访问的设备';
+
+  @override
+  String get remoteDevicesUnavailable => '此服务器不支持远程访问';
+
+  @override
+  String get remoteDevicesThisDevice => '本设备';
+
+  @override
+  String remoteDevicesKey(String fingerprint) {
+    return '密钥 $fingerprint';
+  }
+
+  @override
+  String get remoteDevicesNewConsole => '新建控制台';
+
+  @override
+  String get remoteDevicesSerialPort => '串口…';
+
+  @override
+  String get remoteDevicesView => '查看';
+
+  @override
+  String get remoteDevicesControl => '控制';
+
+  @override
+  String get remoteDevicesFiles => '文件';
+
+  @override
+  String get remoteDevicesNoSessions => '没有打开的会话';
+
+  @override
+  String get remoteDevicesSessionSyncOff => '会话同步已关闭';
+
+  @override
+  String get remoteDevicesViaServer => '经服务器';
+
+  @override
+  String get remoteDevicesNotAttachable => '无法从其他设备打开';
+
+  @override
+  String remoteDevicesViewers(int count) {
+    return '查看者：$count';
+  }
+
+  @override
+  String get remoteDevicesControlled => '正由其他设备控制';
+
+  @override
+  String remoteDevicesSerialTitle(String device) {
+    return '$device 上的串口';
+  }
+
+  @override
+  String get remoteDevicesSerialNone => '没有串口';
+
+  @override
+  String get remoteDevicesSerialBusy => '使用中';
+
+  @override
+  String get remoteDevicesSerialUnavailable => '不可用';
+
+  @override
+  String get remoteDevicesOpen => '打开';
+
+  @override
+  String remoteDevicesTabThrough(String device) {
+    return '经由 $device';
+  }
+
+  @override
+  String get remoteDevicesReleaseControl => '释放控制权';
+
+  @override
+  String get remoteDevicesDetach => '分离';
+
+  @override
+  String remoteDevicesEndOn(String device) {
+    return '在 $device 上结束';
+  }
+
+  @override
+  String get remoteDevicesAuditAdvertUpdated => '设备的远程访问设置已更改';
+
+  @override
+  String get remoteDevicesAuditLinkOpened => '设备间远程连接已建立';
+
+  @override
+  String get remoteDevicesAuditLinkClosed => '设备间远程连接已关闭';
+
+  @override
+  String get remoteDevicesAuditLinkDeclined => '设备间远程连接被拒绝';
+
+  @override
+  String get remoteDevicesAuditServerDesktopOpened => '已经由设备打开通过服务器的远程桌面';
 }

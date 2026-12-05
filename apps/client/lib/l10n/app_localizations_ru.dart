@@ -21661,4 +21661,211 @@ class AppLocalizationsRu extends AppLocalizations {
   String remoteEgressDesktopBridgeUnavailable(String device) {
     return 'На этом сервере удалённый рабочий стол через $device недоступен в браузере';
   }
+
+  @override
+  String get connectionSourceTitle => 'Источник подключения';
+
+  @override
+  String get connectionSourceLocal => 'Локально';
+
+  @override
+  String get connectionSourceLocalWeb => 'Локально (браузер через сервер)';
+
+  @override
+  String get connectionSourceLocalDefault => 'Локально (по умолчанию)';
+
+  @override
+  String get connectionSourceLocalWebDefault =>
+      'Локально (по умолчанию, браузер через сервер)';
+
+  @override
+  String get connectionSourceServer => 'Сервер';
+
+  @override
+  String get connectionSourceServerDefault => 'Сервер (по умолчанию)';
+
+  @override
+  String get connectionSourceServerUnavailable => 'Недоступно на этом сервере';
+
+  @override
+  String connectionSourceThisDevice(String device) {
+    return '$device (это устройство)';
+  }
+
+  @override
+  String get connectionSourceUnknownDevice => 'Неизвестное устройство';
+
+  @override
+  String get connectionSourceStatusOnline => 'В сети';
+
+  @override
+  String get connectionSourceStatusOffline => 'Не в сети';
+
+  @override
+  String get connectionSourceStatusRemoteAccessOff =>
+      'Удалённый доступ выключен';
+
+  @override
+  String get connectionSourceStatusLocked => 'Заблокировано';
+
+  @override
+  String get connectionSourceStatusPinLocked => 'PIN заблокирован';
+
+  @override
+  String connectionSourceWarningOffline(String device) {
+    return '$device не в сети: подключиться не получится, пока оно не вернётся';
+  }
+
+  @override
+  String connectionSourceWarningLocked(String device) {
+    return '$device заблокировано: подключиться не получится, пока его не разблокируют';
+  }
+
+  @override
+  String connectionSourceWarningPinLocked(String device) {
+    return 'PIN устройства $device заблокирован: подключиться не получится, пока его там не сбросят';
+  }
+
+  @override
+  String get connectionSourceWarningUnknown =>
+      'Этого устройства больше нет в учётной записи: выберите другой источник';
+
+  @override
+  String get connectionSourceHelperLocal => 'Подключение с этого устройства';
+
+  @override
+  String get connectionSourceHelperLocalWeb =>
+      'Браузер подключается через сервер';
+
+  @override
+  String get connectionSourceHelperDefault =>
+      'Не задано: используется вариант по умолчанию для этого устройства';
+
+  @override
+  String connectionSourceHelperDevice(String device) {
+    return 'Сквозное шифрование между этим устройством и $device';
+  }
+
+  @override
+  String connectionSourceHelperDesktopBridge(String device) {
+    return 'Рабочий стол работает на сервере через $device';
+  }
+
+  @override
+  String connectionSourceConfirmTitle(String host) {
+    return 'Подключиться к $host через сервер?';
+  }
+
+  @override
+  String get connectionSourceConfirmAction => 'Подключиться через сервер';
+
+  @override
+  String get connectionSourceConsoleOnDevice => 'Консоль на другом устройстве…';
+
+  @override
+  String get remoteDevicesTitle => 'Удалённые устройства';
+
+  @override
+  String get remoteDevicesEmpty => 'Нет устройств с удалённым доступом';
+
+  @override
+  String get remoteDevicesUnavailable =>
+      'Удалённый доступ недоступен на этом сервере';
+
+  @override
+  String get remoteDevicesThisDevice => 'Это устройство';
+
+  @override
+  String remoteDevicesKey(String fingerprint) {
+    return 'Ключ $fingerprint';
+  }
+
+  @override
+  String get remoteDevicesNewConsole => 'Новая консоль';
+
+  @override
+  String get remoteDevicesSerialPort => 'Последовательный порт…';
+
+  @override
+  String get remoteDevicesView => 'Смотреть';
+
+  @override
+  String get remoteDevicesControl => 'Управлять';
+
+  @override
+  String get remoteDevicesFiles => 'Файлы';
+
+  @override
+  String get remoteDevicesNoSessions => 'Нет открытых сеансов';
+
+  @override
+  String get remoteDevicesSessionSyncOff => 'Синхронизация сеансов выключена';
+
+  @override
+  String get remoteDevicesViaServer => 'через сервер';
+
+  @override
+  String get remoteDevicesNotAttachable =>
+      'Нельзя открыть с другого устройства';
+
+  @override
+  String remoteDevicesViewers(int count) {
+    return 'Зрителей: $count';
+  }
+
+  @override
+  String get remoteDevicesControlled => 'Управляется с другого устройства';
+
+  @override
+  String remoteDevicesSerialTitle(String device) {
+    return 'Последовательный порт на $device';
+  }
+
+  @override
+  String get remoteDevicesSerialNone => 'Нет последовательных портов';
+
+  @override
+  String get remoteDevicesSerialBusy => 'Занят';
+
+  @override
+  String get remoteDevicesSerialUnavailable => 'Недоступен';
+
+  @override
+  String get remoteDevicesOpen => 'Открыть';
+
+  @override
+  String remoteDevicesTabThrough(String device) {
+    return 'Через $device';
+  }
+
+  @override
+  String get remoteDevicesReleaseControl => 'Отдать управление';
+
+  @override
+  String get remoteDevicesDetach => 'Отключиться';
+
+  @override
+  String remoteDevicesEndOn(String device) {
+    return 'Завершить на $device';
+  }
+
+  @override
+  String get remoteDevicesAuditAdvertUpdated =>
+      'Изменены настройки удалённого доступа устройства';
+
+  @override
+  String get remoteDevicesAuditLinkOpened =>
+      'Открыто удалённое подключение между устройствами';
+
+  @override
+  String get remoteDevicesAuditLinkClosed =>
+      'Закрыто удалённое подключение между устройствами';
+
+  @override
+  String get remoteDevicesAuditLinkDeclined =>
+      'Удалённое подключение между устройствами отклонено';
+
+  @override
+  String get remoteDevicesAuditServerDesktopOpened =>
+      'Открыт удалённый рабочий стол через сервер с помощью устройства';
 }
