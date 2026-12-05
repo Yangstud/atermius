@@ -769,6 +769,40 @@ void main() {
       expect(tab.recovery!.nextAttemptIn, isNull);
     });
 
+    test('the Connection lost card gives the remote client\'s reason, also '
+        'when it refuses a reconnect', () async {
+      final (tab, link) = await openConnectedTelnet();
+      link.requester.closeAll(RemoteErrorCode.peerDenied);
+      await waitFor(
+        () => tab.errorMessage != null,
+        reason: 'the refusal is noted',
+      );
+      expect(tab.recovery!.interrupted, isTrue);
+      expect(tab.recovery!.lastDisconnectReason, 'remote_closed');
+      expect(
+        tab.recovery!.lastDisconnectMessage,
+        reason(RemoteErrorCode.peerDenied),
+      );
+      // Reconnect: the PIN prompt is cancelled on this device.
+      rig.requester.open = (_, _) async =>
+          throw const RemoteAccessException(RemoteErrorCode.pinCancelled);
+      await rig.app.reconnectTerminalTab(tab.id).catchError((Object _) {});
+      expect(tab.recovery!.interrupted, isTrue);
+      expect(
+        tab.recovery!.lastDisconnectMessage,
+        reason(RemoteErrorCode.pinCancelled),
+      );
+      // Reconnect: the directory says Remote Access is off there.
+      rig.addOffice(remoteAccessEnabled: false);
+      await rig.app.reconnectTerminalTab(tab.id).catchError((Object _) {});
+      expect(tab.sourceErrorCode, RemoteErrorCode.remoteAccessOff);
+      expect(tab.recovery!.lastDisconnectMessage, tab.errorMessage);
+      expect(
+        tab.recovery!.lastDisconnectMessage,
+        reason(RemoteErrorCode.remoteAccessOff),
+      );
+    });
+
     test('an ordinary end of the destination is no refusal', () async {
       final (tab, link) = await openConnectedTelnet();
       link.requester.closeAll(RemoteErrorCode.linkClosed);

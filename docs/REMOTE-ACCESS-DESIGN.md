@@ -454,6 +454,8 @@ User on A: Remote Access OFF (any window of A)
                and the server treats a new connection as non-accepting until an advert arrives.
 ```
 
+On C, a tab that had connected keeps its output and the Connection lost card. The remote client's reason (this one, a revoke, a lock, a refused reconnect such as a cancelled PIN prompt) is shown at once in the pane, below the output and on the card itself, instead of the generic "Closed by remote host".
+
 ### 7.3b Workspace lock and unlock (I31)
 
 ```

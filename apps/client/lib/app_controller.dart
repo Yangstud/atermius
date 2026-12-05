@@ -21561,7 +21561,11 @@ class AppController extends ChangeNotifier {
     if (progressAttempt != null) {
       tab.connectProgress.fail(progressAttempt, tab.errorMessage!);
     } else if (tab.recovery?.everConnected == true) {
-      tab.noteReconnectFailure(tab.errorMessage!);
+      _noteReconnectFailure(
+        tab,
+        tab.errorMessage!,
+        remoteRefusal: error is RemoteAccessException,
+      );
     }
     _notifyListenersIfAlive();
   }
@@ -22638,12 +22642,16 @@ class AppController extends ChangeNotifier {
       tab.log?.markFailed(error);
       tab.state = 'failed';
       tab.errorMessage = friendlyError(error);
+      tab.recovery?.update(connected: false);
       if (progressAttempt != null) {
         tab.connectProgress.fail(progressAttempt, tab.errorMessage!);
       } else if (tab.recovery?.everConnected == true) {
-        tab.noteReconnectFailure(tab.errorMessage!);
+        _noteReconnectFailure(
+          tab,
+          tab.errorMessage!,
+          remoteRefusal: error is RemoteAccessException,
+        );
       }
-      tab.recovery?.update(connected: false);
       _setError(friendlyError(error));
       rethrow;
     }
@@ -23177,8 +23185,8 @@ class AppController extends ChangeNotifier {
         tab.host?.protocol.isTerminal == true) {
       // A reconnect of a terminal that had connected: like any other failed
       // reconnect, its output and the Connection lost card stay, and the
-      // reason is written below the output.
-      tab.noteReconnectFailure(message);
+      // reason is written below the output and shown on the card.
+      _noteReconnectFailure(tab, message, remoteRefusal: true);
       _notifyListenersIfAlive();
       return;
     }
@@ -23917,7 +23925,11 @@ class AppController extends ChangeNotifier {
       if (progressAttempt != null) {
         tab.connectProgress.fail(progressAttempt, _connectFailureMessage(error));
       } else if (tab.recovery?.everConnected == true) {
-        tab.noteReconnectFailure(tab.errorMessage!);
+        _noteReconnectFailure(
+          tab,
+          tab.errorMessage!,
+          remoteRefusal: error is RemoteAccessException,
+        );
       }
       _setError(friendlyError(error));
       rethrow;
@@ -24373,7 +24385,7 @@ class AppController extends ChangeNotifier {
         RemoteAccessException(code!, deviceId: tab.remoteDeviceId),
       );
       tab.errorMessage = message;
-      tab.noteReconnectFailure(message);
+      _noteReconnectFailure(tab, message, remoteRefusal: true);
       if (remoteSourceFinalCodes.contains(code)) {
         tab.recovery?.blockAutomatic();
       }
@@ -24390,6 +24402,19 @@ class AppController extends ChangeNotifier {
             .then((_) => note(), onError: (Object _) {}),
       );
     }
+  }
+
+  /// A reconnect of [tab] failed with [message]: it goes below the output,
+  /// and on the Connection lost card as well when the remote client the tab
+  /// goes through refused it ([remoteRefusal]), which would otherwise still
+  /// say how the connection ended ("Closed by remote host").
+  void _noteReconnectFailure(
+    TerminalTabSession tab,
+    String message, {
+    required bool remoteRefusal,
+  }) {
+    tab.noteReconnectFailure(message);
+    if (remoteRefusal) tab.recovery?.noteDisconnectMessage(message);
   }
 
   Future<void> _cleanupEndedTerminalConnection(

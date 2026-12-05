@@ -171,10 +171,9 @@ class _SessionRecoveryOverlayState extends State<SessionRecoveryOverlay> {
     final l10n = context.l10n;
     final remaining = model.remaining, next = model.nextAttemptIn;
     final close = widget.onClose;
-    final reasonLabel = _disconnectReasonLabel(
-      context,
-      model.lastDisconnectReason,
-    );
+    final reasonLabel =
+        model.lastDisconnectMessage ??
+        _disconnectReasonLabel(context, model.lastDisconnectReason);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

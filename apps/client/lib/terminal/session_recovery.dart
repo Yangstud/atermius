@@ -72,7 +72,7 @@ class SessionRecovery extends ChangeNotifier {
   bool _expired = false, _attempted = false;
   bool _disposed = false, _everConnected = false, _automaticBlocked = false;
   int _recoveryCount = 0;
-  String? _lastDisconnectReason;
+  String? _lastDisconnectReason, _lastDisconnectMessage;
   bool interrupted = false, busy = false;
   bool get available => !_disposed && isCurrent();
 
@@ -81,6 +81,24 @@ class SessionRecovery extends ChangeNotifier {
 
   /// 最近一次断线的非敏感原因码（如 `keepalive_timeout` / `remote_closed` / `transport_error`）。
   String? get lastDisconnectReason => _lastDisconnectReason;
+
+  /// Localized text saying why the interrupted session cannot come back, when
+  /// the owner knows more than [lastDisconnectReason] (the remote client it
+  /// goes through refused it, with its own reason). The Connection lost card
+  /// shows it instead of the label of the reason code. Cleared when the
+  /// session connects and by the next disconnect with a reason code.
+  String? get lastDisconnectMessage => _lastDisconnectMessage;
+
+  void noteDisconnectMessage(String message) {
+    if (_disposed ||
+        !interrupted ||
+        message.isEmpty ||
+        message == _lastDisconnectMessage) {
+      return;
+    }
+    _lastDisconnectMessage = message;
+    notifyListeners();
+  }
 
   /// Whether the session has been connected at least once. Its terminal then
   /// holds output worth keeping on screen while it is interrupted.
@@ -134,12 +152,14 @@ class SessionRecovery extends ChangeNotifier {
       _automaticBlocked = false;
       interrupted = false;
       _lastDisconnectReason = null;
+      _lastDisconnectMessage = null;
       _endPeriod();
       _holdExpired = false;
     } else if (!connecting) {
       interrupted = true;
       if (disconnectReason != null && disconnectReason.isNotEmpty) {
         _lastDisconnectReason = disconnectReason;
+        _lastDisconnectMessage = null;
       }
       _schedule();
     }

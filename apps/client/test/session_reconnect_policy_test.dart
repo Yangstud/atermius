@@ -658,6 +658,37 @@ void main() {
       expect(attempts, 3);
     });
 
+    _testWidgets('the card says why a remote client refused the session, not '
+        'only how the connection ended', (tester) async {
+      final recovery = SessionRecovery(
+        automatic: true,
+        policy: _policy(),
+        isCurrent: () => true,
+        reconnect: () async {},
+      );
+      _live.add(recovery);
+      recovery.update(connected: true);
+      recovery.update(connected: false, disconnectReason: 'remote_closed');
+      await tester.pumpWidget(_overlay(recovery));
+      const reason = ValueKey('session_recovery_reason');
+      expect(_text(tester, reason), 'Closed by remote host');
+
+      // What the pane and the terminal say, e.g. Remote Access turned off.
+      const refusal = 'Remote access is turned off on Office PC.';
+      recovery.noteDisconnectMessage(refusal);
+      await tester.pump();
+      expect(_text(tester, reason), refusal);
+      expect(find.text('Closed by remote host'), findsNothing);
+
+      // The next drop has a reason of its own again.
+      recovery.update(connected: true);
+      expect(recovery.lastDisconnectMessage, isNull);
+      recovery.update(connected: false, disconnectReason: 'transport_error');
+      await tester.pump();
+      expect(_text(tester, reason), 'Network transport interrupted');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     _testWidgets('a session that never connected is not retried', (
       tester,
     ) async {
