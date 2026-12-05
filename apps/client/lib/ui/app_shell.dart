@@ -182,6 +182,12 @@ import 'wallpaper.dart';
 import 'wallpaper_settings.dart';
 
 const _uuid = Uuid();
+
+/// How long the notice of a Host opened here by another device stays up:
+/// longer than an ordinary notice, since someone at this device may only now
+/// look over (a pointer resting on it keeps it up).
+const remoteHostOpenedNoticeDuration = Duration(seconds: 8);
+
 // AppController records the sync status and a user-facing error before it
 // rethrows foreground failures. Button callbacks cannot propagate that Future
 // to a caller, so contain it here after the controller has updated the UI.
@@ -780,6 +786,10 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
       l10n.remoteHostOpenedNotice(deviceName, hostName),
       icon: Icons.devices_outlined,
       key: ValueKey('remote-host-opened-$tabId'),
+      duration: remoteHostOpenedNoticeDuration,
+      // Its Show button selects that tab: the MCP ui_* tools may use it only
+      // as far as they may use the tab.
+      frame: tabId,
       action: AppNoticeAction(
         key: const ValueKey('remote-host-opened-show'),
         label: l10n.remoteHostOpenedShow,

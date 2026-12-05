@@ -1,8 +1,11 @@
 import 'dart:io';
 
+import 'package:aterm_client/mcp/mcp_ui.dart';
 import 'package:aterm_client/ui/app_notice.dart';
 import 'package:aterm_client/ui/app_theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _window = Size(1000, 700);
@@ -199,6 +202,100 @@ void main() {
       ..show('nowhere')
       ..clear();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('accessibility (screen readers, UI Automation, the MCP ui_* '
+      'tools) gets the message, a dismiss action and the action as a button '
+      'of its own; a notice about a tab carries that tab\'s mark', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final context = await _pump(tester);
+    var shown = 0;
+    AppNotices.of(context).show(
+      'Laptop opened Build box here',
+      action: AppNoticeAction(label: 'Show', onPressed: () => shown++),
+      frame: 'tab-1',
+    );
+    await tester.pumpAndSettle();
+
+    final message = find.bySemanticsLabel('Laptop opened Build box here');
+    expect(message, findsOneWidget);
+    expect(
+      tester.getSemantics(message),
+      isSemantics(
+        label: 'Laptop opened Build box here',
+        isLiveRegion: true,
+        hasDismissAction: true,
+        // A click on the card only takes it down: not offered as a button.
+        hasTapAction: false,
+        isButton: false,
+      ),
+    );
+    final show = find.bySemanticsLabel('Show');
+    expect(
+      tester.getSemantics(show),
+      isSemantics(label: 'Show', isButton: true, hasTapAction: true),
+    );
+    // For the MCP ui_* tools the notice belongs to tab-1's machine.
+    expect(
+      find.bySemanticsIdentifier(
+        McpUiTag.encode(const [McpUiTag.frame('tab-1')]),
+      ),
+      findsOneWidget,
+    );
+
+    tester.semantics.tap(find.semantics.byLabel('Show'));
+    await tester.pumpAndSettle();
+    expect(shown, 1);
+    expect(find.byType(AppNoticeCard), findsNothing);
+
+    AppNotices.of(context).show('Copied to the clipboard');
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsIdentifier(RegExp(RegExp.escape(McpUiTag.prefix))),
+      findsNothing,
+      reason: 'a notice about no tab is the application\'s own',
+    );
+    final dismiss = tester.getSemantics(
+      find.bySemanticsLabel('Copied to the clipboard'),
+    );
+    dismiss.owner!.performAction(dismiss.id, SemanticsAction.dismiss);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppNoticeCard), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('a pointer already resting where a notice appears keeps it up; '
+      'it leaves shortly after the pointer does', (tester) async {
+    final context = await _pump(tester);
+    final notices = AppNotices.of(context);
+    const message = 'Laptop opened Build box here';
+    // Where that notice shows.
+    notices.show(message, duration: const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    final spot = tester.getCenter(find.byType(AppNoticeCard));
+    notices.clear();
+    await tester.pumpAndSettle();
+    expect(find.byType(AppNoticeCard), findsNothing);
+
+    // The pointer rests there before the notice comes and never moves.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: spot);
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    notices.show(message, duration: const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text(message), findsOneWidget, reason: 'held by the pointer');
+
+    await mouse.moveTo(const Offset(5, 690));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(message), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppNoticeCard), findsNothing);
   });
 
   test('no screen of the client shows a SnackBar any more', () {

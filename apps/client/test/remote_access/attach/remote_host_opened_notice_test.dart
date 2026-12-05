@@ -11,6 +11,7 @@ import 'package:aterm_client/api/api_client.dart';
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/crypto/vault_crypto.dart';
 import 'package:aterm_client/domain/models.dart';
+import 'package:aterm_client/mcp/mcp_ui.dart';
 import 'package:aterm_client/ssh/ssh_service.dart';
 import 'package:aterm_client/storage/client_database.dart';
 import 'package:aterm_client/storage/secure_store.dart';
@@ -18,6 +19,7 @@ import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
@@ -148,6 +150,47 @@ void main() {
       expect(app.activeTerminalTabId, opened);
       expect(app.page, WorkspacePage.terminal);
     } finally {
+      await tearDownShell(tester, app, database);
+    }
+  });
+
+  testWidgets('the notice stays up twice as long as others and, for '
+      'accessibility and the MCP ui_* tools, belongs to the tab it opened', (
+    tester,
+  ) async {
+    final (app, database) = await pumpShell(tester);
+    final semantics = tester.ensureSemantics();
+    try {
+      late String opened;
+      await tester.runAsync(() async {
+        opened = (await app.openLocalShellTab())!;
+        await app.openLocalShellTab();
+      });
+      await tester.pump();
+      app.onRemoteHostOpened!(opened, 'Office PC', 'Build box');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      const message = 'Office PC opened Build box here';
+      final node = tester.getSemantics(find.bySemanticsLabel(message));
+      expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      final identifiers = [
+        for (SemanticsNode? at = node; at != null; at = at.parent)
+          at.identifier,
+      ];
+      expect(
+        identifiers,
+        contains(McpUiTag.encode([McpUiTag.frame(opened)])),
+        reason: 'its Show button selects that tab',
+      );
+      expect(find.bySemanticsLabel('Show'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text(message), findsOneWidget, reason: 'not gone after 4 s');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(message), findsNothing);
+    } finally {
+      semantics.dispose();
       await tearDownShell(tester, app, database);
     }
   });

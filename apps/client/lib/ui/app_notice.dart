@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app_density.dart';
 import 'app_motion.dart';
 import 'app_theme.dart';
+import 'mcp_ui_scope.dart';
 import 'surfaces.dart';
 import 'window_caption.dart';
 
@@ -54,7 +55,10 @@ abstract class AppNotices {
 
   /// Shows [message] for [duration]. A message that is already up is not
   /// repeated: its time starts again. A notice with a [key] takes the place
-  /// of the one shown with the same key.
+  /// of the one shown with the same key. A notice about one tab or pane
+  /// names it as [frame]: the MCP `ui_*` tools then show and operate it
+  /// (its [action]) only with the access they have to that tab's machine,
+  /// like the tab itself.
   void show(
     String message, {
     AppNoticeTone tone = AppNoticeTone.plain,
@@ -64,6 +68,7 @@ abstract class AppNotices {
     Duration duration = defaultDuration,
     int maxLines = 5,
     Key? key,
+    String? frame,
   });
 
   /// Takes down every notice at once, so that the next one is read alone.
@@ -94,6 +99,7 @@ class _NoNotices implements AppNotices {
     Duration duration = AppNotices.defaultDuration,
     int maxLines = 5,
     Key? key,
+    String? frame,
   }) {}
 
   @override
@@ -111,6 +117,7 @@ class _Notice {
     required this.duration,
     required this.maxLines,
     required this.key,
+    required this.frame,
   });
 
   final int id;
@@ -121,6 +128,7 @@ class _Notice {
   final AppNoticeAction? action;
   final int maxLines;
   final Key? key;
+  final String? frame;
   Duration duration;
 
   /// Counts repeats of the same message; a new value restarts the timer.
@@ -150,6 +158,7 @@ class _NoticeModel extends ChangeNotifier implements AppNotices {
     Duration duration = AppNotices.defaultDuration,
     int maxLines = 5,
     Key? key,
+    String? frame,
   }) {
     if (!mounted || message.trim().isEmpty) return;
     final same = _items
@@ -176,6 +185,7 @@ class _NoticeModel extends ChangeNotifier implements AppNotices {
           duration: duration,
           maxLines: maxLines,
           key: key,
+          frame: frame,
         ),
       );
       while (_items.length > AppNotices.maxVisible) {
@@ -342,6 +352,11 @@ class _AppNoticeCardState extends State<AppNoticeCard>
     });
   }
 
+  Widget _marked(Widget child) => switch (widget._notice.frame) {
+    final frame? => McpUiScope.frame(frame, child: child),
+    null => child,
+  };
+
   void _hover(bool value) {
     if (_leaving || _hovered == value) return;
     _hovered = value;
@@ -388,11 +403,14 @@ class _AppNoticeCardState extends State<AppNoticeCard>
             const SizedBox(width: 7),
           ],
           Flexible(
-            child: Text(
-              notice.message,
-              maxLines: notice.maxLines,
-              overflow: TextOverflow.ellipsis,
-              style: textStyle,
+            // The notice's own semantics carry the whole message.
+            child: ExcludeSemantics(
+              child: Text(
+                notice.message,
+                maxLines: notice.maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: textStyle,
+              ),
             ),
           ),
           if (action != null) ...[
@@ -436,16 +454,25 @@ class _AppNoticeCardState extends State<AppNoticeCard>
               begin: moves ? const Offset(.08, 0) : Offset.zero,
               end: Offset.zero,
             ).animate(shown),
-            child: Semantics(
-              container: true,
-              liveRegion: true,
-              child: MouseRegion(
-                onEnter: (_) => _hover(true),
-                onExit: (_) => _hover(false),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _leave,
-                  child: card,
+            // For screen readers, UI Automation and the MCP ui_* tools: the
+            // message is read out when it appears (a live region, like a
+            // SnackBar), can be dismissed, and its action is a button of
+            // its own. A click on the card is not offered as a "button".
+            child: _marked(
+              Semantics(
+                container: true,
+                liveRegion: true,
+                label: notice.message,
+                onDismiss: _leave,
+                child: MouseRegion(
+                  onEnter: (_) => _hover(true),
+                  onExit: (_) => _hover(false),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: _leave,
+                    child: card,
+                  ),
                 ),
               ),
             ),
