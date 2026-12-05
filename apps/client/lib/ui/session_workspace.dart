@@ -339,7 +339,7 @@ class _SessionWorkspaceViewState extends State<SessionWorkspaceView> {
 
   @override
   void dispose() {
-    RemoteTerminalPanes.instance.setShown(this, const {});
+    RemoteTerminalPanes.instance.releaseShown(this);
     super.dispose();
   }
 

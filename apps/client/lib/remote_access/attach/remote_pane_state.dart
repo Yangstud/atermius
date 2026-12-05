@@ -5,6 +5,8 @@
 //   the PTY size, design I16);
 // - which attached tabs on C are view-only, for the "View only" indicator
 //   (design §9: input is dropped without the lease).
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 /// The "View only" state of one attached tab.
@@ -31,7 +33,7 @@ class RemoteTerminalPanes extends ChangeNotifier {
       _shownBy.values.any((ids) => ids.contains(sessionId));
 
   /// Called by a workspace view (one [owner] per view) after each layout
-  /// with the session ids of its panes; an empty set when it goes away.
+  /// with the session ids of its panes; [releaseShown] when it goes away.
   void setShown(Object owner, Set<String> sessionIds) {
     final previous = _shownBy[owner];
     if (sessionIds.isEmpty) {
@@ -42,6 +44,22 @@ class RemoteTerminalPanes extends ChangeNotifier {
     _shownBy[owner] = Set.unmodifiable(sessionIds);
     notifyListeners();
   }
+
+  /// Called from a workspace view's `dispose`: forgets [owner] at once, but
+  /// tells listeners only after the current frame. The view is unmounted
+  /// while the framework finalizes the tree, and a listener in another pane
+  /// (the View only indicator) must not be marked dirty then.
+  void releaseShown(Object owner) {
+    if (_shownBy.remove(owner) == null) return;
+    if (_releaseNotifyScheduled) return;
+    _releaseNotifyScheduled = true;
+    scheduleMicrotask(() {
+      _releaseNotifyScheduled = false;
+      notifyListeners();
+    });
+  }
+
+  bool _releaseNotifyScheduled = false;
 
   RemoteViewOnlyState? viewOnly(String sessionId) => _viewOnly[sessionId];
 

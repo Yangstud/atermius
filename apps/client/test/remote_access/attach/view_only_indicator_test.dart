@@ -30,6 +30,42 @@ void main() {
   setUp(RemoteTerminalPanes.instance.reset);
   tearDown(RemoteTerminalPanes.instance.reset);
 
+  testWidgets('closing a workspace view leaves the other panes\' '
+      'indicators alone while the tree is finalized', (tester) async {
+    final first = SessionWorkspaceController()..activate('a');
+    final second = SessionWorkspaceController()..activate('b');
+    Widget view(SessionWorkspaceController controller) => Expanded(
+      key: ObjectKey(controller),
+      child: SessionWorkspaceView(
+        controller: controller,
+        terminalBuilder: (_, id) => Text('terminal-$id'),
+      ),
+    );
+    Future<void> pump({required bool both}) => tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(locale: const Locale('en')),
+        home: Scaffold(
+          body: Row(children: [if (both) view(first), view(second)]),
+        ),
+      ),
+    );
+    await pump(both: true);
+    await tester.pump();
+    expect(RemoteTerminalPanes.instance.shown('a'), isTrue);
+    expect(RemoteTerminalPanes.instance.shown('b'), isTrue);
+    var notified = 0;
+    void count() => notified++;
+    RemoteTerminalPanes.instance.addListener(count);
+    addTearDown(() => RemoteTerminalPanes.instance.removeListener(count));
+
+    await pump(both: false);
+    expect(tester.takeException(), isNull);
+    expect(RemoteTerminalPanes.instance.shown('a'), isFalse);
+    expect(RemoteTerminalPanes.instance.shown('b'), isTrue);
+    expect(notified, 1);
+    expect(find.text('terminal-b'), findsOneWidget);
+  });
+
   testWidgets('hidden unless the tab is view-only', (tester) async {
     await _pump(tester);
     expect(find.text('View only'), findsNothing);
