@@ -21868,4 +21868,17 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get remoteDevicesAuditServerDesktopOpened =>
       'Открыт удалённый рабочий стол через сервер с помощью устройства';
+
+  @override
+  String remoteDesktopReducedFrameRate(String device) {
+    return 'Трансляция с $device с пониженной частотой кадров';
+  }
+
+  @override
+  String get remoteDesktopViewOnlyInput =>
+      'Только просмотр: чтобы вводить или вставлять текст, возьмите управление';
+
+  @override
+  String get remoteDesktopPasteTooLarge =>
+      'Текст для другого устройства ограничен 32 КиБ';
 }

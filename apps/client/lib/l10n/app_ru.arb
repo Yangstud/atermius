@@ -5775,5 +5775,8 @@
   "remoteDevicesAuditLinkOpened": "Открыто удалённое подключение между устройствами",
   "remoteDevicesAuditLinkClosed": "Закрыто удалённое подключение между устройствами",
   "remoteDevicesAuditLinkDeclined": "Удалённое подключение между устройствами отклонено",
-  "remoteDevicesAuditServerDesktopOpened": "Открыт удалённый рабочий стол через сервер с помощью устройства"
+  "remoteDevicesAuditServerDesktopOpened": "Открыт удалённый рабочий стол через сервер с помощью устройства",
+  "remoteDesktopReducedFrameRate": "Трансляция с {device} с пониженной частотой кадров",
+  "remoteDesktopViewOnlyInput": "Только просмотр: чтобы вводить или вставлять текст, возьмите управление",
+  "remoteDesktopPasteTooLarge": "Текст для другого устройства ограничен 32 КиБ"
 }

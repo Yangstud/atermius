@@ -19571,4 +19571,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDevicesAuditServerDesktopOpened => '已经由设备打开通过服务器的远程桌面';
+
+  @override
+  String remoteDesktopReducedFrameRate(String device) {
+    return '以较低帧率镜像自 $device';
+  }
+
+  @override
+  String get remoteDesktopViewOnlyInput => '仅查看：取得控制权后才能输入或粘贴';
+
+  @override
+  String get remoteDesktopPasteTooLarge => '发送到其他设备的文本最多 32 KiB';
 }

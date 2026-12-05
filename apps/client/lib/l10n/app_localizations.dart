@@ -34347,6 +34347,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remote desktop through the server opened via a device'**
   String get remoteDevicesAuditServerDesktopOpened;
+
+  /// No description provided for @remoteDesktopReducedFrameRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirrored from {device} at a reduced frame rate'**
+  String remoteDesktopReducedFrameRate(String device);
+
+  /// No description provided for @remoteDesktopViewOnlyInput.
+  ///
+  /// In en, this message translates to:
+  /// **'View only: take control to type or paste'**
+  String get remoteDesktopViewOnlyInput;
+
+  /// No description provided for @remoteDesktopPasteTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Text sent to another device is limited to 32 KiB'**
+  String get remoteDesktopPasteTooLarge;
 }
 
 class _AppLocalizationsDelegate

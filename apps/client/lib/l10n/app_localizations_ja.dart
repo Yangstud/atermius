@@ -20536,4 +20536,15 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get remoteDevicesAuditServerDesktopOpened =>
       'デバイス経由でサーバー上のリモートデスクトップを開きました';
+
+  @override
+  String remoteDesktopReducedFrameRate(String device) {
+    return '$device からミラー表示中（フレームレートを下げています）';
+  }
+
+  @override
+  String get remoteDesktopViewOnlyInput => '表示のみ: 入力や貼り付けには操作権を取得してください';
+
+  @override
+  String get remoteDesktopPasteTooLarge => '他のデバイスに送るテキストは 32 KiB までです';
 }

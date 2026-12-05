@@ -17724,5 +17724,9 @@
   "remoteDevicesAuditLinkOpened": "Remote connection between devices opened",
   "remoteDevicesAuditLinkClosed": "Remote connection between devices closed",
   "remoteDevicesAuditLinkDeclined": "Remote connection between devices declined",
-  "remoteDevicesAuditServerDesktopOpened": "Remote desktop through the server opened via a device"
+  "remoteDevicesAuditServerDesktopOpened": "Remote desktop through the server opened via a device",
+  "remoteDesktopReducedFrameRate": "Mirrored from {device} at a reduced frame rate",
+  "@remoteDesktopReducedFrameRate": {"placeholders": {"device": {"type": "String"}}},
+  "remoteDesktopViewOnlyInput": "View only: take control to type or paste",
+  "remoteDesktopPasteTooLarge": "Text sent to another device is limited to 32 KiB"
 }

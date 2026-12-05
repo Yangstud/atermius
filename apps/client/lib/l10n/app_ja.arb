@@ -5775,5 +5775,8 @@
   "remoteDevicesAuditLinkOpened": "デバイス間のリモート接続を開始しました",
   "remoteDevicesAuditLinkClosed": "デバイス間のリモート接続を終了しました",
   "remoteDevicesAuditLinkDeclined": "デバイス間のリモート接続が拒否されました",
-  "remoteDevicesAuditServerDesktopOpened": "デバイス経由でサーバー上のリモートデスクトップを開きました"
+  "remoteDevicesAuditServerDesktopOpened": "デバイス経由でサーバー上のリモートデスクトップを開きました",
+  "remoteDesktopReducedFrameRate": "{device} からミラー表示中（フレームレートを下げています）",
+  "remoteDesktopViewOnlyInput": "表示のみ: 入力や貼り付けには操作権を取得してください",
+  "remoteDesktopPasteTooLarge": "他のデバイスに送るテキストは 32 KiB までです"
 }

@@ -99,6 +99,8 @@ import 'sync/sync_repository.dart';
 import 'sync/sync_repository_e2e_hook.dart';
 import 'l10n/l10n.dart';
 import 'remote_access/attach/attach_host.dart';
+import 'remote_access/attach/desktop_attach_client.dart';
+import 'remote_access/attach/desktop_attach_handler.dart';
 import 'remote_access/attach/remote_pane_state.dart';
 import 'remote_access/attach/remote_tab_binding.dart';
 import 'remote_access/attach/serial_access.dart';
@@ -1435,6 +1437,16 @@ class AppController extends ChangeNotifier {
           RemoteSourceRoute.server => RemoteSessionVia.server,
           _ => null,
         };
+    // C5: desktop attach. Only sessions a direct engine drives emit frames,
+    // so guacd paths are reported as not attachable.
+    final desktops = remoteDesktopAttachments = RemoteDesktopAttachments(
+      host: _AppRemoteDesktopHost(this),
+    );
+    remoteAccess.registerHandler(DesktopAttachHandler(desktops));
+    remoteSessionReporter
+      ..desktopAttachable = ((s) => (s as DesktopSession).directEngineActive)
+      ..addAttachments(desktops);
+    remoteDesktopAttachOpener = _openRemoteDesktop;
   }
 
   // ---------------------------------------------------------------------------
@@ -1451,6 +1463,10 @@ class AppController extends ChangeNotifier {
 
   /// Opens an attached desktop tab (set by C5).
   RemoteDesktopAttachOpener? remoteDesktopAttachOpener;
+
+  /// Desktop viewers and their controller leases on this instance (target
+  /// side, C5).
+  late final RemoteDesktopAttachments remoteDesktopAttachments;
 
   /// Replaces the platform's serial access for remote spawns (tests).
   @visibleForTesting
@@ -1880,12 +1896,18 @@ class AppController extends ChangeNotifier {
   /// [takeover] another viewer's lease is taken (after confirmation).
   /// Throws `CONTROL_BUSY` while another device controls and no takeover was
   /// asked, `FEATURE_OFF` for a view-only grant.
-  Future<void> takeRemoteControl(String tabId, {bool takeover = false}) =>
-      _remoteConsoleOf(tabId).requestControl(takeover: takeover);
+  Future<void> takeRemoteControl(String tabId, {bool takeover = false}) {
+    final desktop = _remoteDesktopOf(tabId);
+    if (desktop != null) return desktop.requestControl(takeover: takeover);
+    return _remoteConsoleOf(tabId).requestControl(takeover: takeover);
+  }
 
   /// Gives the controller lease back; the tab becomes view-only.
-  Future<void> releaseRemoteControl(String tabId) =>
-      _remoteConsoleOf(tabId).releaseControl();
+  Future<void> releaseRemoteControl(String tabId) {
+    final desktop = _remoteDesktopOf(tabId);
+    if (desktop != null) return desktop.releaseControl();
+    return _remoteConsoleOf(tabId).releaseControl();
+  }
 
   /// Detaches an attached tab: it closes here, the session keeps running on
   /// the other device (a spawned one for 30 minutes).
@@ -1919,6 +1941,161 @@ class AppController extends ChangeNotifier {
       );
     }
     if (_terminalTabs[tabId] != null) await closeTerminalTab(tabId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Remote desktop attach (C5, design §7.8, §9 "Desktop attach codec").
+  // ---------------------------------------------------------------------------
+
+  /// The mirror of an attached desktop tab, or null for any other tab.
+  RemoteMirroredDesktop? _remoteDesktopOf(String tabId) {
+    final tab = _terminalTabs[tabId];
+    final desktop = tab?.desktop;
+    if (tab == null || tab.closed || tab.remote == null) return null;
+    if (desktop is! RemoteMirroredDesktop) return null;
+    if (desktop.isClosed) {
+      throw const RemoteAccessException(RemoteErrorCode.linkClosed);
+    }
+    return desktop;
+  }
+
+  /// [remoteDesktopAttachOpener]: opens a tab showing a desktop session of
+  /// another device (`attach.desktop`). The session keeps running there
+  /// when the tab is closed (detach).
+  Future<String?> _openRemoteDesktop(
+    RemoteTargetRef target,
+    RemoteSessionInfo session, {
+    required bool control,
+  }) async {
+    final ref = RemoteTargetRef(
+      target.deviceId,
+      instanceId: session.instanceId ?? target.instanceId,
+    );
+    final device = _remoteDeviceName(ref.deviceId);
+    final label = session.label ?? session.protocol.name.toUpperCase();
+    final tab = _addDeviceTab(
+      HostRecord(
+        id: _uuid.v4(),
+        name: currentL10n.remoteSessionTabTitle(label, device),
+        address: 'localhost',
+        protocol: session.protocol == RemoteSessionProtocol.vnc
+            ? HostProtocol.vnc
+            : HostProtocol.rdp,
+      ),
+    );
+    // The session is the other device's: nothing here reconnects it.
+    _releaseTerminalRecovery(tab);
+    tab.remote = RemoteTabBinding(
+      deviceId: ref.deviceId,
+      instanceId: ref.instanceId ?? '',
+      sessionId: session.sessionId,
+      protocol: session.protocol,
+      mode: control ? RemoteTabMode.control : RemoteTabMode.view,
+      spawned: false,
+    );
+    tab.state = 'connecting';
+    notifyListeners();
+    final cancel = Completer<void>();
+    _remoteOpenCancels[tab.id] = cancel;
+    final RemoteChannel channel;
+    try {
+      channel = await _openRemoteChannel(
+        ref,
+        remoteDesktopAttachOpen(sessionId: session.sessionId, control: control),
+        pinPrompt: (request) => _askRemotePinFor(tab.id, request),
+        cancel: cancel.future,
+      );
+    } on Object {
+      if (identical(_remoteOpenCancels[tab.id], cancel)) {
+        _remoteOpenCancels.remove(tab.id);
+      }
+      if (_isTerminalTabOpen(tab)) await closeTerminalTab(tab.id);
+      rethrow;
+    }
+    if (identical(_remoteOpenCancels[tab.id], cancel)) {
+      _remoteOpenCancels.remove(tab.id);
+    }
+    if (!_isTerminalTabOpen(tab) || _controllerDisposed) {
+      unawaited(
+        channel.close(RemoteAttachCloseCode.detached).catchError((Object _) {}),
+      );
+      return null;
+    }
+    final RemoteMirroredDesktop mirror;
+    try {
+      mirror = RemoteMirroredDesktop.attach(
+        channel,
+        describeClose: (reason) => switch (reason) {
+          RemoteAttachCloseCode.ended => currentL10n.remoteSessionEndedOn(
+            device,
+          ),
+          RemoteAttachCloseCode.replaced => currentL10n.remoteSessionReplaced,
+          RemoteAttachCloseCode.detached ||
+          RemoteAttachCloseCode.closed => currentL10n.remoteSessionDetached(
+            device,
+          ),
+          _ => remoteAccessErrorText(
+            RemoteAccessException(reason, deviceId: ref.deviceId),
+            deviceName: device,
+          ),
+        },
+      );
+    } on Object {
+      if (_isTerminalTabOpen(tab)) await closeTerminalTab(tab.id);
+      rethrow;
+    }
+    _attachRemoteDesktop(tab, mirror);
+    mirror.showNotice(currentL10n.remoteDesktopReducedFrameRate(device));
+    return tab.id;
+  }
+
+  void _attachRemoteDesktop(
+    TerminalTabSession tab,
+    RemoteMirroredDesktop mirror,
+  ) {
+    tab.desktop = mirror;
+    tab.errorMessage = null;
+    void sessionChanged() {
+      if (!_isTerminalTabOpen(tab) || !identical(tab.desktop, mirror)) return;
+      tab.state = mirror.state;
+      if (mirror.state == 'disconnected') {
+        tab.errorMessage = mirror.error;
+        RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
+      }
+      _notifyListenersIfAlive();
+    }
+
+    void controlChanged() {
+      if (!_isTerminalTabOpen(tab) ||
+          !identical(tab.desktop, mirror) ||
+          mirror.isClosed) {
+        RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
+        return;
+      }
+      final holding = mirror.control.value.holding;
+      final binding = tab.remote;
+      if (binding != null) {
+        tab.remote = binding.withMode(
+          holding ? RemoteTabMode.control : RemoteTabMode.view,
+        );
+      }
+      RemoteTerminalPanes.instance.setViewOnly(
+        tab.id,
+        holding
+            ? null
+            : RemoteViewOnlyState(
+                takeControl: ({bool takeover = false}) =>
+                    takeRemoteControl(tab.id, takeover: takeover),
+              ),
+      );
+      _notifyListenersIfAlive();
+    }
+
+    mirror
+      ..addListener(sessionChanged)
+      ..control.addListener(controlChanged);
+    sessionChanged();
+    controlChanged();
   }
 
   void _showRemoteAccessNotice(String text, {required bool error}) {
@@ -26744,6 +26921,7 @@ class AppController extends ChangeNotifier {
     remoteAccess.dispose();
     remoteSessionReporter.dispose();
     remoteTerminalAttachments.dispose();
+    remoteDesktopAttachments.dispose();
     _stopVaultPresenceHeartbeats(clearState: true);
     _resetAdminRestoreStage();
     _resetInstanceAdminMetricsCredential();
@@ -27014,6 +27192,57 @@ class _AppRemoteAttachHost implements RemoteAttachHost {
   @override
   String? get focusedSessionId =>
       _app.page == WorkspacePage.terminal ? _app._activeTerminalTabId : null;
+}
+
+/// Remote desktop attach's view of this controller's desktop tabs (C5,
+/// target side).
+class _AppRemoteDesktopHost implements RemoteDesktopAttachHost {
+  _AppRemoteDesktopHost(this._app);
+
+  final AppController _app;
+
+  @override
+  void addListener(VoidCallback listener) => _app.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _app.removeListener(listener);
+
+  @override
+  RemoteAttachableDesktop? desktop(String sessionId) {
+    final tab = _app._terminalTabs[sessionId];
+    final desktop = tab?.desktop;
+    if (tab == null || tab.closed || desktop == null) return null;
+    return _AppAttachableDesktop(_app, tab, desktop);
+  }
+}
+
+class _AppAttachableDesktop implements RemoteAttachableDesktop {
+  _AppAttachableDesktop(this._app, this._tab, this.session);
+
+  final AppController _app;
+  final TerminalTabSession _tab;
+  @override
+  final DesktopSession session;
+
+  @override
+  String get sessionId => _tab.id;
+
+  @override
+  RemoteSessionProtocol get protocol => _remoteProtocolOf(_tab);
+
+  /// Only a session whose engine this process drives: never a moved
+  /// window's mirror, a view of another device or a guacd path.
+  @override
+  bool get attachable =>
+      !_tab.closed &&
+      !_tab.isMoved &&
+      _tab.remote == null &&
+      !_app.workspaceLocked &&
+      session.state == 'connected' &&
+      session.directEngineActive;
+
+  @override
+  bool get visible => _app._terminalTabShown(_tab);
 }
 
 /// The protocol a terminal tab reports (protocol §8).

@@ -5775,5 +5775,8 @@
   "remoteDevicesAuditLinkOpened": "设备间远程连接已建立",
   "remoteDevicesAuditLinkClosed": "设备间远程连接已关闭",
   "remoteDevicesAuditLinkDeclined": "设备间远程连接被拒绝",
-  "remoteDevicesAuditServerDesktopOpened": "已经由设备打开通过服务器的远程桌面"
+  "remoteDevicesAuditServerDesktopOpened": "已经由设备打开通过服务器的远程桌面",
+  "remoteDesktopReducedFrameRate": "以较低帧率镜像自 {device}",
+  "remoteDesktopViewOnlyInput": "仅查看：取得控制权后才能输入或粘贴",
+  "remoteDesktopPasteTooLarge": "发送到其他设备的文本最多 32 KiB"
 }

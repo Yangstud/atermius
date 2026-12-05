@@ -1857,6 +1857,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     }
     final tab = app.terminalTabFor(id);
     if (tab == null || tab.closed) return;
+    // A view of another device's desktop has no Host here to copy.
+    if (tab.remote != null && tab.desktop != null) return;
     if (switchToCopy) setState(() => _selectedFileId = null);
     try {
       if (tab.isMoved) {

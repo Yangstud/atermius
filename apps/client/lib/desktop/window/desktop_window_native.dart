@@ -15,11 +15,11 @@ import '../../terminal/live_terminal_window_contract.dart';
 import '../../terminal/live_terminal_window_native.dart'
     show OwnedLiveTerminalChild, linuxTabWindowsForTesting;
 import '../desktop_clipboard_sync.dart';
+import '../desktop_frame_feed.dart';
 import '../desktop_session.dart';
 import '../direct/connection.dart';
 import 'desktop_window_contract.dart';
 import '../../l10n/l10n.dart';
-import '../desktop_wheel.dart';
 
 // A detached desktop window is a renderer process. The parent keeps the RDP/VNC
 // session, Host record and credentials; the child receives framebuffer updates
@@ -201,29 +201,18 @@ class DesktopWindowBroker {
   /// A window connected for the session (whether or not it got to show it).
   bool get claimed => _claimed;
   bool _needFull = false, _snapshotting = false;
-  int _sequence = 0, _acknowledged = 0, _outstandingBytes = 0;
-  final Map<int, int> _sizes = {};
-  int _messages = 0;
-  DateTime _window = DateTime.now();
-  String _lastClipboard = '';
   Timer? _timer;
 
-  // Input this window has pressed on the shared session. Released on every
-  // teardown (user close, crash, transport loss, revocation) so a dying
-  // child can never leave Ctrl or a mouse button held for the other views.
-  final Set<int> _keysDown = {};
-  int _buttons = 0, _pointerX = 0, _pointerY = 0;
-
-  void _releaseInput() {
-    for (final sym in _keysDown) {
-      session.send(['key', sym, 0]);
-    }
-    _keysDown.clear();
-    if (_buttons != 0) {
-      session.send(['mouse', _pointerX, _pointerY, 0]);
-      _buttons = 0;
-    }
-  }
+  // Snapshot, frame acks and input validation (shared with remote desktop
+  // attach). Input this window has pressed on the shared session is
+  // released on every teardown (user close, crash, transport loss,
+  // revocation) so a dying child can never leave Ctrl or a mouse button held
+  // for the other views.
+  late final DesktopFrameFeed _feed = DesktopFrameFeed(
+    session,
+    maxOutstandingFrames: _maxOutstandingFrames,
+    maxOutstandingBytes: _maxOutstandingBytes,
+  );
   int get port => _server.port;
   Future<bool> get ready => _ready.future;
   Future<LiveTerminalWindowCloseReason> get outcome => _outcome.future;
@@ -348,9 +337,8 @@ class DesktopWindowBroker {
 
   void _sessionChanged() {
     if (_disposed || !_clientReady) return;
-    final clipboard = session.display.clipboard;
-    if (clipboard != _lastClipboard && clipboard.length <= 65536) {
-      _lastClipboard = clipboard;
+    final clipboard = _feed.clipboardChange();
+    if (clipboard != null) {
       _socket?.add(jsonEncode({'type': 'clipboard', 'text': clipboard}));
     }
     _socket?.add(
@@ -384,8 +372,7 @@ class DesktopWindowBroker {
       return;
     }
     if (_needFull) return; // a full snapshot replaces everything pending
-    if (_outstandingBytes + frame.bgra.length > _maxOutstandingBytes ||
-        _sizes.length >= _maxOutstandingFrames) {
+    if (!_feed.hasRoomFor(frame.bgra.length)) {
       // Never block the session for a slow window: skip and resynchronize
       // with one full snapshot once the child catches up.
       _needFull = true;
@@ -404,9 +391,8 @@ class DesktopWindowBroker {
   }
 
   void _emit(int w, int h, int x, int y, int rw, int rh, int format, Uint8List pixels) {
-    final sequence = ++_sequence;
     final data = encodeDesktopFrame(
-      sequence: sequence,
+      sequence: _feed.nextSequence,
       width: w,
       height: h,
       x: x,
@@ -416,26 +402,19 @@ class DesktopWindowBroker {
       format: format,
       pixels: pixels,
     );
-    _sizes[sequence] = data.length;
-    _outstandingBytes += data.length;
+    _feed.record(data.length);
     _socket?.add(data);
   }
 
   Future<void> _sendSnapshot() async {
     if (_snapshotting || _disposed) return;
-    final current = session.display.layer(0).snapshot();
-    if (current == null || current.width < 2 || current.height < 2) {
-      _needFull = false;
-      return;
-    }
-    // The layer replaces (and disposes) its image on the next update.
-    final image = current.clone();
+    final snapshot = _feed.snapshot();
     _snapshotting = true;
     _needFull = false;
     _afterSnapshot.clear();
     try {
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (bytes == null || _disposed) return;
+      final image = await snapshot;
+      if (image == null || _disposed) return;
       _emit(
         image.width,
         image.height,
@@ -444,17 +423,18 @@ class DesktopWindowBroker {
         image.width,
         image.height,
         formatRgba,
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        image.rgba,
       );
     } finally {
-      image.dispose();
       _snapshotting = false;
       final queued = List.of(_afterSnapshot);
       _afterSnapshot.clear();
       for (final frame in queued) {
         _send(frame);
       }
-      if (_needFull && _sizes.isEmpty && !_disposed) unawaited(_sendSnapshot());
+      if (_needFull && _feed.outstandingFrames == 0 && !_disposed) {
+        unawaited(_sendSnapshot());
+      }
     }
   }
 
@@ -463,19 +443,13 @@ class DesktopWindowBroker {
       unawaited(close(reason: LiveTerminalWindowCloseReason.transportLost));
       return;
     }
-    final now = DateTime.now();
-    if (now.difference(_window) >= const Duration(seconds: 1)) {
-      _window = now;
-      _messages = 0;
-    }
-    if (++_messages > 4000) {
+    if (!_feed.admitMessage()) {
       unawaited(close(reason: LiveTerminalWindowCloseReason.transportLost));
       return;
     }
     try {
       final data = jsonDecode(message);
       if (data is! Map<String, dynamic>) throw const FormatException();
-      final size = session.display.size;
       switch (data['type']) {
         case 'window_geometry_reply':
           if (!_clientReady || !_geometry.receive(data)) throw const FormatException();
@@ -490,75 +464,24 @@ class DesktopWindowBroker {
           if (!_ready.isCompleted) _ready.complete(true);
           _onReady?.call();
         case 'ack':
-          final sequence = data['sequence'];
-          if (sequence is! int || sequence <= _acknowledged || sequence > _sequence) {
-            throw const FormatException();
+          _feed.acknowledge(data['sequence']);
+          if (_needFull && _feed.outstandingFrames == 0) {
+            unawaited(_sendSnapshot());
           }
-          for (var s = _acknowledged + 1; s <= sequence; s++) {
-            _outstandingBytes -= _sizes.remove(s) ?? 0;
-          }
-          _acknowledged = sequence;
-          if (_needFull && _sizes.isEmpty) unawaited(_sendSnapshot());
         case 'key':
-          final sym = data['sym'], down = data['down'];
-          if (!_clientReady ||
-              sym is! int ||
-              sym < 0 ||
-              // X11 keysyms are 29-bit; XF86 media keys are 0x1008ffxx.
-              sym > 0x1fffffff ||
-              (down != 0 && down != 1)) {
-            throw const FormatException();
-          }
-          if (down == 1) {
-            if (_keysDown.length >= 64 && !_keysDown.contains(sym)) {
-              throw const FormatException(); // no real keyboard holds 64 keys
-            }
-            _keysDown.add(sym);
-          } else {
-            _keysDown.remove(sym);
-          }
-          session.send(['key', sym, down as int]);
+          if (!_clientReady) throw const FormatException();
+          _feed.key(data['sym'], data['down']);
         case 'mouse':
-          final x = data['x'], y = data['y'], buttons = data['buttons'];
-          if (!_clientReady ||
-              x is! int ||
-              y is! int ||
-              buttons is! int ||
-              x < 0 ||
-              y < 0 ||
-              x > size.width ||
-              y > size.height ||
-              buttons < 0 ||
-              buttons > (7 | DesktopWheelUnits.notchMask)) {
-            throw const FormatException();
-          }
-          _pointerX = x;
-          _pointerY = y;
-          _buttons = buttons & 7; // wheel bits are momentary
-          session.send(['mouse', x, y, buttons]);
+          if (!_clientReady) throw const FormatException();
+          _feed.mouse(data['x'], data['y'], data['buttons']);
         case 'wheel':
-          // High-resolution wheel (DesktopWheelUnits): 120 units per notch,
-          // both deltas 0 ends the gesture. Nothing stays held.
-          final x = data['x'], y = data['y'];
-          final dx = data['dx'], dy = data['dy'];
-          if (!_clientReady ||
-              x is! int ||
-              y is! int ||
-              x < 0 ||
-              y < 0 ||
-              x > size.width ||
-              y > size.height ||
-              !DesktopWheelUnits.valid(dx, dy)) {
-            throw const FormatException();
-          }
-          session.send(['wheel', x, y, dx as int, dy as int]);
+          if (!_clientReady) throw const FormatException();
+          _feed.wheel(data['x'], data['y'], data['dx'], data['dy']);
         case 'paste':
-          final text = data['text'];
-          if (!_clientReady || text is! String) throw const FormatException();
-          try {
-            session.paste(text);
-          } on FormatException catch (e) {
-            _socket?.add(jsonEncode({'type': 'notice', 'text': e.message}));
+          if (!_clientReady) throw const FormatException();
+          final notice = _feed.paste(data['text']);
+          if (notice != null) {
+            _socket?.add(jsonEncode({'type': 'notice', 'text': notice}));
           }
         case 'clipboard_offer':
           // Local text the window read on focus. The parent's sync decides
@@ -606,7 +529,7 @@ class DesktopWindowBroker {
     _geometry.close();
     _disposed = true;
     _timer?.cancel();
-    _releaseInput();
+    _feed.releaseInput();
     session.removeListener(_sessionChanged);
     if (!_ready.isCompleted) _ready.complete(false);
     try {
@@ -620,7 +543,7 @@ class DesktopWindowBroker {
     try {
       await _server.close(force: true);
     } catch (_) {}
-    _sizes.clear();
+    _feed.clearOutstanding();
     if (!_outcome.isCompleted) _outcome.complete(reason);
   }
 }

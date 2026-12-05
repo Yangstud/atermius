@@ -21776,4 +21776,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get remoteDevicesAuditServerDesktopOpened =>
       'Remote desktop through the server opened via a device';
+
+  @override
+  String remoteDesktopReducedFrameRate(String device) {
+    return 'Mirrored from $device at a reduced frame rate';
+  }
+
+  @override
+  String get remoteDesktopViewOnlyInput =>
+      'View only: take control to type or paste';
+
+  @override
+  String get remoteDesktopPasteTooLarge =>
+      'Text sent to another device is limited to 32 KiB';
 }
