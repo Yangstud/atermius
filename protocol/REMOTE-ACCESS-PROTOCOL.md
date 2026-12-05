@@ -435,6 +435,7 @@ Clients ignore unknown server frame types.
 **Field rules**
 - `seq` is a strictly increasing integer of at least 1. It is persisted on the device in its remote-access settings file, which is scoped by server space, account and device id.
 - `locked: true` means the workspace on the device is locked (design §7.3b). The server treats the device as not accepting, exactly as for `remote_access: false`.
+- `pin_locked: true` means new PIN handshakes are refused now: during a temporary lockout (`PIN_LOCKED`) and after a hard lock (`PIN_HARD_LOCKED`) (design §7.11). The target advertises again when a temporary lockout ends. Requesters show it but still dial: the handshake `reject` says which lock applies, and a resumable grant still connects.
 - `features` is a sorted set drawn from `attach_desktop`, `attach_terminal`, `console`, `egress`, `serial` and `server_desktop`; unknown values are ignored by readers. (`attach_files` is reserved and not sent in v1.)
 - `device_name` is 1–64 characters with no control characters.
 - `remote_access: false` requires `session_sync: false`.

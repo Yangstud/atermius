@@ -674,7 +674,7 @@ The server is never contacted for any PIN operation; it only receives the next a
 | Consecutive failures | Effect |
 |---|---|
 | 1–4 | Rejected immediately (`PIN_INVALID`, `attempts_left` before backoff). |
-| 5th and later | Locked for `30 s × 2^(n−5)`, capped at 60 min (`PIN_LOCKED`, `retry_after`). Handshakes during the lock are rejected *before* SRP, so they do not count. |
+| 5th and later | Locked for `30 s × 2^(n−5)`, capped at 60 min (`PIN_LOCKED`, `retry_after`). Handshakes during the lock are rejected *before* SRP, so they do not count. The advert carries `pin_locked: true` until the lock ends; the target reads the PIN status again then and advertises `pin_locked: false`. |
 | 20 consecutive, or 50 within a rolling 24 h | **Hard lock** (`PIN_HARD_LOCKED`). Only a local Reset PIN on A clears it. The advert carries `pin_locked: true`, and requesters show "PIN locked on <A>". |
 
 - A success resets the consecutive counter.
@@ -1030,7 +1030,7 @@ openTerminalTab(host, {onTabOpened, userStarted, activate, HostConnectionSource?
 
 - `connectHostWithSource(host)` (C7, replaces `connectHostWithCloudChoice`) keeps the one UI-only rule from today: an **unset** SSH host follows the account preference "Use Server Sync by default" (`prefersCloudSsh()`), calling `openServerSyncTab` directly as now. Everything else calls `openTerminalTab(host)`.
 - Explicit one-off actions ("Connect via cloud" in host menus) call `openServerSyncTab` directly as today; the user's click is the acknowledgement.
-- **Remote client availability.** Before opening a remote-client connection, the controller checks availability from the directory, refreshing it once if older than 10 s. If unavailable, the tab opens in an **error state** in its pane (`session_workspace.dart`, C3): "<Device> is offline" / "…has turned off remote access" / "…is locked" / "…PIN is locked" / "…is no longer available". The pane offers "Retry" and "Edit host". There is no connection attempt through another source.
+- **Remote client availability.** Before opening a remote-client connection, the controller checks availability from the directory, refreshing it once if older than 10 s. If unavailable, the tab opens in an **error state** in its pane (`session_workspace.dart`, C3): "<Device> is offline" / "…has turned off remote access" / "…is locked" / "…is no longer available". The pane offers "Retry" and "Edit host". There is no connection attempt through another source. A PIN lock in the advert is shown (dropdown status and warning, Remote devices) but does not stop the attempt: `pin_locked` covers temporary lockouts as well as the hard lock, and a resumable grant still connects, so the handshake reports "…PIN is locked. Try again in N s" (`PIN_LOCKED`) or "…Reset it on that device" (`PIN_HARD_LOCKED`).
 - **Prompts** for the PIN, unverified devices and PIN-turned-off confirmations go through `AppController.askRemotePin(tabId, request)`, which `app_shell.dart` installs next to `askSshUserInfo` (C6); they appear in the connecting tab's pane.
 - Menus: the existing "Connect via cloud" action stays as an explicit one-off override. Host cards show a device badge (`Icons.devices_outlined`) next to the existing cloud badge, and tabs connected through a device show the same badge.
 

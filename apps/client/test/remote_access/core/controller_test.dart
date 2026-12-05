@@ -527,6 +527,51 @@ void main() {
       expect(again.id, isPositive);
     });
 
+    test('a temporary PIN lockout is advertised while it lasts, so '
+        'requesters show it, and is no hard lock for them', () async {
+      final a = await target();
+      final b = await requester();
+      await a.controller.enablePin('123456');
+      await waitUntil(() => server.adverts['dev-a']!['pin_required'] == true);
+      expect(server.adverts['dev-a']!['pin_locked'], isFalse);
+      // Five wrong PINs: pin.json says locked for a while (no new
+      // generation, so no grant is revoked).
+      await a.suite!.pinStore.update(
+        (record) => record.lockedTill(
+          DateTime.now().add(const Duration(milliseconds: 1500)),
+        ),
+      );
+      await waitUntil(
+        () => server.adverts['dev-a']!['pin_locked'] == true,
+        reason: 'the lockout is advertised',
+      );
+      expect(a.controller.pinStatus.state, RemotePinState.locked);
+      await b.controller.directory.refresh();
+      final locked = b.controller.directory.device('dev-a')!;
+      expect(locked.pinLocked, isTrue);
+      expect(locked.availability, RemoteDeviceAvailability.pinLocked);
+      // The requester asks; the target says it is a temporary lock.
+      b.host.pin = (_, request) async => '123456';
+      await expectLater(
+        egress(b, a),
+        throwsA(_remoteError(RemoteErrorCode.pinLocked)),
+      );
+      // It ends without pin.json changing: the target notices by itself.
+      await waitUntil(
+        () => server.adverts['dev-a']!['pin_locked'] == false,
+        timeout: const Duration(seconds: 5),
+        reason: 'the end of the lockout is advertised',
+      );
+      expect(a.controller.pinStatus.state, RemotePinState.on);
+      await b.controller.directory.refresh();
+      expect(
+        b.controller.directory.device('dev-a')!.availability,
+        RemoteDeviceAvailability.available,
+      );
+      final channel = await egress(b, a);
+      await channel.close();
+    });
+
     test('PIN management checks the current PIN or the account '
         'password', () async {
       final a = await target();

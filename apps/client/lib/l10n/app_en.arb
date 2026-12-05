@@ -17676,7 +17676,7 @@
   "@connectionSourceWarningOffline": {"placeholders": {"device": {"type": "String"}}},
   "connectionSourceWarningLocked": "{device} is locked: connecting fails until it is unlocked",
   "@connectionSourceWarningLocked": {"placeholders": {"device": {"type": "String"}}},
-  "connectionSourceWarningPinLocked": "The PIN of {device} is locked: connecting fails until it is reset there",
+  "connectionSourceWarningPinLocked": "The PIN of {device} is locked after wrong attempts: new connections fail until the lock ends or the PIN is reset there",
   "@connectionSourceWarningPinLocked": {"placeholders": {"device": {"type": "String"}}},
   "connectionSourceWarningUnknown": "This device is no longer in your account: choose another source",
   "connectionSourceHelperLocal": "Connects from this device",

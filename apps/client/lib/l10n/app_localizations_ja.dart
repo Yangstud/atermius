@@ -20399,7 +20399,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String connectionSourceWarningPinLocked(String device) {
-    return '$device の PIN がロックされています。そのデバイスでリセットするまで接続できません';
+    return '$device の PIN は誤入力が続いたためロックされています。ロックが解除されるか、そのデバイスでリセットされるまで新しい接続はできません';
   }
 
   @override

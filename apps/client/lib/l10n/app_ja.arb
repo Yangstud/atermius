@@ -5736,7 +5736,7 @@
   "connectionSourceStatusPinLocked": "PIN がロックされています",
   "connectionSourceWarningOffline": "{device} はオフラインです。オンラインに戻るまで接続できません",
   "connectionSourceWarningLocked": "{device} はロック中です。ロック解除まで接続できません",
-  "connectionSourceWarningPinLocked": "{device} の PIN がロックされています。そのデバイスでリセットするまで接続できません",
+  "connectionSourceWarningPinLocked": "{device} の PIN は誤入力が続いたためロックされています。ロックが解除されるか、そのデバイスでリセットされるまで新しい接続はできません",
   "connectionSourceWarningUnknown": "このデバイスはアカウントにありません。別の接続元を選んでください",
   "connectionSourceHelperLocal": "このデバイスから接続します",
   "connectionSourceHelperLocalWeb": "ブラウザーはサーバー経由で接続します",

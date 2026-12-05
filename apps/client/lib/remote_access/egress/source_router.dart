@@ -190,7 +190,10 @@ abstract final class SourceRouter {
           RemoteDeviceAvailability.remoteAccessOff =>
             RemoteErrorCode.remoteAccessOff,
           RemoteDeviceAvailability.locked => RemoteErrorCode.deviceLocked,
-          RemoteDeviceAvailability.pinLocked => RemoteErrorCode.pinHardLocked,
+          // `pin_locked` covers a temporary lockout as well as a hard lock,
+          // and a resumable grant still connects: the handshake says which
+          // (PIN_LOCKED with the seconds left, or PIN_HARD_LOCKED).
+          RemoteDeviceAvailability.pinLocked => null,
           RemoteDeviceAvailability.unknownDevice =>
             RemoteErrorCode.deviceNotFound,
         };

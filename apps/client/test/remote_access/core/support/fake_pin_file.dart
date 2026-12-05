@@ -12,11 +12,15 @@ class FakePinRecord {
     this.enabled = false,
     this.pin = '',
     this.generation = 0,
+    this.lockedUntil,
   });
 
   final bool enabled;
   final String pin;
   final int generation;
+
+  /// End of a temporary lockout (§7.11); it does not bump the generation.
+  final DateTime? lockedUntil;
 
   /// Every set, change, disable and reset bumps the generation (§7.10).
   FakePinRecord copyWith({bool? enabled, String? pin}) => FakePinRecord(
@@ -25,19 +29,31 @@ class FakePinRecord {
     generation: generation + 1,
   );
 
+  /// The record locked until [until] after wrong PINs.
+  FakePinRecord lockedTill(DateTime until) => FakePinRecord(
+    enabled: enabled,
+    pin: pin,
+    generation: generation,
+    lockedUntil: until,
+  );
+
   Map<String, Object?> toJson() => {
     'enabled': enabled,
     'pin': pin,
     'generation': generation,
+    if (lockedUntil != null)
+      'locked_until': lockedUntil!.toUtc().toIso8601String(),
   };
 
   static FakePinRecord parse(String? text) {
     if (text == null || text.isEmpty) return const FakePinRecord();
     final json = jsonDecode(text) as Map<String, Object?>;
+    final until = json['locked_until'];
     return FakePinRecord(
       enabled: json['enabled'] == true,
       pin: json['pin'] as String? ?? '',
       generation: json['generation'] as int? ?? 0,
+      lockedUntil: until is String ? DateTime.tryParse(until) : null,
     );
   }
 }

@@ -24,10 +24,19 @@ import 'fake_pin_file.dart';
 final _random = Random(7);
 
 extension FakePinRecordStatus on FakePinRecord {
-  RemotePinStatus get status => RemotePinStatus(
-    state: enabled ? RemotePinState.on : RemotePinState.off,
-    generation: generation,
-  );
+  RemotePinStatus get status {
+    final until = lockedUntil;
+    final locked = enabled && until != null && until.isAfter(clock.now());
+    return RemotePinStatus(
+      state: !enabled
+          ? RemotePinState.off
+          : locked
+          ? RemotePinState.locked
+          : RemotePinState.on,
+      lockedUntil: locked ? until : null,
+      generation: generation,
+    );
+  }
 }
 
 String fakeTicket() => base64Url
@@ -1030,6 +1039,10 @@ class FakeLinkSecurity implements RemoteLinkSecurity {
     final pin = await suite.pinStore.read();
     RemoteLinkAuth auth;
     RemoteRequesterTier tier;
+    if (pin.status.state == RemotePinState.locked) {
+      // Rejected before any PIN is asked for (§7.11).
+      reject(RemoteErrorCode.pinLocked);
+    }
     if (pin.enabled) {
       auth = RemoteLinkAuth.pin;
       tier = decision == RemoteRequesterDecision.allowed || !web

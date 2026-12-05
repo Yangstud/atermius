@@ -205,10 +205,6 @@ void main() {
         _context(devices: {_office: deviceView(_office, locked: true)}),
         RemoteErrorCode.deviceLocked,
       ),
-      'PIN hard-locked': (
-        _context(devices: {_office: deviceView(_office, pinLocked: true)}),
-        RemoteErrorCode.pinHardLocked,
-      ),
       'unknown device': (_context(), RemoteErrorCode.deviceNotFound),
       'no egress feature': (
         _context(devices: {_office: deviceView(_office, features: const {})}),
@@ -242,6 +238,20 @@ void main() {
         }
       });
     }
+
+    test('a PIN lock in the advert dials anyway: it may be a temporary '
+        'lockout and a resumable grant still connects; the handshake says '
+        'which', () {
+      for (final protocol in HostProtocol.values) {
+        final plan = SourceRouter.plan(
+          _host(protocol, source: _officeSource),
+          _context(devices: {_office: deviceView(_office, pinLocked: true)}),
+        );
+        expect(plan.route, RemoteSourceRoute.device);
+        expect(plan.errorCode, isNull, reason: '$protocol');
+        expect(plan.deviceId, _office);
+      }
+    });
 
     test('browser desktops need the bridge on both sides', () {
       final rdp = _host(HostProtocol.rdp, source: _officeSource);

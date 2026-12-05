@@ -5736,7 +5736,7 @@
   "connectionSourceStatusPinLocked": "PIN заблокирован",
   "connectionSourceWarningOffline": "{device} не в сети: подключиться не получится, пока оно не вернётся",
   "connectionSourceWarningLocked": "{device} заблокировано: подключиться не получится, пока его не разблокируют",
-  "connectionSourceWarningPinLocked": "PIN устройства {device} заблокирован: подключиться не получится, пока его там не сбросят",
+  "connectionSourceWarningPinLocked": "PIN устройства {device} заблокирован после неверных попыток: новые подключения не пройдут, пока блокировка не закончится или PIN там не сбросят",
   "connectionSourceWarningUnknown": "Этого устройства больше нет в учётной записи: выберите другой источник",
   "connectionSourceHelperLocal": "Подключение с этого устройства",
   "connectionSourceHelperLocalWeb": "Браузер подключается через сервер",

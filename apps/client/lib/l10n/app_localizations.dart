@@ -34111,7 +34111,7 @@ abstract class AppLocalizations {
   /// No description provided for @connectionSourceWarningPinLocked.
   ///
   /// In en, this message translates to:
-  /// **'The PIN of {device} is locked: connecting fails until it is reset there'**
+  /// **'The PIN of {device} is locked after wrong attempts: new connections fail until the lock ends or the PIN is reset there'**
   String connectionSourceWarningPinLocked(String device);
 
   /// No description provided for @connectionSourceWarningUnknown.

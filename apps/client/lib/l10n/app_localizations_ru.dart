@@ -21723,7 +21723,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String connectionSourceWarningPinLocked(String device) {
-    return 'PIN устройства $device заблокирован: подключиться не получится, пока его там не сбросят';
+    return 'PIN устройства $device заблокирован после неверных попыток: новые подключения не пройдут, пока блокировка не закончится или PIN там не сбросят';
   }
 
   @override

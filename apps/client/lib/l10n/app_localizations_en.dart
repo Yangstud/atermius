@@ -21631,7 +21631,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String connectionSourceWarningPinLocked(String device) {
-    return 'The PIN of $device is locked: connecting fails until it is reset there';
+    return 'The PIN of $device is locked after wrong attempts: new connections fail until the lock ends or the PIN is reset there';
   }
 
   @override

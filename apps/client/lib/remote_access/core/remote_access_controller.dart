@@ -520,6 +520,7 @@ class RemoteAccessController extends ChangeNotifier
       scope.subscriptions.add(
         authority.changes.listen((status) => _applyPinStatus(scope, status)),
       );
+      _schedulePinUnlock(scope);
     }
     _scope = scope;
     final seeds = List.of(_pendingSeeds);
@@ -545,6 +546,7 @@ class RemoteAccessController extends ChangeNotifier
     _setKeepAlive(false);
     scope.stateTimer?.cancel();
     scope.requesterLingerTimer?.cancel();
+    scope.pinUnlockTimer?.cancel();
     for (final subscription in scope.subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -849,8 +851,45 @@ class RemoteAccessController extends ChangeNotifier
         );
       }
     }
+    _schedulePinUnlock(scope);
     if (scope.control.authenticated) _scheduleAdvertise(scope);
     _notify();
+  }
+
+  /// A temporary PIN lock ends without pin.json changing, so nothing reports
+  /// it: the status is read again when it is over, which clears `locked` in
+  /// Settings and `pin_locked` in the advert.
+  void _schedulePinUnlock(_Scope scope) {
+    scope.pinUnlockTimer?.cancel();
+    scope.pinUnlockTimer = null;
+    final authority = scope.suite?.pinAuthority;
+    final until = scope.pin.lockedUntil;
+    if (scope.closed ||
+        authority == null ||
+        scope.pin.state != RemotePinState.locked ||
+        until == null) {
+      return;
+    }
+    final left = until.difference(clock.now());
+    // A little after the end, so the authority's own clock sees it passed.
+    scope.pinUnlockTimer = Timer(
+      (left.isNegative ? Duration.zero : left) +
+          const Duration(milliseconds: 50),
+      () {
+        scope.pinUnlockTimer = null;
+        if (scope.closed) return;
+        unawaited(_refreshPin(scope, authority).catchError((Object _) {}));
+      },
+    );
+  }
+
+  /// Whether new PIN handshakes are refused now: during a temporary lockout
+  /// and after a hard lock (advert `pin_locked`, design §7.11).
+  bool _pinLockedNow(RemotePinStatus pin) {
+    if (pin.state == RemotePinState.hardLocked) return true;
+    if (pin.state != RemotePinState.locked) return false;
+    final until = pin.lockedUntil;
+    return until == null || until.isAfter(clock.now());
   }
 
   // ---------------------------------------------------------------------
@@ -1111,7 +1150,7 @@ class RemoteAccessController extends ChangeNotifier
       'locked': locked,
       'session_sync': remoteAccess && settings.sessionSync,
       'pin_required': scope.pin.enabled,
-      'pin_locked': scope.pin.state == RemotePinState.hardLocked,
+      'pin_locked': _pinLockedNow(scope.pin),
       'features': _features().toList()..sort(),
       'device_name': _deviceNameFor(scope),
       'platform': host.platform,
@@ -1360,7 +1399,9 @@ class RemoteAccessController extends ChangeNotifier
       RemoteDeviceAvailability.remoteAccessOff =>
         RemoteErrorCode.remoteAccessOff,
       RemoteDeviceAvailability.locked => RemoteErrorCode.deviceLocked,
-      RemoteDeviceAvailability.pinLocked => RemoteErrorCode.pinHardLocked,
+      // Temporary or hard, and a resumable grant still connects: the
+      // handshake says which.
+      RemoteDeviceAvailability.pinLocked => null,
       RemoteDeviceAvailability.unknownDevice => RemoteErrorCode.deviceNotFound,
     };
     if (code != null) throw RemoteAccessException(code, deviceId: deviceId);
@@ -1800,6 +1841,9 @@ class _Scope {
   /// The requester role (I24) and its linger after the last subscriber.
   bool requesterHeld = false;
   Timer? requesterLingerTimer;
+
+  /// Reads the PIN status again when a temporary lock ends.
+  Timer? pinUnlockTimer;
 
   /// Whether the current control connection is subscribed to `devices`.
   bool subscribed = false;

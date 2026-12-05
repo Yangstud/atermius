@@ -19436,7 +19436,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String connectionSourceWarningPinLocked(String device) {
-    return '$device 的 PIN 已锁定：在该设备上重置前无法连接';
+    return '$device 的 PIN 因多次输错已锁定：在锁定结束或在该设备上重置前，新连接会失败';
   }
 
   @override
