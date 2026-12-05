@@ -201,6 +201,18 @@ void main() {
     expect(a.app.terminalTabFor(spawnedId)?.state, 'connected');
   });
 
+  test('a remote view is never copied into a local shell (Duplicate, '
+      'Split)', () async {
+    final tabId = (await c.app.openRemoteConsole('dev-a'))!;
+    final before = c.app.terminalTabs.length;
+    final spawnedOnA = a.consoles.opened.length;
+    expect(await c.app.duplicateConsoleTab(tabId), isNull);
+    await pumpEventQueue();
+    expect(c.app.terminalTabs, hasLength(before));
+    expect(c.consoles.opened, isEmpty, reason: 'no local shell on C');
+    expect(a.consoles.opened, hasLength(spawnedOnA));
+  });
+
   test('attach to A\'s own tab: view only until control is taken; detach and '
       'a lost link leave A\'s tab connected', () async {
     final local = await localShellOnA();

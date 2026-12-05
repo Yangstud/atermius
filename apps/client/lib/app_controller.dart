@@ -22681,10 +22681,13 @@ class AppController extends ChangeNotifier {
   /// [activate] false the copy is only added to the tab bar.
   Future<String?> duplicateConsoleTab(String id, {bool activate = true}) async {
     final source = _terminalTabs[id];
+    // A remote view's console is another device's session: copying its
+    // tab would start a local shell here instead.
     if (source == null ||
         source.closed ||
         source.console == null ||
-        source.isMoved) {
+        source.isMoved ||
+        source.remote != null) {
       return null;
     }
     final serialPort = source.consoleSerialPort;

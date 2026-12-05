@@ -1859,8 +1859,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     }
     final tab = app.terminalTabFor(id);
     if (tab == null || tab.closed) return;
-    // A view of another device's desktop has no Host here to copy.
-    if (tab.remote != null && tab.desktop != null) return;
+    // A view of another device's session (terminal, console or desktop)
+    // has nothing here to copy: its console is the remote one and its Host
+    // a placeholder, so a copy would be a local shell or a local dial.
+    if (tab.remote != null) return;
     if (switchToCopy) setState(() => _selectedFileId = null);
     try {
       if (tab.isMoved) {
@@ -2172,6 +2174,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                           candidate.console != null),
                 )
                 .firstOrNull;
+      // A view of another device's session cannot start a second session
+      // of its own: it only splits beside an existing tab.
+      if (source == null && tab.remote != null) return;
       // A moved tab's session is another window's: its new pane is a new
       // connection to its Host from here, where this Vault has that Host.
       final newHost = tab.isMoved ? app.movedTabHost(tab) : tab.host;
