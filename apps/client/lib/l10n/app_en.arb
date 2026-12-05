@@ -17748,5 +17748,7 @@
   "remoteSpawnFailedOn": "The connection on {device} didn't succeed",
   "@remoteSpawnFailedOn": {"placeholders": {"device": {"type": "String"}}},
   "remoteSpawnOtherQuestion": "The connection on {device} is waiting for an answer this device can't show. Answer it on {device}, or reject it here.",
-  "@remoteSpawnOtherQuestion": {"placeholders": {"device": {"type": "String"}}}
+  "@remoteSpawnOtherQuestion": {"placeholders": {"device": {"type": "String"}}},
+  "sshServerEndedSignIn": "The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.",
+  "@sshServerEndedSignIn": {}
 }

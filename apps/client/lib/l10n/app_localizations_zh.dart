@@ -19636,4 +19636,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String remoteSpawnOtherQuestion(String device) {
     return '$device 上的连接正在等待一个本设备无法显示的回答。请在 $device 上回答，或在这里拒绝。';
   }
+
+  @override
+  String get sshServerEndedSignIn => 'SSH 服务端在登录完成前结束了登录。服务端会限制登录可用的时间，请重新连接。';
 }

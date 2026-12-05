@@ -21849,4 +21849,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String remoteSpawnOtherQuestion(String device) {
     return 'The connection on $device is waiting for an answer this device can\'t show. Answer it on $device, or reject it here.';
   }
+
+  @override
+  String get sshServerEndedSignIn =>
+      'The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.';
 }

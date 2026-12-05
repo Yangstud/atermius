@@ -33,6 +33,15 @@
   during key exchange. Direct file copies pin the peer SSH connection to that
   key before sending data.
 
+- Local change: `SSHClient.authTimeout` is paused while `onPasswordRequest`,
+  `onUserInfoRequest` or `onChangePasswordRequest` runs (they can wait for a
+  person, also one answering from another device) and resumes with what was
+  left. Upstream keeps the clock running, so an unanswered password prompt
+  failed after the timeout as if the server had stopped responding. The
+  remaining time is measured with `package:clock` (added as a dependency) so
+  fake-time tests can drive it; `apps/client/test/ssh_sign_in_prompt_time_test.dart`
+  covers it.
+
 When updating dartssh2, re-apply `renameNoReplace` (or switch to an upstream
 no-replace API if one appears) and keep
 `apps/client/test/remote_file_operations_test.dart` passing. The application

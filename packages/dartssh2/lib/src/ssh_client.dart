@@ -26,6 +26,7 @@ import 'package:dartssh2/src/message/msg_userauth.dart';
 import 'package:dartssh2/src/ssh_message.dart';
 import 'package:dartssh2/src/socket/ssh_socket.dart';
 import 'package:dartssh2/src/ssh_userauth.dart';
+import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 
 /// https://datatracker.ietf.org/doc/html/rfc4252#section-8
@@ -248,6 +249,11 @@ class SSHClient {
   final Duration? handshakeTimeout;
 
   /// Maximum time to wait for authentication after the transport is ready.
+  ///
+  /// Time spent in [onPasswordRequest], [onUserInfoRequest] and
+  /// [onChangePasswordRequest], which may wait for a person to answer, does
+  /// not count: the limit is paused while one of them runs and resumes with
+  /// what was left. The server's own login time limit still applies.
   final Duration? authTimeout;
 
   /// Function called when additional host keys are received. This is an OpenSSH
@@ -440,6 +446,17 @@ class SSHClient {
   Timer? _handshakeTimeoutTimer;
 
   Timer? _authTimeoutTimer;
+
+  /// What is left of [authTimeout]; null without one.
+  Duration? _authTimeLeft;
+
+  /// Measures the running part of [authTimeout] (the ambient [clock], so it
+  /// follows fake time in tests).
+  final Stopwatch _authTimeRunning = clock.stopwatch();
+
+  /// Authentication callbacks that may be waiting for a person and have not
+  /// returned yet; [authTimeout] is paused while there is one.
+  int _authPromptsOpen = 0;
 
   Future<Duration?>? _pendingDirectProbe;
   int _directProbeMissed = 0;
@@ -1044,10 +1061,8 @@ class SSHClient {
     _handshakeTimeoutTimer?.cancel();
     _handshakeTimeoutTimer = null;
 
-    final authTimeout = this.authTimeout;
-    if (authTimeout != null) {
-      _authTimeoutTimer = Timer(authTimeout, _handleAuthTimeout);
-    }
+    _authTimeLeft = authTimeout;
+    _runAuthTimeout();
 
     _requestAuthentication();
   }
@@ -1218,6 +1233,46 @@ class SSHClient {
     _authenticated.completeError(error, StackTrace.current);
   }
 
+  /// Starts or resumes the [authTimeout] timer with what is left of it,
+  /// unless a callback is waiting for a person.
+  void _runAuthTimeout() {
+    final left = _authTimeLeft;
+    if (left == null ||
+        _authTimeoutTimer != null ||
+        _authPromptsOpen > 0 ||
+        _authenticated.isCompleted ||
+        isClosed) {
+      return;
+    }
+    _authTimeRunning
+      ..reset()
+      ..start();
+    _authTimeoutTimer = Timer(left, _handleAuthTimeout);
+  }
+
+  /// Stops the [authTimeout] timer; the time it ran stays used.
+  void _pauseAuthTimeout() {
+    final timer = _authTimeoutTimer;
+    if (timer == null) return;
+    timer.cancel();
+    _authTimeoutTimer = null;
+    _authTimeRunning.stop();
+    final left = _authTimeLeft! - _authTimeRunning.elapsed;
+    _authTimeLeft = left.isNegative ? Duration.zero : left;
+  }
+
+  /// Runs an authentication callback that may wait for a person (a password,
+  /// a keyboard-interactive answer) with [authTimeout] paused, so a slow
+  /// answer is not mistaken for a server that stopped responding.
+  Future<T> _askUser<T>(FutureOr<T> Function() ask) async {
+    if (_authPromptsOpen++ == 0) _pauseAuthTimeout();
+    try {
+      return await ask();
+    } finally {
+      if (--_authPromptsOpen == 0) _runAuthTimeout();
+    }
+  }
+
   void _handleAuthTimeout() {
     if (_authenticated.isCompleted) return;
 
@@ -1310,7 +1365,9 @@ class SSHClient {
     final message = SSH_Message_Userauth_Passwd_ChangeReq.decode(payload);
     printTrace?.call('<- $socket: $message');
 
-    final response = await onChangePasswordRequest!(message.prompt);
+    final response = await _askUser(
+      () => onChangePasswordRequest!(message.prompt),
+    );
     if (response == null) {
       _exhaustedAuthMethods.add(SSHAuthMethod.password);
       return _tryNextAuthMethod();
@@ -1328,8 +1385,10 @@ class SSHClient {
     final message = SSH_Message_Userauth_InfoRequest.decode(payload);
     printTrace?.call('<- $socket: $message');
 
-    final responses = await onUserInfoRequest!(
-      SSHUserInfoRequest(message.name, message.instruction, message.prompts),
+    final responses = await _askUser(
+      () => onUserInfoRequest!(
+        SSHUserInfoRequest(message.name, message.instruction, message.prompts),
+      ),
     );
 
     if (responses == null) {
@@ -1696,7 +1755,7 @@ class SSHClient {
   Future<void> _authWithPassword() async {
     printDebug?.call('SSHClient._authWithPassword');
 
-    final password = await onPasswordRequest!();
+    final password = await _askUser(() => onPasswordRequest!());
     if (password == null) {
       _exhaustedAuthMethods.add(SSHAuthMethod.password);
       _tryNextAuthMethod();

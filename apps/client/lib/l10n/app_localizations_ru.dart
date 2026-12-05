@@ -21941,4 +21941,8 @@ class AppLocalizationsRu extends AppLocalizations {
   String remoteSpawnOtherQuestion(String device) {
     return 'Подключение на устройстве $device ждёт ответа, который нельзя показать на этом устройстве. Ответьте на $device или отклоните здесь.';
   }
+
+  @override
+  String get sshServerEndedSignIn =>
+      'SSH-сервер завершил вход до его окончания. Серверы ограничивают время на вход; подключитесь снова.';
 }

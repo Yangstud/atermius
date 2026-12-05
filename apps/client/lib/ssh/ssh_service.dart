@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 
@@ -299,6 +300,79 @@ class SshKeyboardInteractiveCancelled implements Exception {
   const SshKeyboardInteractiveCancelled();
 }
 
+/// The SSH server ended the sign-in: it disconnected with a reason, or it
+/// closed the connection while a password or code was still being asked for
+/// (its own login time limit, such as OpenSSH's LoginGraceTime). Not a
+/// network failure.
+class SshSignInEndedByServer extends SSHAuthAbortError {
+  SshSignInEndedByServer(SSHAuthAbortError cause)
+    : super(cause.message, cause.reason);
+}
+
+/// The questions of one SSH sign-in that wait for a person (keyboard-
+/// interactive: a password, a one-time code), possibly on another device.
+/// The sign-in time limit of [startLimit] does not run while one is open,
+/// so only time spent waiting for the server counts; the server's own login
+/// time limit still bounds the whole sign-in.
+class _SignInPrompts {
+  int _open = 0;
+  Duration? _left;
+  Timer? _timer;
+  void Function()? _onExpired;
+  final Stopwatch _running = clock.stopwatch();
+
+  /// Whether a question is waiting for its answer right now.
+  bool get open => _open > 0;
+
+  /// Calls [onExpired] once [limit] has passed outside open questions.
+  void startLimit(Duration limit, void Function() onExpired) {
+    stopLimit();
+    _left = limit;
+    _onExpired = onExpired;
+    _run();
+  }
+
+  void stopLimit() {
+    _timer?.cancel();
+    _timer = null;
+    _left = null;
+    _onExpired = null;
+  }
+
+  /// Runs [question], which waits for a person, with the limit paused.
+  Future<T> ask<T>(FutureOr<T> Function() question) async {
+    if (_open++ == 0) _pause();
+    try {
+      return await question();
+    } finally {
+      if (--_open == 0) _run();
+    }
+  }
+
+  void _run() {
+    final left = _left;
+    if (left == null || _timer != null || _open > 0) return;
+    _running
+      ..reset()
+      ..start();
+    _timer = Timer(left, () {
+      final expired = _onExpired;
+      stopLimit();
+      expired?.call();
+    });
+  }
+
+  void _pause() {
+    final timer = _timer;
+    if (timer == null) return;
+    timer.cancel();
+    _timer = null;
+    _running.stop();
+    final left = _left! - _running.elapsed;
+    _left = left.isNegative ? Duration.zero : left;
+  }
+}
+
 /// Terminates one remote exec process and destroys only its SSH channel.
 ///
 /// This is safe for channels opened on a shared [SSHClient]: it does not close
@@ -337,6 +411,9 @@ String? sshConnectionFriendlyError(Object error) {
 
   if (isKeyboardInteractiveCancellation(error)) {
     return 'SSH interactive authentication was cancelled.';
+  }
+  if (error is SshSignInEndedByServer) {
+    return currentL10n.sshServerEndedSignIn;
   }
   if (error is SshHostKeyVerificationException) {
     return switch (error.failure) {
@@ -1349,19 +1426,21 @@ class SshService {
   }) async {
     Future<SSHClient> connectAndAuthenticate() async {
       attempt.checkCancelled();
+      final prompts = _SignInPrompts();
       final client = _createClient(
         socket: socket,
         host: host,
         credential: credential,
         verifyHostKey: verifyHostKey,
         onUserInfoRequest: onUserInfoRequest,
+        prompts: prompts,
         keepalivePolicy: keepalivePolicy,
         health: health,
         isJumpHop: isJumpHop,
       );
       attempt.register(client.close);
       try {
-        await _authenticate(client, attempt);
+        await _authenticate(client, attempt, prompts);
       } on SSHAuthAbortError catch (error) {
         if (error.reason is SSHAlgorithmNegotiationError) {
           throw SshAlgorithmMismatch(host.endpoint);
@@ -1442,6 +1521,7 @@ class SshService {
     required Future<bool> Function(String type, String fingerprint)
     verifyHostKey,
     required SshKeyboardInteractiveHandler? onUserInfoRequest,
+    required _SignInPrompts prompts,
     required SshKeepalivePolicy keepalivePolicy,
     required SshConnectionHealth health,
     required bool isJumpHop,
@@ -1460,7 +1540,7 @@ class SshService {
           : null,
       onUserInfoRequest == null
           ? null
-          : (request) => onUserInfoRequest(host, request),
+          : (request) => prompts.ask(() => onUserInfoRequest(host, request)),
     );
     FutureOr<bool> verify(String type, Uint8List fingerprint) =>
         verifyHostKey(type, utf8.decode(fingerprint, allowMalformed: true));
@@ -1512,14 +1592,31 @@ class SshService {
     return client;
   }
 
+  /// Waits for [client] to sign in. Time spent waiting for a person's
+  /// answer ([prompts]) does not count against the limit, here or in
+  /// dartssh2's own `authTimeout`.
   Future<void> _authenticate(
     SSHClient client,
     _SshConnectAttempt attempt,
+    _SignInPrompts prompts,
   ) async {
+    final expired = Completer<void>();
+    prompts.startLimit(const Duration(seconds: 35), expired.complete);
     try {
       await attempt.wait(
-        client.authenticated.timeout(const Duration(seconds: 35)),
+        Future.any<void>([
+          client.authenticated,
+          expired.future.then<void>(
+            (_) => throw TimeoutException('SSH sign-in timed out.'),
+          ),
+        ]),
       );
+    } on SSHAuthAbortError catch (error, stackTrace) {
+      final reason = error.reason;
+      if (reason is SSHDisconnectError || (reason == null && prompts.open)) {
+        Error.throwWithStackTrace(SshSignInEndedByServer(error), stackTrace);
+      }
+      rethrow;
     } on SSHAuthError {
       rethrow;
     } on SSHHandshakeError {
@@ -1528,6 +1625,8 @@ class SshService {
       rethrow;
     } on TimeoutException {
       throw const SshStageException(SshFailureStage.authentication);
+    } finally {
+      prompts.stopLimit();
     }
   }
 

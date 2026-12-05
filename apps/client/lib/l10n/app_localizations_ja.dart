@@ -20601,4 +20601,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String remoteSpawnOtherQuestion(String device) {
     return '$device での接続は、このデバイスでは表示できない回答を待っています。$device で回答するか、ここで拒否してください。';
   }
+
+  @override
+  String get sshServerEndedSignIn =>
+      'ログインが完了する前に SSH サーバーがログインを終了しました。サーバーはログインにかけられる時間を制限しています。もう一度接続してください。';
 }

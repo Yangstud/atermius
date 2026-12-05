@@ -5792,5 +5792,6 @@
   "remoteSpawnReasonUnavailable": "那台设备现在无法打开这台主机",
   "remoteSpawnReasonLimit": "那台设备为本设备打开的主机已达上限",
   "remoteSpawnFailedOn": "{device} 上的连接没有成功",
-  "remoteSpawnOtherQuestion": "{device} 上的连接正在等待一个本设备无法显示的回答。请在 {device} 上回答，或在这里拒绝。"
+  "remoteSpawnOtherQuestion": "{device} 上的连接正在等待一个本设备无法显示的回答。请在 {device} 上回答，或在这里拒绝。",
+  "sshServerEndedSignIn": "SSH 服务端在登录完成前结束了登录。服务端会限制登录可用的时间，请重新连接。"
 }

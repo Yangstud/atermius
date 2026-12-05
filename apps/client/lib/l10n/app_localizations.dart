@@ -34449,6 +34449,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The connection on {device} is waiting for an answer this device can\'t show. Answer it on {device}, or reject it here.'**
   String remoteSpawnOtherQuestion(String device);
+
+  /// No description provided for @sshServerEndedSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.'**
+  String get sshServerEndedSignIn;
 }
 
 class _AppLocalizationsDelegate
