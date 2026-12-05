@@ -228,8 +228,15 @@ class AppBackgroundController extends ChangeNotifier
 
   /// The notification's Stop ended every reason for this run (Android):
   /// nothing starts again by itself until the next launch. The stored
-  /// settings are untouched.
+  /// settings are untouched. Remote Access goes offline through
+  /// [runStopped] (design §11).
+  @override
   bool get stoppedThisRun => _stoppedThisRun;
+
+  /// Notifies with every change of this controller, [stoppedThisRun]
+  /// included.
+  @override
+  Listenable get runStopped => this;
 
   /// Why the process is asked to stay, e.g. `mcp`, `remote_access`.
   Set<String> get reasons => Set.unmodifiable(_reasons);

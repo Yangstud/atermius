@@ -912,7 +912,7 @@ On every platform the target role needs an **unlocked workspace** (I31). Auto St
   - Tray strings become generic (`appTray*`).
 - `McpService.resident` and `startAtLogin` delegate to the controller. The MCP page loses its two switches and gains a status row, "Background: On/Off › Remote Access & Security".
 - Android: `BackgroundAgentService` (formerly `McpForegroundService`) is driven by Dart `BackgroundAgent.acquire(reason)` / `release(reason)`.
-  - Its notification lists the active reasons. The notification's Stop action ends every reason for the current run only: MCP stops listening and remote access goes offline until the next launch. The stored settings are untouched.
+  - Its notification lists the active reasons. The notification's Stop action ends every reason for the current run only: MCP stops listening and remote access goes offline until the next launch. The stored settings are untouched. C2 learns it through `BackgroundKeepAlive.stoppedThisRun`/`runStopped` (§21.2): it runs the §7.3 local teardown, advertises `remote_access: false` and drops the target role without writing `settings.json`; the switch reads Off for the rest of the run, and turning it on again in Settings brings remote access back while the app is open.
   - `MainActivity.keepEngineOnBack` uses `BackgroundAgentLease.active()`.
 - Boot: `BootReceiver` reads `SharedPreferences("atermius_background")`, which Dart mirrors whenever the settings change (excluded from backup, §16).
   - If `auto_start && background`, it starts the service with reason `boot`. The service creates and caches the engine, and Dart restores the stored session through the native remembered key; without it the workspace stays locked and remote access stays offline (I31).
@@ -2319,6 +2319,12 @@ abstract interface class AppBackgroundSettingsApi implements Listenable {
 abstract interface class BackgroundKeepAlive {
   void acquire(String reason);
   void release(String reason);
+  /// True once the background notification's Stop (Android) ended every
+  /// reason for the current run (§11): C2 then keeps remote access offline
+  /// until the next launch, without changing the stored settings.
+  bool get stoppedThisRun;
+  /// Notifies when [stoppedThisRun] may have changed.
+  Listenable get runStopped;
 }
 
 /// Set once by main.dart (C8) to AppBackgroundController.instance, so C2

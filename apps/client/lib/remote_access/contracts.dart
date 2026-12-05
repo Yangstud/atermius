@@ -872,6 +872,12 @@ abstract interface class AppBackgroundSettingsApi implements Listenable {
 abstract interface class BackgroundKeepAlive {
   void acquire(String reason);
   void release(String reason);
+  /// True once the background notification's Stop (Android) ended every
+  /// reason for the current run (§11): C2 then keeps remote access offline
+  /// until the next launch, without changing the stored settings.
+  bool get stoppedThisRun;
+  /// Notifies when [stoppedThisRun] may have changed.
+  Listenable get runStopped;
 }
 
 /// Set once by main.dart (C8) to AppBackgroundController.instance, so C2

@@ -79,6 +79,12 @@ class RemoteAccessController extends ChangeNotifier
     _lastUnlocked = host.unlocked;
     _lastHostKey = _hostKey();
     host.workspaceUnlocked.addListener(_onHostChanged);
+    // The background notification's Stop (Android, design §11) ends remote
+    // access for the rest of this run; it may have happened before this
+    // controller was created (another engine attachment).
+    final keepAlive = _runKeepAlive = BackgroundKeepAliveRegistry.instance;
+    _runStopped = _runStopSeen = keepAlive?.stoppedThisRun ?? false;
+    keepAlive?.runStopped.addListener(_onRunStopped);
     _connectivity = (connectivity ?? remoteConnectivityChanges()).listen(
       (_) => notifyConnectivityChanged(),
     );
@@ -112,6 +118,17 @@ class RemoteAccessController extends ChangeNotifier
   bool _suspended = false;
   int _suspending = 0;
   bool _keepAlive = false;
+  BackgroundKeepAlive? _runKeepAlive;
+
+  /// The background notification's Stop ended remote access for this run:
+  /// not accepting, advertised off, settings.json untouched. Cleared only by
+  /// turning Remote Access on again (or the next launch).
+  bool _runStopped = false;
+
+  /// The last [BackgroundKeepAlive.stoppedThisRun] seen: only its change to
+  /// true stops remote access (it stays true for the run, and the user may
+  /// turn Remote Access on again afterwards).
+  bool _runStopSeen = false;
   bool _disposed = false;
   bool _lastUnlocked = false;
   String _lastHostKey = '';
@@ -216,6 +233,27 @@ class RemoteAccessController extends ChangeNotifier
         ..rejectedAdvertKey = null;
     }
     _reconcile();
+    _notify();
+  }
+
+  /// The background notification's Stop (Android, design §11): remote
+  /// access goes offline until the next launch. Same local steps as turning
+  /// it off (§7.3), then the off advert and the target role dropped, but
+  /// settings.json stays as it is. Requester links are not touched.
+  void _onRunStopped() {
+    if (_disposed) return;
+    final stopped = _runKeepAlive?.stoppedThisRun ?? false;
+    if (stopped == _runStopSeen) return;
+    _runStopSeen = stopped;
+    if (!stopped || _runStopped) return;
+    _runStopped = true;
+    _setKeepAlive(false);
+    _event('run_stopped');
+    final scope = _scope;
+    if (scope != null && !scope.closed) {
+      _closeTargetLocally(scope, RemoteErrorCode.remoteAccessOff);
+      unawaited(_announceOff(scope));
+    }
     _notify();
   }
 
@@ -533,6 +571,7 @@ class RemoteAccessController extends ChangeNotifier
       _targetSupported &&
       scope.settings.remoteAccess &&
       !scope.offOverride &&
+      !_runStopped &&
       host.unlocked &&
       !_suspended &&
       _suspending == 0 &&
@@ -990,7 +1029,8 @@ class RemoteAccessController extends ChangeNotifier
 
   Map<String, Object?> _advertContent(_Scope scope, {required bool locked}) {
     final settings = scope.settings;
-    final remoteAccess = settings.remoteAccess && !scope.offOverride;
+    final remoteAccess =
+        settings.remoteAccess && !scope.offOverride && !_runStopped;
     return {
       'format': 'atermius-remote-advert-v1',
       'account_id': scope.accountId,
@@ -1306,7 +1346,10 @@ class RemoteAccessController extends ChangeNotifier
   @override
   bool get remoteAccessEnabled {
     final scope = _scope;
-    return scope != null && scope.settings.remoteAccess && !scope.offOverride;
+    return scope != null &&
+        scope.settings.remoteAccess &&
+        !scope.offOverride &&
+        !_runStopped;
   }
 
   @override
@@ -1388,7 +1431,15 @@ class RemoteAccessController extends ChangeNotifier
       if (!host.unlocked) {
         throw const RemoteAccessException(RemoteErrorCode.deviceLocked);
       }
+      // The user turns it on again after the notification's Stop: an
+      // explicit choice for this run (the stored value may not change).
+      final resumeRun = _runStopped;
+      _runStopped = false;
       await _updateSettings(scope, (s) => s.copyWith(remoteAccess: true));
+      if (resumeRun) {
+        _reconcile();
+        _notify();
+      }
       _event('enabled');
       return;
     }
@@ -1595,6 +1646,7 @@ class RemoteAccessController extends ChangeNotifier
   void dispose() {
     if (_disposed) return;
     host.workspaceUnlocked.removeListener(_onHostChanged);
+    _runKeepAlive?.runStopped.removeListener(_onRunStopped);
     _sessionSource?.removeListener(_onSessionsChanged);
     unawaited(_connectivity.cancel());
     unawaited(stop());
