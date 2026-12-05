@@ -531,7 +531,9 @@ void main() {
       expect(api.calls, isEmpty);
     });
 
-    testWidgets('PIN fields have no show button (design §12)', (tester) async {
+    testWidgets('PIN fields keep the show button of every password field', (
+      tester,
+    ) async {
       final context = await _pumpPlain(tester);
       final api = FakeRemoteAccessSettings(
         pinStatus: const RemotePinStatus(state: RemotePinState.on),
@@ -556,7 +558,7 @@ void main() {
           expect(find.byKey(ValueKey(field)), findsOneWidget, reason: field);
           expect(
             find.byKey(passwordRevealKey(field)),
-            findsNothing,
+            findsOneWidget,
             reason: field,
           );
         }
@@ -572,9 +574,8 @@ void main() {
       );
       expect(
         find.byKey(passwordRevealKey('remote_pin_prompt_field')),
-        findsNothing,
+        findsOneWidget,
       );
-      expect(find.byIcon(Icons.visibility_outlined), findsNothing);
       await tester.tap(find.byKey(const ValueKey('remote_prompt_cancel')));
       await tester.pumpAndSettle();
       expect(await prompt, isNull);

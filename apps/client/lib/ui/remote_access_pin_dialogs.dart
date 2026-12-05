@@ -416,8 +416,6 @@ class _PinOperationDialogState extends State<_PinOperationDialog> {
       controller: controller,
       enabled: !_busy,
       autofocus: autofocus,
-      // PIN fields never show what was typed (design §12).
-      canReveal: false,
       keyboardType: _pinKeyboard(_letters),
       textInputAction: action,
       inputFormatters: [LengthLimitingTextInputFormatter(_pinInputLimit)],
@@ -776,7 +774,6 @@ class _RemotePinPromptDialogState extends State<_RemotePinPromptDialog> {
               fieldKey: const ValueKey('remote_pin_prompt_field'),
               controller: _pin,
               autofocus: true,
-              canReveal: false,
               keyboardType: _pinKeyboard(_letters),
               textInputAction: TextInputAction.done,
               inputFormatters: [
