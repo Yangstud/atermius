@@ -319,8 +319,20 @@ def prepare_web_root(temp_root: Path) -> tuple[Path, bool]:
 # Keep related cases in one module on one disposable instance, while preventing
 # unrelated modules from inheriting authentication buckets, durable admin
 # jobs, scheduled work, and mutated Vault rows from earlier test groups.
+def _module_server_env(request: pytest.FixtureRequest) -> dict[str, str]:
+    """Extra server environment a test module asks for with a module-level
+    ``ATERMIUS_SERVER_EXTRA_ENV`` dict (for example to enable remote access).
+    Only applies to servers this suite starts."""
+    extra = getattr(request.module, "ATERMIUS_SERVER_EXTRA_ENV", None) or {}
+    return {str(name): str(value) for name, value in extra.items()}
+
+
 @pytest.fixture(scope="module")
-def api(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory):
+def api(
+    pytestconfig: pytest.Config,
+    tmp_path_factory: pytest.TempPathFactory,
+    request: pytest.FixtureRequest,
+):
     command = pytestconfig.getoption("--atermius-server-command") or os.environ.get("ATERMIUS_SERVER_COMMAND")
     base_url = pytestconfig.getoption("--atermius-base-url") or os.environ.get("ATERMIUS_BASE_URL")
     server_process: subprocess.Popen[bytes] | None = None
@@ -369,6 +381,7 @@ def api(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory):
         env["ATERMIUS_PUBLIC_ORIGIN"] = base_url
         web_root, synthetic_web_fixture = prepare_web_root(temp_root)
         env["ATERMIUS_WEB_DIR"] = str(web_root)
+        env.update(_module_server_env(request))
         admin_env = env.copy()
         server_env = env.copy()
         serve_command = shlex.split(command)
@@ -420,6 +433,7 @@ def api(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory):
             env["ATERMIUS_PUBLIC_ORIGIN"] = base_url
             web_root, synthetic_web_fixture = prepare_web_root(temp_root)
             env["ATERMIUS_WEB_DIR"] = str(web_root)
+            env.update(_module_server_env(request))
             admin_env = env.copy()
             server_env = env.copy()
             bootstrap_run = subprocess.run(

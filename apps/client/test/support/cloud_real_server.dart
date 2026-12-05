@@ -113,9 +113,13 @@ class TestServer {
   /// `database-key-generate --out` in a private directory next to (outside)
   /// the data directory, and the server starts with
   /// `ATERMIUS_DATABASE_KEY_FILE` pointing at it.
+  ///
+  /// [logPath]: stdout and stderr of the server are appended to that file
+  /// (otherwise to `ATERMIUS_TEST_SERVER_LOG` when set, else discarded).
   static Future<TestServer> start({
     Map<String, String> extraEnv = const {},
     bool encryptedDatabase = false,
+    String? logPath,
   }) async {
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = socket.port;
@@ -157,12 +161,12 @@ class TestServer {
       env['ATERMIUS_DATABASE_KEY_FILE'] = keyFile;
     }
     final process = await Process.start(realServerBinary!, ['serve'], environment: env);
-    final logPath = Platform.environment['ATERMIUS_TEST_SERVER_LOG'];
-    if (logPath == null) {
+    final log = logPath ?? Platform.environment['ATERMIUS_TEST_SERVER_LOG'];
+    if (log == null) {
       process.stdout.drain<void>();
       process.stderr.drain<void>();
     } else {
-      final sink = File(logPath).openWrite(mode: FileMode.append);
+      final sink = File(log).openWrite(mode: FileMode.append);
       process.stdout.listen(sink.add);
       process.stderr.listen(sink.add);
     }
