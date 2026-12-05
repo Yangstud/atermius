@@ -24,6 +24,7 @@ class TestDevice {
     Duration aggregateInterval = const Duration(milliseconds: 250),
     Set<String>? capabilities,
     bool register = true,
+    Duration requesterLinger = const Duration(seconds: 30),
   }) : host = FakeHost(
          deviceIdValue: deviceId,
          platform: platform,
@@ -50,6 +51,7 @@ class TestDevice {
       settingsPollInterval: settingsPoll,
       aggregateInterval: aggregateInterval,
       stateCoalesce: const Duration(milliseconds: 20),
+      requesterLinger: requesterLinger,
     );
   }
 

@@ -39,7 +39,26 @@ class _RemoteAccessSessionsViewState extends State<RemoteAccessSessionsView> {
   /// Actions in flight, by key: a second tap does nothing until it ends.
   final _running = <String>{};
 
+  /// Reads the link list while this view is shown: the controller then
+  /// refreshes the other windows' links and notifies when they changed. It
+  /// keeps no timer of its own (design I15).
+  Timer? _refresh;
+
   RemoteAccessSettingsApi get _api => widget.api;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) _api.inboundLinks;
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
 
   Future<void> _run(String key, Future<void> Function() body) async {
     if (_running.contains(key)) return;

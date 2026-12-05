@@ -105,12 +105,15 @@ class RemoteControlClient {
   RemoteControlConfig? get config => _config;
   int get failures => _failures;
 
-  /// Starts (or reconfigures) the connection. A different [config] on an
-  /// open socket reconnects at once: `hello` is the only place where roles
-  /// and the primary flag are announced.
+  /// Starts (or reconfigures) the connection. A change of the primary flag
+  /// or of the target role on an open socket reconnects at once: `hello` is
+  /// the only place where they are announced. The requester role alone
+  /// never reconnects; it only decides whether the socket subscribes to
+  /// `device.changed`, which the caller does with `subscribe`/`unsubscribe`
+  /// frames on the open socket (design I24, protocol §6).
   void configure(RemoteControlConfig config) {
     if (config.roles.isEmpty) throw ArgumentError.value(config, 'config');
-    final changed = _config != config;
+    final previous = _config;
     _config = config;
     if (!_wanted) {
       _wanted = true;
@@ -118,10 +121,20 @@ class RemoteControlClient {
       unawaited(_run(++_generation));
       return;
     }
-    if (changed && _socket != null) {
+    if (_socket != null && helloDiffers(previous, config)) {
       unawaited(_socket?.close(1000, 'reconfigure'));
     }
   }
+
+  /// Whether a socket opened with [announced] must reconnect to announce
+  /// [current]: the primary flag or the target role changed.
+  static bool helloDiffers(
+    RemoteControlConfig? announced,
+    RemoteControlConfig current,
+  ) =>
+      announced == null ||
+      announced.primary != current.primary ||
+      announced.roles.contains('target') != current.roles.contains('target');
 
   /// Closes the socket and stops reconnecting.
   Future<void> stop() async {
@@ -325,10 +338,11 @@ class RemoteControlClient {
       }
       _authenticated = true;
       _failures = 0;
-      if (_config != config) {
+      if (helloDiffers(config, _config!)) {
         // Reconfigured after hello was sent (for example the election won
-        // meanwhile): `hello` is the only place where roles and the primary
-        // flag are announced, so reconnect with the current ones.
+        // meanwhile): `hello` is the only place where the target role and
+        // the primary flag are announced, so reconnect with the current
+        // ones.
         unawaited(socket.close(1000, 'reconfigure'));
       } else {
         _setPhase(RemoteControlPhase.online);

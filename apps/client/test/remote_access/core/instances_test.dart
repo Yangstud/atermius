@@ -153,6 +153,8 @@ void main() {
       await a1.enable(sessionSync: true);
       await a1.untilAccepting();
       a2 = _window(server, 'dev-a', root);
+      // A secondary window connects only to report and serve its sessions.
+      a2.controller.sessionSource = FakeSessionSource()..add();
       await a2.controller.start();
       await waitUntil(
         () => a2.control != null,
@@ -170,6 +172,41 @@ void main() {
       expect(a2.control!.roles, {'target'});
       expect(server.primaryOf('dev-a')!.instanceId, a1.instanceId);
       expect(a2.control!.framesOf('advertise'), isEmpty);
+    });
+
+    test('a second window keeps no control socket without sessions to '
+        'report; its first session connects it, its last one disconnects '
+        'it', () async {
+      final root = _root();
+      a1 = _window(server, 'dev-a', root);
+      await a1.enable(sessionSync: true);
+      await a1.untilAccepting();
+      a2 = _window(server, 'dev-a', root);
+      final sessions = FakeSessionSource();
+      a2.controller.sessionSource = sessions;
+      await a2.controller.start();
+      await waitUntil(() => a2.controller.remoteAccessEnabled);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(a2.control, isNull, reason: 'the primary keeps the device online');
+      expect(server.controlsOf('dev-a'), hasLength(1));
+      final session = sessions.add();
+      await waitUntil(() => a2.control != null, reason: 'first session');
+      expect(a2.control!.primary, isFalse);
+      expect(a2.control!.roles, {'target'});
+      await waitUntil(
+        () => a2.control!.framesOf('state.snapshot').isNotEmpty,
+        reason: 'reports its session',
+      );
+      final control = a2.control!;
+      sessions.remove(session.sessionId);
+      await waitUntil(() => control.closed, reason: 'last session ended');
+      expect(server.controlsOf('dev-a'), hasLength(1));
+      // Session Sync off: no socket even with sessions.
+      await a1.controller.setSessionSyncEnabled(false);
+      await waitUntil(() => !a2.controller.sessionSyncEnabled);
+      sessions.add();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(a2.control, isNull);
     });
 
     test('a link to the second window shows in the first window\'s '
@@ -264,9 +301,10 @@ void main() {
       addTearDown(() => peer.process.kill());
       expect(await peer.send('elect'), 'owner');
       await a1.enable();
-      await waitUntil(() => a1.control != null);
-      expect(a1.control!.primary, isFalse, reason: 'the process holds it');
-      await pump();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // The other process holds the election; without sessions to report
+      // this window needs no socket.
+      expect(a1.control, isNull, reason: 'the process holds it');
       expect(server.accepting('dev-a'), isFalse);
       expect(await peer.exit(), 0);
       await waitUntil(

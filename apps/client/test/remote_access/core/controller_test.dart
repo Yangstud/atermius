@@ -23,12 +23,14 @@ TestDevice _device(
   String id, {
   String platform = 'linux',
   Set<String>? capabilities,
+  Duration requesterLinger = const Duration(seconds: 30),
 }) {
   final device = TestDevice(
     server,
     id,
     platform: platform,
     capabilities: capabilities,
+    requesterLinger: requesterLinger,
   );
   _devices.add(device);
   return device;
@@ -58,8 +60,9 @@ void main() {
     String id = 'dev-a',
     bool sessionSync = false,
     FakeSessionSource? sessions,
+    Duration requesterLinger = const Duration(seconds: 30),
   }) async {
-    final a = _device(server, id);
+    final a = _device(server, id, requesterLinger: requesterLinger);
     a.controller
       ..registerHandler(EchoHandler(RemoteChannelKind.egressTcp))
       ..registerHandler(EchoHandler(RemoteChannelKind.attachTerminal));
@@ -246,6 +249,74 @@ void main() {
         }),
         throwsA(_remoteError(RemoteErrorCode.platformUnsupported)),
       );
+    });
+
+    test('remote-device UIs opening and closing never reconnect a target: '
+        'the requester role is a subscription on the open socket', () async {
+      final a = await target(
+        requesterLinger: const Duration(milliseconds: 300),
+      );
+      final control = a.control!;
+      final hellos = server.helloCount;
+      final tickets = server.controlTicketCount;
+      // The host editor, the iOS picker row and the Remote devices sheet
+      // each subscribe in initState and cancel in dispose.
+      for (var i = 0; i < 6; i++) {
+        final subscription = a.controller.directory.subscribe();
+        await pump();
+        subscription.cancel();
+        await pump();
+      }
+      expect(server.helloCount, hellos, reason: 'no new hello');
+      expect(server.controlTicketCount, tickets, reason: 'no new ticket');
+      expect(control.closed, isFalse);
+      expect(server.accepting('dev-a'), isTrue);
+      expect(control.framesOf('subscribe'), hasLength(1));
+      expect(control.framesOf('unsubscribe'), isEmpty, reason: 'lingering');
+      // After the linger the socket unsubscribes, still without
+      // reconnecting.
+      await waitUntil(() => control.framesOf('unsubscribe').isNotEmpty);
+      expect(server.helloCount, hellos);
+      expect(control.closed, isFalse);
+      expect(server.accepting('dev-a'), isTrue);
+      // A later UI subscribes the same socket again.
+      final again = a.controller.directory.subscribe();
+      addTearDown(again.cancel);
+      await waitUntil(() => control.framesOf('subscribe').length == 2);
+      expect(server.helloCount, hellos);
+    });
+
+    test('a requester-only socket lingers after the last UI closes, then '
+        'closes', () async {
+      final b = _device(
+        server,
+        'dev-b',
+        requesterLinger: const Duration(milliseconds: 300),
+      );
+      await b.controller.start();
+      for (var i = 0; i < 4; i++) {
+        final subscription = b.controller.directory.subscribe();
+        await waitUntil(() => b.control != null);
+        subscription.cancel();
+        await pump();
+      }
+      expect(server.helloCount, 1, reason: 'one socket for every UI');
+      final control = b.control!;
+      expect(control.roles, {'requester'});
+      expect(control.framesOf('subscribe'), hasLength(1));
+      await waitUntil(() => control.closed, reason: 'closed after the linger');
+      expect(server.controlsOf('dev-b'), isEmpty);
+    });
+
+    test('a lock drops the requester role at once', () async {
+      final b = _device(server, 'dev-b');
+      await b.controller.start();
+      final subscription = b.controller.directory.subscribe();
+      addTearDown(subscription.cancel);
+      await waitUntil(() => b.control != null);
+      final control = b.control!;
+      b.host.lock();
+      await waitUntil(() => control.closed);
     });
 
     test('connectivity change reconnects without waiting', () async {

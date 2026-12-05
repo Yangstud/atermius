@@ -12,6 +12,7 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
 import '../../platform/process_file_lock.dart';
+import '../storage/file_watch_native.dart';
 import 'settings_store.dart';
 
 Future<RemoteScopeStore> openNativeScopeStore({
@@ -57,7 +58,7 @@ class NativeRemoteScopeStore extends RemoteScopeStore {
   static const _settingsNamespace = 'settings';
 
   StreamController<RemoteSettingsData>? _watch;
-  Timer? _poll;
+  StreamSubscription<void>? _poll;
   String? _lastSeen;
   bool _polling = false;
   bool _closed = false;
@@ -137,23 +138,39 @@ class NativeRemoteScopeStore extends RemoteScopeStore {
     return controller.stream;
   }
 
+  /// Re-reads settings.json when the file-system reports a change (every
+  /// [pollInterval] only where it reports none); an idle scope does no I/O.
   void _startPolling() {
     if (_closed) return;
-    _poll ??= Timer.periodic(pollInterval, (_) => unawaited(_pollOnce()));
+    _poll ??= watchRemoteScopeFile(
+      directory,
+      'settings.json',
+      pollInterval: pollInterval,
+    ).listen((_) => unawaited(_pollOnce()));
     unawaited(_pollOnce());
   }
 
   void _stopPolling() {
-    _poll?.cancel();
+    unawaited(_poll?.cancel());
     _poll = null;
   }
 
+  bool _pollAgain = false;
+
   Future<void> _pollOnce() async {
-    if (_polling || _closed) return;
+    if (_closed) return;
+    if (_polling) {
+      // A change signalled during a read is read again afterwards.
+      _pollAgain = true;
+      return;
+    }
     _polling = true;
     try {
-      final text = await _readSettingsText();
-      if (text != null) _deliver(text);
+      do {
+        _pollAgain = false;
+        final text = await _readSettingsText();
+        if (text != null) _deliver(text);
+      } while (_pollAgain && !_closed);
     } finally {
       _polling = false;
     }

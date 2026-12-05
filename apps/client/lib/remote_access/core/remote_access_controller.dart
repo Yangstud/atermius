@@ -56,6 +56,7 @@ class RemoteAccessController extends ChangeNotifier
     this.handshakeTimeout = const Duration(seconds: 120),
     this.aggregateInterval = const Duration(seconds: 1),
     this.stateCoalesce = const Duration(milliseconds: 250),
+    this.requesterLinger = const Duration(seconds: 30),
     String? appVersion,
   }) : _securityFactory = securityFactory,
        _apiFactory = apiFactory,
@@ -101,6 +102,10 @@ class RemoteAccessController extends ChangeNotifier
   final Duration handshakeTimeout;
   final Duration aggregateInterval;
   final Duration stateCoalesce;
+
+  /// How long the requester role outlives the last directory subscriber,
+  /// so closing and reopening a remote-device UI reuses one socket.
+  final Duration requesterLinger;
   final String appVersion;
 
   /// Random per process (protocol §5 `iid`): 16 bytes, b64url, 22 chars.
@@ -210,6 +215,8 @@ class RemoteAccessController extends ChangeNotifier
         if (target) () => scope.control.request(const {'type': 'state.clear'}),
       ]);
       scope.reported = {};
+      scope.targetRoleHeld = false;
+      scope.subscribed = false;
       await scope.control.stop();
       await scope.election.stop();
       scope.registry.changed();
@@ -534,8 +541,8 @@ class RemoteAccessController extends ChangeNotifier
     scope.pool.dispose(code);
     scope.suite?.linkSecurity.forgetResumption();
     _setKeepAlive(false);
-    scope.aggregateTimer?.cancel();
     scope.stateTimer?.cancel();
+    scope.requesterLingerTimer?.cancel();
     for (final subscription in scope.subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -578,39 +585,97 @@ class RemoteAccessController extends ChangeNotifier
       host.deviceIdentity != null &&
       host.serverCapabilities.contains(RemoteAccessProtocol.capability);
 
+  /// Whether this instance needs the target role (I15): the elected
+  /// primary advertises, serves egress and spawn requests and keeps the
+  /// device online; a secondary window only reports and serves its own
+  /// sessions, so it connects only while Session Sync is on and it has
+  /// sessions to report.
+  bool _servesTarget(_Scope scope) =>
+      _accepting(scope) &&
+      (scope.election.isOwner ||
+          (scope.settings.sessionSync &&
+              (_sessionSource?.sessions.isNotEmpty ?? false)));
+
   void _reconcile() {
     final scope = _scope;
     if (scope == null || scope.closed || _suspending > 0) return;
     final accepting = _accepting(scope);
-    final target = accepting || scope.draining > 0;
     if (accepting) {
       _setKeepAlive(true);
+      // May win at once and reconcile from its callback; the role below is
+      // computed afterwards.
       scope.election.start();
-      scope.aggregateTimer ??= Timer.periodic(
-        aggregateInterval,
-        (_) => unawaited(_refreshAggregate(scope)),
-      );
     } else {
       _setKeepAlive(false);
       if (scope.draining == 0) unawaited(scope.election.stop());
-      scope.aggregateTimer?.cancel();
-      scope.aggregateTimer = null;
       scope.aggregated = const [];
+      scope.aggregatedAt = null;
     }
-    final requester =
-        _directory.subscribers > 0 && host.unlocked && !_suspended;
+    final serves = scope.servesTarget = _servesTarget(scope);
+    // Draining keeps a held target role for the off advert; it never
+    // connects an instance that had none.
+    final target = serves || (scope.draining > 0 && scope.targetRoleHeld);
+    scope.targetRoleHeld = target;
+    final requester = _requesterRole(scope);
     final roles = {if (target) 'target', if (requester) 'requester'};
     if (roles.isEmpty) {
+      scope.subscribed = false;
+      scope.targetRoleHeld = false;
       if (scope.control.config != null) unawaited(scope.control.stop());
       return;
     }
+    // Only the primary flag and the target role reconnect; the requester
+    // role is a subscription on the open socket.
     scope.control.configure(
       RemoteControlConfig(
         primary: target && scope.election.isOwner,
         roles: roles,
       ),
     );
-    if (scope.control.authenticated) _scheduleAdvertise(scope);
+    if (scope.control.authenticated) {
+      _syncSubscription(scope);
+      _scheduleAdvertise(scope);
+    }
+  }
+
+  /// Whether this instance holds the requester role: while a remote-device
+  /// UI holds the directory (I24), and [requesterLinger] after the last one
+  /// let go.
+  bool _requesterRole(_Scope scope) {
+    if (!host.unlocked || _suspended) {
+      scope.requesterLingerTimer?.cancel();
+      scope.requesterLingerTimer = null;
+      scope.requesterHeld = false;
+      return false;
+    }
+    if (_directory.subscribers > 0) {
+      scope.requesterLingerTimer?.cancel();
+      scope.requesterLingerTimer = null;
+      scope.requesterHeld = true;
+      return true;
+    }
+    if (!scope.requesterHeld) return false;
+    scope.requesterLingerTimer ??= Timer(requesterLinger, () {
+      scope.requesterLingerTimer = null;
+      scope.requesterHeld = false;
+      if (!scope.closed) _reconcile();
+    });
+    return true;
+  }
+
+  /// Subscribes the authenticated socket to `device.changed` while the
+  /// requester role is held, and unsubscribes when it is dropped, without
+  /// reconnecting.
+  void _syncSubscription(_Scope scope) {
+    if (scope.closed || !scope.control.authenticated) return;
+    final want = scope.control.config?.roles.contains('requester') ?? false;
+    if (want == scope.subscribed) return;
+    scope.subscribed = want;
+    scope.control.send({
+      'type': want ? 'subscribe' : 'unsubscribe',
+      'topics': const ['devices'],
+    });
+    if (want) unawaited(_directory.refresh().catchError((Object _) {}));
   }
 
   void _setKeepAlive(bool active) {
@@ -799,13 +864,9 @@ class RemoteAccessController extends ChangeNotifier
       if (config.primary) _scheduleAdvertise(scope);
       _onSessionsChanged();
     }
-    if (config.roles.contains('requester')) {
-      scope.control.send(const {
-        'type': 'subscribe',
-        'topics': ['devices'],
-      });
-      unawaited(_directory.refresh().catchError((Object _) {}));
-    }
+    // A new connection starts unsubscribed.
+    scope.subscribed = false;
+    _syncSubscription(scope);
     _notify();
   }
 
@@ -960,6 +1021,15 @@ class RemoteAccessController extends ChangeNotifier
           requester: _describe(scope, link.requesterDeviceId),
         ),
   ];
+
+  void _demandAggregate(_Scope scope) {
+    if (scope.closed || !_accepting(scope)) return;
+    final now = clock.now();
+    final last = scope.aggregatedAt;
+    if (last != null && now.difference(last) < aggregateInterval) return;
+    scope.aggregatedAt = now;
+    unawaited(_refreshAggregate(scope));
+  }
 
   Future<void> _refreshAggregate(_Scope scope) async {
     if (scope.closed || scope.aggregating) return;
@@ -1129,6 +1199,11 @@ class RemoteAccessController extends ChangeNotifier
   void _onSessionsChanged() {
     final scope = _scope;
     if (scope == null || scope.closed) return;
+    // A secondary window connects when its first session appears and
+    // leaves when its last one ends (I15).
+    if (_suspending == 0 && _servesTarget(scope) != scope.servesTarget) {
+      _reconcile();
+    }
     final config = scope.control.config;
     if (!scope.control.authenticated ||
         config == null ||
@@ -1390,10 +1465,16 @@ class RemoteAccessController extends ChangeNotifier
     return remoteKeyFingerprint(identity.signing.publicKey);
   }
 
+  /// This window's links plus those of every other window of the device.
+  /// Reading it refreshes the other windows' records (instances/*.json) at
+  /// most every [aggregateInterval] and notifies when they changed: the
+  /// aggregate is read only while something shows it (Settings), never on
+  /// a timer.
   @override
   List<RemoteInboundLinkView> get inboundLinks {
     final scope = _scope;
     if (scope == null || !remoteAccessEnabled) return const [];
+    _demandAggregate(scope);
     final own = _ownLinkViews(scope);
     final ids = {for (final view in own) view.linkId};
     return [
@@ -1695,9 +1776,23 @@ class _Scope {
   final List<StreamSubscription<Object?>> subscriptions = [];
   final Set<String> noticedGrants = {};
   List<RemoteInboundLinkView> aggregated = const [];
-  Timer? aggregateTimer;
+
+  /// When the other windows' links were last read (on demand).
+  DateTime? aggregatedAt;
   bool aggregating = false;
+
+  /// Whether [RemoteAccessController._servesTarget] held at the last
+  /// reconcile, and whether the target role is configured now.
+  bool servesTarget = false;
+  bool targetRoleHeld = false;
   Timer? stateTimer;
+
+  /// The requester role (I24) and its linger after the last subscriber.
+  bool requesterHeld = false;
+  Timer? requesterLingerTimer;
+
+  /// Whether the current control connection is subscribed to `devices`.
+  bool subscribed = false;
 
   /// Session entries as last reported (id -> JSON); null forces a snapshot.
   Map<String, String>? reported;

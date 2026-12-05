@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../../platform/process_file_lock.dart';
 import 'backup_exclusion.dart';
+import 'file_watch_native.dart';
 import 'scope.dart';
 import 'scope_files.dart';
 
@@ -155,8 +156,8 @@ final class NativeRemoteScopeFiles implements RemoteScopeFiles {
     Duration interval = const Duration(milliseconds: 500),
   }) {
     final file = _file(name);
-    Timer? timer;
     String? last;
+    StreamSubscription<void>? triggers;
     late final StreamController<void> controller;
     Future<String> signature() async {
       try {
@@ -170,15 +171,22 @@ final class NativeRemoteScopeFiles implements RemoteScopeFiles {
     }
 
     var polling = false;
+    var again = false;
     Future<void> poll() async {
-      if (polling) return;
+      if (polling) {
+        again = true;
+        return;
+      }
       polling = true;
       try {
-        final next = await signature();
-        if (last != null && next != last && !controller.isClosed) {
-          controller.add(null);
-        }
-        last = next;
+        do {
+          again = false;
+          final next = await signature();
+          if (last != null && next != last && !controller.isClosed) {
+            controller.add(null);
+          }
+          last = next;
+        } while (again && !controller.isClosed);
       } finally {
         polling = false;
       }
@@ -186,12 +194,17 @@ final class NativeRemoteScopeFiles implements RemoteScopeFiles {
 
     controller = StreamController<void>(
       onListen: () {
+        triggers = watchRemoteScopeFile(
+          _directory,
+          p.basename(file.path),
+          pollInterval: interval,
+        ).listen((_) => unawaited(poll()));
         unawaited(poll());
-        timer = Timer.periodic(interval, (_) => unawaited(poll()));
       },
       onCancel: () {
-        timer?.cancel();
-        timer = null;
+        final subscription = triggers;
+        triggers = null;
+        return subscription?.cancel();
       },
     );
     return controller.stream;

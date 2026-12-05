@@ -302,6 +302,46 @@ void main() {
     });
   });
 
+  test('the requester role alone never reconnects; the target role and '
+      'the primary flag do', () {
+    fakeAsync((async) {
+      final rig = _Rig();
+      rig.client.configure(_target);
+      async.flushMicrotasks();
+      expect(rig.server.helloCount, 1);
+      rig.client.configure(
+        const RemoteControlConfig(
+          primary: true,
+          roles: {'target', 'requester'},
+        ),
+      );
+      async.flushMicrotasks();
+      rig.client.configure(_target);
+      async.flushMicrotasks();
+      expect(rig.server.helloCount, 1);
+      expect(rig.client.config!.roles, {'target'});
+      expect(rig.welcomes, 1);
+      // Dropping the target role (Remote Access off with a UI open)
+      // reconnects as a requester.
+      rig.client.configure(
+        const RemoteControlConfig(primary: false, roles: {'requester'}),
+      );
+      async.flushMicrotasks();
+      expect(rig.server.helloCount, 2);
+      expect(rig.server.controlsOf('dev-a').last.roles, {'requester'});
+      expect(
+        RemoteControlClient.helloDiffers(
+          const RemoteControlConfig(primary: false, roles: {'requester'}),
+          const RemoteControlConfig(
+            primary: false,
+            roles: {'requester', 'target'},
+          ),
+        ),
+        isTrue,
+      );
+    });
+  });
+
   test('an idle socket sends no application frames for 10 minutes', () {
     fakeAsync((async) {
       final rig = _Rig();
