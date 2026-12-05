@@ -4,7 +4,7 @@
 
 Remote access lets one of your devices use another device signed in to the **same Atermius account**. The device you sit at is the **requester**; the device whose network, hardware or sessions you use is the **target**. From the requester you can:
 
-- **connect a saved host through the target.** The target opens the network connection from its own network; the protocol and your credentials stay on the requester. SSH, Telnet, RDP and VNC work this way, and SFTP/SCP follow their SSH host.
+- **connect a saved host through the target.** A saved SSH or Telnet host is opened **on the target**, as an ordinary terminal tab of the target that you work in from the requester ([below](#ssh-and-telnet-sessions-run-on-the-target)). RDP, VNC and file transfers run on the requester, and the target only opens the network connection from its own network.
 - **open a console or a serial port on the target**, for example a shell on your office PC or a USB-to-serial adapter plugged into it.
 - **view or take control of a session already running on the target**: a terminal (SSH, Telnet, local shell, serial) or a remote desktop. Leaving it never ends the session on the target.
 - **open the files of an SSH session you see on the target**, through the target's network, with your own credentials for that host.
@@ -70,10 +70,23 @@ The host editor's **Connection source** decides where a saved host's connection 
 
 | Protocol | What happens |
 | --- | --- |
-| SSH, SFTP, SCP | SSH runs on the requester over an end-to-end encrypted channel to the target, which opens the TCP connection. Host-key checks, credentials, jump hosts (the first hop is dialled through the target), port forwards and file transfers stay on the requester. File tabs reuse the SSH tab's connection. |
-| Telnet | Telnet runs on the requester over the same kind of channel, in the browser too. |
+| SSH, Telnet (saved host) | The target opens the host itself, with its own copy of the host and its login from your Vault, and shows it as an ordinary tab of its own. Your tab on the requester is attached to it. See [SSH and Telnet sessions run on the target](#ssh-and-telnet-sessions-run-on-the-target). |
+| SSH, Telnet (otherwise) | When the target cannot open the host itself, SSH or Telnet runs on the requester over an end-to-end encrypted channel to the target, which opens the TCP connection. Host-key checks, credentials, jump hosts (the first hop is dialled through the target) and port forwards stay on the requester. The browser always works this way. |
+| SFTP, SCP | Run on the requester with its own SSH connection through the target, also from a tab attached to a session on the target. |
 | VNC, RDP (desktop and mobile apps) | A temporary listener on the requester's loopback address carries the connection to the target. The RDP certificate is still checked against the real host. Linux without the bundled RDP engine uses its local guacd through the same tunnel. |
 | RDP, VNC (browser) | Needs the server desktop bridge; see [Browsers](#browsers). |
+
+### SSH and Telnet sessions run on the target
+
+When you connect a saved SSH or Telnet host whose Connection source is another device, that device makes the connection and runs the session; it is the same as if someone sitting there had clicked **Connect**:
+
+- **The target opens a normal tab** in its tab bar, named after the host. It is not selected, so whatever the person there is typing stays where it is; a notice in the top-right corner says *&lt;device&gt; opened &lt;host&gt; here* with **Show**. While you are attached, the tab carries a small remote badge. It is an ordinary tab in every other way: the person at the target can type in it at any time, even while you control it, and use its menus, Files, Duplicate and Split.
+- **Your login never leaves your devices' Vault.** The requester sends only which host to open; the target uses its own copy of the host and its login, as synced to it. The host therefore has to be in the Vault the target has open. A host you have just saved (for example with quick connect's **Save and connect**) is fetched by the target first.
+- **Your tab on the requester is attached in control.** Output appears on both devices, what you type runs there, and **Retry**, **Reconnect** and the connection-lost card work as usual.
+- **Questions while it connects** (a new or changed host key, a password or one-time code) are asked in the target's tab and in your tab at once. Whoever answers first answers for both, and the other copy closes. A host key that was revoked before still needs the explicit confirmation. What you type travels only inside the end-to-end encrypted connection.
+- **Closing your tab only leaves the session.** So do **Disconnect** and a dropped connection. The tab on the target stays open and connected until someone there closes it or the host ends the session. When you reconnect, you return to the same tab if it is still open; otherwise the target opens the host again.
+- **When the target cannot open it**, the connection runs on the requester through the target instead, as described above, and one line in the tab says why: *Runs on this device through &lt;device&gt;:* the host isn't saved in the Vault; the target has another Vault open or doesn't have the host; the target is locked or can't open it now; the host has port forwards (they run on the requester); the target runs an older version; or the target has too many hosts open for this device. The Connection source stays that device either way. A refusal that would stop that route too (denied, wrong PIN, offline, …) is shown as an error, as always.
+- **Files**, port forwards, RDP, VNC and connections started through MCP keep running on the requester through the target.
 
 The target may reach its own loopback and link-local addresses, so `127.0.0.1` on the target (a local VNC server, SSH on the target itself) and link-local LAN gear work. It refuses multicast, broadcast and unspecified addresses, port 0 and the cloud metadata addresses. The target always dials directly: it never follows a host's Connection source, never chains through another device and never goes through the server.
 
@@ -83,7 +96,7 @@ The target may reach its own loopback and link-local addresses, so `127.0.0.1` o
 
 - **New console** starts a shell on a Windows, Linux or macOS target. **Serial port…** lists the target's serial ports and opens one; the Add menu's **Console on another device…** leads to the same place. The session runs on the device that owns the shell or the port. It appears in the target's tab bar in the background, marked as remote, without changing what the user there is looking at. Closing it on the requester with **End on &lt;device&gt;** ends it; if the connection drops it waits 30 minutes for you to reattach, and if someone at the target selects it, it becomes an ordinary tab there. A port already open on the target is refused as busy, and you can attach to the existing session instead.
 - **View** and **Control** attach to a running session. Viewers see the history and then live output; a desktop is mirrored at a reduced frame rate (8 frames per second by default). Only one remote device controls a session at a time: the others watch (*View only* in their pane), and **Take control** asks before taking over. The tab's menu also offers **Take control** and **Release control**. The person at the target can always type. The terminal size follows the target's visible tab, or the remote controller while that tab is hidden. **Detach** never ends the session on the target, and neither do a dropped connection, a revocation or Remote access turning off.
-- **Files** opens the files of an SSH session's host through the target, with your own SSH connection. It is offered when that host is in your Vault; quick-connect sessions whose login exists only on the target have no Files.
+- **Files** opens the files of an SSH session's host through the target, with your own SSH connection. It is offered when that host is in your Vault; quick-connect sessions whose login exists only on the target have no Files. The same applies to **Files** on a tab attached to an SSH session the target opened for you.
 - Not attachable: views attached from elsewhere, tabs moved from another window, Server Sync tabs (open those through the server as before) and desktops that run through guacd.
 - Sessions in another Atermius window of the target belong to that window, and attaching to them needs its own authorization (with the PIN prompt again when a PIN is set).
 
@@ -204,6 +217,7 @@ Neither one turns Remote access on. After an automatic start, the device comes o
 | Channels | 16 per connection |
 | Viewers | 4 remote viewers and 1 remote controller per session |
 | Consoles started from elsewhere | 8 per target; kept 30 minutes after the connection drops |
+| SSH and Telnet hosts a target opens for one device | 16 open at once (beyond that the connection runs on the requester through the target); they stay open until closed on the target |
 | Connecting through the target | name lookup 5 seconds, connect 15 seconds |
 | A connection between two devices | 24 hours at most |
 

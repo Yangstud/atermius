@@ -76,11 +76,10 @@ These decisions were made without asking, so each is recorded here.
   - It needs a one-use, 60 s **server grant token**. A issues the token to C inside an E2E link that C has already authenticated, with the PIN when one is set. C then hands the token to the server.
   - The server cannot mint, widen or replay the token, and the link it opens can do exactly one thing: one `egress.tcp` to the host and port in the token. A's link dispatcher enforces that for the whole link (§7.9b, protocol §10.6). A shows these sessions as "via Server" in Active Remote Sessions.
   - The PIN therefore gates server-originated requests too. Because only Web requesters use the bridge, the I5 caveat applies: the server can learn a PIN typed into the browser.
-- **I2 — "New connection through a remote client" means egress mode.**
-  - C runs the protocol engine (SSH, Telnet, RFB, FreeRDP) and uses its own vault credentials. A only opens the TCP connection from its own network and pipes bytes.
-  - SSH and RDP-TLS therefore stay end-to-end to the target. Credentials never travel to A or the server. CPU on A stays negligible.
-  - "Client A is responsible for the actual connection" is satisfied: A makes the network connection.
-  - CONSOLE and serial are the exception. The resource exists only on A, so A **spawns** the session and C attaches to it.
+- **I2 — "New connection through a remote client": A opens saved terminal Hosts itself; everything else is egress.** (Revised 2026-12-05: a session started through A must be an ordinary terminal on A, which A's user can see and type in like any other.)
+  - **Saved SSH and Telnet Hosts are opened on A** (`spawn.session`, §7.7a). C sends only a reference to the Host (vault id, host id). A resolves it in the Vault it has open, connects with its own copy of the Host and its credentials, exactly as if its user had clicked Connect, and shows the session as an **ordinary tab of A's**. C is attached to that tab in control mode. Credentials never travel over the link; the Host record is already on both devices through vault sync. "Client A is responsible for the actual connection and the session operations" is then literal.
+  - **Everything else is egress.** C runs the protocol engine (SSH, Telnet, RFB, FreeRDP) with its own vault credentials; A only opens the TCP connection from its own network and pipes bytes, so SSH and RDP-TLS stay end-to-end to the target and nothing reaches A or the server. Egress covers RDP and VNC, SFTP/SCP file tabs (I33), Hosts with port forwards, MCP-started connections, Web requesters, and every SSH or Telnet connection A cannot open itself (§7.7a, "Fallback"). The fallback keeps the source A: it is not a source switch, and C's pane says why in one line.
+  - CONSOLE and serial: the resource exists only on A, so A **spawns** the session and C attaches to it (§7.7, unchanged).
 - **I3 — "Access a session already established on A".**
   - **Terminals** (SSH, Telnet, local shell, serial): fully supported. A sends the history snapshot and then streams output live. Input follows a controller lease. Serial sessions are byte-exact through a raw byte ring (`LocalConsoleRawBytes`, §21.4).
   - **Desktops** (RDP, VNC): the best achievable is a mirror. A sends a full RGBA snapshot taken like the existing desktop-window broker, then re-encodes `DesktopSession.frameUpdates` as deflate-compressed BGRA dirty rectangles, at 8 fps by default and at most 15, with input relayed. The native engine's own stream cannot be shared. This is stated in the UI as "reduced frame rate". Only sessions driven by the direct engine emit `frameUpdates`; guacd-path sessions are reported with `attachable: false`.
@@ -110,7 +109,7 @@ These decisions were made without asking, so each is recorded here.
   - Both move out of MCP. The MCP page keeps a status row that links to the new section.
 - **I8 — Remote Session Sync.**
   - It governs both *reporting* session metadata and *accepting attach requests*.
-  - Egress and console spawn need only Remote Access.
+  - Egress, console spawn and Host spawn (`spawn.session`) need only Remote Access.
   - Turning Remote Access off also turns Session Sync off and stores it as off, so re-enabling Remote Access never silently resumes reporting.
 - **I9 — Disconnect, Revoke, Revoke Remote Access, and turning it off.** All of them act on every window of A (I15) and persist where noted.
   - **Disconnect** (one link): closes that link through `DELETE /api/v1/remote/links/{id}` and locally in the owning window. The grant survives, so the requester may reconnect.
@@ -147,13 +146,14 @@ These decisions were made without asking, so each is recorded here.
     - `pin.json` and `guard.json`: the PIN record with its `generation`, lockout counters, handshake rate counters and the `client_hello` replay guard. Instances never keep the verifier in memory; they re-read the record at every handshake, and revoke all their grants when the `generation` changes;
     - `instances/<instance_id>.json`: each instance's inbound link views, which Settings aggregates so links in any window can be seen, disconnected and revoked.
 - **I16 — Conflicts on one session.**
-  - The local user on A can always type.
+  - The local user on A can always type. No lease ever blocks A's keyboard, also in a tab A opened for C (§7.7a) while C holds control.
   - At most one *remote* controller lease exists per session. Other remote viewers are view-only, and taking over requires an explicit choice.
   - The PTY size follows A's visible tab. While that tab is hidden, it follows the remote controller.
-- **I17 — Ending sessions.**
+- **I17 — Ending sessions, and focus.**
   - Detaching never ends a session on A.
-  - A session that C *spawned* on A ends when C explicitly closes its tab ("End on <device>").
-  - If the link drops, the spawned session survives 30 min for reattachment. If A's user focuses it, it becomes an ordinary local tab.
+  - A console or serial session that C *spawned* on A (§7.7) ends when C explicitly closes its tab ("End on <device>"). If the link drops, it survives 30 min for reattachment. If A's user focuses it, it becomes an ordinary local tab.
+  - A Host session A opened for C (§7.7a) is an ordinary tab of A's from the start, so it follows A's normal tab lifecycle: closing it on C, Disconnect on C and a lost link only **detach** C. It ends when A's user closes it or the remote host ends it. It has no "End on <device>", no detached TTL and no adoption.
+  - A tab opened for another device is never selected and never changes A's page: A's user may be typing, and a focus switch would send their keystrokes into the session C started. A shows a top-right notice "<device> opened <host> here" with "Show" instead, and the tab carries a small remote badge while C is attached.
 - **I18 — The PIN method.**
   - SRP-6a: RFC 5054 2048-bit group, SHA-256, with an Argon2id-stretched password (64 MiB, 3 passes).
   - pointycastle 4.0.0 is already a dependency and ships SRP-6a. The installed sodium package exposes no ristretto255 or hash-to-curve, so CPace or SPAKE2 would need new crypto code.
@@ -181,10 +181,11 @@ These decisions were made without asking, so each is recorded here.
   - PIN prompts, unverified-device and PIN-turned-off confirmations, A's Allow/Deny prompt and every PIN dialog are never answerable through MCP: they are not `session_answer_prompt` prompts and their widgets are wrapped in `McpUiProtected`.
   - The settings section is wrapped in `McpUiProtected`.
   - On the Remote devices page, "New console", "Serial port", "Control" and "Take control" are wrapped in `McpUiProtected`, so `ui_*` tools cannot spawn a shell on another device or take control of its sessions even while a grant exists. "View" stays reachable.
+  - The connect prompts `spawn.session` relays from A to C (§7.7a: SSH host key, keyboard-interactive) are **the session's own prompts**, not remote-access prompts, so they are not `McpUiProtected`. On C they are the same prompts a local connection shows: the host-key review is a `ConnectProgress` question in C's pane, which MCP's `session_answer_prompt` may answer as for any tab, and keyboard-interactive is the same pane dialog. A host key that was revoked before keeps its explicit confirmation on whichever side answers: A refuses a relayed approval without `confirm_dangerous`. On A the same prompts stay answerable as for any of A's tabs. MCP-started connections (`host_connect`, `ssh_run`) keep using egress, because they need an SSH connection of C's own.
 - **I30 — SFTP and SCP via Server.** Server Sync has no SFTP, and a Server Sync tab has no client-side SSH connection, so Files stays unavailable on Server Sync tabs, as today. Without `cloud_ssh`, a Server-source SSH host runs over the server relay and Files works on it as today. No new relay-files path is added in v1.
 - **I31 — A locked workspace suspends remote access.** Locking leaves `stage == workspace` but disposes the device signing key, disconnects tabs and refuses new device tabs, so A cannot serve anything. On lock, before the identity is disposed, A runs the §7.3 teardown without changing the stored setting: it signs and sends an advert with `locked: true`, closes every inbound and outbound link with `DEVICE_LOCKED`, revokes its grants, drops requester resumption secrets, declines offers and closes the control socket. Unlocking restarts remote access. Auto Start and `--background` bring the device online only when the workspace unlocks through the remembered key (`_restoreRememberedWorkspace`); after an explicit Lock, which forgets that key, the device stays offline and Settings shows "Locked: unlock to allow remote access".
 - **I32 — Requester authorization on A** (spec 5.1 "permission controlled by the target"): A keeps a persisted allow list and deny list of requester devices (§7.13). With the PIN off, only allowed requesters are accepted; a first contact asks A's user to Allow or Deny (pane-scoped, 60 s, refused when nobody answers). With the PIN on, the PIN suffices for `strong` access from native devices; Web devices stay `limited` unless allowed (I5).
-- **I33 — Files through a remote client.** SFTP and SCP to a host whose source is `device:A` run over C's own SSH connection through A's egress; the file tab reuses that SSH tab's connection, exactly as file tabs work today. For an SSH session listed under A on the Remote devices page whose `host_id` resolves in C's vault, "Files" opens that host's files through A. A's existing SSH connection is not shared, so sessions whose credentials exist only on A (quick connect) offer no Files. This removes the scp-command execution surface of an `attach.files` channel.
+- **I33 — Files through a remote client.** SFTP and SCP to a host whose source is `device:A` run over C's own SSH connection through A's egress; the file tab reuses that SSH tab's connection, exactly as file tabs work today. A terminal tab attached to a Host session A opened for C (§7.7a) has no SSH connection on C, so its "Files" opens the same Host's files through A's egress with C's credentials. For an SSH session listed under A on the Remote devices page whose `host_id` resolves in C's vault, "Files" opens that host's files through A. A's existing SSH connection is not shared, so sessions whose credentials exist only on A (quick connect) offer no Files. This removes the scp-command execution surface of an `attach.files` channel.
 - **I34 — Linux RDP without the bundled engine** uses the local guacd at `127.0.0.1:4822` through the same loopback route tunnel as the native engine, so it stays end-to-end and never needs the server bridge. The server bridge is for Web only.
 - **I35 — Server source acknowledgement.** The host manifest is synced and field-merged, so another vault member or device can switch a host to Server, which then sends credentials to Server Sync or guacd. Before an explicit Server source sends credentials, this device must have acknowledged Server for that host: its own editor saved it, the user confirmed a one-time dialog showing `cloudSshTrustNotice`, or the host was already Server when this version first ran (seeding). Acknowledgements are device-local, keyed by host id. MCP-started connections to an unacknowledged Server host fail with that message instead of prompting.
 - **I36 — The current device in the dropdown** is never offered as a source (Local already is that). Only when the stored value is `device:<self>` (chosen on another device and synced) is it shown, as "<name> (this device)", keeping the I28 semantics (connects locally), so it never shows as unknown and saving here does not rewrite it.
@@ -203,7 +204,7 @@ These decisions were made without asking, so each is recorded here.
 | **Control socket** | `/remote/v1/control`: device registration, heartbeat, adverts, state, link offers, device events. |
 | **Advert** | A target-signed statement: remote access on or off, session sync, PIN required, features. The server stores it, verifies it and routes on it, but cannot forge it. |
 | **Link** | A pair of WebSockets (`/remote/v1/link`), requester side and target side, that the server joins by `link_id`. It multiplexes channels and is E2E encrypted after the handshake. |
-| **Channel** | One stream inside a link (`channel_id`), with its own credit window. Kinds: `egress.tcp`, `attach.terminal`, `attach.desktop`, `spawn.console`, `list.serial_ports`, `session.end` (`attach.files` is reserved). |
+| **Channel** | One stream inside a link (`channel_id`), with its own credit window. Kinds: `egress.tcp`, `attach.terminal`, `attach.desktop`, `spawn.console`, `spawn.session`, `list.serial_ports`, `session.end` (`attach.files` is reserved). |
 | **Handshake** | Runs at the start of each link: signed ephemeral X25519, an optional SRP-6a PIN, and Finished MACs. |
 | **Grant** | The authorization that results from a full handshake, held by one target instance with a TTL and a tier. Native requesters hold a resumption secret, so later links to that instance resume without the PIN; Web requesters do not. |
 | **Tier** | `strong` (requester allowed locally on A, or PIN-verified and not Web) or `limited` (PIN-verified Web requester not allowed locally): egress and view-only attach only (§7.13). |
@@ -533,6 +534,8 @@ C                                 Server                                        
 
 ### 7.6 Client C opens a NEW connection via Client A (egress)
 
+A saved SSH or Telnet Host goes to §7.7a first: A opens it. Egress is used for everything else (RDP, VNC, file tabs, Hosts with port forwards, MCP-started connections, Web requesters) and as the fallback of §7.7a.
+
 ```
 C: user connects host H (source = device:A)
  C: H.source.deviceId == self? → local (I28)
@@ -553,7 +556,7 @@ Per protocol:
 
 | Protocol | How C runs it over the egress channel |
 |---|---|
-| Telnet | `TelnetSession.attach(RelayTelnetChannel(RemoteEgressSocket))`, also in the browser. |
+| Telnet | `TelnetSession.attach(RelayTelnetChannel(RemoteEgressSocket))`: in the browser, and natively when A cannot open the Host itself (§7.7a fallback). |
 | VNC (native) | The **route tunnel**: a loopback listener on C (`127.0.0.1:0`, one accept at a time) bridged to an egress channel per accepted connection. The endpoint becomes `127.0.0.1:<port>`, exactly as the jump-host path does today; `rfb.dart` is unchanged. |
 | RDP (native engine) | The same route tunnel, with `ssh_tunnel_port=<port>` in the engine config. This needs `RdpFeatures.sshTunnel`, otherwise the error is `desktopJumpUpdateEngine`. The RDP certificate pin still uses the real host name. |
 | RDP (Linux without the engine) | The same route tunnel; the local guacd at `127.0.0.1:4822` dials `127.0.0.1:<port>` through `_connectLocalGateway`, as for jump hosts (I34). |
@@ -576,6 +579,51 @@ C: Remote devices › A › "New console" | "Serial port…" (ports from OPEN li
  C closes tab explicitly → OPEN {kind:session.end, session_id} → A closes the spawned tab
  link lost → spawned session kept 30 min detached; A's user focusing it converts it to a normal local tab
 ```
+
+### 7.7a C opens a saved SSH or Telnet Host on A (`spawn.session`)
+
+The default for a saved SSH or Telnet Host whose source is `device:A` (I2). A connects; C watches and types.
+
+```
+C: user connects host H (source = device:A), H saved in the open Vault, protocol ssh|telnet, no port forwards,
+   native C, A's verified advert lists feature spawn_session        (otherwise: fallback below, before any OPEN)
+ C: LinkPool.get(A, primary)  (as 7.6; PIN prompt in H's pane)
+ C ─ OPEN {kind:spawn.session, vault_id, host_id, protocol, columns, rows, session_id?, window:256 KiB} ─► A
+ A: RA on, grant valid, tier strong (Web → FEATURE_OFF), ≤ 16 tabs open for this requester (else CHANNEL_LIMIT);
+    Session Sync is NOT required (I8)
+    reattach: session_id names a tab A opened for this requester and it is still open → attach to it (no new tab)
+    otherwise resolve H in A's own open Vault:
+      workspace locked / not open, or H has port forwards here → REJECT HOST_UNAVAILABLE
+      another Vault open, no such Host, or protocol differs        → REJECT HOST_NOT_FOUND
+    open H exactly as A's user would (openTerminalTab path: A's copy of H, A's credentials, A's known hosts,
+      jump hosts, source forced to Local on A) with activate:false: added to the tab bar, never selected, page
+      unchanged (I17); title = host name; ordinary tab (duplicate, split, Files, Disconnect, Reconnect all work)
+    top-right notice on A: "<C> opened <H> here" [Show → selects the tab]
+ A ─ ACCEPT {session_id, state, reattached, columns, rows, history_bytes, sequence, controller:"you"} ─► C
+    then the channel is attach.terminal in control mode (7.8), plus the CTRL messages below
+ connect state: A ─ CTRL {t:state, state:connecting|connected|failed|disconnected, error?, reason?} on every change
+ prompts on A while it connects (ConnectProgress question or keyboard-interactive dialog in A's tab):
+    A ─ CTRL {t:prompt, id, kind:ssh_host_key|ssh_user_info|other, …} ─► C   C shows it in H's pane
+    C ─ CTRL {t:prompt.answer, id, approve | responses, confirm_dangerous?} ─► A
+    the prompt is also shown in A's tab; whichever side answers first wins, the other gets CTRL {t:prompt.closed}
+    and its prompt closes. 'other' (a question C cannot render) can only be rejected from C.
+ C Retry / Reconnect while attached → CTRL {t:retry} → A retries that tab (Retry or its reconnect)
+ C closes its tab, Disconnect on C, link lost → C detaches (CLOSE ch). A's tab stays connected until A's user
+    closes it or the remote host ends it. A's user closing the tab → CTRL {t:ended} + CLOSE ended to C.
+ C reconnect (manual or automatic, same policy and remoteSourceFinalCodes as egress) → OPEN with session_id:
+    the same tab on A if it still exists; otherwise A opens H again.
+```
+
+- **What C sends.** Only references: `vault_id`, `host_id`, `protocol`, the terminal size and, on reconnect, the `session_id` it had. No address, user name or credential crosses the link; A uses its own copy of the Host record and secrets, as synced to it. The Host must therefore be in a Vault A has open. A Host saved a moment ago ("Save and connect" from quick connect) is still in C's outbox: C uploads pending edits before the OPEN (≤ 10 s), and A, when it does not find the Host, pulls its Vault once (≤ 5 s) before it answers `HOST_NOT_FOUND`.
+- **Ordinary tab on A.** The tab is created through the same code path as a local connect, so it is not a special or restricted tab: A's user can type in it at any time (I16), and its menus, Files, duplicate, split and reconnect behave as for any tab. It is reported to Session Sync like any tab when Session Sync is on. The only marks are the remote badge while C is attached and the notice. `spawned_by` is not set (there is nothing to "End on <device>").
+- **On C.** The tab is a normal host tab (host icon, host name, Retry, Disconnect, Reconnect) bound to A's tab with `RemoteTabBinding{spawned:false, mode:control}`; `TerminalTabSession.remoteSpawnedHost` marks it. Its connect progress follows A's CTRL `state`; prompts appear in its pane, never over the window: the host-key review as a `ConnectProgress` question, keyboard-interactive as the pane dialog (`askSshUserInfoInTab`), `other` as a reject-only question. Secrets typed on C travel only inside the E2E link. "Files" on it opens the Host's files through A's egress (I33).
+- **Prompt answers on A.** A applies a relayed answer only to the prompt it names and only while that prompt is open; a host-key approval for a key revoked before needs `confirm_dangerous`; keyboard-interactive responses are bounded (≤ 8 prompts, ≤ 1024 characters each, ≤ 24 KiB in all). MCP stance: I29.
+- **Fallback to egress (same source, not a switch).** C uses §7.6 for the connection, A stays the source, and C's pane shows one dim line "Runs on this device through <A>: <reason>" once per tab. Reasons:
+  - decided on C before any OPEN: a Web/browser requester (I5); a quick-connect or local-profile Host that is not saved in the open Vault; a Host with port forwards (they run on C); A's advert has no `spawn_session` (older client);
+  - decided by A's REJECT: `UNSUPPORTED_KIND` or `FEATURE_OFF` (older client, Web tier), `HOST_NOT_FOUND` (A has another Vault open or lacks the Host), `HOST_UNAVAILABLE` (A's workspace locked or closed, or the Host cannot be opened there), `CHANNEL_LIMIT`.
+  - Every other refusal (`PEER_DENIED`, PIN errors, `REMOTE_ACCESS_OFF`, offline, …) would refuse egress too, so it is shown as the connection's error, never bypassed (I27).
+  - Retries of a fallen-back tab stay on egress and do not ask A again.
+- **Not through spawn.session.** SFTP/SCP file tabs (`openTerminalTabForFiles`), MCP connections, port-forward hosts and RDP/VNC keep egress; CONSOLE and serial keep `spawn.console` (§7.7).
 
 ### 7.8 C attaches to an EXISTING session on A, and detach
 
@@ -729,7 +777,7 @@ A keeps one record per requester device it has seen, in `settings.json.requester
 | PIN-verified, not Web, not `allowed` | `strong` |
 | PIN-verified Web requester, not `allowed` | `limited` |
 
-`limited` allows `egress.tcp`, `list.serial_ports`, view-only `attach.terminal`/`attach.desktop` and `server_grant.request`. It refuses `spawn.console` (shell or serial), `session.end`, `mode: "control"` and control requests (`FEATURE_OFF`). A device is treated as Web if its signed `client_hello` platform, its pinned platform or the directory says so (protocol §10.1).
+`limited` allows `egress.tcp`, `list.serial_ports`, view-only `attach.terminal`/`attach.desktop` and `server_grant.request`. It refuses `spawn.console` (shell or serial), `spawn.session`, `session.end`, `mode: "control"` and control requests (`FEATURE_OFF`). A device is treated as Web if its signed `client_hello` platform, its pinned platform or the directory says so (protocol §10.1).
 
 **Settings › Sessions › Devices** lists every record with its state and fingerprint and offers Allow, Deny (= Revoke) and "Allow again". "Revoke Remote Access" sets every record to `denied`.
 
@@ -820,10 +868,10 @@ A keeps one record per requester device it has seen, in `settings.json.requester
 
 | Protocol | New connection via A (requester C) | Target-side handler (A) | Access a session already on A | Server source |
 |---|---|---|---|---|
-| SSH | `RemoteEgressSocket` as `SshService(useRelay: false, directSocketConnector:)`; jump hop 0 through A | `egress.tcp` | `attach.terminal` via `TerminalAttachFeed` (`MirroredTerminal`) + `sendTerminalInputFor`/`resizeTerminalFor` | Server Sync (`cloud_ssh`) / relay |
+| SSH | Saved Host: `spawn.session` — A connects with its own copy of the Host, C is attached in control mode with the prompt relay (§7.7a). Otherwise (fallback, file tabs, forwards, MCP): `RemoteEgressSocket` as `SshService(useRelay: false, directSocketConnector:)`; jump hop 0 through A | `spawn.session` (tier `strong`), `egress.tcp` | `attach.terminal` via `TerminalAttachFeed` (`MirroredTerminal`) + `sendTerminalInputFor`/`resizeTerminalFor` | Server Sync (`cloud_ssh`) / relay |
 | SFTP | SFTP on C's SSH connection over egress (the file tab reuses the SSH tab's connection) | `egress.tcp` | "Files" for an SSH session on A whose host resolves in C's vault: that host's files through A with C's credentials (I33) | relay (no Files on Server Sync tabs, I30) |
 | SCP | `scp` exec on C's SSH connection over egress, with the existing `scpUploadCommand`/`scpDownloadCommand` built on C | `egress.tcp` | as SFTP | relay |
-| TELNET | `RelayTelnetChannel(RemoteEgressSocket)` | `egress.tcp` | `attach.terminal` | relay |
+| TELNET | Saved Host: `spawn.session` (§7.7a). Otherwise and in the browser: `RelayTelnetChannel(RemoteEgressSocket)` | `spawn.session` (tier `strong`), `egress.tcp` | `attach.terminal` | relay |
 | CONSOLE (shell) | `spawn.console{shell}` (A runs the PTY) | `spawn.console` (Windows, Linux, macOS), tier `strong` | `attach.terminal` | n/a |
 | CONSOLE (serial) | `spawn.console{serial}`; ports from `list.serial_ports`, exact match only | `spawn.console`: Windows `COMn`, macOS `/dev/cu.*`, **Linux `/dev/tty{S,USB,ACM,AMA}*`, `/dev/serial/by-id/*` (new)**, Android USB adapters with permission; tier `strong` | `attach.terminal{encoding:raw}`: byte-exact through `LocalConsoleRawBytes` (history from its raw ring) | n/a |
 | VNC | Route tunnel: endpoint `127.0.0.1:<tunnel port>` (native); server bridge (Web) | `egress.tcp` | `attach.desktop` (direct-engine sessions only) | server guacd |
@@ -1080,6 +1128,7 @@ openTerminalTab(host, {onTabOpened, userStarted, activate, HostConnectionSource?
 | Windows | terminal 256 KiB, egress 1 MiB, files 1 MiB, desktop 4 MiB; per-viewer terminal backlog 512 KiB |
 | Desktop attach | default 8 fps, max 15; ≤ 2 unacknowledged frames; pending regions ≤ 8 MiB per attach; size ≤ 8192²; inflated rect ≤ 64 MiB; paste ≤ 64 KiB |
 | Spawned sessions | ≤ 8 per device; detached TTL 30 min |
+| Host sessions opened for a requester (`spawn.session`) | ≤ 16 open per requester device (`CHANNEL_LIMIT`, then C uses egress); no TTL (ordinary tabs); prompt relay ≤ 8 prompts, ≤ 1024 characters per response, answer ≤ 24 KiB |
 | Server grant tokens | 60 s, one use, ≤ 8 outstanding per instance, Web requesters only |
 | Egress | DNS 5 s, connect 15 s |
 | Reporter | coalesce 250 ms |
@@ -1478,6 +1527,8 @@ abstract final class RemoteChannelKind {
   /// Reserved; v1 targets reject it with UNSUPPORTED_KIND (I33).
   static const attachFilesReserved = 'attach.files';
   static const spawnConsole = 'spawn.console';
+  /// A saved SSH/Telnet Host opened on the target (§7.7a, protocol §14.8).
+  static const spawnSession = 'spawn.session';
   static const listSerialPorts = 'list.serial_ports';
   static const sessionEnd = 'session.end';
 }
@@ -1489,6 +1540,7 @@ abstract final class RemoteFeature {
   static const attachTerminal = 'attach_terminal';
   static const attachDesktop = 'attach_desktop';
   static const serverDesktop = 'server_desktop';
+  static const spawnSession = 'spawn_session';
 }
 
 /// Stable codes shared by HTTP errors, handshake rejects, channel REJECT,
@@ -1540,6 +1592,10 @@ abstract final class RemoteErrorCode {
   static const egressTimeout = 'TARGET_TIMEOUT';
   static const dnsFailed = 'DNS_FAILED';
   static const serialBusy = 'SERIAL_BUSY';
+  /// spawn.session: the Host is not in the Vault the target has open.
+  static const hostNotFound = 'HOST_NOT_FOUND';
+  /// spawn.session: the target cannot open the Host now (locked, …).
+  static const hostUnavailable = 'HOST_UNAVAILABLE';
   static const serialUnavailable = 'SERIAL_UNAVAILABLE';
   static const consoleUnsupported = 'CONSOLE_UNSUPPORTED';
   static const channelLimit = 'CHANNEL_LIMIT';
@@ -2676,15 +2732,18 @@ The machine-readable plan is in the workflow output. In summary:
 - Background migration from `mcp-listen-v1.json`; backup rules contain every new file.
 - Linux termios open on a socat pty pair (with the test switch); serial port validation.
 - Desktop codec round trip and receiver bounds.
+- `spawn.session` handler (`spawn_session_handler_test.dart`): refusals, per-requester cap, tier, control mode and size, state/prompt relay, revoked key needs confirmation, user-info answers, close detaches, reattach by the same requester only. Two `AppController`s (`spawn_session_app_test.dart`): A's tab is not selected and gets the notice, A's keyboard works while C holds control, C closing or disconnecting only detaches, reconnect reattaches, host key and password prompts answered on either side, and every fallback reason ends on egress with the pane line.
 
 **Dart real-server E2E (T1)** in `apps/client/test/remote_access_real_server_test.dart`.
 
 - `TestServer.start(extraEnv: {ATERMIUS_REMOTE_ACCESS_ENABLED: true, RUST_LOG: trace}, encryptedDatabase: false, logPath: <temp file>)`. The parties are A and B (same account, enrolled through approval, so their key pins are seeded) and X (another account). Each `AppController` gets its own `remoteAccessStoragePathForTesting` directory and its own secure-store prefix.
 - Scenarios:
   - A turns on Remote Access and a PIN.
-  - B uses source `device:A` for SSH to a temporary sshd on 127.0.0.1 (loopback is allowed by I13), checking the wrong-PIN lockout first and then the correct PIN.
-  - SFTP list and SCP upload over B → A egress (the file tab reuses the SSH tab's connection); "Files" for A's SSH session opens the same host's files through A.
-  - Telnet via the in-process server.
+  - B uses source `device:A` for SSH to a temporary sshd on 127.0.0.1 (loopback is allowed by I13), checking the wrong-PIN lockout first and then the correct PIN. A opens the Host as its own tab (`spawn.session`), not selected and with the page unchanged, with the notice; A's unknown host key review is answered on B; a command typed on B runs and its output is on both; A's user types while B holds control and it runs.
+  - SFTP list and SCP upload over B → A egress (a Files connection of B's own); "Files" for A's SSH session opens the same host's files through A.
+  - B disconnects and reconnects to the same tab on A; B closes its tab and A's tab stays connected, and A's user types into it.
+  - A quick-connect Host (not saved) runs on B through A's egress, with the one-line reason in its pane.
+  - Telnet via the in-process server, opened on A (`spawn.session`); B closing detaches.
   - VNC egress to the in-process RFB fake through the route tunnel.
   - RDP route tunnel to a TCP echo server (the engine is verified only when `ATERMIUS_RDP_LIBRARY` is present).
   - Console spawn on A (compiled with `--dart-define=CONSOLE_ACCEPTANCE=true`; skipped otherwise, like the existing acceptance tests), checking that A's active tab did not change.

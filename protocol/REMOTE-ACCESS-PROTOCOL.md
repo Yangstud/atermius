@@ -436,7 +436,7 @@ Clients ignore unknown server frame types.
 - `seq` is a strictly increasing integer of at least 1. It is persisted on the device in its remote-access settings file, which is scoped by server space, account and device id.
 - `locked: true` means the workspace on the device is locked (design §7.3b). The server treats the device as not accepting, exactly as for `remote_access: false`.
 - `pin_locked: true` means new PIN handshakes are refused now: during a temporary lockout (`PIN_LOCKED`) and after a hard lock (`PIN_HARD_LOCKED`) (design §7.11). The target advertises again when a temporary lockout ends. Requesters show it but still dial: the handshake `reject` says which lock applies, and a resumable grant still connects.
-- `features` is a sorted set drawn from `attach_desktop`, `attach_terminal`, `console`, `egress`, `serial` and `server_desktop`; unknown values are ignored by readers. (`attach_files` is reserved and not sent in v1.)
+- `features` is a sorted set drawn from `attach_desktop`, `attach_terminal`, `console`, `egress`, `serial`, `server_desktop` and `spawn_session` (§14.8; native targets only); unknown values are ignored by readers, and requesters treat a missing `spawn_session` as an older target. (`attach_files` is reserved and not sent in v1.) The server validates only the name syntax and count, so a new feature needs no server change. (The example above is the §18 advert vector and keeps its original feature set.)
 - `device_name` is 1–64 characters with no control characters.
 - `remote_access: false` requires `session_sync: false`.
 - The JCS form of the advert must be at most 4096 bytes.
@@ -937,7 +937,7 @@ The codes are in §16.1.
 
 ## 14. Channel kinds
 
-**Authorization tiers.** Every OPEN on a device-terminated link carries the tier of the link's grant (design §7.13): `strong` (requester on the target's allow list, or PIN-verified and not Web) or `limited` (PIN-verified Web requester that is not on the allow list). `limited` links may open `egress.tcp`, `list.serial_ports` and `attach.terminal` / `attach.desktop` in `mode: "view"` only; `spawn.console`, `session.end`, `mode: "control"` and CTRL `control` `request` are rejected with `FEATURE_OFF`. Every handler re-checks the tier and `serverTerminated` itself; only `egress.tcp` ever runs on a server-terminated link.
+**Authorization tiers.** Every OPEN on a device-terminated link carries the tier of the link's grant (design §7.13): `strong` (requester on the target's allow list, or PIN-verified and not Web) or `limited` (PIN-verified Web requester that is not on the allow list). `limited` links may open `egress.tcp`, `list.serial_ports` and `attach.terminal` / `attach.desktop` in `mode: "view"` only; `spawn.console`, `spawn.session`, `session.end`, `mode: "control"` and CTRL `control` `request` are rejected with `FEATURE_OFF`. Every handler re-checks the tier and `serverTerminated` itself; only `egress.tcp` ever runs on a server-terminated link.
 
 ### 14.1 `egress.tcp`
 
@@ -1159,6 +1159,69 @@ ACCEPT:
 ```
 The target closes the spawned session and then sends CLOSE `closed`.
 
+### 14.8 `spawn.session`
+
+The requester asks the target to open one of the account's saved SSH or Telnet Hosts **itself** (design §7.7a). The target resolves the Host in the Vault it has open and connects with its own copy of the Host and its credentials; nothing but the reference crosses the link. The session is an ordinary tab of the target, opened without being selected; the requester is attached to it in control mode.
+
+OPEN fields:
+```json
+{
+  "kind": "spawn.session",
+  "vault_id": "uuid",
+  "host_id": "record id",
+  "protocol": "ssh",
+  "columns": 120,
+  "rows": 40,
+  "session_id": "uuid",
+  "window": 262144
+}
+```
+- `vault_id` is a UUID (compared lowercased) and `host_id` is 1–64 characters: the Host record ids, the same ids the requester's vault holds.
+- `protocol` is `"ssh"` or `"telnet"`; it must equal the target's copy of the Host.
+- `columns` is 1–500 and `rows` is 1–300; both are optional (default 80 × 24).
+- `session_id` is optional (1–64 characters): the session the requester was attached to before (reconnect). When the target still has that tab and opened it for this requester, the channel attaches to it and no new tab is opened; otherwise the field is ignored and the Host is opened again.
+- Requires the `strong` tier (`FEATURE_OFF` otherwise) and is refused on server-terminated links (`UNSUPPORTED_KIND`). Session Sync is not required.
+- At most 16 tabs opened by `spawn.session` may be open per requester device (`CHANNEL_LIMIT`).
+- If the Host is missing from the target's open Vault (or its `protocol` differs), the target pulls its Vault once (≤ 5 s) before refusing, so a Host the requester has just saved is found.
+
+ACCEPT:
+```json
+{
+  "window": 262144,
+  "session_id": "uuid",
+  "state": "connecting",
+  "reattached": false,
+  "columns": 120,
+  "rows": 40,
+  "history_bytes": 0,
+  "sequence": 0,
+  "controller": "you",
+  "protocol": "ssh"
+}
+```
+`state` is the session's connect state (below). After ACCEPT the channel behaves exactly like `attach.terminal` in `control` mode (§14.2: history, live output, input under the lease, resize, `control`, `size`, `title`, `ended`), plus the CTRL messages below. The target's local keyboard is never blocked by the lease.
+
+REJECT codes: `HOST_NOT_FOUND` (the target's open Vault is another one, or has no such Host, or its protocol differs), `HOST_UNAVAILABLE` (the target's workspace is locked or not open, the Host has port forwards there, or the tab closed again before it could be attached), `FEATURE_OFF` (`limited` tier), `UNSUPPORTED_KIND` (older target, server-terminated link), `CHANNEL_LIMIT`, `PROTOCOL_ERROR` (malformed OPEN). A requester that gets `HOST_NOT_FOUND`, `HOST_UNAVAILABLE`, `FEATURE_OFF`, `UNSUPPORTED_KIND` or `CHANNEL_LIMIT` may run the same connection over `egress.tcp` instead (design §7.7a "Fallback").
+
+**CTRL (target → requester)**
+
+| `t` | Fields |
+|---|---|
+| `state` | `state`: `"connecting"`, `"connected"`, `"failed"` (a first connection did not come up; the tab shows the failure and Retry) or `"disconnected"` (connected before and dropped; the target may be reconnecting it); `error`? (≤ 512 characters, the text the target's tab shows); `reason`? (≤ 64, a disconnect reason). Sent after ACCEPT and on every change. |
+| `prompt` | A question the session waits on, shown in the target's tab too: `id` (1–40 characters), `kind`, and per kind: `ssh_host_key`: `host` (≤ 255), `port`, `key_type` (≤ 64), `fingerprint` (≤ 128), `key_status` (`"new"` or `"revoked"`), `legacy_algorithms`? (≤ 8 names), `offline`? (bool); `ssh_user_info` (keyboard-interactive: passwords, one-time codes): `name` (≤ 256), `instruction` (≤ 1024), `prompts`: 1–8 of `{text (≤ 256), echo (bool)}`; `other`: no fields (a question the requester cannot show; it may only reject it). Unknown kinds are read as `other`. At most one prompt is open at a time. |
+| `prompt.closed` | `id`: the prompt was answered (on either side) or withdrawn; the requester closes its copy. |
+
+**CTRL (requester → target)**
+
+| `t` | Fields |
+|---|---|
+| `prompt.answer` | `id` of the open prompt; for `ssh_user_info` `responses`: one string per prompt (≤ 8, each ≤ 1024 characters, the message ≤ 24 KiB); otherwise `approve` (bool) and, to trust a key whose `key_status` is `"revoked"`, `confirm_dangerous: true`. The first answer from either side wins; an answer for a prompt that is no longer open, a malformed answer, an approval of a revoked key without `confirm_dangerous`, or an approval of an `other` prompt is ignored. |
+| `retry` | Retry the session: Retry after a failed first connection, or reconnect after a drop. The target answers with `state` even when nothing changed. |
+
+**Lifecycle.** Closing the channel (requester closes its tab, disconnects, or the link drops) only detaches; the tab stays open on the target until the target's user closes it or the remote host ends the session. When the tab closes, the target sends CTRL `ended` and CLOSE `ended`. There is no `session.end` for these sessions (`spawned_by` is not set).
+
+Responses typed on the requester travel only inside the link's AEAD; neither side logs them.
+
 ## 15. Server desktop bridge `/remote/v1/desktop`
 
 Requires the `remote_access_server_desktop` capability. Only Web requesters use it: native requesters run RDP and VNC end to end through a loopback route tunnel (design §7.6). The client-visible protocol is identical to `/desktop/v1/connect`:
@@ -1246,6 +1309,8 @@ The maximum WebSocket message is 96 KiB.
 | `SERIAL_UNAVAILABLE` | REJECT | The port is not in the current list, is not a serial device, or has no permission |
 | `CONSOLE_UNSUPPORTED` | REJECT | No local shell or serial on this platform |
 | `CHANNEL_LIMIT` | REJECT | A channel, viewer or spawned-session cap was reached |
+| `HOST_NOT_FOUND` | REJECT (`spawn.session`) | The Host is not in the Vault the target has open |
+| `HOST_UNAVAILABLE` | REJECT (`spawn.session`) | The target cannot open the Host now (workspace locked or closed, port forwards, tab gone) |
 | `LIMIT` | CTRL `server_grant.denied`, `link.decline` | Too many outstanding server grant tokens or links |
 | `CONTROL_BUSY` | CTRL `control` | Another remote controller holds the lease |
 | `SLOW_CONSUMER` | CLOSE | The viewer's backlog exceeded 512 KiB |
@@ -1296,6 +1361,7 @@ These never appear on the wire; they are shared UI codes in `RemoteErrorCode` (d
 | Terminal | history ≤ 512 KiB; input ≤ 8 KiB per frame and ≤ 64 KiB/s; 4 viewers |
 | Desktop | ≤ 15 fps; 2 frames unacknowledged; size ≤ 8192 × 8192; inflated rect ≤ 64 MiB; pending regions ≤ 8 MiB per attach; paste and clipboard ≤ 64 KiB |
 | Serial | ports ≤ 64; port must match the current list exactly |
+| Host sessions (`spawn.session`) | ≤ 16 open per requester; prompt ≤ 8 fields; `prompt.answer` ≤ 24 KiB, responses ≤ 1024 characters each |
 | Desktop bridge | 32 global / 4 per user; accept 10 s |
 
 ## 18. Test vectors
