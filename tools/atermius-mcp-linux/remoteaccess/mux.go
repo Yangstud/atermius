@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 )
 
 // The target side of the channel multiplexer (protocol §13), matching
@@ -33,6 +34,10 @@ type targetMux struct {
 	link     *linkSocket
 	onOpen   openHandler
 	onChange func()
+	// requester mode: this side opens odd channels and waits for
+	// ACCEPT or REJECT; an OPEN from the peer is a protocol error.
+	requester bool
+	nextID    uint32
 
 	mu          sync.Mutex
 	channels    map[uint32]*muxChannel
@@ -69,6 +74,7 @@ type muxChannel struct {
 	peerEOF          bool
 	inbox            [][]byte
 	closeCode        string
+	accepted         map[string]any
 	done             chan struct{}
 }
 
@@ -119,7 +125,15 @@ func (m *targetMux) handle(frame inFrame) error {
 	}
 	switch frame.typ {
 	case frameOpen:
+		if m.requester {
+			return errProtocol
+		}
 		return m.handleOpen(frame.channel, frame.body)
+	case frameAccept, frameReject:
+		if !m.requester {
+			return errProtocol
+		}
+		return m.handleAnswer(frame)
 	case frameData, frameWindow, frameCtrl:
 		ch, err := m.channelFor(frame.channel, false)
 		if err != nil {
@@ -419,6 +433,10 @@ func (ch *muxChannel) onClose(body []byte) {
 	pending := ch.state == chanPending
 	ch.cond.Broadcast()
 	ch.mu.Unlock()
+	if pending && ch.mux.requester {
+		ch.finish(code)
+		return
+	}
 	if pending {
 		// The decision is still running; it finishes the close.
 		return
@@ -551,23 +569,25 @@ func (ch *muxChannel) sendEOF() error {
 
 // read returns the next received chunk, or (nil, true) once the peer sent
 // CTRL eof and every earlier chunk was read, or an error when the channel
-// closed.
+// closed without EOF.
 func (ch *muxChannel) read() ([]byte, bool, error) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	for len(ch.inbox) == 0 && !ch.peerEOF && !ch.closedLocked() {
 		ch.cond.Wait()
 	}
-	if ch.closedLocked() {
-		return nil, false, errChannelClosed
-	}
+	// Data received before the peer's CLOSE is still delivered; a local
+	// close or reset empties the inbox.
 	if len(ch.inbox) > 0 {
 		chunk := ch.inbox[0]
 		ch.inbox[0] = nil
 		ch.inbox = ch.inbox[1:]
 		return chunk, false, nil
 	}
-	return nil, true, nil
+	if ch.peerEOF {
+		return nil, true, nil
+	}
+	return nil, false, errChannelClosed
 }
 
 // consumed returns credit for n bytes written to the sink, batched per
@@ -586,4 +606,114 @@ func (ch *muxChannel) consumedBytes(n int) {
 	var body [4]byte
 	binary.BigEndian.PutUint32(body[:], uint32(increment))
 	_ = ch.send(frameWindow, body[:])
+}
+
+// newRequesterMux is the requester side of a secured link.
+func newRequesterMux(link *linkSocket) *targetMux {
+	m := newTargetMux(link, nil)
+	m.requester = true
+	m.nextID = 1
+	return m
+}
+
+// handleAnswer applies ACCEPT or REJECT to a channel this side opened.
+func (m *targetMux) handleAnswer(frame inFrame) error {
+	m.mu.Lock()
+	ch := m.channels[frame.channel]
+	m.mu.Unlock()
+	if ch == nil {
+		return errProtocol
+	}
+	body, err := decodeJSONObject(frame.body)
+	if err != nil {
+		return errProtocol
+	}
+	ch.mu.Lock()
+	if ch.state != chanPending || ch.fullyClosed {
+		ch.mu.Unlock()
+		return errProtocol
+	}
+	if frame.typ == frameReject {
+		code, _ := body["code"].(string)
+		if !codePattern.MatchString(code) {
+			code = CodeProtocolError
+		}
+		ch.closeCode = code
+		ch.remoteClosed = true
+		ch.mu.Unlock()
+		// A rejected channel is over on both sides: no CLOSE follows.
+		ch.sendMu.Lock()
+		ch.localClosed = true
+		ch.sendMu.Unlock()
+		ch.finish(code)
+		return nil
+	}
+	window, ok := validWindow(body["window"])
+	if !ok {
+		ch.mu.Unlock()
+		return errProtocol
+	}
+	ch.sendCredit = window
+	ch.state = chanOpen
+	ch.accepted = body
+	ch.cond.Broadcast()
+	ch.mu.Unlock()
+	m.changed()
+	return nil
+}
+
+// open sends OPEN for a new requester channel and waits for the answer.
+func (m *targetMux) open(params map[string]any, window int64, deadline time.Time) (*muxChannel, map[string]any, error) {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, nil, &Error{Code: CodeLinkClosed}
+	}
+	if m.active() >= maxChannels {
+		m.mu.Unlock()
+		return nil, nil, &Error{Code: CodeChannelLimit}
+	}
+	id := m.nextID
+	m.nextID += 2
+	ch := &muxChannel{mux: m, id: id, state: chanPending, receiveWindow: window, receiveAllowance: window,
+		done: make(chan struct{})}
+	ch.kind, _ = params["kind"].(string)
+	ch.cond = sync.NewCond(&ch.mu)
+	m.channels[id] = ch
+	m.usedIDs[id] = true
+	m.mu.Unlock()
+	body := map[string]any{}
+	for k, v := range params {
+		body[k] = v
+	}
+	body["window"] = window
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := ch.send(frameOpen, encoded); err != nil {
+		ch.terminate(CodeLinkClosed)
+		m.forget(ch)
+		return nil, nil, &Error{Code: CodeLinkClosed}
+	}
+	timer := time.AfterFunc(time.Until(deadline), func() {
+		ch.mu.Lock()
+		ch.cond.Broadcast()
+		ch.mu.Unlock()
+	})
+	defer timer.Stop()
+	ch.mu.Lock()
+	for ch.state == chanPending && !ch.fullyClosed && !ch.remoteClosed && time.Now().Before(deadline) {
+		ch.cond.Wait()
+	}
+	state, code, accepted := ch.state, ch.closeCode, ch.accepted
+	ch.mu.Unlock()
+	if state == chanOpen && accepted != nil {
+		return ch, accepted, nil
+	}
+	if code == "" {
+		code = CodeTargetTimeout
+		ch.close(CodeTargetTimeout)
+	}
+	return nil, nil, &Error{Code: code}
 }

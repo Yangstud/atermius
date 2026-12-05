@@ -256,7 +256,10 @@ func run(args []string) error {
 }
 
 func main() {
-	if sshcore.IsPasswordHelper() {
+	// OpenSSH runs this binary with one argument as SSH_ASKPASS; the
+	// ProxyCommand of a connection through another device inherits that
+	// environment but runs remote-access proxy.
+	if sshcore.IsPasswordHelper() && !(len(os.Args) > 2 && os.Args[1] == "remote-access" && os.Args[2] == "proxy") {
 		if len(os.Args) != 2 || sshcore.AnswerPasswordPrompt(os.Args[1]) != nil {
 			os.Exit(1)
 		}

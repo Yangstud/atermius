@@ -34,6 +34,11 @@ atermius-mcp-linux remote-access devices              List the account's devices
 atermius-mcp-linux remote-access requesters           List devices that asked or were decided on
 atermius-mcp-linux remote-access allow|deny|forget DEVICE_ID
 atermius-mcp-linux remote-access revoke-all           End every grant and deny every known device
+atermius-mcp-linux remote-access pair DEVICE_ID       Connect once to another device (PIN at this terminal)
+                                                      so connections through it resume without asking
+atermius-mcp-linux remote-access proxy [--batch] DEVICE_ID HOST PORT
+                                                      Pipe stdin/stdout to HOST:PORT through that device
+                                                      (OpenSSH ProxyCommand)
 
 Sign in first with account login. Other devices of the same account can
 then pick this device as a Connection Source. A device must enter the PIN
@@ -111,8 +116,13 @@ func remoteAccessCommand(args []string, stdin io.Reader, stdout io.Writer) error
 		return nil
 	}
 	action, rest := args[0], args[1:]
-	if action == "run" {
+	switch action {
+	case "run":
 		return remoteAccessRun(rest)
+	case "proxy":
+		return remoteAccessProxy(rest, stdin, stdout)
+	case "pair":
+		return remoteAccessPair(rest, stdout)
 	}
 	account, store, err := remoteAccessContext()
 	if err != nil {

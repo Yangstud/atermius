@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/sshcore"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -321,6 +322,7 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		port = int(value)
 	}
 	target := sshcore.Target{Host: stringField(host, "address"), User: user, Port: port, ConnectTimeout: 10}
+	target.Via = hostSourceDevice(host, records.selfDevice())
 	if _, err := target.Normalize(); err != nil {
 		return settings{}, "", err
 	}
@@ -336,11 +338,22 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		return settings{}, "", err
 	}
 	target.KnownHosts = filepath.Join(dir, "known_hosts")
-	scanCtx, cancel := context.WithTimeout(ctx, 10*1e9)
-	defer cancel()
-	scanned, err := exec.CommandContext(scanCtx, "ssh-keyscan", "-T", "8", "-p", strconv.Itoa(port), "--", target.Host).Output()
-	if err != nil {
-		return settings{}, "", errors.New("could not obtain the saved host public key")
+	var scanned []byte
+	if target.Via != "" {
+		// The host is reached from the source device's network.
+		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		scanned, err = scanHostKeysVia(scanCtx, target.Via, target.Host, port)
+		if err != nil {
+			return settings{}, "", fmt.Errorf("could not obtain the saved host public key through device %s: %w", target.Via, err)
+		}
+	} else {
+		scanCtx, cancel := context.WithTimeout(ctx, 10*1e9)
+		defer cancel()
+		scanned, err = exec.CommandContext(scanCtx, "ssh-keyscan", "-T", "8", "-p", strconv.Itoa(port), "--", target.Host).Output()
+		if err != nil {
+			return settings{}, "", errors.New("could not obtain the saved host public key")
+		}
 	}
 	var localTrust ssh.HostKeyCallback
 	if userHome, err := os.UserHomeDir(); err == nil {
@@ -430,10 +443,14 @@ func (records cloudRecords) hostDescriptions() []map[string]any {
 				pins = append(pins, stringField(known, "state")+" "+stringField(known, "fingerprint"))
 			}
 		}
-		hosts = append(hosts, map[string]any{
+		description := map[string]any{
 			"id": id, "name": host["name"], "address": host["address"],
 			"port": host["port"], "username": host["username"], "host_keys": pins,
-		})
+		}
+		if via := hostSourceDevice(host, records.selfDevice()); via != "" {
+			description["via_device"] = via
+		}
+		hosts = append(hosts, description)
 	}
 	return hosts
 }
