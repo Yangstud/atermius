@@ -194,6 +194,15 @@ PIN 不会离开目标设备，设备上只保存由它推导出的校验值，�
 - **iOS**：Atermius 进入后台后系统会断开连接，这时设备显示为离线。
 - macOS 和 iOS 特有的部分（登录项、菜单栏图标、备份排除）尚未在真机上测试；Android 开机自启还需要在 Android 14、15 上验证。
 
+### 无界面 Linux（atermius-mcp-linux）
+
+没有桌面的 Linux 机器也可以当目标设备：用无界面工具 [`atermius-mcp-linux`](../tools/atermius-mcp-linux/README.md) 执行 `account login` 登录（作为账户的一台 CLI 设备）后，前台运行 `atermius-mcp-linux remote-access run`，或作为 systemd 用户服务运行（随包附带 `atermius-remote-access.service`）。它和其他设备一样出现在 **远程设备** 页，平台为 Linux，可以被选作连接来源。
+
+- **提供什么**：只提供连接（`egress.tcp`），地址底线与应用相同。不提供 Shell、Console、串口、接入，也不在它上面开会话。
+- **谁能连**：没有「允许/拒绝」窗口，全部在命令行决定：PIN（`remote-access pin set`，规则、锁定和验证值存储与应用相同），或允许列表（`remote-access allow DEVICE_ID`、`deny`、`revoke-all`）。PIN 关闭时，陌生设备最多等待 60 秒（`approval-wait`），日志里给出要执行的 `allow` 命令；任何情况下都不会自动放行。
+- **会话同步**：开启后（`remote-access session-sync on`），它的 MCP 进程打开的 SSH 会话会列在这台设备下，标为不可接入。
+- **数据**：全部保存在工具的配置目录（`~/.config/atermius-mcp-linux/account/remote-access/<设备 ID>/`），仅当前用户可读。
+
 ## 后台运行与开机启动
 
 **设置 › 远程访问与安全 › 启动**（仅本地配置下为 **设置 › 后台与启动**）里的两项是设备级设置，原来属于 MCP，现在作用于整个应用：

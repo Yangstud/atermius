@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/remoteaccess"
 	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/sshcore"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -263,6 +264,10 @@ func main() {
 	}
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
+		var stopped *remoteaccess.StopError
+		if errors.As(err, &stopped) {
+			os.Exit(3)
+		}
 		var status *exec.ExitError
 		if errors.As(err, &status) && status.ExitCode() > 0 {
 			os.Exit(status.ExitCode())

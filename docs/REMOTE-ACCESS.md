@@ -194,6 +194,15 @@ The server also stores, per device with remote access, the device's last signed 
 - **iOS**: the system closes the connection when Atermius goes to the background, so the device shows as offline then.
 - The macOS and iOS specifics (login item, menu bar item, backup exclusion) have not been tested on real devices yet; Android start at boot still needs verification on Android 14 and 15.
 
+### Headless Linux (atermius-mcp-linux)
+
+A Linux machine without a desktop can be a target too: the headless tool [`atermius-mcp-linux`](../tools/atermius-mcp-linux/README.md), signed in with `account login` (a CLI device of the account), runs `atermius-mcp-linux remote-access run` in the foreground or as a systemd user service (`atermius-remote-access.service` ships with it). It appears in **Remote devices** like any other device, with the platform Linux, and can be picked as a Connection source.
+
+- **What it serves**: connections only (`egress.tcp`), behind the same address floor as the apps. No shell, consoles, serial ports, attach or sessions started on it.
+- **Who may connect**: there is no Allow/Deny window, so everything is decided on the command line: a PIN (`remote-access pin set`, same rules, lockout and verifier storage as the apps), or the allow list (`remote-access allow DEVICE_ID`, `deny`, `revoke-all`). With the PIN off, an unknown device waits up to 60 seconds (`approval-wait`) while the log shows the `allow` command to run; nothing lets it in on its own.
+- **Session Sync**: when on (`remote-access session-sync on`), the SSH sessions its MCP processes have open are listed under this device as not attachable.
+- **Data**: everything lives in the tool's config folder (`~/.config/atermius-mcp-linux/account/remote-access/<device id>/`), readable by your user only.
+
 ## Background and start at login
 
 **Settings › Remote access & security › Startup** (in a local-only profile, **Settings › Background & startup**) holds two device settings that used to be MCP options. They apply to the whole app:

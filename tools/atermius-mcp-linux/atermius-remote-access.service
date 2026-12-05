@@ -1,0 +1,28 @@
+# systemd user unit: keep this Linux device online as a Remote Access target.
+# Install:
+#   install -Dm644 atermius-remote-access.service ~/.config/systemd/user/atermius-remote-access.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now atermius-remote-access.service
+#   loginctl enable-linger "$USER"   # keep it running without a login session
+# Sign in first (atermius-mcp-linux account login) and set a PIN or allow
+# devices (atermius-mcp-linux remote-access pin set / allow DEVICE_ID).
+[Unit]
+Description=Atermius Remote Access (headless device)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/atermius-mcp-linux remote-access run
+Restart=on-failure
+RestartSec=10
+# Exit status 3 means the account session or the device cannot be used
+# any more (signed out, revoked, Remote Access missing on the server):
+# do not restart in a loop.
+RestartPreventExitStatus=3
+NoNewPrivileges=yes
+PrivateTmp=no
+UMask=0077
+
+[Install]
+WantedBy=default.target

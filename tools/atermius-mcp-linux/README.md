@@ -79,6 +79,30 @@ atermius-mcp-linux account logout
 
 设备码默认有效 10 分钟，兑换一次后失效。实例管理员可在 **Admin → 安全** 中调整有效期或关闭设备码登录。CLI 会话有效期为 30 天，可以在 GUI 的 **终端登录会话** 中撤销，也可以从终端运行 `account logout`。CLI 凭据存放在配置目录 `atermius-mcp-linux/account/session.json` 的仅限当前用户访问的文件内。批准时会通过终端的公钥加密交接新设备身份和 Vault 密钥。登录后，独立 MCP 的 `hosts_list` 会列出账户主机，`ssh_login` 会使用已保存的凭据和主机公钥。`ssh_exec` 和 SFTP 工具直接提供读写操作。可运行 `account hosts` 查看已同步的主机名称。旧版身份会话需要通过新版 `account login` 升级一次。
 
+## 作为远程访问设备（无界面）
+
+登录账户后，这台 Linux 机器可以作为同一账户其他设备的**连接来源**（Remote Client）：其他设备在主机编辑器里把连接来源选成这台机器，SSH、Telnet、RDP、VNC 的 TCP 连接就从这台机器所在的网络发出（`egress.tcp`）。协议引擎和凭据都留在发起连接的设备上，这台机器只转发字节，服务器看不到 PIN 和链路密钥。[设备间远程访问](../../docs/REMOTE-ACCESS.zh-CN.md)
+
+```sh
+atermius-mcp-linux account login --server https://atermius.example.com
+atermius-mcp-linux remote-access pin set          # 或用 allow 列表，见下文
+atermius-mcp-linux remote-access run --name build-01
+```
+
+`remote-access run` 常驻前台：连接控制通道、发布签名公告（平台 `linux`，功能只有 `egress`）、按协议心跳和断线重连，其他设备的 **远程设备** 页会显示它在线。用 Ctrl-C 或 SIGTERM 结束。随包附带的 `atermius-remote-access.service` 是 systemd 用户单元示例，文件开头写了安装命令；账户退出、设备被吊销或服务器没开远程访问时进程以状态 3 退出，单元不会反复重启。
+
+没有界面弹出「允许/拒绝」，授权全部在终端完成。陌生设备不会被自动放行：
+
+- **PIN**：`pin set`、`pin change`、`pin disable`（需输入当前 PIN）、`pin reset`（忘记 PIN 或被硬锁定时直接删除）、`pin status`。PIN 为 6–32 个字符，不能全是同一字符，按 NFKC 规范化。本机只保存 SRP 验证值（Argon2id ops 3、64 MiB），并用单独的密钥文件加密。输错的计数和锁定与图形客户端一致：前 4 次提示剩余次数，第 5 次起锁定 30 秒并逐次加倍、最长 60 分钟，连续 20 次或 24 小时内 50 次后硬锁定，只能 `pin reset`。改 PIN、关 PIN 都会吊销已有授权。
+- **允许列表**：PIN 关闭时只有列表里的设备可以连接。`devices` 列出账户里的设备，`requesters` 列出来请求过或已决定的设备，`allow DEVICE_ID`、`deny DEVICE_ID`、`forget DEVICE_ID` 修改列表。`deny` 立即断开该设备的链路。`revoke-all` 吊销所有授权并拒绝所有已知设备。
+- **等待批准**：PIN 关闭时，不在列表里的设备会等待 `approval-wait` 秒（默认 60，0 表示直接拒绝）。等待期间 `run` 的日志会给出要执行的 `remote-access allow …` 命令；超时未允许即被拒绝，不记录任何决定。
+
+`status` 显示设置、PIN、常驻进程、当前链路和服务器看到的状态；`enable`、`disable` 开关远程访问（关闭时立即断开所有链路），`name` 改设备名称。连接目标的底线与图形客户端相同：拒绝未指定地址、组播、广播和云元数据地址（`169.254.169.254`、`100.100.100.200`、`fd00:ec2::254`，含 IPv4 映射形式）以及端口 0；与图形客户端一样，本机回环和链路本地地址是允许的，需要隔离时请用防火墙限制运行该进程的用户。
+
+**会话同步**：`session-sync on` 后，本机所有 MCP 进程（`start`、`serve`、HTTP 服务）打开的 SSH 会话会出现在其他设备的会话列表里，标为不可附加（`attachable: false`），只上报协议、类型、状态、开始时间和账户主机的记录 ID，不上报主机名、地址和用户名。这台机器不提供终端附加、远程开会话、Console 和串口，也不会在公告里声明这些功能。
+
+状态保存在配置目录 `atermius-mcp-linux/account/remote-access/<设备 ID>/`，目录 `0700`、文件 `0600`：设置与允许列表、PIN 记录、已知设备的公钥、防重放记录、常驻进程状态和各 MCP 进程的会话文件。同一时间只能有一个 `remote-access run`。
+
 ## 交互式 CLI 和 stdio 接入
 
 

@@ -264,7 +264,8 @@ func remoteAccessRun(args []string) error {
 	}
 	account, store, err := remoteAccessContext()
 	if err != nil {
-		return err
+		// Not signed in or no device identity: restarting cannot help.
+		return &remoteaccess.StopError{Err: err}
 	}
 	if *deviceName != "" {
 		clean := remoteaccess.SanitizeDeviceName(*deviceName)

@@ -29,6 +29,13 @@ const (
 // session is no longer valid).
 var ErrStopped = errors.New("the server stopped remote access for this device")
 
+// StopError ends the agent for good: retrying cannot help until the user
+// signs in again or the server changes (systemd: RestartPreventExitStatus).
+type StopError struct{ Err error }
+
+func (e *StopError) Error() string { return e.Err.Error() }
+func (e *StopError) Unwrap() error { return e.Err }
+
 // ControlError is an `error` answer to a control request.
 type ControlError struct {
 	Code       string
@@ -156,7 +163,7 @@ func runControl(ctx context.Context, account *Account, instanceID string, hooks 
 			return nil
 		}
 		if outcome == outcomeStop {
-			return err
+			return &StopError{Err: err}
 		}
 		ceiling := min(60, 1<<min(failures, 6))
 		delay := time.Second + time.Duration(rand.Float64()*float64(ceiling)*float64(time.Second))
