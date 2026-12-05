@@ -19,7 +19,15 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationDidFinishLaunching(_ notification: Notification) {
     // Keep C ABI exports referenced so dead-code stripping preserves them for dart:ffi.
     _ = atermMacosRetainedCExports.count
-    super.applicationDidFinishLaunching(notification)
+    // FlutterAppDelegate does not implement this NSApplicationDelegate
+    // method (3.47: only applicationWillFinishLaunching). An unconditional
+    // super call raises "unrecognized selector", which AppKit only logs, and
+    // everything below would silently never run.
+    if FlutterAppDelegate.instancesRespond(
+      to: #selector(NSApplicationDelegate.applicationDidFinishLaunching(_:))
+    ) {
+      super.applicationDidFinishLaunching(notification)
+    }
     // A login item registered with SMAppService is started without
     // arguments; the launch event says where it came from.
     let atLogin = LoginItemChannel.currentLaunchIsLoginItem()
