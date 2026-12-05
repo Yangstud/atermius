@@ -5,8 +5,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/l10n/l10n.dart';
 import 'package:aterm_client/remote_access/contracts.dart';
+import 'package:aterm_client/remote_access/core/inbound_host_label.dart';
 import 'package:aterm_client/remote_access/core/link_frames.dart';
 import 'package:aterm_client/remote_access/core/lock_suspend.dart';
 import 'package:aterm_client/remote_access/core/remote_access_controller.dart';
@@ -399,6 +401,76 @@ void main() {
       expect(
         view(online: true).availability,
         RemoteDeviceAvailability.available,
+      );
+    });
+  });
+
+  group('inbound host label', () {
+    HostRecord host(
+      String name,
+      String address, {
+      int port = 22,
+      HostProtocol protocol = HostProtocol.ssh,
+    }) => HostRecord(
+      id: name,
+      name: name,
+      address: address,
+      port: port,
+      protocol: protocol,
+      username: 'u',
+    );
+
+    test('the saved Host of the endpoint names the channel', () {
+      final hosts = [
+        host('Lab server', '172.19.0.150', port: 18922),
+        host('Router', '172.19.0.1'),
+      ];
+      expect(
+        remoteSavedHostLabel(
+          hosts,
+          address: '172.19.0.150',
+          port: 18922,
+          protocol: 'ssh',
+        ),
+        'Lab server',
+      );
+      // Another port of the same address is another endpoint.
+      expect(
+        remoteSavedHostLabel(hosts, address: '172.19.0.150', port: 22),
+        isNull,
+      );
+      expect(
+        remoteSavedHostLabel(hosts, address: '10.9.9.9', port: 22),
+        isNull,
+        reason: 'quick connect: the caller shows host:port',
+      );
+    });
+
+    test('address case and IPv6 brackets do not matter; the channel '
+        'protocol wins; several names are listed', () {
+      final hosts = [
+        host('Box', 'Box.LAN'),
+        host('v6', '[fd00::5]'),
+        host('Web desktop', 'gw.lan', port: 5900, protocol: HostProtocol.vnc),
+        host('Gateway shell', 'gw.lan', port: 5900),
+        host('b', 'multi.lan'),
+        host('A', 'multi.lan'),
+        host('c', 'multi.lan'),
+      ];
+      expect(remoteSavedHostLabel(hosts, address: 'box.lan', port: 22), 'Box');
+      expect(remoteSavedHostLabel(hosts, address: 'fd00::5', port: 22), 'v6');
+      expect(
+        remoteSavedHostLabel(
+          hosts,
+          address: 'gw.lan',
+          port: 5900,
+          protocol: 'vnc',
+        ),
+        'Web desktop',
+      );
+      expect(
+        remoteSavedHostLabel(hosts, address: 'multi.lan', port: 22),
+        'A, b +1',
       );
     });
   });

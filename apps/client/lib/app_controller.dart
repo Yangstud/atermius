@@ -113,6 +113,7 @@ import 'remote_access/attach/terminal_attach_handler.dart';
 import 'remote_access/contracts.dart';
 import 'remote_access/core/c1_security_suite.dart';
 import 'remote_access/core/control_socket.dart' show RemoteSocketConnector;
+import 'remote_access/core/inbound_host_label.dart';
 import 'remote_access/core/remote_access_api.dart'
     show ApiClientRemoteAccessApi, RemoteAccessApi;
 import 'remote_access/core/remote_access_controller.dart';
@@ -27190,6 +27191,18 @@ class _AppRemoteAccessHost implements RemoteAccessHost {
     if (key == null || account == null || _app.workspaceLocked) return null;
     return remoteSessionLabelKey(key, account);
   }
+
+  @override
+  String? savedHostLabel({
+    required String address,
+    int? port,
+    String? protocol,
+  }) => remoteSavedHostLabel(
+    _app.hosts,
+    address: address,
+    port: port,
+    protocol: protocol,
+  );
 
   @override
   Future<String?> readDeviceSecret(String name) =>

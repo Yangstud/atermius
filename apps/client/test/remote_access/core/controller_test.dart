@@ -429,6 +429,34 @@ void main() {
       await second.close();
     });
 
+    test('Active Remote Sessions name the saved Host of an egress channel, '
+        'resolved on the target; an unsaved one shows host:port', () async {
+      final a = await target();
+      a.host.savedHosts['10.0.0.7:22'] = 'Lab server';
+      final b = await requester();
+      final saved = await egress(b, a);
+      final quick = await b.controller.openChannel(
+        RemoteTargetRef(a.deviceId),
+        {
+          'kind': RemoteChannelKind.egressTcp,
+          'host': '10.0.0.8',
+          'port': 2222,
+          'protocol': 'ssh',
+        },
+      );
+      await waitUntil(
+        () => a.controller.inboundLinks.single.channels.length == 2,
+        reason: 'both channels listed',
+      );
+      final labels = {
+        for (final channel in a.controller.inboundLinks.single.channels)
+          channel.hostLabel,
+      };
+      expect(labels, {'Lab server', '10.0.0.8:2222'});
+      await saved.close();
+      await quick.close();
+    });
+
     test('opening a channel to itself is a loop; an unknown device is '
         'not found; an offline device is offline', () async {
       final a = await target();

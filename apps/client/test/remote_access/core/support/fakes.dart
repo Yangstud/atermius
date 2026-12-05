@@ -1359,6 +1359,16 @@ class FakeHost implements RemoteAccessHost {
   @override
   Future<Uint8List?> sessionLabelKey() async => null;
 
+  /// Saved Host names by `address:port` (this device's Vault).
+  final savedHosts = <String, String>{};
+
+  @override
+  String? savedHostLabel({
+    required String address,
+    int? port,
+    String? protocol,
+  }) => savedHosts['$address:$port'];
+
   final secrets = <String, String>{};
 
   @override

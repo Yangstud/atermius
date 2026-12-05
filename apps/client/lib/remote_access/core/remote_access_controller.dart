@@ -454,6 +454,8 @@ class RemoteAccessController extends ChangeNotifier
       onChanged: () => _inboundChanged(scope),
       onAuthenticated: (link) => _onInboundAuthenticated(scope, link),
       onEvent: _event,
+      resolveHostLabel: (address, port, protocol) =>
+          host.savedHostLabel(address: address, port: port, protocol: protocol),
     );
     for (final handler in _handlers.values) {
       scope.dispatcher.registerHandler(handler);

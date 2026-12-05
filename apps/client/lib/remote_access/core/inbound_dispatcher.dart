@@ -109,6 +109,7 @@ class RemoteInboundDispatcher {
     this.onChanged,
     this.onAuthenticated,
     this.onEvent,
+    this.resolveHostLabel,
   });
 
   final RemoteDispatchPolicy policy;
@@ -123,6 +124,11 @@ class RemoteInboundDispatcher {
   final void Function()? onChanged;
   final void Function(RemoteInboundLink link)? onAuthenticated;
   final void Function(String event, String deviceId)? onEvent;
+
+  /// The saved name of the Host a channel dials, looked up on this device
+  /// (design §12); null shows `host:port`.
+  final String? Function(String host, int? port, String? protocol)?
+  resolveHostLabel;
 
   final Map<String, RemoteChannelHandler> _handlers = {};
   final Map<String, RemoteInboundLink> _links = {};
@@ -565,17 +571,20 @@ class RemoteInboundDispatcher {
     final sessionId = params['session_id'] ?? acceptance.info['session_id'];
     final host = link.serverGrant?.host ?? params['host'];
     final port = link.serverGrant?.port ?? params['port'];
+    final protocol =
+        (link.serverGrant?.protocol ??
+                params['protocol'] ??
+                acceptance.info['protocol'])
+            as String?;
     link.channels[channel.id] = RemoteInboundChannelView(
       channelId: channel.id,
       kind: channel.kind,
       openedAt: clock.now(),
-      protocol:
-          (link.serverGrant?.protocol ??
-                  params['protocol'] ??
-                  acceptance.info['protocol'])
-              as String?,
+      protocol: protocol,
       sessionId: sessionId is String ? sessionId : null,
-      hostLabel: host is String ? (port is int ? '$host:$port' : host) : null,
+      hostLabel: host is String
+          ? _hostLabel(host, port is int ? port : null, protocol)
+          : null,
       controlling: acceptance.info['controller'] == 'you',
     );
     link._live.add(channel);
@@ -598,6 +607,19 @@ class RemoteInboundDispatcher {
       }
       if (!channel.isClosed) await channel.close();
     }());
+  }
+
+  /// The saved Host name for [host]:[port] when this device has one,
+  /// otherwise `host:port`.
+  String _hostLabel(String host, int? port, String? protocol) {
+    String? saved;
+    try {
+      saved = resolveHostLabel?.call(host, port, protocol);
+    } on Object {
+      saved = null;
+    }
+    if (saved != null && saved.trim().isNotEmpty) return saved;
+    return port == null ? host : '$host:$port';
   }
 
   /// Closes [link] after a revocation: CTRL `revoked` (device links), then

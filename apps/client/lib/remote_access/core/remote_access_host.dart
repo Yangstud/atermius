@@ -32,6 +32,15 @@ abstract interface class RemoteAccessHost {
   /// HKDF of the account key for label_ct (protocol §8); null while locked.
   Future<Uint8List?> sessionLabelKey();
 
+  /// The name of the Host saved on this device for an inbound channel's
+  /// destination [address]:[port] (Active Remote Sessions, design §12), or
+  /// null when there is none.
+  String? savedHostLabel({
+    required String address,
+    int? port,
+    String? protocol,
+  });
+
   /// Generic this-device-only secure storage (ClientSecureStore).
   Future<String?> readDeviceSecret(String name);
   Future<void> writeDeviceSecret(String name, String value);

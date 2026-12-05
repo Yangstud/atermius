@@ -937,7 +937,7 @@ Section id `remote-access`, icon `Icons.settings_remote_outlined`. It sits after
    - Change PIN `[button]`.
    - Reset PIN `[button]`.
 3. **Sessions**
-   - Active Remote Sessions `[list]`, aggregated from every window of this device (`instances/*.json`), one row per inbound link: requester device · platform ("Web" label for Web requesters) · key fingerprint · channels (kind, protocol, host label resolved locally) · since · PIN-verified / Allowed marker · "via Server" for server-terminated links · `[Disconnect]` `[Revoke]`. The empty state reads "No remote sessions".
+   - Active Remote Sessions `[list]`, aggregated from every window of this device (`instances/*.json`), one row per inbound link: requester device · platform ("Web" label for Web requesters) · key fingerprint · channels (kind, protocol, host label resolved locally: the name of the Host saved in this device's Vault for the channel's address and port, Hosts of the channel's protocol first; `address:port` when none is saved, such as quick connect) · since · PIN-verified / Allowed marker · "via Server" for server-terminated links · `[Disconnect]` `[Revoke]`. The empty state reads "No remote sessions".
    - Devices `[list]`: every requester A has seen, with state (Allowed / Denied / PIN only), platform and fingerprint, and `[Allow]` / `[Deny]` / `[Allow again]`.
    - Revoke Remote Access `[button, destructive, confirm dialog: "Every device will need to be allowed again"]`.
 4. **Startup**
@@ -2481,6 +2481,9 @@ abstract interface class RemoteAccessHost {
   Future<bool> verifyAccountPasswordLocally(String password);
   /// HKDF of the account key for label_ct (protocol §8); null while locked.
   Future<Uint8List?> sessionLabelKey();
+  /// The name of the Host saved on this device for an inbound channel's
+  /// destination (Active Remote Sessions), or null when there is none.
+  String? savedHostLabel({required String address, int? port, String? protocol});
   /// Generic this-device-only secure storage (ClientSecureStore).
   Future<String?> readDeviceSecret(String name);
   Future<void> writeDeviceSecret(String name, String value);
