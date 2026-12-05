@@ -359,8 +359,6 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 	if userHome, err := os.UserHomeDir(); err == nil {
 		localTrust, _ = knownhosts.New(filepath.Join(userHome, ".ssh", "known_hosts"))
 	}
-	hostPort := net.JoinHostPort(target.Host, strconv.Itoa(port))
-	remote := &net.TCPAddr{IP: net.ParseIP(target.Host), Port: port}
 	var trusted []string
 	for _, line := range strings.Split(string(scanned), "\n") {
 		fields := strings.Fields(line)
@@ -371,24 +369,7 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		if err != nil {
 			continue
 		}
-		fingerprint := ssh.FingerprintSHA256(public)
-		approved := false
-		hasVaultDecision := false
-		for key, known := range records {
-			if !strings.HasPrefix(key, scope) || stringField(known, "type") != "knownHost" ||
-				stringField(known, "host") != target.Host || fmt.Sprint(known["port"]) != strconv.Itoa(port) ||
-				stringField(known, "fingerprint") != fingerprint {
-				continue
-			}
-			if stringField(known, "state") == "revoked" {
-				approved = false
-				break
-			}
-			approved = stringField(known, "state") == "trusted"
-		}
-		if !approved && !hasVaultDecision && localTrust != nil {
-			approved = localTrust(hostPort, remote, public) == nil
-		}
+		approved := records.hostKeyTrusted(scope, target.Host, port, public, localTrust)
 		if approved {
 			trusted = append(trusted, line)
 		}
@@ -453,4 +434,32 @@ func (records cloudRecords) hostDescriptions() []map[string]any {
 		hosts = append(hosts, description)
 	}
 	return hosts
+}
+
+// hostKeyTrusted decides one scanned host key. Vault knownHost records for
+// this host, port and fingerprint decide when there are any (a revoked one
+// wins); only without a Vault decision does ~/.ssh/known_hosts count.
+func (records cloudRecords) hostKeyTrusted(scope, host string, port int, public ssh.PublicKey,
+	localTrust ssh.HostKeyCallback) bool {
+	fingerprint := ssh.FingerprintSHA256(public)
+	approved, decided := false, false
+	for key, known := range records {
+		if !strings.HasPrefix(key, scope) || stringField(known, "type") != "knownHost" ||
+			stringField(known, "host") != host || fmt.Sprint(known["port"]) != strconv.Itoa(port) ||
+			stringField(known, "fingerprint") != fingerprint {
+			continue
+		}
+		decided = true
+		switch stringField(known, "state") {
+		case "revoked":
+			return false
+		case "trusted":
+			approved = true
+		}
+	}
+	if decided || localTrust == nil {
+		return approved
+	}
+	remote := &net.TCPAddr{IP: net.ParseIP(host), Port: port}
+	return localTrust(net.JoinHostPort(host, strconv.Itoa(port)), remote, public) == nil
 }
