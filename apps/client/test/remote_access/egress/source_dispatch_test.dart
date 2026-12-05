@@ -795,6 +795,22 @@ void main() {
       expect(tab.recovery!.nextAttemptIn, isNull);
     });
 
+    test('a reconnect of a connected tab whose remote client is unavailable '
+        'keeps the terminal and the Connection lost card', () async {
+      final (tab, link) = await openConnectedTelnet();
+      link.requester.closeAll(RemoteErrorCode.linkClosed);
+      await waitFor(() => tab.state == 'disconnected', reason: 'ended');
+      rig.addOffice(online: false);
+      await rig.app.reconnectTerminalTab(tab.id).catchError((Object _) {});
+      expect(tab.sourceErrorCode, RemoteErrorCode.targetOffline);
+      expect(tab.state, 'failed');
+      expect(tab.connectProgress.isVisible, isFalse);
+      expect(tab.terminal.buffer.getText(), contains('login:'));
+      expect(tab.terminal.buffer.getText(), contains(tab.errorMessage!));
+      expect(tab.recovery!.interrupted, isTrue);
+      expect(tab.recovery!.automaticEnabled, isTrue);
+    });
+
     test('an egress REJECT shows the remote client\'s reason', () async {
       rig = await _Rig.create();
       rig.addOffice();

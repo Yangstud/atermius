@@ -23170,6 +23170,17 @@ class AppController extends ChangeNotifier {
     tab.errorMessage = message;
     tab.recovery?.update(connected: false);
     final progress = tab.connectProgress;
+    if (attempt == null &&
+        !progress.isVisible &&
+        tab.recovery?.everConnected == true &&
+        tab.host?.protocol.isTerminal == true) {
+      // A reconnect of a terminal that had connected: like any other failed
+      // reconnect, its output and the Connection lost card stay, and the
+      // reason is written below the output.
+      tab.noteReconnectFailure(message);
+      _notifyListenersIfAlive();
+      return;
+    }
     progress.fail(
       attempt != null && progress.isCurrent(attempt)
           ? attempt
