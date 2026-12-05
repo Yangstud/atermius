@@ -1,0 +1,619 @@
+// The headless Linux tool (tools/atermius-mcp-linux) as a Remote Access
+// target, end to end on the REAL server binary.
+//
+// A and B are GUI devices of one account (AppController, B enrolled through
+// A). The headless device signs in with `account login` (CLI device code,
+// approved by A) and serves with `remote-access run`. The scenarios run in
+// order and share state:
+//
+//   the headless device shows up in A's Remote devices list, online, with a
+//   PIN → three wrong PINs from A are refused and counted → the right PIN:
+//   egress to a TCP echo server (3 MiB both ways, credit windows) and an SSH
+//   banner → the egress floor refuses metadata/unspecified targets → Session
+//   Sync reports an MCP SSH session as not attachable → PIN off: an unknown
+//   requester is refused, B on the allow list gets in → A waits for approval
+//   and is allowed from the CLI → deny closes B's link and refuses it →
+//   Remote Access off → no PIN in files or logs.
+//
+// Run:
+//   (cd tools/atermius-mcp-linux && go build -o /tmp/atermius-mcp-linux .)
+//   ATERMIUS_TEST_SERVER_BINARY=<target>/debug/atermius-server \
+//   ATERMIUS_TEST_HEADLESS_BINARY=/tmp/atermius-mcp-linux \
+//     flutter test test/remote_access_headless_real_server_test.dart
+//
+// The SSH banner and Session Sync scenarios need /usr/sbin/sshd,
+// ssh-keygen and ssh-keyscan.
+@TestOn('linux')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:aterm_client/remote_access/contracts.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sodium/sodium_sumo.dart';
+
+import 'support/cloud_real_server.dart';
+import 'support/l10n_fixture.dart';
+import 'support/remote_access_fixtures.dart';
+
+const _pin = 'Headless-PIN-7f3c91';
+const _wrongPin = 'Wrong-PIN-000001';
+const _username = 'owner@example.test';
+const _headlessName = 'E2E Headless';
+const _long = Timeout(Duration(minutes: 4));
+
+final _headlessBinary = Platform.environment['ATERMIUS_TEST_HEADLESS_BINARY'];
+
+Matcher _code(Object code) =>
+    isA<RemoteAccessException>().having((e) => e.code, 'code', code);
+
+/// One run of the headless binary.
+class _Cli {
+  _Cli(this.binary, this.home);
+
+  final String binary;
+  final Directory home;
+
+  Map<String, String> get environment => {
+    ...Platform.environment,
+    'HOME': home.path,
+    'XDG_CONFIG_HOME': '${home.path}/.config',
+  };
+
+  Future<String> call(
+    List<String> args, {
+    String? input,
+    int expectExit = 0,
+  }) async {
+    final process = await Process.start(binary, args, environment: environment);
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final outDone = process.stdout.transform(utf8.decoder).forEach(out.write);
+    final errDone = process.stderr.transform(utf8.decoder).forEach(err.write);
+    if (input != null) process.stdin.write(input);
+    await process.stdin.close();
+    final code = await process.exitCode.timeout(const Duration(seconds: 60));
+    await outDone;
+    await errDone;
+    if (code != expectExit) {
+      fail('`${args.join(' ')}` exited $code\n$out\n$err');
+    }
+    return '$out$err';
+  }
+}
+
+/// A tiny newline-delimited JSON-RPC client for `atermius-mcp-linux serve`.
+class _StdioMcp {
+  _StdioMcp(this.process) {
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+          final message = jsonDecode(line) as Map<String, Object?>;
+          final completer = _pending.remove(message['id']);
+          completer?.complete(message);
+        });
+    process.stderr.transform(utf8.decoder).listen(stderr.write);
+  }
+
+  final Process process;
+  final StringBuffer stderr = StringBuffer();
+  final _pending = <Object?, Completer<Map<String, Object?>>>{};
+  var _next = 1;
+
+  Future<Map<String, Object?>> request(
+    String method,
+    Map<String, Object?> params,
+  ) {
+    final id = _next++;
+    final completer = _pending[id] = Completer<Map<String, Object?>>();
+    process.stdin.writeln(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': id,
+        'method': method,
+        'params': params,
+      }),
+    );
+    return completer.future.timeout(const Duration(seconds: 30));
+  }
+
+  void notify(String method) =>
+      process.stdin.writeln(jsonEncode({'jsonrpc': '2.0', 'method': method}));
+
+  Future<Map<String, Object?>> tool(
+    String name,
+    Map<String, Object?> args,
+  ) async {
+    final reply = await request('tools/call', {
+      'name': name,
+      'arguments': args,
+    });
+    final result = reply['result'] as Map<String, Object?>?;
+    if (result == null || result['isError'] == true) {
+      fail('$name failed: $reply\n$stderr');
+    }
+    return result['structuredContent'] as Map<String, Object?>;
+  }
+}
+
+void main() {
+  final serverBinary = realServerBinary;
+  if (serverBinary == null ||
+      !File(serverBinary).existsSync() ||
+      _headlessBinary == null ||
+      !File(_headlessBinary!).existsSync()) {
+    test(
+      'headless remote access on a real server',
+      () {},
+      skip: 'set ATERMIUS_TEST_SERVER_BINARY and ATERMIUS_TEST_HEADLESS_BINARY',
+    );
+    return;
+  }
+  TestWidgetsFlutterBinding.ensureInitialized();
+  useAppLocaleFixture('en');
+
+  late SodiumSumo sodium;
+  late TestServer server;
+  late Directory root;
+  late RemoteParty a, b;
+  late _Cli cli;
+  late String headlessId;
+  late LoopbackTcpServer echo;
+  Process? agent;
+  final agentLog = StringBuffer();
+  TemporarySshd? sshd;
+  RemoteDirectorySubscription? aWatch;
+  RemoteDirectorySubscription? bWatch;
+  RemoteChannel? bChannel;
+
+  Map<String, Object?> egress(
+    String host,
+    int port, [
+    String protocol = 'ssh',
+  ]) => {
+    'kind': RemoteChannelKind.egressTcp,
+    'host': host,
+    'port': port,
+    'protocol': protocol,
+    'window': 1048576,
+  };
+
+  Future<RemoteChannel> open(RemoteParty party, String host, int port) => party
+      .app
+      .remoteAccess
+      .openChannel(RemoteTargetRef(headlessId), egress(host, port));
+
+  Future<void> echoThrough(RemoteChannel channel, List<int> bytes) async {
+    final got = BytesBuilder(copy: false);
+    final sub = channel.data.listen(got.add);
+    try {
+      await channel.send(Uint8List.fromList(bytes));
+      await waitUntil(
+        'echo through the headless device',
+        () => got.length >= bytes.length,
+        timeout: const Duration(seconds: 60),
+      );
+      expect(got.takeBytes(), bytes);
+    } finally {
+      await sub.cancel();
+    }
+  }
+
+  RemoteDeviceView? headlessIn(RemoteParty party) =>
+      party.app.remoteAccess.directory.device(headlessId);
+
+  void answer(RemoteParty party, String pin) =>
+      party.onPin = (tabId, request) async =>
+          request.kind == RemotePromptKind.pin ? pin : '';
+
+  setUpAll(() async {
+    HttpOverrides.global = null;
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    FlutterSecureStorage.setMockInitialValues({});
+    sodium = await SodiumSumoInit.init();
+    root = await Directory(
+      Platform.environment['TMPDIR'] ?? Directory.systemTemp.path,
+    ).createTemp('ra-headless-');
+    server = await TestServer.start(
+      extraEnv: const {'ATERMIUS_REMOTE_ACCESS_ENABLED': 'true'},
+      encryptedDatabase: false,
+      logPath: '${root.path}/server.log',
+    );
+    a = await RemoteParty.create(sodium, 'a', root);
+    await a.register(
+      server.baseUrl,
+      username: _username,
+      bootstrap: server.bootstrapToken(),
+    );
+    b = await RemoteParty.create(sodium, 'b', root);
+    await b.enrollThrough(a, server.baseUrl, username: _username);
+    final home = await Directory('${root.path}/headless-home').create();
+    cli = _Cli(_headlessBinary!, home);
+    echo = await LoopbackTcpServer.echo();
+    if (TemporarySshd.available) sshd = await TemporarySshd.start(root);
+  });
+
+  tearDownAll(() async {
+    aWatch?.cancel();
+    bWatch?.cancel();
+    agent?.kill(ProcessSignal.sigterm);
+    await agent?.exitCode.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        agent?.kill(ProcessSignal.sigkill);
+        return -1;
+      },
+    );
+    for (final party in [b, a]) {
+      try {
+        await party.dispose();
+      } on Object {
+        // Keep tearing down.
+      }
+    }
+    await echo.close();
+    await sshd?.stop();
+    await server.stop();
+    debugDefaultTargetPlatformOverride = null;
+    if (Platform.environment['RA_E2E_KEEP'] != null) {
+      // ignore: avoid_print
+      print('kept ${root.path}\n--- agent log\n$agentLog');
+      return;
+    }
+    try {
+      await root.delete(recursive: true);
+    } on Object {
+      // Best effort.
+    }
+  });
+
+  test(
+    'the headless device signs in through A and shows up online with a PIN',
+    () async {
+      final login = await Process.start(cli.binary, [
+        'account',
+        'login',
+        '--server',
+        server.baseUrl,
+        '--name',
+        'headless e2e',
+      ], environment: cli.environment);
+      final loginOut = StringBuffer();
+      final codeSeen = Completer<String>();
+      login.stdout.transform(utf8.decoder).listen((chunk) {
+        loginOut.write(chunk);
+        final match = RegExp(r'\b([2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4})\b')
+            .firstMatch(loginOut.toString());
+        if (match != null && !codeSeen.isCompleted) {
+          codeSeen.complete(match.group(1));
+        }
+      });
+      login.stderr.transform(utf8.decoder).listen(loginOut.write);
+      final code = await codeSeen.future.timeout(const Duration(seconds: 30));
+      final inspected = await a.app.inspectCliDeviceLogin(code);
+      await a.app.approveCliDeviceLogin(
+        loginId: inspected['login_id'] as String,
+        code: code,
+        deviceName: inspected['device_name'] as String?,
+        encryptionPublicKey: inspected['encryption_public_key'] as String,
+      );
+      expect(
+        await login.exitCode.timeout(const Duration(seconds: 60)),
+        0,
+        reason: '$loginOut',
+      );
+
+      final status = await cli(['remote-access', 'status']);
+      headlessId = RegExp(r'Device:\s+([0-9a-f-]{36})')
+          .firstMatch(status)!
+          .group(1)!;
+      expect(status, contains('Remote Access: on'));
+      expect(status, contains('PIN:           off'));
+
+      await cli(['remote-access', 'pin', 'set'], input: '$_pin\n');
+      await cli(['remote-access', 'session-sync', 'on']);
+      final pinStatus = await cli(['remote-access', 'pin', 'status']);
+      expect(pinStatus.trim(), 'PIN: on');
+
+      agent = await Process.start(cli.binary, [
+        'remote-access',
+        'run',
+        '--name',
+        _headlessName,
+      ], environment: cli.environment);
+      agent!.stdout.transform(utf8.decoder).listen(agentLog.write);
+      agent!.stderr.transform(utf8.decoder).listen(agentLog.write);
+
+      aWatch = a.app.remoteAccess.directory.subscribe();
+      bWatch = b.app.remoteAccess.directory.subscribe();
+      try {
+        await waitUntil('A sees the headless device available with a PIN', () {
+          final view = headlessIn(a);
+          return view != null &&
+              view.availability == RemoteDeviceAvailability.available &&
+              view.pinRequired &&
+              view.advertVerified;
+        }, timeout: const Duration(seconds: 30));
+      } catch (_) {
+        // ignore: avoid_print
+        print('agent log:\n$agentLog');
+        rethrow;
+      }
+      final view = headlessIn(a)!;
+      expect(view.platform, 'linux');
+      expect(view.name, _headlessName);
+      expect(view.features, {'egress'});
+      expect(view.sessionSync, isTrue);
+      expect(view.online, isTrue);
+      final served = await cli(['remote-access', 'status']);
+      expect(served, contains('Agent:         online'));
+      expect(served, contains('Server view:   online=true accepting=true'));
+    },
+    timeout: _long,
+  );
+
+  test(
+    'three wrong PINs are refused and counted on the headless device',
+    () async {
+      var asked = 0;
+      a.onPin = (tabId, request) async {
+        if (request.kind != RemotePromptKind.pin) return '';
+        asked++;
+        return _wrongPin;
+      };
+      await expectLater(
+        open(a, '127.0.0.1', echo.port),
+        throwsA(_code(RemoteErrorCode.pinInvalid)),
+      );
+      expect(asked, 3, reason: 'three hellos per link');
+      expect(echo.accepted, 0, reason: 'nothing was dialled without the PIN');
+      final status = await cli(['remote-access', 'pin', 'status']);
+      expect(status, contains('3 wrong attempts'));
+      expect(agentLog.toString(), contains('wrong PIN'));
+    },
+    timeout: _long,
+  );
+
+  test('with the right PIN A reaches a TCP echo server and sshd through the '
+      'headless device', () async {
+    var asked = 0;
+    a.onPin = (tabId, request) async {
+      if (request.kind != RemotePromptKind.pin) return '';
+      asked++;
+      return _pin;
+    };
+    final channel = await open(a, '127.0.0.1', echo.port);
+    expect(channel.info['address'], '127.0.0.1');
+    expect(channel.info['family'], 'ipv4');
+    // 3 MiB is three times every window: WINDOW frames flow both ways.
+    final payload = List<int>.generate(
+      3 * 1024 * 1024,
+      (i) => (i * 31 + 7) & 0xff,
+    );
+    await echoThrough(channel, payload);
+    await channel.close();
+    expect(asked, 1);
+    expect(echo.accepted, 1);
+    final pin = await cli(['remote-access', 'pin', 'status']);
+    expect(pin.trim(), 'PIN: on', reason: 'a right PIN clears the counter');
+
+    if (sshd != null) {
+      final ssh = await open(a, '127.0.0.1', sshd!.port);
+      final banner = BytesBuilder();
+      final sub = ssh.data.listen(banner.add);
+      await waitUntil('SSH banner', () => banner.length >= 8);
+      await sub.cancel();
+      expect(latin1.decode(banner.takeBytes()), startsWith('SSH-2.0-'));
+      await ssh.close();
+    }
+    expect(asked, 1, reason: 'later channels reuse the link or its grant');
+    final status = await cli(['remote-access', 'status']);
+    expect(status, contains('Agent:         online'));
+  }, timeout: _long);
+
+  test('the egress floor refuses metadata and unspecified targets', () async {
+    answer(a, _pin);
+    for (final host in [
+      '169.254.169.254',
+      '0.0.0.0',
+      '::ffff:169.254.169.254',
+      '224.0.0.1',
+      '100.100.100.200',
+    ]) {
+      await expectLater(
+        open(a, host, 80),
+        throwsA(_code(RemoteErrorCode.targetForbidden)),
+        reason: host,
+      );
+    }
+    // Refusals end only the channel; the link still works.
+    final channel = await open(a, '127.0.0.1', echo.port);
+    await echoThrough(channel, utf8.encode('still linked'));
+    await channel.close();
+  }, timeout: _long);
+
+  test('Session Sync reports an MCP SSH session as not attachable', () async {
+    if (sshd == null) {
+      markTestSkipped('needs sshd');
+      return;
+    }
+    final keyFile = File('${root.path}/mcp-user-key');
+    await keyFile.writeAsString(sshd!.userPrivateKey);
+    await Process.run('chmod', ['600', keyFile.path]);
+    final scan = await Process.run('ssh-keyscan', [
+      '-p',
+      '${sshd!.port}',
+      '127.0.0.1',
+    ]);
+    final knownHosts = File('${root.path}/mcp-known-hosts');
+    await knownHosts.writeAsString(scan.stdout as String);
+    final process = await Process.start(cli.binary, [
+      'serve',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '${sshd!.port}',
+      '--user',
+      sshd!.user,
+      '--identity',
+      keyFile.path,
+      '--known-hosts',
+      knownHosts.path,
+    ], environment: cli.environment);
+    final mcp = _StdioMcp(process);
+    try {
+      await mcp.request('initialize', {
+        'protocolVersion': '2025-06-18',
+        'capabilities': <String, Object?>{},
+        'clientInfo': {'name': 'e2e', 'version': '1'},
+      });
+      mcp.notify('notifications/initialized');
+      final login = await mcp.tool('ssh_login', {});
+      final sessionId = login['session_id'] as String;
+      await waitUntil('A sees the MCP session', () {
+        final sessions = headlessIn(a)?.sessions ?? const [];
+        return sessions.length == 1;
+      }, timeout: const Duration(seconds: 20));
+      final session = headlessIn(a)!.sessions.single;
+      expect(session.attachable, isFalse);
+      expect(session.protocol, RemoteSessionProtocol.ssh);
+      expect(session.kind, RemoteSessionKind.quick);
+      expect(session.state, RemoteSessionState.connected);
+      expect(session.via, RemoteSessionVia.local);
+      await mcp.tool('ssh_logout', {'session_id': sessionId});
+      await waitUntil(
+        'the session is gone',
+        () => (headlessIn(a)?.sessions ?? const []).isEmpty,
+        timeout: const Duration(seconds: 20),
+      );
+    } finally {
+      await process.stdin.close();
+      process.kill();
+      await process.exitCode;
+    }
+  }, timeout: _long);
+
+  test(
+    'PIN off: an unknown device is refused; B on the allow list gets in',
+    () async {
+      await cli(['remote-access', 'pin', 'reset']);
+      await cli(['remote-access', 'approval-wait', '2']);
+      await waitUntil(
+        'B sees the PIN off',
+        () => headlessIn(b)?.pinRequired == false,
+        timeout: const Duration(seconds: 20),
+      );
+      answer(b, '');
+      await expectLater(
+        open(b, '127.0.0.1', echo.port),
+        throwsA(_code(RemoteErrorCode.peerNotAllowed)),
+      );
+      final requesters = await cli(['remote-access', 'requesters']);
+      expect(requesters, contains(b.deviceId));
+      expect(requesters, contains('known'));
+
+      await cli(['remote-access', 'allow', b.deviceId]);
+      final channel = bChannel = await open(b, '127.0.0.1', echo.port);
+      await echoThrough(channel, utf8.encode('allowed by the list'));
+      final status = await cli(['remote-access', 'status']);
+      expect(status, contains('via none'));
+    },
+    timeout: _long,
+  );
+
+  test('A waits for approval and is allowed from the CLI', () async {
+    await cli(['remote-access', 'approval-wait', '45']);
+    answer(a, '');
+    // The PIN reset revoked A's grant, and A is not on the list.
+    final pending = open(a, '127.0.0.1', echo.port);
+    final watch = Stopwatch()..start();
+    while (true) {
+      final listed = await cli(['remote-access', 'requesters']);
+      if (listed
+          .split('\n')
+          .any(
+            (line) =>
+                line.startsWith(a.deviceId) &&
+                line.contains('waiting for allow'),
+          )) {
+        break;
+      }
+      if (watch.elapsed > const Duration(seconds: 30)) {
+        fail('A never waited for allow:\n$listed\n$agentLog');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    await cli(['remote-access', 'allow', a.deviceId]);
+    final channel = await pending;
+    await echoThrough(channel, utf8.encode('approved from the terminal'));
+    await channel.close();
+  }, timeout: _long);
+
+  test('deny closes B\'s link and refuses B afterwards', () async {
+    final channel = bChannel!;
+    await cli(['remote-access', 'deny', b.deviceId]);
+    await channel.done.timeout(const Duration(seconds: 20));
+    await expectLater(
+      open(b, '127.0.0.1', echo.port),
+      throwsA(_code(RemoteErrorCode.peerDenied)),
+    );
+  }, timeout: _long);
+
+  test('Remote Access off shows in the directory and ends links', () async {
+    answer(a, '');
+    final channel = await open(a, '127.0.0.1', echo.port);
+    await cli(['remote-access', 'disable']);
+    await channel.done.timeout(const Duration(seconds: 20));
+    await waitUntil(
+      'A sees Remote Access off',
+      () =>
+          headlessIn(a)?.availability ==
+          RemoteDeviceAvailability.remoteAccessOff,
+      timeout: const Duration(seconds: 20),
+    );
+    await expectLater(
+      open(a, '127.0.0.1', echo.port),
+      throwsA(isA<RemoteAccessException>()),
+    );
+  }, timeout: _long);
+
+  test('the PIN is in no file and no log of the headless device', () async {
+    final config = Directory('${cli.home.path}/.config/atermius-mcp-linux');
+    final pinBytes = utf8.encode(_pin);
+    final files = config.listSync(recursive: true).whereType<File>().toList();
+    expect(files, isNotEmpty);
+    for (final file in files) {
+      final mode = file.statSync().mode & 0x1ff;
+      if (!file.path.endsWith('/lock') && !file.path.endsWith('agent.lock')) {
+        expect(mode, 0x180, reason: '${file.path} is mode 0600');
+      }
+      final data = file.readAsBytesSync();
+      expect(_contains(data, pinBytes), isFalse, reason: file.path);
+    }
+    for (final dir in config.listSync(recursive: true).whereType<Directory>()) {
+      expect(dir.statSync().mode & 0x3f, 0, reason: '${dir.path} is private');
+    }
+    expect(agentLog.toString(), isNot(contains(_pin)));
+    expect(
+      File('${root.path}/server.log').readAsStringSync(),
+      isNot(contains(_pin)),
+    );
+  });
+}
+
+bool _contains(List<int> haystack, List<int> needle) {
+  outer:
+  for (var i = 0; i + needle.length <= haystack.length; i++) {
+    for (var j = 0; j < needle.length; j++) {
+      if (haystack[i + j] != needle[j]) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
