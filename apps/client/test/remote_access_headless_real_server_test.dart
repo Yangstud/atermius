@@ -13,7 +13,12 @@
 //   Sync reports an MCP SSH session as not attachable → PIN off: an unknown
 //   requester is refused, B on the allow list gets in → A waits for approval
 //   and is allowed from the CLI → deny closes B's link and refuses it →
-//   Remote Access off → no PIN in files or logs.
+//   Remote Access off. Then the headless device as a requester, with A (PIN
+//   on) as its Connection Source: a batch proxy without a grant is refused
+//   with instructions, `remote-access pair` asks for A's PIN at a terminal
+//   (a wrong one first), a batch proxy then reaches the echo server through
+//   A, A's egress floor refuses metadata, and MCP `ssh_login` on an account
+//   host whose source is A connects through A → no PIN in files or logs.
 //
 // Run:
 //   (cd tools/atermius-mcp-linux && go build -o /tmp/atermius-mcp-linux .)
@@ -31,11 +36,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:aterm_client/domain/connection_source.dart';
+import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/remote_access/contracts.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
+import 'package:uuid/uuid.dart';
 
 import 'support/cloud_real_server.dart';
 import 'support/l10n_fixture.dart';
@@ -43,6 +51,7 @@ import 'support/remote_access_fixtures.dart';
 
 const _pin = 'Headless-PIN-7f3c91';
 const _wrongPin = 'Wrong-PIN-000001';
+const _aPin = 'Device-A-PIN-52e8';
 const _username = 'owner@example.test';
 const _headlessName = 'E2E Headless';
 const _long = Timeout(Duration(minutes: 4));
@@ -120,7 +129,10 @@ class _StdioMcp {
         'params': params,
       }),
     );
-    return completer.future.timeout(const Duration(seconds: 30));
+    return completer.future.timeout(
+      const Duration(seconds: 90),
+      onTimeout: () => fail('$method $params timed out\n$stderr'),
+    );
   }
 
   void notify(String method) =>
@@ -137,6 +149,61 @@ class _StdioMcp {
     final result = reply['result'] as Map<String, Object?>?;
     if (result == null || result['isError'] == true) {
       fail('$name failed: $reply\n$stderr');
+    }
+    return result['structuredContent'] as Map<String, Object?>;
+  }
+}
+
+/// A JSON-RPC client for the standalone HTTP service (stateless, JSON).
+class _HttpMcp {
+  _HttpMcp(this.url, this.authorization, this.log);
+
+  final Uri url;
+  final String authorization;
+  final StringBuffer log;
+  final _client = HttpClient();
+  var _next = 1;
+
+  Future<Map<String, Object?>> request(
+    String method,
+    Map<String, Object?> params,
+  ) async {
+    final request = await _client.postUrl(url);
+    request.headers
+      ..set('Content-Type', 'application/json')
+      ..set('Accept', 'application/json, text/event-stream')
+      ..set('Authorization', authorization)
+      ..set('MCP-Protocol-Version', '2025-11-25');
+    request.write(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': _next++,
+        'method': method,
+        'params': params,
+      }),
+    );
+    final response = await request.close().timeout(
+      const Duration(seconds: 90),
+      onTimeout: () => fail('$method $params timed out\n$log'),
+    );
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode != 200) {
+      fail('$method: HTTP ${response.statusCode} $body\n$log');
+    }
+    return jsonDecode(body) as Map<String, Object?>;
+  }
+
+  Future<Map<String, Object?>> tool(
+    String name,
+    Map<String, Object?> args,
+  ) async {
+    final reply = await request('tools/call', {
+      'name': name,
+      'arguments': args,
+    });
+    final result = reply['result'] as Map<String, Object?>?;
+    if (result == null || result['isError'] == true) {
+      fail('$name failed: $reply\n$log');
     }
     return result['structuredContent'] as Map<String, Object?>;
   }
@@ -583,9 +650,244 @@ void main() {
     );
   }, timeout: _long);
 
+  // --- The headless device as a requester (A is its Connection Source) ---
+
+  String aId() => a.deviceId;
+
+  int linkOffersTo(RemoteParty party) => party.sockets.frames
+      .where((f) => f.control && !f.outgoing && f.type == 'link.offer')
+      .length;
+
+  test(
+    'A turns on Remote Access with a PIN for the headless requester',
+    () async {
+      await a.app.remoteAccess.setRemoteAccessEnabled(true);
+      await a.app.remoteAccess.enablePin(_aPin);
+      await waitUntil(
+        'A online',
+        () =>
+            a.app.remoteAccess.connectionState ==
+            RemoteAccessConnectionState.online,
+      );
+      final devices = await cli.call(['remote-access', 'devices']);
+      expect(devices, contains(aId()));
+    },
+    timeout: _long,
+  );
+
+  test(
+    'without a grant a batch proxy is refused and says what to run',
+    () async {
+      final out = await cli.call(
+        [
+          'remote-access',
+          'proxy',
+          '--batch',
+          aId(),
+          '127.0.0.1',
+          '${echo.port}',
+        ],
+        input: 'never sent\n',
+        expectExit: 1,
+      );
+      expect(out, contains('PIN_CANCELLED'));
+      expect(out, contains('remote-access pair ${aId()}'));
+      expect(
+        a.app.remoteAccess.pinStatus.consecutiveFailures,
+        0,
+        reason: 'no proof was sent, so nothing counts on A',
+      );
+    },
+    timeout: _long,
+  );
+
+  test('pair asks for A\'s PIN at the terminal: a wrong one is refused, then '
+      'the right one keeps a grant', () async {
+    // `script` gives the command a terminal, as a person's shell would.
+    final process = await Process.start('script', [
+      '-qec',
+      '${cli.binary} remote-access pair ${aId()}',
+      '/dev/null',
+    ], environment: cli.environment);
+    final out = StringBuffer();
+    process.stdout.transform(utf8.decoder).listen(out.write);
+    process.stderr.transform(utf8.decoder).listen(out.write);
+    Future<void> waitFor(String text) => waitUntil(
+      'pair printing "$text"\n$out',
+      () => out.toString().contains(text),
+      timeout: const Duration(seconds: 60),
+    );
+    await waitFor('PIN of');
+    process.stdin.write('$_wrongPin\n');
+    await waitFor('Wrong PIN');
+    expect(out.toString(), contains('attempts left'));
+    await waitUntil(
+      'the second PIN prompt\n$out',
+      () => 'PIN of'.allMatches(out.toString()).length >= 2,
+      timeout: const Duration(seconds: 60),
+    );
+    process.stdin.write('$_aPin\n');
+    final code = await process.exitCode.timeout(const Duration(seconds: 90));
+    await process.stdin.close().catchError((Object _) {});
+    expect(code, 0, reason: '$out');
+    expect(out.toString(), contains('Connected to'));
+    expect(out.toString(), contains('resume without asking'));
+    expect(
+      out.toString(),
+      isNot(contains(_aPin)),
+      reason: 'the PIN is not echoed',
+    );
+    expect(
+      a.app.remoteAccess.pinStatus.consecutiveFailures,
+      0,
+      reason: 'the right PIN resets A\'s counter',
+    );
+  }, timeout: _long);
+
+  test(
+    'a batch proxy resumes the grant and reaches the echo server through A',
+    () async {
+      final offers = linkOffersTo(a);
+      const payload = 'through device A\n';
+      final out = await cli.call([
+        'remote-access',
+        'proxy',
+        '--batch',
+        aId(),
+        '127.0.0.1',
+        '${echo.port}',
+      ], input: payload);
+      expect(out, payload);
+      expect(linkOffersTo(a), offers + 1, reason: 'one link to A');
+      final refused = await cli.call(
+        ['remote-access', 'proxy', '--batch', aId(), '169.254.169.254', '80'],
+        input: '',
+        expectExit: 1,
+      );
+      expect(refused, contains('TARGET_FORBIDDEN'));
+    },
+    timeout: _long,
+  );
+
+  test(
+    'MCP ssh_login on an account host whose source is A connects through A',
+    () async {
+      if (sshd == null) {
+        markTestSkipped('needs sshd');
+        return;
+      }
+      final server = sshd!;
+      final host = HostConnectionSource.write(
+        HostRecord(
+          id: const Uuid().v4(),
+          name: 'via-a-sshd',
+          address: '127.0.0.1',
+          port: server.port,
+          username: server.user,
+          authKind: AuthKind.privateKey,
+          login: HostLogin(
+            kind: AuthKind.privateKey,
+            privateKey: server.userPrivateKey,
+          ),
+        ),
+        HostConnectionSource.device(aId()),
+      );
+      await a.app.saveHost(host);
+      await a.app.syncNow();
+      // The headless device trusts sshd's key from its own known_hosts.
+      final scan = await Process.run('ssh-keyscan', [
+        '-p',
+        '${server.port}',
+        '127.0.0.1',
+      ]);
+      final ssh = await Directory('${cli.home.path}/.ssh').create();
+      await File('${ssh.path}/known_hosts')
+          .writeAsString(scan.stdout as String);
+      final listed = await cli.call(['account', 'hosts', '--json']);
+      final described = (jsonDecode(listed) as List)
+          .cast<Map<String, Object?>>()
+          .firstWhere((h) => h['name'] == 'via-a-sshd');
+      expect(described['via_device'], aId());
+      // The standalone HTTP service serves the account's hosts.
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = probe.port;
+      await probe.close();
+      final config = File('${root.path}/daemon.yaml');
+      await config.writeAsString('listen: 127.0.0.1:$port\n');
+      final daemon = await Process.start(cli.binary, [
+        'start',
+        '--config',
+        config.path,
+      ], environment: cli.environment);
+      final daemonLog = StringBuffer();
+      daemon.stdout.transform(utf8.decoder).listen(daemonLog.write);
+      daemon.stderr.transform(utf8.decoder).listen(daemonLog.write);
+      final offers = linkOffersTo(a);
+      try {
+        final listening = DateTime.now().add(const Duration(seconds: 15));
+        while (true) {
+          try {
+            (await Socket.connect('127.0.0.1', port)).destroy();
+            break;
+          } on SocketException {
+            if (DateTime.now().isAfter(listening)) {
+              fail('the MCP service did not listen\n$daemonLog');
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        }
+        final entry =
+            (jsonDecode(
+                  await cli.call(['http-config', '--config', config.path]),
+                ) as Map<String, Object?>)['mcpServers']
+                as Map<String, Object?>;
+        final mcp = _HttpMcp(
+          Uri.parse(
+            (entry.values.single as Map<String, Object?>)['url'] as String,
+          ),
+          ((entry.values.single as Map<String, Object?>)['headers']
+                  as Map<String, Object?>)['Authorization']
+              as String,
+          daemonLog,
+        );
+        await mcp.request('initialize', {
+          'protocolVersion': '2025-11-25',
+          'capabilities': <String, Object?>{},
+          'clientInfo': {'name': 'e2e', 'version': '1'},
+        });
+        final hosts = await mcp.tool('hosts_list', {});
+        expect(hosts['hosts'], contains('via-a-sshd'));
+        final login = await mcp.tool('ssh_login', {'host': 'via-a-sshd'});
+        final sessionId = login['session_id'] as String;
+        final ran = await mcp.tool('ssh_exec', {
+          'session_id': sessionId,
+          'command': 'echo through-a',
+        });
+        expect(jsonEncode(ran), contains('through-a'));
+        expect(
+          linkOffersTo(a),
+          greaterThanOrEqualTo(offers + 2),
+          reason:
+              'the host key scan and the SSH connection both went through A',
+        );
+        await mcp.tool('ssh_logout', {'session_id': sessionId});
+      } finally {
+        daemon.kill(ProcessSignal.sigterm);
+        await daemon.exitCode.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {
+            daemon.kill(ProcessSignal.sigkill);
+            return -1;
+          },
+        );
+      }
+    },
+    timeout: _long,
+  );
+
   test('the PIN is in no file and no log of the headless device', () async {
     final config = Directory('${cli.home.path}/.config/atermius-mcp-linux');
-    final pinBytes = utf8.encode(_pin);
+    final pins = [utf8.encode(_pin), utf8.encode(_aPin)];
     final files = config.listSync(recursive: true).whereType<File>().toList();
     expect(files, isNotEmpty);
     for (final file in files) {
@@ -594,16 +896,20 @@ void main() {
         expect(mode, 0x180, reason: '${file.path} is mode 0600');
       }
       final data = file.readAsBytesSync();
-      expect(_contains(data, pinBytes), isFalse, reason: file.path);
+      for (final pin in pins) {
+        expect(_contains(data, pin), isFalse, reason: file.path);
+      }
     }
     for (final dir in config.listSync(recursive: true).whereType<Directory>()) {
       expect(dir.statSync().mode & 0x3f, 0, reason: '${dir.path} is private');
     }
-    expect(agentLog.toString(), isNot(contains(_pin)));
-    expect(
-      File('${root.path}/server.log').readAsStringSync(),
-      isNot(contains(_pin)),
-    );
+    for (final pin in [_pin, _aPin]) {
+      expect(agentLog.toString(), isNot(contains(pin)));
+      expect(
+        File('${root.path}/server.log').readAsStringSync(),
+        isNot(contains(pin)),
+      );
+    }
   });
 }
 
