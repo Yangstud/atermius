@@ -8,6 +8,7 @@ import 'desktop/keyboard_capture.dart';
 import 'storage/keyboard_capture_store.dart';
 import 'desktop/rdp_local_drives.dart';
 import 'storage/rdp_local_drives_store.dart';
+import 'storage/serialized_secure_storage.dart';
 
 import 'dart:async';
 
@@ -107,6 +108,7 @@ Future<void> main(List<String> arguments) async {
   // here, before anything of this one starts. See lib/app_update.
   arguments = await appUpdateStartup(arguments);
   WidgetsFlutterBinding.ensureInitialized();
+  serializeSecureStorageCalls();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     initializeAndroidTrackpad();
   }
