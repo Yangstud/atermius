@@ -152,13 +152,12 @@ void main() {
       current: current,
     );
 
-    test('Local, Server, this device first, then other clients by name', () {
+    test('Local, Server, then other clients by name; never this device', () {
       final list = entries(_options(_account()));
       expect(list.map((e) => e.value), [
         '',
         'local',
         'server',
-        'device:$_self',
         'device:$_laptop',
         'device:$_office',
         'device:$_off',
@@ -166,13 +165,22 @@ void main() {
         'device:$_locked',
       ]);
       expect(list.first.label, 'Local (default)');
-      final self = list[3];
+      expect(list.any((e) => e.label.contains('this device')), isFalse);
+      // A browser is never a source; it cannot reach anything.
+      expect(list.any((e) => e.value == 'device:$_browser'), isFalse);
+    });
+
+    test('a synced device:<this device> stays shown as this device', () {
+      final list = entries(
+        _options(_account()),
+        current: HostConnectionSource.device(_self),
+      );
+      final self = list.singleWhere((e) => e.value == 'device:$_self');
       expect(self.label, 'Desk (this device)');
       expect(self.enabled, isTrue);
       expect(self.warning, isFalse);
       expect(self.helper, l10n.connectionSourceHelperLocal);
-      // A browser is never a source; it cannot reach anything.
-      expect(list.any((e) => e.value == 'device:$_browser'), isFalse);
+      expect(list.indexOf(self), 3);
     });
 
     test('status, warning and selectability follow availability (I27)', () {
@@ -330,7 +338,6 @@ void main() {
       for (final source in [
         HostConnectionSource.server,
         HostConnectionSource.device(_office),
-        HostConnectionSource.device(_self),
         HostConnectionSource.local,
         HostConnectionSource.device(_laptop),
       ]) {
@@ -558,7 +565,7 @@ void main() {
       find.byKey(const ValueKey('ios_selection_device:$_off')),
       findsNothing,
     );
-    expect(find.text('Desk (this device)'), findsOneWidget);
+    expect(find.text('Desk (this device)'), findsNothing);
     expect(
       find.text('Laptop is offline: connecting fails until it is back'),
       findsOneWidget,

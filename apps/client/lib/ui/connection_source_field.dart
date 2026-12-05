@@ -208,6 +208,13 @@ List<ConnectionSourceEntry> connectionSourceEntries({
       if (!isSelf && view.platform == 'web') continue;
       final value = 'device:$id';
       if (isSelf) {
+        // This device is never offered as a source of its own: Local already
+        // is that. Only a synced `device:<self>` (chosen on another device)
+        // is shown, so saving here does not silently rewrite it (I36).
+        if (current?.kind != HostConnectionSourceKind.device ||
+            current!.deviceId != id) {
+          continue;
+        }
         selfEntry = ConnectionSourceEntry(
           value: value,
           label: l10n.connectionSourceThisDevice(view.name),
