@@ -368,7 +368,9 @@ void main() {
     expect(echo.accepted, 0, reason: 'nothing was dialled without the PIN');
 
     // Restart B's remote access (an app restart): its attempt counter is
-    // in memory only. A stays locked for 30 s; meanwhile check idleness.
+    // in memory only. A stays locked for 30 s. When the lock ends A
+    // advertises pin_locked:false once (and B's directory gets that change),
+    // so the idle window starts only after that.
     await b.app.remoteAccess.stop();
     await b.app.remoteAccess.start();
     await waitUntil(
@@ -378,6 +380,17 @@ void main() {
     await waitUntil(
       'no link left',
       () => a.app.remoteAccess.inboundLinks.isEmpty,
+    );
+    await waitUntil('A\'s PIN lock over', () {
+      final until = a.app.remoteAccess.pinStatus.lockedUntil;
+      return until == null || DateTime.now().isAfter(until);
+    }, timeout: const Duration(seconds: 40));
+    await waitUntil(
+      'B sees A unlocked',
+      () => b.app.remoteAccess.directory.devices.any(
+        (d) => d.deviceId == aId() && !d.pinLocked,
+      ),
+      timeout: const Duration(seconds: 10),
     );
     await Future<void>.delayed(const Duration(seconds: 2));
     final start = DateTime.now();
