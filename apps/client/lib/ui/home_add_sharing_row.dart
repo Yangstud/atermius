@@ -40,6 +40,7 @@ class HomeAddSharingRow extends StatelessWidget {
     this.shellSupportedOverride,
     this.serialSupportedOverride,
     this.usbSerialAccess,
+    this.listSerialPortsOverride,
     super.key,
   });
 
@@ -62,10 +63,15 @@ class HomeAddSharingRow extends StatelessWidget {
   /// defaults to the platform bridge on Android (tests pass a fake).
   final UsbSerialAccess? usbSerialAccess;
 
+  /// Port list for the desktop serial Console dialog; null scans the system
+  /// (tests pass a fake, since the Linux scan reads /dev).
+  final Future<List<String>> Function()? listSerialPortsOverride;
+
   bool get _shellSupported => shellSupportedOverride ?? localConsoleSupported;
 
-  /// Serial consoles exist in the Windows (COMn) and macOS (/dev/cu.*)
-  /// desktop clients and, through USB-to-serial adapters, on Android.
+  /// Serial consoles exist in the Windows (COMn), macOS (/dev/cu.*) and
+  /// Linux (/dev/tty*) desktop clients and, through USB-to-serial adapters,
+  /// on Android.
   bool get _serialSupported =>
       serialSupportedOverride ?? (!kIsWeb && serialConsoleSupported);
 
@@ -134,6 +140,7 @@ class HomeAddSharingRow extends StatelessWidget {
           final request = await showHomeSerialConsoleDialog(
             context,
             usb: _usbSerialAccess,
+            listPorts: listSerialPortsOverride ?? availableDesktopSerialPorts,
           );
           if (request != null) await onSerialConsole(request);
         },
@@ -386,12 +393,18 @@ class _HomeSerialConsoleDialogState extends State<_HomeSerialConsoleDialog> {
               autofocus: true,
               autocorrect: false,
               enableSuggestions: false,
-              maxLength: defaultTargetPlatform == TargetPlatform.macOS ? 128 : 8,
+              // Device paths on macOS and Linux; COMn on Windows.
+              maxLength: switch (defaultTargetPlatform) {
+                TargetPlatform.macOS || TargetPlatform.linux => 128,
+                _ => 8,
+              },
               decoration: InputDecoration(
                 labelText: l10n.homeAddSerialConsolePort,
-                hintText: defaultTargetPlatform == TargetPlatform.macOS
-                    ? '/dev/cu.usbserial-0001'
-                    : 'COM3',
+                hintText: switch (defaultTargetPlatform) {
+                  TargetPlatform.macOS => '/dev/cu.usbserial-0001',
+                  TargetPlatform.linux => '/dev/ttyUSB0',
+                  _ => 'COM3',
+                },
                 counterText: '',
               ),
               onChanged: (_) {

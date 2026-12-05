@@ -14,6 +14,7 @@ import 'package:aterm_client/ui/app_shell.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/home_add_sharing_row.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -180,6 +181,9 @@ void main() {
       shellSupportedOverride: shell,
       serialSupportedOverride: serialOk,
       usbSerialAccess: usb,
+      // The real list reads /dev on a Linux test host, which never completes
+      // under the test clock.
+      listSerialPortsOverride: () async => const [],
       sharing: HomeSharingCluster(
         idPrefix: 'test',
         snapshot: snapshot,
@@ -288,6 +292,23 @@ void main() {
       expect(serial.single.address, 'COM3');
       expect(serial.single.baudRate, 9600);
       expect(shells, isEmpty);
+    });
+
+    testWidgets('Linux Console accepts a typed /dev path', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await pumpRow(tester, row: row());
+      await choose(tester, 'test_home_add_console');
+      await tester.enterText(
+        find.byKey(const ValueKey('home_serial_console_port')),
+        '/dev/ttyUSB0',
+      );
+      await tester.tap(find.byKey(const ValueKey('home_serial_console_open')));
+      await tester.pumpAndSettle();
+      expect(serial.single.kind, QuickConnectKind.serial);
+      expect(serial.single.address, '/dev/ttyUSB0');
+      expect(serial.single.baudRate, 115200);
+      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('desktop Console refreshes candidates and keeps manual input', (
