@@ -87,14 +87,19 @@ if [ ! -f "$APP_BUNDLE/Contents/Frameworks/libatermius_rdp.dylib" ]; then
   echo "error: libatermius_rdp.dylib was not embedded into $APP_BUNDLE" >&2
   exit 1
 fi
+SYM_BINARY="$APP_BUNDLE/Contents/MacOS/Atermius"
+if [ "$BUILD_MODE" = "debug" ] && [ -f "$APP_BUNDLE/Contents/MacOS/Atermius.debug.dylib" ]; then
+  SYM_BINARY="$APP_BUNDLE/Contents/MacOS/Atermius.debug.dylib"
+fi
+EXPORTED_SYMS="$(nm -gU "$SYM_BINARY")"
 for sym in \
   _aterm_macos_free_string \
   _aterm_macos_monitor_layout \
   _aterm_macos_default_printer \
   _aterm_macos_read_clipboard_files \
   _aterm_macos_write_clipboard_files; do
-  if ! nm -gU "$APP_BUNDLE/Contents/MacOS/Atermius" | grep -q "$sym"; then
-    echo "error: Missing required C ABI symbol $sym in Atermius executable" >&2
+  if ! grep -Fq "$sym" <<< "$EXPORTED_SYMS"; then
+    echo "error: Missing required C ABI symbol $sym in $SYM_BINARY" >&2
     exit 1
   fi
 done
@@ -131,8 +136,8 @@ else
 fi
 
 echo "    Using signing identity: $SIGN_IDENTITY (Explicit=$EXPLICIT_IDENTITY)"
-# 由内向外分层签名所有嵌入的动态库和 Framework
-find "$APP_BUNDLE/Contents/Frameworks" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | while IFS= read -r -d '' lib; do
+# 由内向外分层签名所有嵌入的动态库（含 Xcode 16/26+ Debug dylib）和 Framework
+find "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | while IFS= read -r -d '' lib; do
   /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$lib"
 done
 find "$APP_BUNDLE/Contents/Frameworks" -maxdepth 1 -type d -name "*.framework" -print0 | while IFS= read -r -d '' fw; do

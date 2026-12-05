@@ -30,7 +30,7 @@ RUN_SIMULATOR=0
 RUN_UNSIGNED_IPA=0
 RUN_DEVICE_SIGNED=0
 REBUILD_ENGINE=0
-TEAM_ID="${ATERMIUS_IOS_TEAM_ID:-HATJS45WQL}"
+TEAM_ID="${ATERMIUS_IOS_TEAM_ID:-2QJ8K75QL2}"
 BUNDLE_ID="${ATERMIUS_IOS_BUNDLE_ID:-}"
 
 if [ $# -eq 0 ]; then
@@ -64,7 +64,7 @@ Usage: ./scripts/build_ios.sh [options]
   --unsigned-ipa         Build Release iOS app (--no-codesign) and package .unsigned.ipa
   --device               Build signed iOS device app & .ipa with Apple Development team
   --all                  Build both --simulator and --unsigned-ipa (default)
-  --team-id <TEAM_ID>    Override DEVELOPMENT_TEAM (default: HATJS45WQL)
+  --team-id <TEAM_ID>    Override DEVELOPMENT_TEAM (default: 2QJ8K75QL2)
   --bundle-id <ID>       Override PRODUCT_BUNDLE_IDENTIFIER for device signing
   --rebuild-engine       Force rebuild of OpenSSL + FreeRDP XCFramework
 EOF

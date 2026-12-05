@@ -1,2 +1,6 @@
 #include "../../Flutter/Flutter-Debug.xcconfig"
 #include "Warnings.xcconfig"
+
+// Keep @_cdecl C ABI symbols (_aterm_macos_*) inside the main executable in
+// Xcode 16/26+ Debug builds so Dart DynamicLibrary.executable() resolves them.
+ENABLE_DEBUG_DYLIB = NO

@@ -20,9 +20,15 @@ typedef _MacFreeString = void Function(Pointer<Utf8>);
 typedef _MacWriteClipboardNative = Int32 Function(Pointer<Utf8>);
 typedef _MacWriteClipboard = int Function(Pointer<Utf8>);
 
+DynamicLibrary _macRunnerLibrary() {
+  final exec = DynamicLibrary.executable();
+  if (exec.providesSymbol('aterm_macos_free_string')) return exec;
+  return DynamicLibrary.process();
+}
+
 String? _callMacRunnerString(String symbol) {
   try {
-    final lib = DynamicLibrary.executable();
+    final lib = _macRunnerLibrary();
     if (!lib.providesSymbol(symbol) ||
         !lib.providesSymbol('aterm_macos_free_string')) {
       return null;
@@ -173,7 +179,7 @@ bool writeClipboardFilePaths(List<String> paths) {
   if (paths.isEmpty) return false;
   if (Platform.isMacOS) {
     try {
-      final lib = DynamicLibrary.executable();
+      final lib = _macRunnerLibrary();
       if (!lib.providesSymbol('aterm_macos_write_clipboard_files')) {
         return false;
       }

@@ -11,7 +11,7 @@ PRODUCT_NAME = Atermius
 PRODUCT_BUNDLE_IDENTIFIER = com.atermius.atermClient
 
 // Default Apple Developer team for local signed builds (can be overridden via xcodebuild)
-DEVELOPMENT_TEAM = HATJS45WQL
+DEVELOPMENT_TEAM = 2QJ8K75QL2
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Atermius. All rights reserved.

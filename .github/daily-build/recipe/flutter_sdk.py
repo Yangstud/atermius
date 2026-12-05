@@ -38,6 +38,8 @@ PIN = {
                         "0ccd71931f49c2fbe394b1eeb6d79af3d624058a043ea0d03d34160581624fb8"),
         "macos-arm64": ("stable/macos/flutter_macos_arm64_3.47.5-stable.zip",
                         "d4dd908b5f8f65515831b6d68ae33307a813f2b68947dded7a1994ee5ea7cead"),
+        "macos-x64": ("stable/macos/flutter_macos_3.47.5-stable.zip",
+                      "a7893bb0feecd8bd066f4f7e850356f896a6fc3b862e6c506d21c76691a66b72"),
     },
 }
 BASE = "https://storage.googleapis.com/flutter_infra_release/releases"
@@ -50,13 +52,40 @@ def runner_key() -> str:
     return f"{system}-{arch}"
 
 
+def _fetch_bytes_to_file(url: str, target: Path, timeout: int) -> None:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response, target.open("wb") as handle:
+            for chunk in iter(lambda: response.read(1 << 20), b""):
+                handle.write(chunk)
+    except Exception:
+        curl = shutil.which("curl") or "/usr/bin/curl"
+        if Path(curl).exists():
+            subprocess.run(
+                [curl, "--fail", "--location", "--silent", "--show-error",
+                 "--retry", "3", "--max-time", str(timeout), "-o", str(target), url],
+                check=True,
+            )
+        else:
+            raise
+
+
 def download(url: str, target: Path) -> str:
+    _fetch_bytes_to_file(url, target, timeout=600)
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=120) as response, target.open("wb") as handle:
-        for chunk in iter(lambda: response.read(1 << 20), b""):
+    with target.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
-            handle.write(chunk)
     return digest.hexdigest()
+
+
+def _fetch_json(url: str, timeout: int = 60) -> dict:
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        _fetch_bytes_to_file(url, tmp_path, timeout=timeout)
+        return json.loads(tmp_path.read_text(encoding="utf-8"))
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def install(dest: Path) -> dict:
@@ -68,8 +97,7 @@ def install(dest: Path) -> dict:
     if flutter.exists():
         return {"archive": archive, "cached": True}
     index_name = {"macos": "releases_macos.json", "windows": "releases_windows.json"}[key.split("-")[0]]
-    with urllib.request.urlopen(f"{BASE}/{index_name}", timeout=60) as response:
-        index = json.load(response)
+    index = _fetch_json(f"{BASE}/{index_name}", timeout=60)
     entries = [r for r in index.get("releases", []) if r.get("archive") == archive]
     if len(entries) != 1:
         raise SystemExit(f"official {index_name} does not list exactly one {archive}")

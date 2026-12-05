@@ -80,9 +80,15 @@ def main() -> int:
         binaries = [out_dir / "libatermius_rdp.dylib"]
     else:
         xcf = out_dir / "atermius_rdp.xcframework"
+        sim_candidates = [
+            xcf / "ios-arm64_x86_64-simulator" / "atermius_rdp.framework" / "atermius_rdp",
+            xcf / "ios-arm64-simulator" / "atermius_rdp.framework" / "atermius_rdp",
+            xcf / "ios-x86_64-simulator" / "atermius_rdp.framework" / "atermius_rdp",
+        ]
+        sim_bin = next((c for c in sim_candidates if c.is_file()), sim_candidates[1])
         binaries = [
             xcf / "ios-arm64" / "atermius_rdp.framework" / "atermius_rdp",
-            xcf / "ios-arm64-simulator" / "atermius_rdp.framework" / "atermius_rdp",
+            sim_bin,
         ]
 
     records = [verify_macho(b) for b in binaries]

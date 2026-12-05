@@ -25,7 +25,7 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_SRC="$(cd "$HERE/.." && pwd)"
 LOCK_FILE="$HERE/deps.lock"
-PLATFORM="" DEPS="" WORK="" OUT="" JOBS=4
+PLATFORM="" DEPS="" WORK="" OUT="" ARCH="auto" JOBS=4
 MACOS_MIN="12.0"
 IOS_MIN="15.0"
 
@@ -37,14 +37,16 @@ while [[ $# -gt 0 ]]; do
     --deps) DEPS="$2"; shift 2 ;;
     --work) WORK="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
+    --arch) ARCH="$2"; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
 done
 
 [[ "$PLATFORM" == "macos" || "$PLATFORM" == "ios" ]] || die "--platform must be macos or ios"
+[[ "$ARCH" == "auto" || "$ARCH" == "arm64" || "$ARCH" == "x86_64" || "$ARCH" == "universal" ]] || die "--arch must be auto, arm64, x86_64, or universal"
 : "${DEPS:=$ENGINE_SRC/build/src-cache}"
-: "${WORK:=$ENGINE_SRC/build/$PLATFORM/work}"
+: "${WORK:=${TMPDIR:-/tmp}/atermius-rdp-work-$PLATFORM}"
 : "${OUT:=$ENGINE_SRC/build/$PLATFORM/bundle}"
 CMAKE="${CMAKE:-$(command -v cmake || true)}"
 [[ -n "$CMAKE" ]] || die "cmake not found on PATH"
@@ -128,14 +130,19 @@ build_engine_slice() {
   local slice="$1" sys_name="$2" sdk_name="$3" arch="$4" min_ver="$5"
   local ossl_prefix="$WORK/$slice/openssl"
   local build_dir="$WORK/$slice/engine"
-  local sdk_path
+  local sdk_path cmake_proc="$arch"
+  if [[ "$arch" == "arm64" ]]; then
+    cmake_proc="aarch64"
+  fi
   sdk_path="$(xcrun --sdk "$sdk_name" --show-sdk-path)"
   echo "== Building FreeRDP 3.33.0 + atermius_rdp ($slice)"
 
-  local extra_cmake=()
+  local extra_cmake=(
+    -DCMAKE_SYSTEM_NAME="$sys_name"
+    -DCMAKE_SYSTEM_PROCESSOR="$cmake_proc"
+  )
   if [[ "$sys_name" == "iOS" ]]; then
     extra_cmake+=(
-      -DCMAKE_SYSTEM_NAME=iOS
       -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
       -DIOS_TARGET_SDK="$min_ver"
     )
@@ -211,15 +218,42 @@ PLIST
 
 VERIFIED_BINARIES=()
 
+HOST_ARCH="$(uname -m)"
+
 if [[ "$PLATFORM" == "macos" ]]; then
-  build_openssl_slice "macos-arm64" "darwin64-arm64-cc" "macosx" "-mmacosx-version-min=$MACOS_MIN"
-  build_engine_slice "macos-arm64" "Darwin" "macosx" "arm64" "$MACOS_MIN"
-  cp "$WORK/macos-arm64/engine/libatermius_rdp.dylib" "$OUT/libatermius_rdp.dylib"
+  MAC_ARCH="$ARCH"
+  if [[ "$MAC_ARCH" == "auto" ]]; then
+    if [[ "${CI:-}" == "true" || "$HOST_ARCH" == "arm64" ]]; then
+      MAC_ARCH="arm64"
+    else
+      MAC_ARCH="universal"
+    fi
+  fi
+  if [[ "$MAC_ARCH" == "arm64" ]]; then
+    build_openssl_slice "macos-arm64" "darwin64-arm64-cc" "macosx" "-mmacosx-version-min=$MACOS_MIN"
+    build_engine_slice "macos-arm64" "Darwin" "macosx" "arm64" "$MACOS_MIN"
+    cp "$WORK/macos-arm64/engine/libatermius_rdp.dylib" "$OUT/libatermius_rdp.dylib"
+    FIRST_OSSL="$WORK/macos-arm64/src/openssl-3.5.9"
+  elif [[ "$MAC_ARCH" == "x86_64" ]]; then
+    build_openssl_slice "macos-x86_64" "darwin64-x86_64-cc" "macosx" "-mmacosx-version-min=$MACOS_MIN"
+    build_engine_slice "macos-x86_64" "Darwin" "macosx" "x86_64" "$MACOS_MIN"
+    cp "$WORK/macos-x86_64/engine/libatermius_rdp.dylib" "$OUT/libatermius_rdp.dylib"
+    FIRST_OSSL="$WORK/macos-x86_64/src/openssl-3.5.9"
+  else
+    build_openssl_slice "macos-arm64" "darwin64-arm64-cc" "macosx" "-mmacosx-version-min=$MACOS_MIN"
+    build_engine_slice "macos-arm64" "Darwin" "macosx" "arm64" "$MACOS_MIN"
+    build_openssl_slice "macos-x86_64" "darwin64-x86_64-cc" "macosx" "-mmacosx-version-min=$MACOS_MIN"
+    build_engine_slice "macos-x86_64" "Darwin" "macosx" "x86_64" "$MACOS_MIN"
+    lipo -create \
+      "$WORK/macos-arm64/engine/libatermius_rdp.dylib" \
+      "$WORK/macos-x86_64/engine/libatermius_rdp.dylib" \
+      -output "$OUT/libatermius_rdp.dylib"
+    FIRST_OSSL="$WORK/macos-arm64/src/openssl-3.5.9"
+  fi
   install_name_tool -id "@rpath/libatermius_rdp.dylib" "$OUT/libatermius_rdp.dylib"
   xcrun strip -x "$OUT/libatermius_rdp.dylib"
   codesign --force --sign - "$OUT/libatermius_rdp.dylib"
   VERIFIED_BINARIES+=("$OUT/libatermius_rdp.dylib")
-  FIRST_OSSL="$WORK/macos-arm64/src/openssl-3.5.9"
 else
   build_openssl_slice "ios-arm64" "ios64-xcrun" "iphoneos" "-mios-version-min=$IOS_MIN"
   build_engine_slice "ios-arm64" "iOS" "iphoneos" "arm64" "$IOS_MIN"
@@ -227,10 +261,24 @@ else
   build_openssl_slice "ios-sim-arm64" "iossimulator-arm64-xcrun" "iphonesimulator" "-mios-simulator-version-min=$IOS_MIN"
   build_engine_slice "ios-sim-arm64" "iOS" "iphonesimulator" "arm64" "$IOS_MIN"
 
+  SIM_DYLIB="$WORK/ios-sim-arm64/engine/libatermius_rdp.dylib"
+  SIM_XCF_DIR="ios-arm64-simulator"
+  if [[ "$ARCH" == "universal" || ( "$ARCH" == "auto" && "${CI:-}" != "true" && "$HOST_ARCH" == "x86_64" ) ]]; then
+    build_openssl_slice "ios-sim-x86_64" "iossimulator-xcrun" "iphonesimulator" "-mios-simulator-version-min=$IOS_MIN"
+    build_engine_slice "ios-sim-x86_64" "iOS" "iphonesimulator" "x86_64" "$IOS_MIN"
+    mkdir -p "$WORK/stage"
+    SIM_DYLIB="$WORK/stage/libatermius_rdp_sim_universal.dylib"
+    lipo -create \
+      "$WORK/ios-sim-arm64/engine/libatermius_rdp.dylib" \
+      "$WORK/ios-sim-x86_64/engine/libatermius_rdp.dylib" \
+      -output "$SIM_DYLIB"
+    SIM_XCF_DIR="ios-arm64_x86_64-simulator"
+  fi
+
   FW_DEV="$WORK/stage/iphoneos/atermius_rdp.framework"
   FW_SIM="$WORK/stage/iphonesimulator/atermius_rdp.framework"
   write_framework_bundle "$WORK/ios-arm64/engine/libatermius_rdp.dylib" "$FW_DEV" "$IOS_MIN" "iPhoneOS"
-  write_framework_bundle "$WORK/ios-sim-arm64/engine/libatermius_rdp.dylib" "$FW_SIM" "$IOS_MIN" "iPhoneSimulator"
+  write_framework_bundle "$SIM_DYLIB" "$FW_SIM" "$IOS_MIN" "iPhoneSimulator"
 
   rm -rf "$OUT/atermius_rdp.xcframework"
   xcodebuild -create-xcframework \
@@ -240,7 +288,7 @@ else
 
   VERIFIED_BINARIES+=(
     "$OUT/atermius_rdp.xcframework/ios-arm64/atermius_rdp.framework/atermius_rdp"
-    "$OUT/atermius_rdp.xcframework/ios-arm64-simulator/atermius_rdp.framework/atermius_rdp"
+    "$OUT/atermius_rdp.xcframework/$SIM_XCF_DIR/atermius_rdp.framework/atermius_rdp"
   )
   FIRST_OSSL="$WORK/ios-arm64/src/openssl-3.5.9"
 fi
