@@ -39,6 +39,7 @@ import 'dart:typed_data';
 import 'package:aterm_client/domain/connection_source.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/remote_access/contracts.dart';
+import 'package:aterm_client/remote_access/crypto/fingerprint.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -270,6 +271,18 @@ void main() {
     } finally {
       await sub.cancel();
     }
+  }
+
+  /// The fingerprint of the key the headless device pinned for [deviceId].
+  String pinnedFingerprint(String deviceId) {
+    final peers = jsonDecode(
+      File(
+        '${cli.home.path}/.config/atermius-mcp-linux/account/remote-access/'
+        '$headlessId/peers.json',
+      ).readAsStringSync(),
+    ) as Map;
+    final key = ((peers['peers'] as Map)[deviceId] as Map)['key'] as String;
+    return remoteKeyFingerprint(base64Url.decode(base64Url.normalize(key)));
   }
 
   RemoteDeviceView? headlessIn(RemoteParty party) =>
@@ -585,7 +598,10 @@ void main() {
       expect(requesters, contains(b.deviceId));
       expect(requesters, contains('known'));
 
-      await cli(['remote-access', 'allow', b.deviceId]);
+      final allowed = await cli(['remote-access', 'allow', b.deviceId]);
+      // allow pinned B's key and shows that key's fingerprint, the one B's
+      // own Settings show.
+      expect(allowed, contains(pinnedFingerprint(b.deviceId)));
       final channel = bChannel = await open(b, '127.0.0.1', echo.port);
       await echoThrough(channel, utf8.encode('allowed by the list'));
       final status = await cli(['remote-access', 'status']);
@@ -616,9 +632,100 @@ void main() {
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    await cli(['remote-access', 'allow', a.deviceId]);
+    final allowed = await cli(['remote-access', 'allow', a.deviceId]);
+    // The waiting log line and allow show the same pinned fingerprint.
+    final fingerprint = pinnedFingerprint(a.deviceId);
+    expect(allowed, contains(fingerprint));
+    expect(
+      agentLog
+          .toString()
+          .split('\n')
+          .any(
+            (line) =>
+                line.contains('asks to use this device') &&
+                line.contains(fingerprint),
+          ),
+      isTrue,
+      reason: '$agentLog',
+    );
     final channel = await pending;
     await echoThrough(channel, utf8.encode('approved from the terminal'));
+    await channel.close();
+  }, timeout: _long);
+
+  test('allow is bound to the pinned key: a swapped key is refused', () async {
+    // A was allowed from the CLI above with the key the account listed
+    // then. A server that later serves another key for A must not get in.
+    final state = Directory(
+      '${cli.home.path}/.config/atermius-mcp-linux/account/remote-access/'
+      '$headlessId',
+    );
+    final peersFile = File('${state.path}/peers.json');
+    final settingsFile = File('${state.path}/settings.json');
+    final peers = peersFile.readAsStringSync();
+    final settings = settingsFile.readAsStringSync();
+    final realKey =
+        ((jsonDecode(peers) as Map)['peers'] as Map)[a.deviceId]['key']
+            as String;
+    final allowed =
+        ((jsonDecode(settings) as Map)['requesters'] as Map)[a.deviceId] as Map;
+    expect(allowed['state'], 'allowed');
+    expect(allowed['key'], realKey, reason: 'allow recorded the pinned key');
+    final fakeKey = base64Url
+        .encode(List<int>.generate(32, (i) => i + 1))
+        .replaceAll('=', '');
+    Future<void> rewrite(File file, String text) async {
+      final temp = File('${file.path}.e2e');
+      await temp.writeAsString(text);
+      await Process.run('chmod', ['600', temp.path]);
+      await temp.rename(file.path);
+    }
+
+    // A's link from the previous test lingers after its last channel;
+    // only a new link runs the handshake.
+    final statusFile = File('${state.path}/status.json');
+    await waitUntil(
+      'A\'s earlier link has closed',
+      () =>
+          !((jsonDecode(statusFile.readAsStringSync()) as Map)['links'] as List)
+              .any(
+                (link) => (link as Map)['requester_device_id'] == a.deviceId,
+              ),
+      timeout: const Duration(seconds: 60),
+    );
+    answer(a, '');
+    try {
+      // 1. The key pinned at allow time differs from what the account
+      //    lists now.
+      final swapped = jsonDecode(peers) as Map<String, Object?>;
+      ((swapped['peers'] as Map)[a.deviceId] as Map)['key'] = fakeKey;
+      await rewrite(peersFile, jsonEncode(swapped));
+      await expectLater(
+        open(a, '127.0.0.1', echo.port),
+        throwsA(_code(RemoteErrorCode.peerKeyChanged)),
+      );
+      // 2. Allowed for one key, but the first pin learns another.
+      final unpinned = jsonDecode(peers) as Map<String, Object?>;
+      (unpinned['peers'] as Map).remove(a.deviceId);
+      await rewrite(peersFile, jsonEncode(unpinned));
+      final rekeyed = jsonDecode(settings) as Map<String, Object?>;
+      ((rekeyed['requesters'] as Map)[a.deviceId] as Map)['key'] = fakeKey;
+      await rewrite(settingsFile, jsonEncode(rekeyed));
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      await expectLater(
+        open(a, '127.0.0.1', echo.port),
+        throwsA(_code(RemoteErrorCode.peerKeyChanged)),
+      );
+      expect(agentLog.toString(), contains('another key'));
+    } finally {
+      await rewrite(peersFile, peers);
+      final current = jsonDecode(settingsFile.readAsStringSync()) as Map;
+      ((current['requesters'] as Map)[a.deviceId] as Map)['key'] = realKey;
+      await rewrite(settingsFile, jsonEncode(current));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    final channel = await open(a, '127.0.0.1', echo.port);
+    await echoThrough(channel, utf8.encode('the pinned key again'));
     await channel.close();
   }, timeout: _long);
 
@@ -885,6 +992,72 @@ void main() {
     timeout: _long,
   );
 
+  test('a signal ends a proxy still waiting for A\'s approval', () async {
+    // PIN off on A (which also revokes the grant): the headless device is
+    // not on A's list, so A asks its user, and the proxy waits.
+    final asked = Completer<void>();
+    final answer = Completer<bool?>();
+    a.onAllow = (request) {
+      if (!asked.isCompleted) asked.complete();
+      return answer.future;
+    };
+    try {
+      await a.app.remoteAccess.disablePin(currentPin: _aPin);
+      // The headless requester refuses a target whose signed advert still
+      // asks for a PIN (downgrade guard): wait for the new advert.
+      await waitUntil(
+        'the account sees A without a PIN',
+        () => b.app.remoteAccess.directory.device(aId())?.pinRequired == false,
+        timeout: const Duration(seconds: 30),
+      );
+      // The headless device saw A's PIN before, so it would refuse A's
+      // offer of approval (downgrade guard, a refusal right away). Make it
+      // a requester that never saw the PIN, so it waits for A's user.
+      final peersFile = File(
+        '${cli.home.path}/.config/atermius-mcp-linux/account/remote-access/'
+        '$headlessId/peers.json',
+      );
+      final peers = jsonDecode(peersFile.readAsStringSync()) as Map;
+      ((peers['peers'] as Map)[aId()] as Map)['pin_seen'] = false;
+      final temp = File('${peersFile.path}.e2e')
+        ..writeAsStringSync(jsonEncode(peers));
+      await Process.run('chmod', ['600', temp.path]);
+      temp.renameSync(peersFile.path);
+      final proxy = await Process.start(cli.binary, [
+        'remote-access',
+        'proxy',
+        '--batch',
+        aId(),
+        '127.0.0.1',
+        '${echo.port}',
+      ], environment: cli.environment);
+      final out = StringBuffer();
+      final outDone = proxy.stdout.transform(utf8.decoder).forEach(out.write);
+      final errDone = proxy.stderr.transform(utf8.decoder).forEach(out.write);
+      await asked.future.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () => fail('A was never asked:\n$out'),
+      );
+      final watch = Stopwatch()..start();
+      proxy.kill(ProcessSignal.sigterm);
+      final code = await proxy.exitCode.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          proxy.kill(ProcessSignal.sigkill);
+          fail('the proxy kept waiting after SIGTERM:\n$out');
+        },
+      );
+      await outDone;
+      await errDone;
+      expect(code, isNot(0));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(out.toString(), contains('context canceled'));
+    } finally {
+      if (!answer.isCompleted) answer.complete(null);
+      a.onAllow = null;
+    }
+  }, timeout: _long);
+
   test('the PIN is in no file and no log of the headless device', () async {
     final config = Directory('${cli.home.path}/.config/atermius-mcp-linux');
     final pins = [utf8.encode(_pin), utf8.encode(_aPin)];
@@ -911,6 +1084,33 @@ void main() {
       );
     }
   });
+
+  test('account logout wipes the device\'s remote access state', () async {
+    final account = Directory(
+      '${cli.home.path}/.config/atermius-mcp-linux/account',
+    );
+    final state = Directory('${account.path}/remote-access');
+    expect(state.existsSync(), isTrue);
+    expect(
+      File('${state.path}/$headlessId/resume.json').existsSync(),
+      isTrue,
+      reason: 'the requester kept a grant before',
+    );
+    final out = await cli(['account', 'logout']);
+    expect(out, contains('Signed out'));
+    expect(state.existsSync(), isFalse, reason: 'both roles\' state is gone');
+    expect(Directory('${account.path}/ssh').existsSync(), isFalse);
+    expect(File('${account.path}/session.json').existsSync(), isFalse);
+    // A running agent notices and stops for good (status 3).
+    final code = await agent!.exitCode.timeout(const Duration(seconds: 20));
+    expect(code, 3, reason: '$agentLog');
+    expect(
+      state.existsSync(),
+      isFalse,
+      reason: 'the agent did not recreate it',
+    );
+    agent = null;
+  }, timeout: _long);
 }
 
 bool _contains(List<int> haystack, List<int> needle) {
