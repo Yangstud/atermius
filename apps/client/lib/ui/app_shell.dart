@@ -86,6 +86,8 @@ import 'host_login_copy.dart';
 import 'mcp_password_export.dart';
 import '../domain/models.dart';
 import '../domain/connection_source.dart';
+import '../remote_access/attach/desktop_attach_client.dart'
+    show RemoteMirroredDesktop;
 import '../remote_access/attach/remote_tab_binding.dart' show RemoteTabBinding;
 import '../remote_access/attach/terminal_attach_client.dart'
     show RemoteAttachedConsole;
@@ -1935,9 +1937,14 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   List<WorkspaceAction> _remoteTabActions(TerminalTabSession tab) {
     final binding = tab.remote;
     if (binding == null || tab.closed) return const [];
-    final console = tab.console;
-    final live = console is RemoteAttachedConsole && !console.isClosed;
-    final holding = live && console.control.value.holding;
+    final console = tab.console, desktop = tab.desktop;
+    final control = console is RemoteAttachedConsole && !console.isClosed
+        ? console.control
+        : desktop is RemoteMirroredDesktop && !desktop.isClosed
+        ? desktop.control
+        : null;
+    final live = control != null;
+    final holding = control?.value.holding ?? false;
     final l10n = context.l10n;
     final id = tab.id;
     return [
