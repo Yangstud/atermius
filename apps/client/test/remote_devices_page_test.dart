@@ -10,6 +10,7 @@ import 'package:aterm_client/remote_access/contracts.dart';
 import 'package:aterm_client/ui/remote_devices_page.dart';
 import 'package:aterm_client/ui/workspace_controls.dart';
 import 'package:aterm_client/ui/workspace_tab_bar.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -547,4 +548,95 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['take']);
   });
+
+  // Phones show the tab list instead of the strip: each row's menu button
+  // and a long press on the tab reach the same remote actions (End on
+  // <device> included), so a session spawned from a phone can be ended there.
+  testWidgets(
+    'on a phone the tab list and a long press offer the remote actions',
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final calls = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                WorkspaceTabBar(
+                  tabs: [
+                    const WorkspaceTab(
+                      id: 'home',
+                      title: 'Hosts',
+                      isHome: true,
+                    ),
+                    WorkspaceTab(
+                      id: 'attached',
+                      title: 'Console · Office PC',
+                      isConnected: true,
+                      remoteDevice: 'Office PC',
+                      remoteActions: [
+                        WorkspaceAction(
+                          'detach',
+                          'Detach',
+                          Icons.link_off_rounded,
+                          () => calls.add('detach'),
+                        ),
+                        WorkspaceAction(
+                          'end_on_device',
+                          'End on Office PC',
+                          Icons.stop_circle_outlined,
+                          () => calls.add('end'),
+                          destructive: true,
+                        ),
+                      ],
+                    ),
+                    const WorkspaceTab(id: 'plain', title: 'Local'),
+                  ],
+                  selectedId: 'attached',
+                  onSelect: (_) {},
+                  onClose: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final list = _key('workspace-tab-list-button');
+      expect(list, findsOneWidget, reason: 'the phone tab switcher');
+      await tester.tap(list);
+      await tester.pumpAndSettle();
+      final rows = _key('workspace-tab-list');
+      expect(rows, findsOneWidget);
+      await tester.tap(
+        find
+            .descendant(of: rows, matching: find.byIcon(Icons.more_horiz))
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(_key('tab_remote_detach'), findsOneWidget);
+      await tester.tap(_key('tab_remote_end_on_device'));
+      await tester.pumpAndSettle();
+      expect(calls, ['end']);
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        // iOS can switch the list back to its strip of tabs.
+        if (rows.evaluate().isEmpty) {
+          await tester.tap(list);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(_key('workspace-show-tab-strip'));
+        await tester.pumpAndSettle();
+        await tester.longPress(_key('workspace-tab-attached'));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('tab_remote_detach'));
+        await tester.pumpAndSettle();
+        expect(calls, ['end', 'detach']);
+      }
+    },
+  );
 }
