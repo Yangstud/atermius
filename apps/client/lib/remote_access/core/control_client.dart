@@ -236,7 +236,6 @@ class RemoteControlClient {
   }
 
   Future<_Outcome> _connectOnce(int generation) async {
-    final config = _config!;
     _setPhase(RemoteControlPhase.connecting);
     RemoteControlTicket ticket;
     try {
@@ -297,6 +296,9 @@ class RemoteControlClient {
       cancelOnError: true,
     );
     final name = deviceName();
+    // The latest configuration: configure() may have changed it while the
+    // ticket was fetched, when there was no socket to close yet.
+    final config = _config!;
     socket.sendText(
       jsonEncode({
         'type': 'hello',
@@ -323,8 +325,15 @@ class RemoteControlClient {
       }
       _authenticated = true;
       _failures = 0;
-      _setPhase(RemoteControlPhase.online);
-      onWelcome?.call(hello);
+      if (_config != config) {
+        // Reconfigured after hello was sent (for example the election won
+        // meanwhile): `hello` is the only place where roles and the primary
+        // flag are announced, so reconnect with the current ones.
+        unawaited(socket.close(1000, 'reconfigure'));
+      } else {
+        _setPhase(RemoteControlPhase.online);
+        onWelcome?.call(hello);
+      }
     } on Object {
       // No welcome: fall through to the close handling below.
       unawaited(socket.close(1000));

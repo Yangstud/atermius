@@ -76,6 +76,36 @@ void main() {
     });
   });
 
+  test('hello announces the configuration current when it is sent, not '
+      'the one from before the ticket was fetched', () {
+    fakeAsync((async) {
+      final rig = _Rig();
+      var reconfigured = false;
+      rig.server.onControlTicket = () {
+        if (reconfigured) return;
+        reconfigured = true;
+        // The owner election finishes while the ticket is being fetched.
+        rig.client.configure(
+          const RemoteControlConfig(
+            primary: true,
+            roles: {'target', 'requester'},
+          ),
+        );
+      };
+      rig.client.configure(
+        const RemoteControlConfig(primary: false, roles: {'requester'}),
+      );
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 5));
+      expect(reconfigured, isTrue);
+      expect(rig.client.phase, RemoteControlPhase.online);
+      final hello = rig.server.controlsOf('dev-a').last.hello!;
+      expect(hello['primary'], isTrue);
+      expect(hello['roles'], ['requester', 'target']);
+      expect(rig.server.controlsOf('dev-a'), hasLength(1));
+    });
+  });
+
   test('error answers surface code and current_seq', () {
     fakeAsync((async) {
       final rig = _Rig();

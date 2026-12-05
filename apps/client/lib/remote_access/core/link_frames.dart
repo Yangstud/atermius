@@ -149,6 +149,33 @@ String linkCodeForCloseCode(int? closeCode) => switch (closeCode) {
   _ => 'LINK_CLOSED',
 };
 
+/// Close reasons the server puts on a link socket that name the refusal
+/// more precisely than the close code (protocol §9.4): a declined offer
+/// (`link.decline` code), a revoked device and the pairing timeout.
+const _closeReasonCodes = {
+  4403: {
+    'REMOTE_ACCESS_OFF',
+    'DEVICE_LOCKED',
+    'PEER_DENIED',
+    'LIMIT',
+    'GRANT_REVOKED',
+    'SERVER_GRANT_INVALID',
+  },
+  4404: {'REMOTE_TARGET_TIMEOUT', 'REMOTE_TARGET_OFFLINE'},
+  4408: {'REMOTE_TARGET_TIMEOUT'},
+};
+
+/// [linkCodeForCloseCode], refined by the socket's close [reason] when the
+/// server named one of the codes it uses for that close code. Any other
+/// reason text is ignored.
+String linkCodeForClose(int? closeCode, String? reason) {
+  final known = _closeReasonCodes[closeCode];
+  if (known != null && reason != null && known.contains(reason)) {
+    return reason;
+  }
+  return linkCodeForCloseCode(closeCode);
+}
+
 bool isCanonicalUuid(Object? value) =>
     value is String &&
     RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')

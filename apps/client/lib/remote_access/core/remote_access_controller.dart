@@ -210,7 +210,11 @@ class RemoteAccessController extends ChangeNotifier
     if (!host.unlocked) return;
     _suspended = false;
     final scope = _scope;
-    if (scope != null) scope.advertisedKey = null;
+    if (scope != null) {
+      scope
+        ..advertisedKey = null
+        ..rejectedAdvertKey = null;
+    }
     _reconcile();
     _notify();
   }
@@ -750,6 +754,7 @@ class RemoteAccessController extends ChangeNotifier
     if (scope.closed) return;
     final config = scope.control.config!;
     scope.advertisedKey = null;
+    scope.rejectedAdvertKey = null;
     scope.reported = null;
     if (config.roles.contains('target')) {
       if (config.primary) _scheduleAdvertise(scope);
@@ -1010,8 +1015,10 @@ class RemoteAccessController extends ChangeNotifier
         !scope.control.authenticated) {
       return;
     }
-    if (jsonEncode(_advertContent(scope, locked: false)) ==
-        scope.advertisedKey) {
+    final key = jsonEncode(_advertContent(scope, locked: false));
+    // A rejected advert is not retried on this connection: each attempt
+    // writes settings.json, whose watcher would schedule it again at once.
+    if (key == scope.advertisedKey || key == scope.rejectedAdvertKey) {
       return;
     }
     scope.advertChain = scope.advertChain
@@ -1057,6 +1064,7 @@ class RemoteAccessController extends ChangeNotifier
           'signature': signed.signature,
         });
         scope.advertisedKey = key;
+        scope.rejectedAdvertKey = null;
         scope.lastAdvert = signed.advert;
         _event('advertised');
         return;
@@ -1065,6 +1073,7 @@ class RemoteAccessController extends ChangeNotifier
           floor = error.currentSeq!;
           continue;
         }
+        scope.rejectedAdvertKey = key;
         _event('advert_rejected:${error.code}');
         return;
       }
@@ -1641,6 +1650,9 @@ class _Scope {
   /// Session entries as last reported (id -> JSON); null forces a snapshot.
   Map<String, String>? reported;
   String? advertisedKey;
+
+  /// The content of an advert the server rejected on this connection.
+  String? rejectedAdvertKey;
   Map<String, Object?>? lastAdvert;
   Future<void> advertChain = Future.value();
   int offerEpoch = 0;

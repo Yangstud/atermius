@@ -319,6 +319,88 @@ void main() {
       }
       expect(linkCloseCodeFor(RemoteErrorCode.internal), 4500);
     });
+
+    test('a declined offer reports the decline code from the close reason', () {
+      // The server closes the requester's link socket with 4403 and the
+      // link.decline code as reason (protocol §8, §9.4).
+      for (final code in [
+        RemoteErrorCode.peerDenied,
+        RemoteErrorCode.deviceLocked,
+        RemoteErrorCode.remoteAccessOff,
+        RemoteErrorCode.limit,
+      ]) {
+        expect(linkCodeForClose(4403, code), code);
+      }
+      expect(
+        linkCodeForClose(4404, 'REMOTE_TARGET_TIMEOUT'),
+        RemoteErrorCode.targetTimeout,
+      );
+      // Unknown or mismatched reasons fall back to the close code.
+      expect(
+        linkCodeForClose(4403, 'DECLINED'),
+        RemoteErrorCode.remoteAccessOff,
+      );
+      expect(
+        linkCodeForClose(4403, 'PIN_LOCKED x'),
+        RemoteErrorCode.remoteAccessOff,
+      );
+      expect(
+        linkCodeForClose(4400, 'PEER_DENIED'),
+        RemoteErrorCode.protocolError,
+      );
+      expect(linkCodeForClose(4403, null), RemoteErrorCode.remoteAccessOff);
+    });
+  });
+
+  group('device availability', () {
+    RemoteDeviceView view({
+      required bool online,
+      bool enabled = true,
+      bool locked = false,
+      bool pinLocked = false,
+    }) => RemoteDeviceView(
+      deviceId: 'dev-a',
+      name: 'A',
+      platform: 'linux',
+      online: online,
+      remoteAccessEnabled: enabled,
+      locked: locked,
+      sessionSync: false,
+      pinRequired: true,
+      pinLocked: pinLocked,
+      features: const {},
+      sessions: const [],
+      isSelf: false,
+      keyFingerprint: '',
+    );
+
+    test('a locked device stays Locked after its control socket closed', () {
+      // Lock sends `locked: true`, then closes the control socket (§7.3b).
+      expect(
+        view(online: false, locked: true).availability,
+        RemoteDeviceAvailability.locked,
+      );
+      expect(
+        view(online: true, locked: true).availability,
+        RemoteDeviceAvailability.locked,
+      );
+      expect(
+        view(online: false, enabled: false, locked: true).availability,
+        RemoteDeviceAvailability.remoteAccessOff,
+      );
+      expect(
+        view(online: false, pinLocked: true).availability,
+        RemoteDeviceAvailability.offline,
+      );
+      expect(
+        view(online: true, pinLocked: true).availability,
+        RemoteDeviceAvailability.pinLocked,
+      );
+      expect(
+        view(online: true).availability,
+        RemoteDeviceAvailability.available,
+      );
+    });
   });
 
   group('lock budget', () {

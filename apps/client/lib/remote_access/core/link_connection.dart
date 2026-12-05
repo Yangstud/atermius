@@ -111,8 +111,9 @@ class RemoteLinkConnection implements RemoteHandshakeTransport {
     _subscription = _socket.stream.listen(
       _onMessage,
       onError: (Object _) => _finish(RemoteErrorCode.linkClosed),
-      onDone: () =>
-          _finish(_closeCode ?? linkCodeForCloseCode(_socket.closeCode)),
+      onDone: () => _finish(
+        _closeCode ?? linkCodeForClose(_socket.closeCode, _socket.closeReason),
+      ),
       cancelOnError: true,
     );
   }

@@ -1732,10 +1732,13 @@ class RemoteDeviceView {
   /// confirmation (protocol §10.9 `confirmed`).
   final bool keyConfirmed;
 
+  /// A device that locked its workspace closes its control socket right
+  /// after the `locked: true` advert, so its stored advert decides: it
+  /// shows as Locked, not Offline (§7.3b).
   RemoteDeviceAvailability get availability {
     if (!remoteAccessEnabled) return RemoteDeviceAvailability.remoteAccessOff;
-    if (!online) return RemoteDeviceAvailability.offline;
     if (locked) return RemoteDeviceAvailability.locked;
+    if (!online) return RemoteDeviceAvailability.offline;
     if (pinLocked) return RemoteDeviceAvailability.pinLocked;
     return RemoteDeviceAvailability.available;
   }

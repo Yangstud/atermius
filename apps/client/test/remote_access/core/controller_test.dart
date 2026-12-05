@@ -149,6 +149,39 @@ void main() {
       expect(stored.advertSeq, 41);
     });
 
+    test(
+      'a rejected advert is not retried in a loop on that connection',
+      () async {
+        // Each attempt writes settings.json (seq + 1) and the settings watch
+        // schedules the next one: a refused advert must stop that cycle.
+        final refusals = <FakeControlConnection, int>{};
+        server.onRequest = (connection, frame) {
+          if (frame['type'] != 'advertise') return null;
+          refusals[connection] = (refusals[connection] ?? 0) + 1;
+          return {'code': 'NOT_PRIMARY'};
+        };
+        final a = _device(server, 'dev-a');
+        a.controller.registerHandler(EchoHandler(RemoteChannelKind.egressTcp));
+        await a.enable();
+        int total() => refusals.values.fold(0, (a, b) => a + b);
+        await waitUntil(() => refusals.isNotEmpty);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final settled = total();
+        // At most one attempt per distinct advert content while enabling.
+        expect(settled, lessThanOrEqualTo(4));
+        await Future<void>.delayed(const Duration(seconds: 2));
+        // Before the fix: hundreds more within these 2 s.
+        expect(total(), settled);
+        // A new connection advertises again (and succeeds now).
+        server.onRequest = null;
+        for (final control in server.controlsOf('dev-a')) {
+          await control.socket.close(1011);
+        }
+        await a.untilAccepting();
+        expect(server.adverts['dev-a'], isNotNull);
+      },
+    );
+
     test('a device-name change re-advertises with a higher seq', () async {
       final a = await target();
       final seq = server.adverts['dev-a']!['seq'] as int;
