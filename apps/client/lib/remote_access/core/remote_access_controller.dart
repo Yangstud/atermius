@@ -1458,6 +1458,14 @@ class RemoteAccessController extends ChangeNotifier
     return sanitizeRemoteDeviceName(host.defaultDeviceName()) ?? host.platform;
   }
 
+  /// The name the device-activity report carries: [deviceName] while the
+  /// account scope is open (the name the control `hello` records), null
+  /// without one, when the OS name is reported (design §12, I25).
+  String? get activityDeviceName {
+    final scope = _scope;
+    return scope == null ? null : _deviceNameFor(scope);
+  }
+
   @override
   String get keyFingerprint {
     final identity = host.deviceIdentity;

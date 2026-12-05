@@ -1427,6 +1427,7 @@ class AppController extends ChangeNotifier {
       attachments: [attachments],
     );
     remoteAccess.addListener(_onRemoteAccessChangedForAttach);
+    remoteAccess.addListener(_onRemoteAccessDeviceNameChanged);
     // C3: egress.tcp (native targets only), and the route of each session.
     if (remoteEgressDialSupported) {
       remoteAccess.registerHandler(EgressTcpHandler());
@@ -15283,16 +15284,27 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> _reportDeviceActivity(ApiClient client, AuthSession auth) async {
-    // The authenticated control socket reports device activity itself (I25).
-    if (remoteAccess.controlAuthenticated) return;
+  Future<void> _reportDeviceActivity(
+    ApiClient client,
+    AuthSession auth, {
+    bool rename = false,
+  }) async {
+    // The authenticated control socket reports device activity itself (I25),
+    // but only in its hello: a rename while it is up is reported here.
+    if (remoteAccess.controlAuthenticated && !rename) return;
     bool isCurrent() =>
         identical(api, client) &&
         identical(_deviceActivityClient, client) &&
         identical(session, auth);
 
     try {
-      final payload = await deviceActivityPayload();
+      final reported = await deviceActivityPayload();
+      // The Remote Access device name (Settings), as the control hello
+      // reports it, so requesters' labels never fall back to the OS name
+      // while the socket is down (design §12). The server keeps no name
+      // reported by a browser.
+      final name = kIsWeb ? null : remoteAccess.activityDeviceName;
+      final payload = {...reported, 'device_name': ?name};
       if (isCurrent()) await client.reportDeviceActivity(payload);
     } on ApiException catch (error) {
       if (isCurrent() &&
@@ -15304,6 +15316,26 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // An offline client will retry at the next heartbeat.
     }
+  }
+
+  /// The Remote Access device name last seen, to report a rename at once.
+  String? _activityDeviceName;
+
+  void _onRemoteAccessDeviceNameChanged() {
+    final name = remoteAccess.activityDeviceName;
+    final previous = _activityDeviceName;
+    _activityDeviceName = name;
+    if (previous == null || name == null || previous == name) return;
+    final client = _deviceActivityClient;
+    final auth = session;
+    if (client == null || auth == null || !identical(api, client)) return;
+    final pending = _deviceActivityReport;
+    unawaited(() async {
+      // After a report still in flight, so the new name is the last one.
+      await pending;
+      if (!identical(_deviceActivityClient, client)) return;
+      await _reportDeviceActivity(client, auth, rename: true);
+    }());
   }
 
   void _stopDeviceActivity() {
@@ -26924,6 +26956,7 @@ class AppController extends ChangeNotifier {
     _syncHints.stop();
     _stopDeviceActivity();
     remoteAccess.removeListener(_onRemoteAccessChangedForAttach);
+    remoteAccess.removeListener(_onRemoteAccessDeviceNameChanged);
     remoteAccess.dispose();
     remoteSessionReporter.dispose();
     remoteTerminalAttachments.dispose();

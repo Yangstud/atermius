@@ -58,6 +58,7 @@ const _consoleAcceptance = bool.fromEnvironment('CONSOLE_ACCEPTANCE');
 const _pin = 'Pq7-SENTINEL-PIN-93a1';
 const _wrongPin = 'Wrong-PIN-000001';
 const _username = 'owner@example.test';
+const _aDeviceName = 'E2E Office A';
 const _long = Timeout(Duration(minutes: 4));
 const _uuid = Uuid();
 
@@ -281,6 +282,38 @@ void main() {
       );
     },
   );
+
+  /// A's name in the account's devices list (device activity), as the
+  /// requester's labels and A's Allow prompts show it.
+  Future<String?> activityNameOfA() async {
+    for (final row in await b.app.api!.devices()) {
+      if (row['device_id'] != aId()) continue;
+      final activity = row['activity'];
+      return activity is Map ? activity['device_name'] as String? : null;
+    }
+    return null;
+  }
+
+  Future<void> untilActivityNameOfA(String name, Duration timeout) async {
+    final watch = Stopwatch()..start();
+    while (await activityNameOfA() != name) {
+      if (watch.elapsed > timeout) {
+        fail('A\'s activity name is ${await activityNameOfA()}, not $name');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  test('A\'s renamed device reaches device activity at once while its '
+      'control socket is up', () async {
+    expect(a.app.remoteAccess.controlAuthenticated, isTrue);
+    expect(await activityNameOfA(), isNot(_aDeviceName));
+    await a.app.remoteAccess.setDeviceName(_aDeviceName);
+    // Well inside the 15 s activity report, which skips while the socket
+    // is up anyway: only the rename's own report can write it.
+    await untilActivityNameOfA(_aDeviceName, const Duration(seconds: 5));
+    expect(a.app.remoteAccess.controlAuthenticated, isTrue);
+  });
 
   test('wrong PINs lock A; B stops asking; then an idle window carries no '
       'application frames and no links', () async {
@@ -1019,6 +1052,16 @@ void main() {
       ),
       throwsA(_code(RemoteErrorCode.remoteAccessOff)),
     );
+    // Without a control socket A's 15 s activity report carries its name,
+    // never the OS host name (design §12).
+    await waitUntil(
+      'A\'s control socket closed',
+      () => !a.app.remoteAccess.controlAuthenticated,
+      timeout: const Duration(seconds: 5),
+    );
+    await Future<void>.delayed(const Duration(seconds: 16));
+    expect(a.app.remoteAccess.controlAuthenticated, isFalse);
+    expect(await activityNameOfA(), _aDeviceName);
     if (aTabId != null) {
       expect(
         a.app.terminalTabFor(aTabId)?.state,

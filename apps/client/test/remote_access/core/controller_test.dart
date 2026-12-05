@@ -199,6 +199,17 @@ void main() {
       );
     });
 
+    test('device activity reports the Settings name once the scope is open, '
+        'whether Remote Access is on or off', () async {
+      final a = _device(server, 'dev-a');
+      expect(a.controller.activityDeviceName, isNull, reason: 'no scope');
+      await a.controller.start();
+      expect(a.controller.activityDeviceName, a.controller.deviceName);
+      await a.controller.setDeviceName('Studio');
+      expect(a.controller.remoteAccessEnabled, isFalse);
+      expect(a.controller.activityDeviceName, 'Studio');
+    });
+
     test('Remote Access off by default: no control socket and no '
         'advert', () async {
       final a = _device(server, 'dev-a');
