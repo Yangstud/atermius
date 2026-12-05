@@ -180,6 +180,12 @@ def verify(conf, web_root):
             assert seen['requests'] == [], 'Landing pages must not call/redeem against API'
             assert get('/share-bootstrap.js')[0] == 200
             assert get('/'+bootstrap[1])[0] == 200
+            for spa_path in ['/settings', '/settings/', '/hosts', '/devices']:
+                spa_status, _, spa_body = get(spa_path)
+                assert spa_status == 200 and spa_body == index, spa_path
+            if (web_root/'settings/device-login.html').is_file():
+                dl_status, _, dl_body = get('/settings/device-login.html')
+                assert dl_status == 200 and dl_body == (web_root/'settings/device-login.html').read_bytes()
             assert get('/api/v1/instance')[2] == b'{"fixture":true}'
             websocket_paths = list(WEBSOCKET_PATHS)
             for endpoint in websocket_paths:

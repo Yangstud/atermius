@@ -18423,6 +18423,7 @@ class _VaultRedactionReadinessPanel extends StatelessWidget {
           const SizedBox(height: 10),
           for (final item in shownDevices)
             _VaultRedactionDeviceReadinessRow(
+              app: app,
               device: item.device,
               readiness: item.status,
             ),
@@ -18505,21 +18506,25 @@ String _redactionReadinessLabel(
 
 class _VaultRedactionDeviceReadinessRow extends StatelessWidget {
   const _VaultRedactionDeviceReadinessRow({
+    required this.app,
     required this.device,
     required this.readiness,
   });
 
+  final AppController app;
   final Map<String, dynamic> device;
   final DeviceRedactionReadiness readiness;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final name =
-        device['name'] is String && (device['name'] as String).trim().isNotEmpty
-        ? (device['name'] as String).trim()
-        : context.l10n.unnamedDevice;
     final deviceId = device['device_id'] as String? ?? '';
+    final resolved = deviceId.isEmpty ? null : app.deviceDisplayName(deviceId);
+    final rawName = (device['name'] as String?)?.trim();
+    final name = resolved ??
+        (rawName != null && rawName.isNotEmpty
+            ? rawName
+            : context.l10n.unnamedDevice);
     final shortId = deviceId.length >= 8 ? deviceId.substring(0, 8) : 'unknown';
     final statusColor = switch (readiness.status) {
       DeviceRedactionReadinessStatus.ready => palette.teal,
@@ -24362,12 +24367,21 @@ String _formatAdminBytes(int value) {
   return '$formatted ${units[unit]} (${_adminCount(value)} bytes)';
 }
 
-const _vaultWorkspaceSections = <String, String>{
-  'hosts': 'Hosts',
-  'credentials': 'Credentials',
-  'groups': 'Groups',
-  'snippets': 'Snippets',
-};
+const _vaultWorkspaceSectionKeys = <String>[
+  'hosts',
+  'credentials',
+  'groups',
+  'snippets',
+];
+
+String _vaultWorkspaceSectionLabel(AppLocalizations l10n, String section) =>
+    switch (section) {
+      'hosts' => l10n.hosts,
+      'credentials' => l10n.credentials,
+      'groups' => l10n.groups,
+      'snippets' => l10n.snippets,
+      _ => section,
+    };
 
 class _VaultSyncedPreferencesPanel extends StatefulWidget {
   const _VaultSyncedPreferencesPanel({required this.app});
@@ -24401,7 +24415,7 @@ class _VaultSyncedPreferencesPanelState
   AppController get app => widget.app;
 
   String _validSection(String section) =>
-      _vaultWorkspaceSections.containsKey(section) ? section : 'hosts';
+      _vaultWorkspaceSectionKeys.contains(section) ? section : 'hosts';
 
   String _repairCandidateFingerprint() => app.defaultSectionConflictCandidates
       .map(
@@ -24524,8 +24538,9 @@ class _VaultSyncedPreferencesPanelState
       }
       setState(() {
         _lastPersistedSection = section;
-        _message =
-            context.l10n.savedAsItemThisPreferenceIs('${_vaultWorkspaceSections[section]}');
+        _message = context.l10n.savedAsItemThisPreferenceIs(
+          _vaultWorkspaceSectionLabel(context.l10n, section),
+        );
         _saveSucceeded = true;
       });
     } catch (_) {
@@ -24549,7 +24564,9 @@ class _VaultSyncedPreferencesPanelState
         final committed = _validSection(app.defaultWorkspaceSection) == section;
         if (committed) _lastPersistedSection = section;
         _message = committed
-            ? context.l10n.savedAsItemThisPreferenceIs('${_vaultWorkspaceSections[section]}')
+            ? context.l10n.savedAsItemThisPreferenceIs(
+                _vaultWorkspaceSectionLabel(context.l10n, section),
+              )
             : context.l10n.couldNotSaveThisPreferenceCheck;
         _saveSucceeded = committed;
       });
@@ -24689,9 +24706,10 @@ class _VaultSyncedPreferencesPanelState
                               Builder(
                                 builder: (context) {
                                   final sectionLabel =
-                                      _vaultWorkspaceSections[candidate
-                                          .value] ??
-                                      candidate.value;
+                                      _vaultWorkspaceSectionLabel(
+                                        context.l10n,
+                                        candidate.value,
+                                      );
                                   final revisionLabel =
                                       candidate.revisionId ?? 'unverified';
                                   return RadioListTile<String>(
@@ -24769,7 +24787,10 @@ class _VaultSyncedPreferencesPanelState
                 container: true,
                 explicitChildNodes: true,
                 label: context.l10n.defaultWorkspaceSection,
-                value: _vaultWorkspaceSections[_selectedSection],
+                value: _vaultWorkspaceSectionLabel(
+                  context.l10n,
+                  _selectedSection,
+                ),
                 child: DropdownButtonFormField<String>(
                   key: ValueKey('vault-section-$_selectedSection'),
                   isExpanded: true,
@@ -24777,11 +24798,13 @@ class _VaultSyncedPreferencesPanelState
                   decoration: InputDecoration(
                     labelText: context.l10n.defaultWorkspaceSection,
                   ),
-                  items: _vaultWorkspaceSections.entries
+                  items: _vaultWorkspaceSectionKeys
                       .map(
-                        (entry) => DropdownMenuItem<String>(
-                          value: entry.key,
-                          child: Text(entry.value),
+                        (key) => DropdownMenuItem<String>(
+                          value: key,
+                          child: Text(
+                            _vaultWorkspaceSectionLabel(context.l10n, key),
+                          ),
                         ),
                       )
                       .toList(growable: false),

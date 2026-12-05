@@ -6,6 +6,7 @@
 // McpUiGuard); viewing is not.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
@@ -677,6 +678,14 @@ class _SelfRow extends StatelessWidget {
   final String? name;
   final String? fingerprint;
 
+  static IconData _selfIcon() {
+    if (kIsWeb) return Icons.language_rounded;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android || TargetPlatform.iOS => Icons.smartphone_outlined,
+      _ => Icons.computer_outlined,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -685,7 +694,7 @@ class _SelfRow extends StatelessWidget {
     return Row(
       key: const ValueKey('remote_devices_self'),
       children: [
-        const Icon(Icons.smartphone_outlined, size: 20),
+        Icon(_selfIcon(), size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: Column(

@@ -69,6 +69,11 @@ pub(crate) fn secure_existing_data_dir(path: &Path) -> Result<(), ApiError> {
             || mode & 0o7777 != 0o700
             || metadata.uid() != unsafe { libc::geteuid() }
         {
+            tracing::error!(
+                path = %canonical.display(),
+                mode = format!("{:04o}", mode & 0o7777),
+                "instance data directory failed owner-only 0700 check"
+            );
             return Err(ApiError::internal(
                 "instance data directory must be a dedicated owner-only directory with mode 0700; prepare it before starting the server",
             ));
@@ -90,6 +95,11 @@ fn validate_private_directory_ancestors(path: &Path) -> Result<(), ApiError> {
         // from other users renaming it. Other writable ancestors let them
         // replace the path before SQLite opens files beneath it.
         if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+            tracing::error!(
+                ancestor = %directory.display(),
+                mode = format!("{:04o}", mode & 0o7777),
+                "instance data directory has a group/world-writable non-sticky ancestor"
+            );
             return Err(ApiError::internal(
                 "instance data directory has a group/world-writable non-sticky ancestor",
             ));

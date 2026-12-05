@@ -240,13 +240,23 @@ String _protocolLabel(String? protocol) => switch (protocol) {
 
 String _channelLabel(AppLocalizations l10n, RemoteInboundChannelView channel) {
   final label = switch (channel.kind) {
-    RemoteChannelKind.egressTcp =>
+    RemoteChannelKind.egressTcp || RemoteChannelKind.spawnSession =>
       channel.hostLabel == null
           ? l10n.remoteAccessSettingsChannelEgressAny(
-              _protocolLabel(channel.protocol),
+              _protocolLabel(
+                channel.protocol ??
+                    (channel.kind == RemoteChannelKind.spawnSession
+                        ? 'ssh'
+                        : null),
+              ),
             )
           : l10n.remoteAccessSettingsChannelEgress(
-              _protocolLabel(channel.protocol),
+              _protocolLabel(
+                channel.protocol ??
+                    (channel.kind == RemoteChannelKind.spawnSession
+                        ? 'ssh'
+                        : null),
+              ),
               channel.hostLabel!,
             ),
     RemoteChannelKind.attachTerminal =>
@@ -265,6 +275,7 @@ String _channelLabel(AppLocalizations l10n, RemoteInboundChannelView channel) {
   };
   final host = channel.hostLabel;
   if (channel.kind != RemoteChannelKind.egressTcp &&
+      channel.kind != RemoteChannelKind.spawnSession &&
       host != null &&
       host.isNotEmpty) {
     return '$label · $host';

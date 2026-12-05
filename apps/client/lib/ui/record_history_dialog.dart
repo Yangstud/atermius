@@ -257,8 +257,15 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
     return l10n.recordHistoryChangedFields(labels.join(', '));
   }
 
-  String _formatTime(DateTime time) =>
-      DateFormat.yMMMd().add_jms().format(time.toLocal());
+  String _formatTime(BuildContext context, DateTime time) =>
+      DateFormat.yMMMd(context.l10n.localeName).add_jms().format(time.toLocal());
+
+  String _liveRecordName() =>
+      app.hosts.where((h) => h.id == widget.recordId).firstOrNull?.name ??
+      app.groups.where((g) => g.id == widget.recordId).firstOrNull?.name ??
+      app.credentials.where((c) => c.id == widget.recordId).firstOrNull?.name ??
+      app.snippets.where((s) => s.id == widget.recordId).firstOrNull?.title ??
+      widget.recordName;
 
   String? _nothingToRestoreNotice(RecordRestoreOutcome outcome) =>
       switch (outcome) {
@@ -348,7 +355,7 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
     final isHost = entry.plaintext?['type'] == 'host';
     final intro = [
       context.l10n.recordHistoryRestoreConfirmBody(
-        _formatTime(entry.createdAt),
+        _formatTime(context, entry.createdAt),
       ),
       switch (planned) {
         RecordRestoreOutcome.restored =>
@@ -374,7 +381,7 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
         version: entry.plaintext ?? const {},
         referenceName: _referenceName,
       ),
-      versionTime: _formatTime(entry.createdAt),
+      versionTime: _formatTime(context, entry.createdAt),
       intro: intro,
     );
     if (confirmed != true || !mounted) return;
@@ -417,9 +424,11 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.l10n.recordHistoryTitleFor(widget.recordName)),
-    content: SizedBox(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: app,
+    builder: (context, _) => AlertDialog(
+      title: Text(context.l10n.recordHistoryTitleFor(_liveRecordName())),
+      content: SizedBox(
       width: appDialogWidth(context, 620),
       child: FutureBuilder<RecordHistory>(
         future: _history,
@@ -525,7 +534,7 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
                       final entry = entries[index];
                       return _RecordHistoryRow(
                         entry: entry,
-                        time: _formatTime(entry.createdAt),
+                        time: _formatTime(context, entry.createdAt),
                         headline: entry.verified
                             ? '${_operationLabel(context, entry.operation)} · '
                                   '${_deviceLabel(context, entry.deviceId ?? '')}'
@@ -555,12 +564,13 @@ class _RecordHistoryDialogState extends State<RecordHistoryDialog> {
         },
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.l10n.close),
-      ),
-    ],
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.l10n.close),
+        ),
+      ],
+    ),
   );
 }
 

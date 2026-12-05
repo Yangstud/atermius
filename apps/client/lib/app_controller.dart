@@ -1817,7 +1817,10 @@ class AppController extends ChangeNotifier {
         named(deviceDisplayName(deviceId));
   }
 
-  TerminalTabSession _openRemoteTab(String title, RemoteTabBinding binding) {
+  (TerminalTabSession, int) _openRemoteTab(
+    String title,
+    RemoteTabBinding binding,
+  ) {
     final tab = _addDeviceTab(
       HostRecord(id: _uuid.v4(), name: title, address: 'localhost'),
     );
@@ -1825,14 +1828,16 @@ class AppController extends ChangeNotifier {
     _releaseTerminalRecovery(tab);
     tab.remote = binding;
     tab.state = 'connecting';
+    final attempt = tab.connectProgress.begin(ConnectStage.connecting);
     notifyListeners();
-    return tab;
+    return (tab, attempt);
   }
 
   /// Opens the channel for [tab]; on failure the tab is closed again and
   /// the error rethrown (SERIAL_BUSY lets the UI offer the existing session).
   Future<String?> _connectRemoteTab(
     TerminalTabSession tab,
+    int attempt,
     RemoteTargetRef target,
     Map<String, Object?> open, {
     required bool raw,
@@ -1852,6 +1857,7 @@ class AppController extends ChangeNotifier {
         _remoteOpenCancels.remove(tab.id);
       }
       if (_isTerminalTabOpen(tab)) await closeTerminalTab(tab.id);
+      if (cancel.isCompleted) return null;
       rethrow;
     }
     if (identical(_remoteOpenCancels[tab.id], cancel)) {
@@ -1875,7 +1881,9 @@ class AppController extends ChangeNotifier {
         spawned: binding.spawned,
       );
     }
+    tab.connectProgress.succeed(attempt);
     _attachRemoteConsole(tab, RemoteAttachedConsole(channel, raw: raw));
+    _notifyListenersIfAlive();
     return tab.id;
   }
 
@@ -2020,7 +2028,7 @@ class AppController extends ChangeNotifier {
     );
     final raw = session.protocol == RemoteSessionProtocol.serial;
     final label = session.label ?? session.protocol.name.toUpperCase();
-    final tab = _openRemoteTab(
+    final (tab, attempt) = _openRemoteTab(
       currentL10n.remoteSessionTabTitle(label, _remoteDeviceName(ref.deviceId)),
       RemoteTabBinding(
         deviceId: ref.deviceId,
@@ -2031,7 +2039,7 @@ class AppController extends ChangeNotifier {
         spawned: false,
       ),
     );
-    return _connectRemoteTab(tab, ref, {
+    return _connectRemoteTab(tab, attempt, ref, {
       'kind': RemoteChannelKind.attachTerminal,
       'session_id': session.sessionId,
       'mode': control ? 'control' : 'view',
@@ -2053,7 +2061,7 @@ class AppController extends ChangeNotifier {
     final label = serialPort == null
         ? currentL10n.console
         : '$serialPort · $baudRate';
-    final tab = _openRemoteTab(
+    final (tab, attempt) = _openRemoteTab(
       currentL10n.remoteSessionTabTitle(label, device),
       RemoteTabBinding(
         deviceId: deviceId,
@@ -2067,7 +2075,7 @@ class AppController extends ChangeNotifier {
         spawned: true,
       ),
     );
-    return _connectRemoteTab(tab, RemoteTargetRef(deviceId), {
+    return _connectRemoteTab(tab, attempt, RemoteTargetRef(deviceId), {
       'kind': RemoteChannelKind.spawnConsole,
       if (serialPort == null)
         'shell': true
@@ -2799,6 +2807,7 @@ class AppController extends ChangeNotifier {
       spawned: false,
     );
     tab.state = 'connecting';
+    final attempt = tab.connectProgress.begin(ConnectStage.connecting);
     notifyListeners();
     final cancel = Completer<void>();
     _remoteOpenCancels[tab.id] = cancel;
@@ -2815,6 +2824,7 @@ class AppController extends ChangeNotifier {
         _remoteOpenCancels.remove(tab.id);
       }
       if (_isTerminalTabOpen(tab)) await closeTerminalTab(tab.id);
+      if (cancel.isCompleted) return null;
       rethrow;
     }
     if (identical(_remoteOpenCancels[tab.id], cancel)) {
@@ -2849,6 +2859,7 @@ class AppController extends ChangeNotifier {
       if (_isTerminalTabOpen(tab)) await closeTerminalTab(tab.id);
       rethrow;
     }
+    tab.connectProgress.succeed(attempt);
     _attachRemoteDesktop(tab, mirror);
     mirror.showNotice(currentL10n.remoteDesktopReducedFrameRate(device));
     return tab.id;
@@ -6195,6 +6206,7 @@ class AppController extends ChangeNotifier {
       throw FormatException(currentL10n.enterTheAccountInvitationTokenIssued);
     }
     _setBusy(true);
+    noticeMessage = null;
     DeviceIdentity? newIdentity;
     InitialVaultMaterial? initialVault;
     Uint8List? loginVerifier;
@@ -6338,6 +6350,7 @@ class AppController extends ChangeNotifier {
     }
     final client = _requireApi();
     _setBusy(true);
+    noticeMessage = null;
     DeviceIdentity? loadedIdentity;
     var mustVerifyImportedApproval = false;
     Uint8List? verifier;
@@ -6371,6 +6384,18 @@ class AppController extends ChangeNotifier {
       }
       var isNewDevice = loadedIdentity == null;
       loadedIdentity ??= DeviceIdentity.create(sodium);
+      var enrollmentName = 'Atermius';
+      if (isNewDevice || (canEnrollByPassword && deviceOwner == null)) {
+        try {
+          final payload = await deviceActivityPayload();
+          final reported = (payload['device_name'] as String?)?.trim();
+          if (reported != null && reported.isNotEmpty) {
+            enrollmentName = reported;
+          }
+        } on Object {
+          // Keep the fallback enrollment label when OS info is unavailable.
+        }
+      }
       final encodedVerifier = encodeBase64Url(verifier);
       Future<AuthLoginResult> attempt(DeviceIdentity device, bool enroll) =>
           client.login(
@@ -6381,7 +6406,7 @@ class AppController extends ChangeNotifier {
                 ? device.registrationProof(
                     sodium,
                     accountId: preloginAccountId,
-                    name: 'Atermius',
+                    name: enrollmentName,
                   )
                 : null,
           );
@@ -6501,6 +6526,7 @@ class AppController extends ChangeNotifier {
     }
     final client = _requireApi();
     _setBusy(true);
+    noticeMessage = null;
     DeviceIdentity? loadedIdentity;
     KdfParameters? params;
     Uint8List? accountKey;
@@ -12619,11 +12645,20 @@ class AppController extends ChangeNotifier {
   /// or the current Vault's device directory; null when unknown.
   String? deviceDisplayName(String deviceId) {
     for (final device in [...devices, ...vaultDeviceRows]) {
-      final name = device['name'];
-      if (device['device_id'] == deviceId &&
-          name is String &&
-          name.trim().isNotEmpty) {
-        return name.trim();
+      if (device['device_id'] != deviceId) continue;
+      final activity = device['activity'];
+      final activityName = activity is Map
+          ? (activity['device_name'] as String?)?.trim()
+          : null;
+      final name = (device['name'] as String?)?.trim();
+      if (name != null && name.isNotEmpty && name != 'Atermius') {
+        return name;
+      }
+      if (activityName != null && activityName.isNotEmpty) {
+        return activityName;
+      }
+      if (name != null && name.isNotEmpty) {
+        return name;
       }
     }
     return _recordHistoryDeviceNames[deviceId];
@@ -22396,6 +22431,12 @@ class AppController extends ChangeNotifier {
     if (tab == null || !_isTerminalTabOpen(tab)) return;
     if (!tab.connectProgress.cancel()) return;
     if (tab.remoteSpawnedHost) return _detachRemoteSpawnedHost(tab);
+    if (tab.remote != null) {
+      final remoteOpen = _remoteOpenCancels.remove(id);
+      if (remoteOpen != null && !remoteOpen.isCompleted) remoteOpen.complete();
+      await closeTerminalTab(id);
+      return;
+    }
     tab.recovery?.blockAutomatic();
     tab.connectionGeneration++;
     tab.cancelPendingSshAuthentication();

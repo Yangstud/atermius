@@ -15,7 +15,7 @@ final _activeStagingPaths = <String>{};
 bool get mobileSaveHandledWithoutPath => Platform.isAndroid || Platform.isIOS;
 
 bool get supportsStreamingAttachmentSave =>
-    Platform.isLinux || Platform.isWindows;
+    Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
 Future<AttachmentStreamingSaveWriter?> openStreamingSave({
   required String fileName,

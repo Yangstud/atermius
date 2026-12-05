@@ -203,6 +203,20 @@ Win32Window::MessageHandler(HWND hwnd, UINT const message, WPARAM const wparam,
       return 0;
     }
     break;
+  case WM_NCACTIVATE:
+    // When SetWindowRgn disables DWM non-client composition (remote desktop /
+    // VM rounded-corner region), DefWindowProc paints a classic Win32 title
+    // bar over the top of the Flutter caption unless lParam is -1.
+    if (custom_chrome_enabled_) {
+      return DefWindowProc(hwnd, WM_NCACTIVATE, wparam,
+                           static_cast<LPARAM>(-1));
+    }
+    break;
+  case WM_NCPAINT:
+    if (custom_chrome_enabled_ && corner_region_applied_) {
+      return 0;
+    }
+    break;
   case WM_NCHITTEST:
     if (custom_chrome_enabled_) {
       // The resize border wins where it overlaps the button's top edge.

@@ -11853,7 +11853,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backToWorkspaceSelection => '返回工作区选择';
 
   @override
-  String get noHostsYet => '还没有 Host';
+  String get noHostsYet => '还没有主机';
 
   @override
   String get noCredentialsYet => '还没有凭据';
@@ -17168,7 +17168,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vncDisplayAndClipboard => '分辨率、本地缩放与剪贴板';
 
   @override
-  String get hostSortRecentRequested => '最近请求';
+  String get hostSortRecentRequested => '最近连接';
 
   @override
   String get hostSortNameAscending => '名称升序';

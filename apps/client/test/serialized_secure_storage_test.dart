@@ -1,4 +1,5 @@
 import 'package:aterm_client/storage/serialized_secure_storage.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -92,6 +93,96 @@ void main() {
     await storage.write(key: 'b', value: '2', options: const {});
     expect(await storage.read(key: 'b', options: const {}), '2');
   });
+
+  test(
+    'macOS -34018 missing-entitlement falls back to legacy login Keychain',
+    () async {
+      final inner = _MacOsAdHocKeychainStorage();
+      final storage = MacOsKeychainFallbackStoragePlatform(inner);
+
+      await storage.write(
+        key: 'token',
+        value: 'secret',
+        options: const {'usesDataProtectionKeychain': 'true'},
+      );
+      expect(
+        await storage.read(
+          key: 'token',
+          options: const {'usesDataProtectionKeychain': 'true'},
+        ),
+        'secret',
+      );
+      // First call tried Data Protection Keychain (-34018), retried with false,
+      // and latched legacy mode so the following read did not fail again.
+      expect(inner.dataProtectionAttempts, 1);
+      expect(inner.legacyCalls, 2);
+    },
+  );
+
+  test(
+    'macOS entitled builds stay on Data Protection Keychain without fallback',
+    () async {
+      final inner = _MacOsAdHocKeychainStorage(entitled: true);
+      final storage = MacOsKeychainFallbackStoragePlatform(inner);
+
+      await storage.write(
+        key: 'token',
+        value: 'entitled-secret',
+        options: const {'usesDataProtectionKeychain': 'true'},
+      );
+      expect(
+        await storage.read(
+          key: 'token',
+          options: const {'usesDataProtectionKeychain': 'true'},
+        ),
+        'entitled-secret',
+      );
+      expect(inner.dataProtectionAttempts, 2);
+      expect(inner.legacyCalls, 0);
+    },
+  );
+}
+
+class _MacOsAdHocKeychainStorage extends _WholeFileStorage {
+  _MacOsAdHocKeychainStorage({this.entitled = false});
+
+  final bool entitled;
+  int dataProtectionAttempts = 0;
+  int legacyCalls = 0;
+
+  void _check(Map<String, String> options) {
+    if (options['usesDataProtectionKeychain'] != 'false') {
+      dataProtectionAttempts++;
+      if (!entitled) {
+        throw PlatformException(
+          code: 'Unexpected security result code',
+          message: 'A required entitlement isn\'t present.',
+          details: -34018,
+        );
+      }
+    } else {
+      legacyCalls++;
+    }
+  }
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) async {
+    _check(options);
+    return super.write(key: key, value: value, options: options);
+  }
+
+  @override
+  Future<String?> read({
+    required String key,
+    required Map<String, String> options,
+  }) async {
+    _check(options);
+    return super.read(key: key, options: options);
+  }
 }
 
 class _FailingOnce extends _WholeFileStorage {

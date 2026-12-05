@@ -88,9 +88,10 @@ String? _cloudScope(AppController app) {
 }
 
 // Keep a failed Shell/serial startup identifiable without exposing its
-// synthetic Host id as a saved SSH host.
+// synthetic Host id as a saved SSH host. A saved Host opened via
+// `spawn.session` (`remoteSpawnedHost`) keeps its real Host protocol and id.
 bool _isConsoleTab(TerminalTabSession tab) =>
-    tab.console != null ||
+    (tab.console != null && !tab.remoteSpawnedHost) ||
     tab.consoleShell != null ||
     tab.consoleSerialPort != null;
 

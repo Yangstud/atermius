@@ -121,7 +121,8 @@ Push-Location $App
 # The tag is compiled in so the app can find newer releases (lib/app_update).
 try { flutter build windows --release --no-pub --target lib/main.dart "--dart-define=ATERMIUS_RELEASE_TAG=$Tag" } finally { Pop-Location }
 $Release = Join-Path $App 'build/windows/x64/runner/Release'
-foreach ($f in 'aterm_client.exe', 'flutter_windows.dll', 'atermius_rdp.dll', 'data/app.so', 'data/icudtl.dat',
+foreach ($f in 'aterm_client.exe', 'flutter_windows.dll', 'atermius_rdp.dll', 'msvcp140.dll', 'vcruntime140.dll',
+               'data/app.so', 'data/icudtl.dat',
                'data/licenses/desktop/FreeRDP.txt', 'data/licenses/desktop/OpenSSL.txt', 'data/licenses/desktop/zlib.txt') {
     if (!(Test-Path -LiteralPath (Join-Path $Release $f) -PathType Leaf)) { throw "Release output lacks $f." }
 }
@@ -164,6 +165,6 @@ $name = "atermius-desktop-windows-x64-$version-$Suffix.zip"
     --attach "windows=$(Join-Path $Meta 'windows.json')" --attach "bundle_files=$(Join-Path $Meta 'bundle-files.json')" `
     --note 'Portable ZIP (no installer, not code-signed; SmartScreen may warn). Extract the whole folder and start aterm_client.exe.' `
     --note 'Includes the embedded RDP engine atermius_rdp.dll (FreeRDP 3.33.0 + OpenSSL/zlib from vcpkg, versions in the evidence) with licenses under data/licenses/desktop.' `
-    --note 'Needs the Microsoft Visual C++ x64 runtime on the target machine.' | Out-Null
+    --note 'Bundles the Microsoft Visual C++ x64 runtime DLLs beside aterm_client.exe for clean Windows installations.' | Out-Null
 Get-ChildItem -LiteralPath $Out | Format-Table Name, Length
 Write-Host '::endgroup::'

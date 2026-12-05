@@ -88,17 +88,23 @@ class ConnectProgressView extends StatelessWidget {
               child: ExcludeSemantics(excluding: covered, child: child),
             ),
             if (visible)
-              ConnectProgressPane(
-                progress: progress,
-                title: title,
-                detail: detail,
-                canRetry: canRetry?.call() ?? true,
-                onEdit: onEdit?.call(),
-                onTemporaryJump: onTemporaryJump?.call(),
-                temporaryJumpName: temporaryJumpName?.call(),
-                onStop: onStop,
-                onRetry: onRetry,
-                onClose: onClose,
+              Visibility(
+                visible: question == null,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: ConnectProgressPane(
+                  progress: progress,
+                  title: title,
+                  detail: detail,
+                  canRetry: canRetry?.call() ?? true,
+                  onEdit: onEdit?.call(),
+                  onTemporaryJump: onTemporaryJump?.call(),
+                  temporaryJumpName: temporaryJumpName?.call(),
+                  onStop: onStop,
+                  onRetry: onRetry,
+                  onClose: onClose,
+                ),
               ),
             if (question != null)
               _PaneQuestion(

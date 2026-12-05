@@ -386,6 +386,7 @@ class _HostEditorPanelState extends State<HostEditorPanel> {
               Expanded(
                 child: SizedBox(
                   child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 6),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
