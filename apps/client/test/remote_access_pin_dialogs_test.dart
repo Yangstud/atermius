@@ -7,6 +7,7 @@ import 'package:aterm_client/terminal/connect_progress.dart';
 import 'package:aterm_client/ui/app_theme.dart';
 import 'package:aterm_client/ui/dialog_frames.dart';
 import 'package:aterm_client/ui/mcp_ui_scope.dart';
+import 'package:aterm_client/ui/password_field.dart';
 import 'package:aterm_client/ui/remote_access_pin_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -528,6 +529,55 @@ void main() {
         expect(await result, isFalse, reason: key);
       }
       expect(api.calls, isEmpty);
+    });
+
+    testWidgets('PIN fields have no show button (design §12)', (tester) async {
+      final context = await _pumpPlain(tester);
+      final api = FakeRemoteAccessSettings(
+        pinStatus: const RemotePinStatus(state: RemotePinState.on),
+      );
+      for (final (open, fields) in [
+        (
+          () => showRemotePinSetDialog(context, api),
+          ['remote_pin_new', 'remote_pin_repeat'],
+        ),
+        (
+          () => showRemotePinChangeDialog(context, api),
+          ['remote_pin_current', 'remote_pin_new', 'remote_pin_repeat'],
+        ),
+        (
+          () => showRemotePinDisableDialog(context, api),
+          ['remote_pin_current'],
+        ),
+      ]) {
+        final result = open();
+        await tester.pumpAndSettle();
+        for (final field in fields) {
+          expect(find.byKey(ValueKey(field)), findsOneWidget, reason: field);
+          expect(
+            find.byKey(passwordRevealKey(field)),
+            findsNothing,
+            reason: field,
+          );
+        }
+        await tester.tap(find.byKey(const ValueKey('remote_pin_cancel')));
+        await tester.pumpAndSettle();
+        expect(await result, isFalse);
+      }
+      final prompt = showRemotePinPrompt(context, _pinRequest);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('remote_pin_prompt_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(passwordRevealKey('remote_pin_prompt_field')),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.visibility_outlined), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('remote_prompt_cancel')));
+      await tester.pumpAndSettle();
+      expect(await prompt, isNull);
     });
 
     testWidgets('a hard-locked PIN can only be turned off with the password', (
