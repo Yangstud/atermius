@@ -12878,18 +12878,30 @@ mod tests {
             == 1
     }
 
+    // SQLite may still remove a -wal/-shm/-journal file of a pool that is
+    // closing while the tree is walked; a file that is gone holds nothing.
     fn tree_contains(path: &Path, needle: &[u8]) -> bool {
-        let metadata = fs::symlink_metadata(path).unwrap();
+        fn gone<T>(result: std::io::Result<T>) -> Option<T> {
+            match result {
+                Ok(value) => Some(value),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => panic!("tree walk: {error}"),
+            }
+        }
+        let Some(metadata) = gone(fs::symlink_metadata(path)) else {
+            return false;
+        };
         if metadata.is_dir() {
-            return fs::read_dir(path)
-                .unwrap()
-                .any(|entry| tree_contains(&entry.unwrap().path(), needle));
+            let Some(entries) = gone(fs::read_dir(path)) else {
+                return false;
+            };
+            return entries
+                .filter_map(|entry| gone(entry))
+                .any(|entry| tree_contains(&entry.path(), needle));
         }
         metadata.is_file()
-            && fs::read(path)
-                .unwrap()
-                .windows(needle.len())
-                .any(|window| window == needle)
+            && gone(fs::read(path))
+                .is_some_and(|bytes| bytes.windows(needle.len()).any(|window| window == needle))
     }
 
     fn directory_names(path: &Path) -> Vec<String> {

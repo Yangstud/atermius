@@ -1736,6 +1736,12 @@ mod tests {
         let finished = resolver.finished.notified();
         resolver.release();
         finished.await;
+        // The worker signals `finished` before its permit guard drops; on a
+        // loaded runner the release can land a moment later.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while slots.available_permits() == 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         assert_eq!(slots.available_permits(), 1);
     }
 
