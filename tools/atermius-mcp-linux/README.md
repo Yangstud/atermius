@@ -103,6 +103,29 @@ atermius-mcp-linux remote-access run --name build-01
 
 状态保存在配置目录 `atermius-mcp-linux/account/remote-access/<设备 ID>/`，目录 `0700`、文件 `0600`：设置与允许列表、PIN 记录、已知设备的公钥、防重放记录、常驻进程状态和各 MCP 进程的会话文件。同一时间只能有一个 `remote-access run`。
 
+### 经其他设备连接主机
+
+反过来，这台机器也可以作为请求方：账户主机的连接来源设为另一台设备（`device:<设备 ID>`）时，独立 MCP 的 `ssh_login` 不再直接连接，而是让那台设备从它的网络发起 TCP 连接，主机公钥扫描和 SSH 连接都经过它，OpenSSH 仍与主机端到端加密。`account hosts --json` 中这类主机带有 `via_device` 字段。连接来源为本机或服务器的主机保持原来的直连方式；经设备连接的主机不支持跳板机。
+
+MCP 发起的连接从不询问 PIN，也不确认未验证的设备。对方设备开启了 PIN 时，先在终端里配对一次：
+
+```sh
+atermius-mcp-linux remote-access devices            # 查看设备 ID
+atermius-mcp-linux remote-access pair DEVICE_ID     # 在终端输入对方的 PIN
+```
+
+配对成功后，对方发放的授权最长 8 小时、闲置 30 分钟后失效，期间 MCP 连接直接续用，不再询问。授权密钥保存在 `resume.json`（`0600`），PIN 本身不保存。对方关闭 PIN 时，把这台机器加入对方的允许列表，或在对方弹出询问时允许即可；第一次连接未验证的设备同样要先 `pair` 并核对指纹。输错 PIN 的次数在对方设备上计数，这台机器 15 分钟内失败 5 次后停止尝试。
+
+`remote-access proxy DEVICE_ID HOST PORT` 把标准输入输出接到经该设备的连接上，可写进自己的 OpenSSH 配置：
+
+```
+Host db-via-office
+    HostName 10.0.0.5
+    ProxyCommand atermius-mcp-linux remote-access proxy DEVICE_ID %h %p
+```
+
+在终端中使用时需要 PIN 会直接询问；加 `--batch` 时从不询问。
+
 ## 交互式 CLI 和 stdio 接入
 
 

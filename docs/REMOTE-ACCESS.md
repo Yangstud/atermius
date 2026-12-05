@@ -201,6 +201,7 @@ A Linux machine without a desktop can be a target too: the headless tool [`aterm
 - **What it serves**: connections only (`egress.tcp`), behind the same address floor as the apps. No shell, consoles, serial ports, attach or sessions started on it.
 - **Who may connect**: there is no Allow/Deny window, so everything is decided on the command line: a PIN (`remote-access pin set`, same rules, lockout and verifier storage as the apps), or the allow list (`remote-access allow DEVICE_ID`, `deny`, `revoke-all`). With the PIN off, an unknown device waits up to 60 seconds (`approval-wait`) while the log shows the `allow` command to run; nothing lets it in on its own.
 - **Session Sync**: when on (`remote-access session-sync on`), the SSH sessions its MCP processes have open are listed under this device as not attachable.
+- **As a requester**: the tool's MCP `ssh_login` follows a host's Connection source. For a host whose source is another device, the host key scan and the SSH connection go through that device's egress. MCP never answers a PIN or the *Unverified device* question: run `atermius-mcp-linux remote-access pair DEVICE_ID` once in a terminal, and connections reuse the grant the device gives (up to 8 hours, 30 minutes idle), kept in `resume.json`. `remote-access proxy DEVICE_ID HOST PORT` works as an OpenSSH `ProxyCommand`.
 - **Data**: everything lives in the tool's config folder (`~/.config/atermius-mcp-linux/account/remote-access/<device id>/`), readable by your user only.
 
 ## Background and start at login

@@ -201,6 +201,7 @@ PIN 不会离开目标设备，设备上只保存由它推导出的校验值，�
 - **提供什么**：只提供连接（`egress.tcp`），地址底线与应用相同。不提供 Shell、Console、串口、接入，也不在它上面开会话。
 - **谁能连**：没有「允许/拒绝」窗口，全部在命令行决定：PIN（`remote-access pin set`，规则、锁定和验证值存储与应用相同），或允许列表（`remote-access allow DEVICE_ID`、`deny`、`revoke-all`）。PIN 关闭时，陌生设备最多等待 60 秒（`approval-wait`），日志里给出要执行的 `allow` 命令；任何情况下都不会自动放行。
 - **会话同步**：开启后（`remote-access session-sync on`），它的 MCP 进程打开的 SSH 会话会列在这台设备下，标为不可接入。
+- **作为请求方**：工具的 MCP `ssh_login` 遵循主机的连接来源。连接来源是另一台设备的主机，主机公钥扫描和 SSH 连接都经过那台设备转发。MCP 从不输入 PIN，也不回答「未验证的设备」询问：先在终端运行一次 `atermius-mcp-linux remote-access pair DEVICE_ID`，之后的连接续用对方发放的授权（最长 8 小时，闲置 30 分钟失效），授权保存在 `resume.json`。`remote-access proxy DEVICE_ID HOST PORT` 可用作 OpenSSH 的 `ProxyCommand`。
 - **数据**：全部保存在工具的配置目录（`~/.config/atermius-mcp-linux/account/remote-access/<设备 ID>/`），仅当前用户可读。
 
 ## 后台运行与开机启动
