@@ -1,6 +1,7 @@
 package remoteaccess
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -663,7 +664,7 @@ func (m *targetMux) handleAnswer(frame inFrame) error {
 }
 
 // open sends OPEN for a new requester channel and waits for the answer.
-func (m *targetMux) open(params map[string]any, window int64, deadline time.Time) (*muxChannel, map[string]any, error) {
+func (m *targetMux) open(ctx context.Context, params map[string]any, window int64, deadline time.Time) (*muxChannel, map[string]any, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -696,14 +697,17 @@ func (m *targetMux) open(params map[string]any, window int64, deadline time.Time
 		m.forget(ch)
 		return nil, nil, &Error{Code: CodeLinkClosed}
 	}
-	timer := time.AfterFunc(time.Until(deadline), func() {
+	wake := func() {
 		ch.mu.Lock()
 		ch.cond.Broadcast()
 		ch.mu.Unlock()
-	})
+	}
+	timer := time.AfterFunc(time.Until(deadline), wake)
 	defer timer.Stop()
+	stop := context.AfterFunc(ctx, wake)
+	defer stop()
 	ch.mu.Lock()
-	for ch.state == chanPending && !ch.fullyClosed && !ch.remoteClosed && time.Now().Before(deadline) {
+	for ch.state == chanPending && !ch.fullyClosed && !ch.remoteClosed && time.Now().Before(deadline) && ctx.Err() == nil {
 		ch.cond.Wait()
 	}
 	state, code, accepted := ch.state, ch.closeCode, ch.accepted
@@ -712,6 +716,10 @@ func (m *targetMux) open(params map[string]any, window int64, deadline time.Time
 		return ch, accepted, nil
 	}
 	if code == "" {
+		if ctx.Err() != nil {
+			ch.close(closeNormal)
+			return nil, nil, ctx.Err()
+		}
 		code = CodeTargetTimeout
 		ch.close(CodeTargetTimeout)
 	}

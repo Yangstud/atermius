@@ -37,7 +37,9 @@ type localSessionEntry struct {
 
 func (s *Store) sessionsDir() (string, error) {
 	dir := filepath.Join(s.Dir, "sessions")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	// Mkdir, not MkdirAll: a state directory removed by `account logout`
+	// is never recreated from here.
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", err
 	}
 	info, err := os.Lstat(dir)

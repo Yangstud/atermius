@@ -59,21 +59,11 @@ func (p *ttyPrompt) readLine(prompt string, secret bool) (string, bool) {
 	}
 	fmt.Fprint(p.tty, prompt)
 	if secret {
-		fd := int(p.tty.Fd())
-		original, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+		restore, err := hideInput(int(p.tty.Fd()), p.tty)
 		if err != nil {
 			return "", false
 		}
-		silent := *original
-		silent.Lflag &^= unix.ECHO
-		silent.Lflag |= unix.ICANON | unix.ISIG
-		if err := unix.IoctlSetTermios(fd, unix.TCSETS, &silent); err != nil {
-			return "", false
-		}
-		defer func() {
-			_ = unix.IoctlSetTermios(fd, unix.TCSETS, original)
-			fmt.Fprintln(p.tty)
-		}()
+		defer restore()
 	}
 	line, err := p.lines.ReadString('\n')
 	if err != nil && line == "" {
@@ -92,7 +82,8 @@ func (p *ttyPrompt) PIN(target remoteaccess.TargetInfo, lastError string, attemp
 	}
 	if lastError == remoteaccess.CodePinInvalid {
 		if attemptsLeft != nil {
-			fmt.Fprintf(p.tty, "Wrong PIN; %d attempts left before %s locks.\n", *attemptsLeft, target.Name)
+			fmt.Fprintf(p.tty, "Wrong PIN; %d attempts left before %s locks.\n", *attemptsLeft,
+				strconv.QuoteToGraphic(target.Name))
 		} else {
 			fmt.Fprintln(p.tty, "Wrong PIN.")
 		}
@@ -178,18 +169,22 @@ func remoteAccessProxy(args []string, stdin io.Reader, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// SIGHUP/SIGTERM/SIGINT end the attempt at once, while connecting
+	// too: an OpenSSH that gave up must not leave links pending.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	connectCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
 	link, err := dialer.Connect(connectCtx, deviceID)
-	cancel()
 	if err != nil {
 		return explainDialError(err, deviceID)
 	}
 	defer link.Close()
-	stream, err := link.OpenEgress(host, port, *protocol)
+	stopClose := context.AfterFunc(ctx, link.Close)
+	defer stopClose()
+	stream, err := link.OpenEgress(connectCtx, host, port, *protocol)
 	if err != nil {
-		return fmt.Errorf("through %s: %w", link.Target.Name, err)
+		return fmt.Errorf("through %s: %w", strconv.QuoteToGraphic(link.Target.Name), err)
 	}
 	defer stream.Close()
 	return pipeStream(ctx, stream, stdin, stdout, link.Done())
@@ -248,7 +243,9 @@ func remoteAccessPair(args []string, stdout io.Writer) error {
 	if err := dialer.Store.ForgetGrant(deviceID); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	ctx, cancel := context.WithTimeout(signals, 3*time.Minute)
 	defer cancel()
 	link, err := dialer.Connect(ctx, deviceID)
 	if err != nil {
@@ -257,14 +254,18 @@ func remoteAccessPair(args []string, stdout io.Writer) error {
 	defer link.Close()
 	until := time.Now().Add(5 * time.Second)
 	for time.Now().Before(until) {
-		if expires, ok := dialer.Store.StoredGrant(deviceID); ok {
-			fmt.Fprintf(stdout, "Connected to %s (%s). Connections through it resume without asking until %s, or after 30 minutes without one.\n",
-				strconv.QuoteToGraphic(link.Target.Name), link.Auth, expires.Local().Format(time.DateTime))
+		if expires, idleUntil, ok := dialer.Store.StoredGrant(deviceID); ok {
+			fmt.Fprintf(stdout, "Connected to %s (%s). Connections through it resume without asking until %s, "+
+				"as long as one starts within %s of the last.\n",
+				strconv.QuoteToGraphic(link.Target.Name), link.Auth, expires.Local().Format(time.DateTime),
+				idleUntil.Sub(time.Now()).Round(time.Minute))
 			return nil
 		}
 		select {
 		case <-link.Done():
 			return fmt.Errorf("the link ended: %s", link.Code())
+		case <-signals.Done():
+			return signals.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

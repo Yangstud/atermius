@@ -88,7 +88,7 @@ func scanHostKeysVia(ctx context.Context, device, host string, port int) ([]byte
 		if ctx.Err() != nil {
 			break
 		}
-		stream, err := link.OpenEgress(host, port, "ssh")
+		stream, err := link.OpenEgress(ctx, host, port, "ssh")
 		if err != nil {
 			firstErr = err
 			break

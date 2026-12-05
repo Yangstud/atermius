@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -81,12 +82,15 @@ func (r *Dialer) logf(format string, args ...any) {
 	}
 }
 
-// resume.json: grants this device received as a requester.
+// resume.json: grants this device received as a requester. The GUI apps
+// keep them in memory; here every SSH connection is its own process, so
+// they are kept on disk (0600, removed by `account logout`), bounded by
+// the grant's absolute expiry and idle time as the target announced them.
 type resumeFile struct {
-	V        int                     `json:"v"`
-	DeviceID string                  `json:"device_id"`
-	Grants   map[string]*resumeGrant `json:"grants"`
-	Failures map[string][]string     `json:"pin_failures,omitempty"`
+	V        int                       `json:"v"`
+	DeviceID string                    `json:"device_id"`
+	Grants   map[string]*resumeGrant   `json:"grants"`
+	Failures map[string][]proofAttempt `json:"pin_failures,omitempty"`
 }
 
 type resumeGrant struct {
@@ -94,6 +98,27 @@ type resumeGrant struct {
 	GrantID    string `json:"grant_id"`
 	Secret     string `json:"secret"`
 	ExpiresAt  string `json:"expires_at"`
+	IdleTTL    int64  `json:"idle_ttl"`
+	LastUsed   string `json:"last_used"`
+}
+
+// proofAttempt is a PIN proof sent to a target; it is recorded before the
+// proof leaves and removed only once the target proved the PIN (M2).
+type proofAttempt struct {
+	At string `json:"at"`
+	ID string `json:"id"`
+}
+
+// grantIdleMargin keeps the local idle check ahead of the target's.
+const grantIdleMargin = 10 * time.Second
+
+func (g *resumeGrant) usable(now time.Time) bool {
+	expires, okExpires := ParseTimestamp(g.ExpiresAt)
+	last, okLast := ParseTimestamp(g.LastUsed)
+	_, okSecret := DecodeB64u(g.Secret, 32)
+	idle := time.Duration(g.IdleTTL) * time.Second
+	return okExpires && okLast && okSecret && g.GrantID != "" && idle > 0 &&
+		now.Before(expires) && now.Before(last.Add(idle-grantIdleMargin))
 }
 
 func (s *Store) updateResume(fn func(*resumeFile) error) error {
@@ -110,7 +135,7 @@ func (s *Store) updateResume(fn func(*resumeFile) error) error {
 			file.Grants = map[string]*resumeGrant{}
 		}
 		if file.Failures == nil {
-			file.Failures = map[string][]string{}
+			file.Failures = map[string][]proofAttempt{}
 		}
 		if err := fn(file); err != nil {
 			return err
@@ -119,7 +144,8 @@ func (s *Store) updateResume(fn func(*resumeFile) error) error {
 	})
 }
 
-// liveGrant returns the stored grant for the target instance, if any.
+// liveGrant returns the stored grant for the target instance while it is
+// within its expiry and idle time; anything else is dropped.
 func (s *Store) liveGrant(deviceID, instanceID string, now time.Time) (*resumeGrant, []byte) {
 	var grant *resumeGrant
 	var secret []byte
@@ -128,19 +154,29 @@ func (s *Store) liveGrant(deviceID, instanceID string, now time.Time) (*resumeGr
 		if g == nil {
 			return nil
 		}
-		expires, ok := ParseTimestamp(g.ExpiresAt)
-		key, okKey := DecodeB64u(g.Secret, 32)
-		if !ok || !okKey || !expires.After(now) || len(g.GrantID) == 0 {
+		if !g.usable(now) {
 			delete(file.Grants, deviceID)
 			return nil
 		}
 		if g.InstanceID != instanceID {
 			return nil
 		}
+		key, _ := DecodeB64u(g.Secret, 32)
 		grant, secret = g, key
 		return nil
 	})
 	return grant, secret
+}
+
+// touchGrant marks the grant as used now (a link on it opened, is open
+// or closed), as the target counts its idle time from the last link.
+func (s *Store) touchGrant(deviceID, grantID string, now time.Time) {
+	_ = s.updateResume(func(file *resumeFile) error {
+		if g := file.Grants[deviceID]; g != nil && g.GrantID == grantID {
+			g.LastUsed = Timestamp(now)
+		}
+		return nil
+	})
 }
 
 // ForgetGrant drops the stored grant for a target.
@@ -151,32 +187,42 @@ func (s *Store) ForgetGrant(deviceID string) error {
 	})
 }
 
-// StoredGrant reports the stored grant's expiry for a target.
-func (s *Store) StoredGrant(deviceID string) (time.Time, bool) {
-	var expires time.Time
-	found := false
+// StoredGrant reports when the stored grant for a target ends at the
+// latest (its expiry, or its idle limit if no link uses it).
+func (s *Store) StoredGrant(deviceID string) (expires, idleUntil time.Time, ok bool) {
 	_ = s.Locked(func() error {
 		file := &resumeFile{}
-		if ok, err := s.readJSON("resume.json", file); err != nil || !ok || file.DeviceID != s.DeviceID {
+		if found, err := s.readJSON("resume.json", file); err != nil || !found || file.DeviceID != s.DeviceID {
 			return nil
 		}
-		if g := file.Grants[deviceID]; g != nil {
-			expires, found = ParseTimestamp(g.ExpiresAt)
+		g := file.Grants[deviceID]
+		if g == nil || !g.usable(time.Now()) {
+			return nil
 		}
+		expires, _ = ParseTimestamp(g.ExpiresAt)
+		last, _ := ParseTimestamp(g.LastUsed)
+		idleUntil, ok = last.Add(time.Duration(g.IdleTTL)*time.Second), true
 		return nil
 	})
-	return expires, found && expires.After(time.Now())
+	return expires, idleUntil, ok
 }
 
-func (s *Store) pinFailuresExhausted(deviceID string, now time.Time) bool {
-	exhausted := false
-	_ = s.updateResume(func(file *resumeFile) error {
-		var kept []string
-		for _, value := range file.Failures[deviceID] {
-			if at, ok := ParseTimestamp(value); ok && now.Sub(at) < requesterPinWindow {
-				kept = append(kept, value)
-			}
+func recentAttempts(attempts []proofAttempt, now time.Time) []proofAttempt {
+	var kept []proofAttempt
+	for _, attempt := range attempts {
+		if at, ok := ParseTimestamp(attempt.At); ok && now.Sub(at) < requesterPinWindow {
+			kept = append(kept, attempt)
 		}
+	}
+	return kept
+}
+
+// pinAttemptsExhausted reports whether 5 proofs failed within 15 minutes;
+// a store that cannot be read counts as exhausted.
+func (s *Store) pinAttemptsExhausted(deviceID string, now time.Time) bool {
+	exhausted := true
+	_ = s.updateResume(func(file *resumeFile) error {
+		kept := recentAttempts(file.Failures[deviceID], now)
 		if len(kept) == 0 {
 			delete(file.Failures, deviceID)
 		} else {
@@ -188,9 +234,39 @@ func (s *Store) pinFailuresExhausted(deviceID string, now time.Time) bool {
 	return exhausted
 }
 
-func (s *Store) recordPinFailure(deviceID string, now time.Time) {
+// beginPinProof records the proof as failed before it is sent, so a
+// crash or a target that never answers still counts it.
+func (s *Store) beginPinProof(deviceID string, now time.Time) (string, error) {
+	id := B64u(randomBytes(9))
+	exhausted := true
+	err := s.updateResume(func(file *resumeFile) error {
+		kept := recentAttempts(file.Failures[deviceID], now)
+		exhausted = len(kept) >= requesterPinFailures
+		if !exhausted {
+			kept = append(kept, proofAttempt{At: Timestamp(now), ID: id})
+		}
+		file.Failures[deviceID] = kept
+		return nil
+	})
+	if err != nil || exhausted {
+		return "", codeError(CodePinAttemptsExhausted)
+	}
+	return id, nil
+}
+
+// clearPinProof removes a proof the target answered with a verified M2.
+func (s *Store) clearPinProof(deviceID, id string) {
 	_ = s.updateResume(func(file *resumeFile) error {
-		file.Failures[deviceID] = append(file.Failures[deviceID], Timestamp(now))
+		attempts := file.Failures[deviceID]
+		for i, attempt := range attempts {
+			if attempt.ID == id {
+				file.Failures[deviceID] = append(attempts[:i:i], attempts[i+1:]...)
+				break
+			}
+		}
+		if len(file.Failures[deviceID]) == 0 {
+			delete(file.Failures, deviceID)
+		}
 		return nil
 	})
 }
@@ -258,7 +334,7 @@ func (r *Dialer) lookup(ctx context.Context, deviceID string) (*targetView, erro
 	if advert := view.pinned.Advert; advert != nil {
 		view.pinRequired = advert["pin_required"] == true
 		if name, ok := advert["device_name"].(string); ok && name != "" {
-			view.info.Name = name
+			view.info.Name = cleanName(name, view.info.Name)
 		}
 		if platform, ok := advert["platform"].(string); ok && platforms[platform] {
 			view.info.Platform = platform
@@ -303,11 +379,12 @@ type RequesterLink struct {
 	Target TargetInfo
 	Auth   string
 
-	socket *linkSocket
-	mux    *targetMux
-	done   chan struct{}
-	mu     sync.Mutex
-	code   string
+	socket  *linkSocket
+	mux     *targetMux
+	done    chan struct{}
+	mu      sync.Mutex
+	code    string
+	grantID string
 }
 
 // Close ends the link.
@@ -375,7 +452,14 @@ func (r *Dialer) Connect(ctx context.Context, deviceID string) (*RequesterLink, 
 		instance = created.Target.InstanceID
 	}
 	io := &helloIO{socket: socket}
+	// A signal or timeout ends the handshake at once (an approval or a
+	// PIN can otherwise wait up to its own deadline).
+	stopAbort := context.AfterFunc(ctx, socket.abort)
 	secured, err := r.handshake(ctx, io, info.LinkID, instance, view)
+	if !stopAbort() {
+		wipeSecured(secured)
+		return nil, fmt.Errorf("connecting to %s: %w", view.info.Name, ctx.Err())
+	}
 	if err != nil {
 		code := CodeLinkClosed
 		var remote *Error
@@ -392,9 +476,42 @@ func (r *Dialer) Connect(ctx context.Context, deviceID string) (*RequesterLink, 
 	socket.secure(secured.cipher)
 	link := &RequesterLink{
 		Target: view.info, Auth: secured.auth, socket: socket, mux: newRequesterMux(socket), done: make(chan struct{}),
+		grantID: secured.resumedGrant,
 	}
 	go r.frameLoop(link, deviceID, instance, secured)
+	go r.keepGrantFresh(link, deviceID)
 	return link, nil
+}
+
+func wipeSecured(secured *requesterSecured) {
+	if secured != nil {
+		wipe(secured.grantSecret)
+	}
+}
+
+// keepGrantFresh marks the link's grant as used while the link is up and
+// when it ends: the target does not count idle time while a link is open.
+func (r *Dialer) keepGrantFresh(link *RequesterLink, deviceID string) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	touch := func() {
+		link.mu.Lock()
+		id := link.grantID
+		link.mu.Unlock()
+		if id != "" {
+			r.Store.touchGrant(deviceID, id, r.clock())
+		}
+	}
+	touch()
+	for {
+		select {
+		case <-link.done:
+			touch()
+			return
+		case <-ticker.C:
+			touch()
+		}
+	}
 }
 
 func handshakeCloseCode(code string) string {
@@ -407,10 +524,11 @@ func handshakeCloseCode(code string) string {
 }
 
 type requesterSecured struct {
-	cipher      *frameCipher
-	auth        string
-	grantSecret []byte
-	grantTTL    int64
+	cipher       *frameCipher
+	auth         string
+	grantSecret  []byte
+	grantTTL     int64
+	resumedGrant string
 }
 
 func (r *Dialer) handshake(ctx context.Context, io helloTransport, linkID, instance string, view *targetView) (*requesterSecured, error) {
@@ -553,7 +671,7 @@ func (r *Dialer) handshake(ctx context.Context, io helloTransport, linkID, insta
 				if !srpValidPublic(publicB) {
 					return nil, false, codeError(CodeProtocolError)
 				}
-				if r.Store.pinFailuresExhausted(target.DeviceID, r.clock()) {
+				if r.Store.pinAttemptsExhausted(target.DeviceID, r.clock()) {
 					return nil, false, codeError(CodePinAttemptsExhausted)
 				}
 				if r.Prompt == nil {
@@ -568,6 +686,11 @@ func (r *Dialer) handshake(ctx context.Context, io helloTransport, linkID, insta
 					return nil, false, err
 				}
 				defer proof.wipe()
+				// Counted as failed until the target proves the PIN.
+				attempt, err := r.Store.beginPinProof(target.DeviceID, r.clock())
+				if err != nil {
+					return nil, false, err
+				}
 				proofBody := encodePinProof(proof.publicA, proof.m1)
 				tr.add(proofBody)
 				if err := io.sendHello(proofBody); err != nil {
@@ -578,9 +701,8 @@ func (r *Dialer) handshake(ctx context.Context, io helloTransport, linkID, insta
 					return nil, false, err
 				}
 				if answer["msg"] == "reject" {
+					// Every proof without a verified pin_ok stays counted.
 					rejection, err := parseReject(answer)
-					// Every proof without a verified pin_ok counts.
-					r.Store.recordPinFailure(target.DeviceID, r.clock())
 					if err != nil {
 						return nil, false, codeError(CodeProtocolError)
 					}
@@ -597,9 +719,9 @@ func (r *Dialer) handshake(ctx context.Context, io helloTransport, linkID, insta
 				}
 				m2, err := parsePinOK(answer)
 				if err != nil || !constantTimeEqual(m2, proof.m2) {
-					r.Store.recordPinFailure(target.DeviceID, r.clock())
 					return nil, false, codeError(CodeTargetUnverified)
 				}
+				r.Store.clearPinProof(target.DeviceID, attempt)
 				tr.add(answerBody)
 				ikm = append(append([]byte(nil), shared...), proof.sessionKey...)
 				pinVerified = true
@@ -651,6 +773,9 @@ func (r *Dialer) handshake(ctx context.Context, io helloTransport, linkID, insta
 			result := &requesterSecured{
 				cipher: newFrameCipher(linkSalt, keys.kR2T, keys.ivR2T, keys.kT2R, keys.ivT2R, sent, received),
 				auth:   th.auth,
+			}
+			if th.auth == "resume" {
+				result.resumedGrant = grant.GrantID
 			}
 			if th.auth != "resume" && th.grantTTL > 0 {
 				result.grantSecret = append([]byte(nil), keys.grantSecret...)
@@ -776,7 +901,7 @@ func (r *Dialer) frameLoop(link *RequesterLink, deviceID, instance string, secur
 			switch message["t"] {
 			case "grant":
 				if grantSecret != nil {
-					r.keepGrant(deviceID, instance, message, grantSecret, secured.grantTTL)
+					r.keepGrant(link, deviceID, instance, message, grantSecret, secured.grantTTL)
 					wipe(grantSecret)
 					grantSecret = nil
 				}
@@ -791,7 +916,7 @@ func (r *Dialer) frameLoop(link *RequesterLink, deviceID, instance string, secur
 	}
 }
 
-func (r *Dialer) keepGrant(deviceID, instance string, message map[string]any, secret []byte, maxTTL int64) {
+func (r *Dialer) keepGrant(link *RequesterLink, deviceID, instance string, message map[string]any, secret []byte, maxTTL int64) {
 	now := r.clock()
 	id, _ := message["grant_id"].(string)
 	expires, ok := ParseTimestamp(stringField(message, "expires_at"))
@@ -803,13 +928,17 @@ func (r *Dialer) keepGrant(deviceID, instance string, message map[string]any, se
 	if _, valid := DecodeB64u(id, 16); !valid {
 		return
 	}
-	_ = idle
-	_ = r.Store.updateResume(func(file *resumeFile) error {
+	if r.Store.updateResume(func(file *resumeFile) error {
 		file.Grants[deviceID] = &resumeGrant{
 			InstanceID: instance, GrantID: id, Secret: B64u(secret), ExpiresAt: Timestamp(expires),
+			IdleTTL: idle, LastUsed: Timestamp(now),
 		}
 		return nil
-	})
+	}) == nil {
+		link.mu.Lock()
+		link.grantID = id
+		link.mu.Unlock()
+	}
 }
 
 // EgressStream is one egress.tcp channel as a byte stream.
@@ -821,12 +950,12 @@ type EgressStream struct {
 }
 
 // OpenEgress asks the target to connect to host:port (protocol §14.1).
-func (l *RequesterLink) OpenEgress(host string, port int, protocol string) (*EgressStream, error) {
+func (l *RequesterLink) OpenEgress(ctx context.Context, host string, port int, protocol string) (*EgressStream, error) {
 	if !validEgressHost(host) || port < 1 || port > 65535 || !egressProtocols[protocol] {
 		return nil, errors.New("invalid egress target")
 	}
 	params := map[string]any{"kind": egressKind, "host": host, "port": port, "protocol": protocol}
-	ch, accepted, err := l.mux.open(params, requesterWindow, time.Now().Add(requesterOpenTimeout))
+	ch, accepted, err := l.mux.open(ctx, params, requesterWindow, time.Now().Add(requesterOpenTimeout))
 	if err != nil {
 		return nil, err
 	}

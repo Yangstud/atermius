@@ -158,6 +158,9 @@ func accountCommand(args []string, stdout io.Writer) error {
 			if err := os.Remove(path); err != nil {
 				return err
 			}
+			if err := wipeAccountState(dir); err != nil {
+				return fmt.Errorf("signed out, but could not remove the device's local state: %w", err)
+			}
 			fmt.Fprintln(stdout, "Signed out of Atermius.")
 			return nil
 		}
@@ -192,11 +195,21 @@ func accountCommand(args []string, stdout io.Writer) error {
 			if err := os.Remove(path); err != nil {
 				return err
 			}
+			// The device identity is gone with the session.
+			if err := wipeAccountState(dir); err != nil {
+				return err
+			}
 		default:
 			if err := response.policyError(); err != nil {
 				return err
 			}
 			return fmt.Errorf("could not check account session (HTTP %d)", response.status)
+		}
+	}
+	if action == "logout" {
+		// Leftovers of an earlier session are removed all the same.
+		if err := wipeAccountState(dir); err != nil {
+			return err
 		}
 	}
 	if action != "login" {
@@ -436,4 +449,19 @@ func saveAccountSession(path string, session accountSession) error {
 		return err
 	}
 	return os.Rename(file.Name(), path)
+}
+
+// wipeAccountState removes what this CLI device kept besides the session:
+// the remote access state of both roles (keys learnt from other devices,
+// allow and deny lists, the PIN record and key, resumable grants, session
+// files) and the SSH material copied from the Vault. A running
+// `remote-access run` notices and stops.
+func wipeAccountState(dir string) error {
+	var errs []error
+	for _, name := range []string{"remote-access", "ssh"} {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

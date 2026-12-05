@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -131,6 +132,15 @@ func TestRequesterHandshakeFullPinVector(t *testing.T) {
 	if !peer.PinSeen || !peer.Confirmed {
 		t.Fatalf("pin handshake must mark the target: %+v", peer)
 	}
+	if d.Store.pinAttemptsExhausted(view.info.DeviceID, d.clock()) {
+		t.Fatal("exhausted after one good proof")
+	}
+	_ = d.Store.updateResume(func(file *resumeFile) error {
+		if len(file.Failures[view.info.DeviceID]) != 0 {
+			t.Fatalf("a proven PIN must not stay counted: %+v", file.Failures)
+		}
+		return nil
+	})
 }
 
 func TestRequesterRefusesDowngradeAfterPin(t *testing.T) {
@@ -183,7 +193,7 @@ func TestRequesterHandshakeResumeVector(t *testing.T) {
 	if err := d.Store.updateResume(func(file *resumeFile) error {
 		file.Grants[view.info.DeviceID] = &resumeGrant{
 			GrantID: v["grant_id"].(string), Secret: B64u(hexField(t, v, "grant_secret")),
-			ExpiresAt: Timestamp(now.Add(time.Hour)),
+			ExpiresAt: Timestamp(now.Add(time.Hour)), IdleTTL: 1800, LastUsed: Timestamp(now.Add(-29 * time.Minute)),
 		}
 		return nil
 	}); err != nil {
@@ -211,7 +221,12 @@ func TestRequesterPinCancelAndLimit(t *testing.T) {
 	prompt := &fixedPrompt{pin: v["pin"].(string)}
 	d, view, transport = vectorDialer(t, v, prompt)
 	for i := 0; i < requesterPinFailures; i++ {
-		d.Store.recordPinFailure(view.info.DeviceID, d.clock())
+		if _, err := d.Store.beginPinProof(view.info.DeviceID, d.clock()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Store.beginPinProof(view.info.DeviceID, d.clock()); err == nil {
+		t.Fatal("a sixth proof within 15 minutes must not start")
 	}
 	if _, err := d.handshake(context.Background(), transport, v["link_id"].(string), "", view); err == nil ||
 		err.(*Error).Code != CodePinAttemptsExhausted || len(prompt.asked) != 0 {
@@ -219,7 +234,52 @@ func TestRequesterPinCancelAndLimit(t *testing.T) {
 	}
 	later := d.clock().Add(requesterPinWindow)
 	d.now = func() time.Time { return later }
-	if d.Store.pinFailuresExhausted(view.info.DeviceID, later) {
+	if d.Store.pinAttemptsExhausted(view.info.DeviceID, later) {
 		t.Fatal("failures older than the window must not count")
+	}
+}
+
+func TestStoredGrantHonoursIdleAndExpiry(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "ra"), NewUUID(), NewUUID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	device := NewUUID()
+	put := func(lastUsed, expires time.Time) {
+		_ = store.updateResume(func(file *resumeFile) error {
+			file.Grants[device] = &resumeGrant{
+				InstanceID: "i", GrantID: B64u(randomBytes(16)), Secret: B64u(randomBytes(32)),
+				ExpiresAt: Timestamp(expires), IdleTTL: 1800, LastUsed: Timestamp(lastUsed),
+			}
+			return nil
+		})
+	}
+	put(now.Add(-10*time.Minute), now.Add(time.Hour))
+	if g, _ := store.liveGrant(device, "i", now); g == nil {
+		t.Fatal("a fresh grant must be usable")
+	}
+	if g, _ := store.liveGrant(device, "other", now); g != nil {
+		t.Fatal("a grant of another target instance must not be used")
+	}
+	put(now.Add(-31*time.Minute), now.Add(time.Hour))
+	if g, _ := store.liveGrant(device, "i", now); g != nil {
+		t.Fatal("an idle grant must not be used")
+	}
+	put(now.Add(-time.Minute), now.Add(-time.Second))
+	if g, _ := store.liveGrant(device, "i", now); g != nil {
+		t.Fatal("an expired grant must not be used")
+	}
+	_ = store.updateResume(func(file *resumeFile) error {
+		if file.Grants[device] != nil {
+			t.Fatal("an unusable grant is dropped")
+		}
+		return nil
+	})
+	if err := os.WriteFile(filepath.Join(store.Dir, "resume.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !store.pinAttemptsExhausted(device, now) {
+		t.Fatal("an unreadable store must count as exhausted")
 	}
 }

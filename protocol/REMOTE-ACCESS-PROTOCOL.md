@@ -807,7 +807,7 @@ The link is bound to the consumed token's grant. The target closes it with LINK_
 | `iv_t2r` | `HKDF(ms, link_salt, "atermius-ra-v1 iv t2r", 16)` |
 | `grant_secret` (full mode only) | `HKDF(ms, link_salt, "atermius-ra-v1 grant", 32)` |
 
-Both sides keep `grant_secret` with the `grant_id`. The requester's copy is the resumption secret, kept in memory only. Web requesters get no `grant` CTRL (`grant_ttl: 0`), so they never hold one.
+Both sides keep `grant_secret` with the `grant_id`. The requester's copy is the resumption secret, kept in memory only. Web requesters get no `grant` CTRL (`grant_ttl: 0`), so they never hold one. Exception: the headless Linux tool keeps it on disk (0600) because each of its connections is a separate process; it honours `expires_at` and `idle_ttl` locally and deletes it on sign-out (design §7.12).
 
 All MAC comparisons are constant-time.
 

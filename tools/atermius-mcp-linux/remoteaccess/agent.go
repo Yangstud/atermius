@@ -31,6 +31,7 @@ type Agent struct {
 	gate       *storeGate
 	now        func() time.Time
 	ctx        context.Context
+	stop       context.CancelCauseFunc
 
 	mu            sync.Mutex
 	settings      *Settings
@@ -114,6 +115,8 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.closeAllLinks(CodeRemoteAccessOff, CodeRemoteAccessOff)
 		a.setState("stopped", "")
 	}()
+	ctx, a.stop = context.WithCancelCause(ctx)
+	defer a.stop(nil)
 	tickCtx, stopTick := context.WithCancel(ctx)
 	defer stopTick()
 	go a.tickLoop(tickCtx)
@@ -124,11 +127,18 @@ func (a *Agent) Run(ctx context.Context) error {
 		onClosed:  a.onControlClosed,
 		logf:      a.logf,
 	})
+	if cause := context.Cause(ctx); err == nil && errors.Is(cause, errStateRemoved) {
+		err = &StopError{Err: cause}
+	}
 	if err != nil {
 		a.setState("stopped", err.Error())
 	}
 	return err
 }
+
+// errStateRemoved stops the agent after `account logout` removed its
+// state directory.
+var errStateRemoved = errors.New("the remote access state was removed (signed out)")
 
 func (a *Agent) setState(state, message string) {
 	a.mu.Lock()
@@ -305,6 +315,11 @@ func (a *Agent) tickLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+		if _, err := os.Lstat(a.Store.Dir); errors.Is(err, os.ErrNotExist) {
+			a.logf("%v: stopping", errStateRemoved)
+			a.stop(errStateRemoved)
+			return
 		}
 		if err := a.reload(false); err != nil {
 			a.logf("could not read remote access settings: %v", err)
