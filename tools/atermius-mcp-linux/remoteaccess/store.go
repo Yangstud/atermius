@@ -36,8 +36,12 @@ type Requester struct {
 	Name        string `json:"name,omitempty"`
 	Platform    string `json:"platform,omitempty"`
 	Fingerprint string `json:"key_fingerprint,omitempty"`
-	DecidedAt   string `json:"decided_at,omitempty"`
-	SeenAt      string `json:"seen_at,omitempty"`
+	// Key is the signing key (b64u) the decision was made for: the key
+	// pinned when `allow` or `deny` ran. An allow decision holds only
+	// while the device still presents this key.
+	Key       string `json:"key,omitempty"`
+	DecidedAt string `json:"decided_at,omitempty"`
+	SeenAt    string `json:"seen_at,omitempty"`
 	// WaitingUntil is set while a handshake of this requester waits for a
 	// local `allow` (auth "approval").
 	WaitingUntil string `json:"waiting_until,omitempty"`
@@ -185,16 +189,24 @@ func (s *Store) stamp(name string) string {
 	return fmt.Sprintf("%d/%d/%d", info.ModTime().UnixNano(), info.Size(), info.Sys().(*syscall.Stat_t).Ino)
 }
 
-// ReadSettings reads settings.json; a missing or foreign file yields the
-// defaults (Remote Access on, Session Sync off).
+// ErrForeignSettings means settings.json is damaged or belongs to another
+// device. It is never replaced by defaults, which would turn Remote Access
+// on and drop the deny list: the user moves it away.
+var ErrForeignSettings = errors.New("settings.json is damaged or belongs to another device; " +
+	"move it away to start over (its allow and deny lists are then lost)")
+
+// ReadSettings reads settings.json; a missing file yields the defaults
+// (Remote Access on, Session Sync off), a foreign or damaged one an error.
 func (s *Store) ReadSettings() (*Settings, error) {
 	settings := &Settings{}
 	found, err := s.readJSON("settings.json", settings)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", s.path("settings.json"), err)
 	}
-	if !found || settings.V != 1 || settings.DeviceID != s.DeviceID {
+	if !found {
 		settings = &Settings{V: 1, DeviceID: s.DeviceID, RemoteAccess: true}
+	} else if settings.V != 1 || settings.DeviceID != s.DeviceID {
+		return nil, fmt.Errorf("%s: %w", s.path("settings.json"), ErrForeignSettings)
 	}
 	if settings.Requesters == nil {
 		settings.Requesters = map[string]*Requester{}

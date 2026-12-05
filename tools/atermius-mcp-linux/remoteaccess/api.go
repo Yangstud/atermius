@@ -140,14 +140,9 @@ func (a *Account) AccountDevices(ctx context.Context) ([]AccountDevice, error) {
 			activityName, _ = activity["device_name"].(string)
 		}
 		name, _ := item["name"].(string)
-		switch {
-		case activityName != "":
-			device.Name = activityName
-		case name != "":
-			device.Name = name
-		default:
-			device.Name = id
-		}
+		// Names come from the server and reach logs and terminals: no
+		// control characters or line breaks.
+		device.Name = cleanName(activityName, cleanName(name, id))
 		devices = append(devices, device)
 	}
 	return devices, nil
@@ -173,6 +168,9 @@ func (a *Account) RemoteDevices(ctx context.Context) ([]RemoteDevice, error) {
 	}
 	if err := a.Call(ctx, http.MethodGet, "/api/v1/remote/devices", nil, &reply); err != nil {
 		return nil, err
+	}
+	for i := range reply.Devices {
+		reply.Devices[i].Name = cleanName(reply.Devices[i].Name, reply.Devices[i].DeviceID)
 	}
 	return reply.Devices, nil
 }

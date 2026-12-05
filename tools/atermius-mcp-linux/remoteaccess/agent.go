@@ -47,6 +47,7 @@ type Agent struct {
 	since         time.Time
 	stateName     string
 	lastErr       string
+	readErr       string
 }
 
 // SessionEntry is one session reported with Session Sync (protocol §8).
@@ -105,7 +106,8 @@ func (a *Agent) Run(ctx context.Context) error {
 		return a.settings.ApprovalWaitDuration()
 	}}
 	if err := a.reload(true); err != nil {
-		return err
+		// A damaged or foreign settings file needs a person.
+		return &StopError{Err: err}
 	}
 	a.setState("connecting", "")
 	defer func() {
@@ -209,18 +211,45 @@ func (a *Agent) reload(force bool) error {
 	if unchanged && !force && !lockEnded {
 		return nil
 	}
-	settings, err := a.Store.ReadSettings()
-	if err != nil {
-		return err
-	}
-	pin, err := a.Store.PinStatus(a.now())
-	if err != nil {
-		return err
-	}
+	// Settings and the PIN are read independently, and both fail closed:
+	// unreadable settings keep the last deny list but stop accepting, an
+	// unreadable PIN counts as hard-locked.
+	settings, settingsErr := a.Store.ReadSettings()
+	pin, pinErr := a.Store.PinStatus(a.now())
 	a.mu.Lock()
 	previous, previousPin := a.settings, a.pin
-	a.settings, a.pin, a.stamps = settings, pin, stamps
 	a.mu.Unlock()
+	if settingsErr != nil {
+		if previous == nil {
+			return settingsErr
+		}
+		kept := *previous
+		kept.Requesters = make(map[string]*Requester, len(previous.Requesters))
+		for id, record := range previous.Requesters {
+			copied := *record
+			kept.Requesters[id] = &copied
+		}
+		kept.RemoteAccess, kept.SessionSync = false, false
+		settings = &kept
+	}
+	if pinErr != nil {
+		pin = PinStatus{State: PinHardLock, Generation: previousPin.Generation}
+	}
+	readErr := ""
+	if settingsErr != nil || pinErr != nil {
+		readErr = fmt.Sprint(errors.Join(settingsErr, pinErr))
+		stamps = "" // read again on the next tick
+	}
+	a.mu.Lock()
+	a.settings, a.pin, a.stamps = settings, pin, stamps
+	reportErr := readErr != a.readErr
+	a.readErr = readErr
+	a.mu.Unlock()
+	if reportErr && readErr != "" {
+		a.logf("not accepting until fixed: %s", readErr)
+	} else if reportErr {
+		a.logf("remote access settings are readable again")
+	}
 	if previous == nil {
 		return nil
 	}
@@ -280,11 +309,11 @@ func (a *Agent) tickLoop(ctx context.Context) {
 		if err := a.reload(false); err != nil {
 			a.logf("could not read remote access settings: %v", err)
 		}
-		for _, id := range a.grants.expire() {
-			grantID := id
-			a.revokeLinks(func(l *inboundLink) bool { return l.secured != nil && l.secured.grantID == grantID },
-				CodeGrantRevoked, CodeGrantRevoked)
-		}
+		a.grants.expire()
+		// Links whose grant ended (expired, evicted or revoked) close.
+		a.revokeLinks(func(l *inboundLink) bool {
+			return l.authenticated && l.secured != nil && !a.grants.isValid(l.secured.grantID, l.requester)
+		}, CodeGrantRevoked, CodeGrantRevoked)
 		a.reportSessions()
 		statusEvery++
 		if statusEvery >= 5 {
@@ -548,7 +577,8 @@ func (a *Agent) serveDevice(link *inboundLink) {
 		}
 	}()
 	handshake := &targetHandshake{
-		store: a.Store, signer: a.Account.Signer, accountID: a.Account.AccountID, deviceID: a.Account.DeviceID,
+		deadline: started.Add(handshakeTimeout),
+		store:    a.Store, signer: a.Account.Signer, accountID: a.Account.AccountID, deviceID: a.Account.DeviceID,
 		instanceID: a.instanceID, grants: a.grants, now: a.now, entropy: osEntropy{},
 		directory: a.Account.AccountDevices, gate: a.gate,
 		epoch: func() int64 {
@@ -579,14 +609,17 @@ func (a *Agent) serveDevice(link *inboundLink) {
 		socket.close(CodePeerDenied)
 		return
 	}
-	link.mux = newTargetMux(socket, func(ch *muxChannel, params map[string]any) (*openDecision, *Error) {
+	mux := newTargetMux(socket, func(ch *muxChannel, params map[string]any) (*openDecision, *Error) {
 		return a.decideOpen(ctx, link, params)
 	})
-	link.mux.onChange = a.writeStatus
+	mux.onChange = a.writeStatus
+	name := link.requester
 	if requester, _ := a.Store.ReadSettings(); requester != nil && requester.Requesters[link.requester] != nil {
-		link.name = requester.Requesters[link.requester].Name
+		name = cleanName(requester.Requesters[link.requester].Name, link.requester)
 	}
 	a.mu.Lock()
+	link.mux = mux
+	link.name = name
 	link.secured = secured
 	link.authenticated = true
 	a.mu.Unlock()
@@ -700,16 +733,16 @@ func (a *Agent) decideOpen(ctx context.Context, link *inboundLink, params map[st
 // channel deciding now included).
 func (a *Agent) channelCount() int {
 	a.mu.Lock()
-	links := make([]*inboundLink, 0, len(a.links))
+	muxes := make([]*targetMux, 0, len(a.links))
 	for _, link := range a.links {
-		links = append(links, link)
+		if link.mux != nil {
+			muxes = append(muxes, link.mux)
+		}
 	}
 	a.mu.Unlock()
 	total := 0
-	for _, link := range links {
-		if link.mux != nil {
-			total += link.mux.count()
-		}
+	for _, mux := range muxes {
+		total += mux.count()
 	}
 	return total
 }
@@ -855,23 +888,28 @@ func (a *Agent) writeStatus() {
 		PID: os.Getpid(), State: a.stateName, Since: Timestamp(a.since), UpdatedAt: Timestamp(a.now()),
 		Error: a.lastErr, Instance: a.instanceID, Links: []LinkStatus{},
 	}
-	links := make([]*inboundLink, 0, len(a.links))
+	// Snapshot under the lock: serveDevice sets these fields under it.
+	type linkView struct {
+		entry  LinkStatus
+		opened time.Time
+		mux    *targetMux
+	}
+	views := make([]linkView, 0, len(a.links))
 	for _, link := range a.links {
-		if link.authenticated {
-			links = append(links, link)
+		if link.authenticated && link.secured != nil {
+			views = append(views, linkView{entry: LinkStatus{
+				LinkID: link.id, RequesterID: link.requester, Name: link.name, Platform: link.secured.peerPlatform,
+				Auth: link.secured.auth, Tier: link.secured.tier, OpenedAt: Timestamp(link.opened), Channels: []string{},
+			}, opened: link.opened, mux: link.mux})
 		}
 	}
 	a.mu.Unlock()
-	sort.Slice(links, func(i, j int) bool { return links[i].opened.Before(links[j].opened) })
-	for _, link := range links {
-		entry := LinkStatus{
-			LinkID: link.id, RequesterID: link.requester, Name: link.name, Platform: link.secured.peerPlatform,
-			Auth: link.secured.auth, Tier: link.secured.tier, OpenedAt: Timestamp(link.opened), Channels: []string{},
+	sort.Slice(views, func(i, j int) bool { return views[i].opened.Before(views[j].opened) })
+	for _, view := range views {
+		if view.mux != nil {
+			view.entry.Channels = append(view.entry.Channels, view.mux.kinds()...)
 		}
-		if link.mux != nil {
-			entry.Channels = append(entry.Channels, link.mux.kinds()...)
-		}
-		status.Links = append(status.Links, entry)
+		status.Links = append(status.Links, view.entry)
 	}
 	if err := a.Store.WriteStatus(status); err != nil {
 		a.logf("could not write status: %v", err)

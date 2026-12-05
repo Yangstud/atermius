@@ -67,10 +67,17 @@ func (s *Store) readPin() (*pinRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !found || record.V != 1 || record.DeviceID != s.DeviceID {
-		// Absent, or restored from another device: no PIN. A foreign
-		// record keeps nothing, so the generation starts over above it.
+	if !found {
 		return &pinRecord{V: 1, DeviceID: s.DeviceID}, nil
+	}
+	_, lockParses := ParseTimestamp(record.LockedUntil)
+	if record.V != 1 || record.DeviceID != s.DeviceID || (record.LockedUntil != "" && !lockParses) ||
+		record.Generation < 0 || record.Failures < 0 {
+		// Restored from another device or damaged: hard-locked until
+		// `pin reset`, never "no PIN" (design §7.11). The new generation
+		// starts above whatever the record claimed.
+		return &pinRecord{V: 1, DeviceID: s.DeviceID, Enabled: true, HardLocked: true,
+			Generation: max(record.Generation, 0)}, nil
 	}
 	return record, nil
 }
@@ -244,7 +251,7 @@ func (s *Store) statusOf(record *pinRecord, now time.Time) PinStatus {
 // SetPin stores a new PIN (design §7.10). The PIN is validated and
 // stretched with Argon2id (3 passes, 64 MiB) before the lock is taken.
 func (s *Store) SetPin(pin string) error {
-	normalized, err := ValidatePIN(pin)
+	normalized, err := ValidateTargetPIN(pin)
 	if err != nil {
 		return err
 	}
@@ -322,11 +329,14 @@ func (s *Store) VerifyPin(pin string, now time.Time) (bool, error) {
 // wiped and the generation moves, which revokes every grant.
 func (s *Store) DisablePin() error {
 	return s.Locked(func() error {
-		current, err := s.readPin()
-		if err != nil {
-			return err
+		generation := time.Now().Unix()
+		if current, err := s.readPin(); err == nil {
+			generation = current.Generation + 1
 		}
-		return s.writePin(&pinRecord{V: 1, DeviceID: s.DeviceID, Generation: current.Generation + 1})
+		// An unreadable record (bad mode, broken JSON) is replaced: reset
+		// must always work. Its generation is unknown, so the new one is
+		// the clock's, far above any count of PIN changes.
+		return s.writePin(&pinRecord{V: 1, DeviceID: s.DeviceID, Generation: generation})
 	})
 }
 

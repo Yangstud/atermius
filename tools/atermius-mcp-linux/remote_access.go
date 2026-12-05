@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -217,18 +218,33 @@ func remoteAccessCommand(args []string, stdin io.Reader, stdout io.Writer) error
 		if device == nil && action == "allow" {
 			return errors.New("no device with this id in the account")
 		}
-		name, platform, fingerprint := "", "", ""
+		// The decision is made for the key pinned now (trust on first use,
+		// never re-pinned): a different key served later is refused.
+		name, platform, key, fingerprint := "", "", "", ""
 		if device != nil {
 			name, platform = device.Name, device.Platform
-			if key, ok := remoteaccess.DecodeB64u(device.SigningKey, 32); ok {
-				fingerprint = remoteaccess.KeyFingerprint(key)
+			pinned, err := store.PinPeerFromDirectory(id, device.SigningKey, device.Platform, now)
+			if err != nil && action == "allow" {
+				return fmt.Errorf("%w: the account lists another key for this device than the one pinned before; "+
+					"it is not allowed", err)
 			}
+			if err == nil {
+				key = pinned.Key
+			} else if earlier, _ := store.Peer(id); earlier != nil {
+				key = earlier.Key
+			}
+		} else if earlier, _ := store.Peer(id); earlier != nil {
+			key = earlier.Key
 		}
-		if _, err := store.Decide(id, action == "allow", name, platform, fingerprint, now); err != nil {
+		if raw, ok := remoteaccess.DecodeB64u(key, 32); ok {
+			fingerprint = remoteaccess.KeyFingerprint(raw)
+		}
+		if _, err := store.Decide(id, action == "allow", name, platform, key, now); err != nil {
 			return err
 		}
 		if action == "allow" {
-			fmt.Fprintf(stdout, "Allowed %s (%s). It can connect without the PIN when the PIN is off.\n",
+			fmt.Fprintf(stdout, "Allowed %s with key %s. Compare it with Settings › Remote access on that device.\n"+
+				"It can connect without the PIN when the PIN is off; another key is refused.\n",
 				strconv.QuoteToGraphic(name), fingerprint)
 		} else {
 			fmt.Fprintf(stdout, "Denied %s. Its links and grants end now.\n", id)
@@ -462,7 +478,7 @@ func remoteAccessPin(store *remoteaccess.Store, args []string, stdin io.Reader, 
 		if err != nil {
 			return err
 		}
-		if _, err := remoteaccess.ValidatePIN(pin); err != nil {
+		if _, err := remoteaccess.ValidateTargetPIN(pin); err != nil {
 			return err
 		}
 		if reader.tty {
@@ -541,24 +557,59 @@ func newSecretReader(in io.Reader, out io.Writer) *secretReader {
 func (r *secretReader) read(prompt string) (string, error) {
 	if r.tty {
 		fmt.Fprint(os.Stderr, prompt)
-		original, err := unix.IoctlGetTermios(r.fd, unix.TCGETS)
+		restore, err := hideInput(r.fd, os.Stderr)
 		if err != nil {
 			return "", err
 		}
-		silent := *original
-		silent.Lflag &^= unix.ECHO
-		silent.Lflag |= unix.ICANON | unix.ISIG
-		if err := unix.IoctlSetTermios(r.fd, unix.TCSETS, &silent); err != nil {
-			return "", err
-		}
-		defer func() {
-			_ = unix.IoctlSetTermios(r.fd, unix.TCSETS, original)
-			fmt.Fprintln(os.Stderr)
-		}()
+		defer restore()
 	}
 	line, err := r.lines.ReadString('\n')
 	if err != nil && !(errors.Is(err, io.EOF) && line != "") {
 		return "", errors.New("no PIN entered")
 	}
 	return strings.TrimRight(line, "\r\n"), nil
+}
+
+// hideInput turns echo off on the terminal fd until restore. A signal
+// that arrives meanwhile (Ctrl-C) restores the terminal before the
+// process ends, so the shell is never left without echo.
+func hideInput(fd int, out io.Writer) (restore func(), err error) {
+	original, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		return nil, err
+	}
+	silent := *original
+	silent.Lflag &^= unix.ECHO
+	silent.Lflag |= unix.ICANON | unix.ISIG
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	if err := unix.IoctlSetTermios(fd, unix.TCSETS, &silent); err != nil {
+		signal.Stop(signals)
+		return nil, err
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	put := func() {
+		once.Do(func() {
+			_ = unix.IoctlSetTermios(fd, unix.TCSETS, original)
+			fmt.Fprintln(out)
+		})
+	}
+	go func() {
+		select {
+		case sig := <-signals:
+			put()
+			code := 130
+			if s, ok := sig.(syscall.Signal); ok {
+				code = 128 + int(s)
+			}
+			os.Exit(code)
+		case <-done:
+		}
+	}()
+	return func() {
+		close(done)
+		signal.Stop(signals)
+		put()
+	}, nil
 }

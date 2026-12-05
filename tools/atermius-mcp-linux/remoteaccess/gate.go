@@ -2,6 +2,7 @@ package remoteaccess
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -42,26 +43,38 @@ func boundRequesters(s *Settings) {
 	}
 }
 
-// Decide stores an allow or deny decision for deviceID.
-func (s *Store) Decide(deviceID string, allowed bool, name, platform, fingerprint string, now time.Time) (*Settings, error) {
+// Decide stores an allow or deny decision for deviceID, made for the
+// pinned signing key (b64u; empty only to deny a device that is no longer
+// in the account).
+func (s *Store) Decide(deviceID string, allowed bool, name, platform, key string, now time.Time) (*Settings, error) {
+	if allowed && key == "" {
+		return nil, errors.New("an allow decision needs the device's pinned key")
+	}
+	fingerprint := ""
+	if key != "" {
+		raw, ok := DecodeB64u(key, 32)
+		if !ok {
+			return nil, errors.New("invalid device key")
+		}
+		fingerprint = KeyFingerprint(raw)
+	}
 	return s.UpdateSettings(func(settings *Settings) error {
 		previous := settings.Requesters[deviceID]
-		record := &Requester{State: RequesterDenied, DecidedAt: Timestamp(now)}
+		record := &Requester{State: RequesterDenied, DecidedAt: Timestamp(now), Key: key, Fingerprint: fingerprint}
 		if allowed {
 			record.State = RequesterAllowed
 		}
 		if previous != nil {
-			record.Name, record.Platform, record.Fingerprint, record.SeenAt = previous.Name, previous.Platform,
-				previous.Fingerprint, previous.SeenAt
+			record.Name, record.Platform, record.SeenAt = previous.Name, previous.Platform, previous.SeenAt
+			if key == "" {
+				record.Key, record.Fingerprint = previous.Key, previous.Fingerprint
+			}
 		}
 		if name != "" {
 			record.Name = cleanName(name, record.Name)
 		}
 		if platform != "" && record.Platform == "" {
 			record.Platform = platform
-		}
-		if fingerprint != "" && record.Fingerprint == "" {
-			record.Fingerprint = fingerprint
 		}
 		settings.Requesters[deviceID] = record
 		boundRequesters(settings)
@@ -103,19 +116,28 @@ type storeGate struct {
 	poll  time.Duration
 }
 
-func (g *storeGate) decision(deviceID string) string {
+// decisionKeyChanged is returned by decision when deviceID is allowed but
+// for another key than the one it presents now.
+const decisionKeyChanged = "key_changed"
+
+func (g *storeGate) decision(deviceID, key string) string {
 	settings, err := g.store.ReadSettings()
 	if err != nil {
 		// Unreadable decisions never allow anybody.
 		return RequesterDenied
 	}
-	if record := settings.Requesters[deviceID]; record != nil {
-		return record.State
+	record := settings.Requesters[deviceID]
+	if record == nil {
+		return RequesterKnown
 	}
-	return RequesterKnown
+	if record.State == RequesterAllowed && record.Key != key {
+		return decisionKeyChanged
+	}
+	return record.State
 }
 
-func (g *storeGate) remember(device AccountDevice, platform, fingerprint string) {
+func (g *storeGate) remember(device AccountDevice, platform, key string) {
+	raw, _ := DecodeB64u(key, 32)
 	_, _ = g.store.UpdateSettings(func(settings *Settings) error {
 		record := settings.Requesters[device.DeviceID]
 		if record == nil {
@@ -124,7 +146,11 @@ func (g *storeGate) remember(device AccountDevice, platform, fingerprint string)
 		}
 		record.Name = cleanName(device.Name, record.Name)
 		record.Platform = platform
-		record.Fingerprint = fingerprint
+		// A decision keeps the key it was made for; only an undecided
+		// record shows the key seen last.
+		if record.Key == "" && record.State == RequesterKnown {
+			record.Fingerprint = KeyFingerprint(raw)
+		}
 		record.SeenAt = Timestamp(g.now())
 		boundRequesters(settings)
 		return nil
@@ -133,7 +159,7 @@ func (g *storeGate) remember(device AccountDevice, platform, fingerprint string)
 
 // approve waits for `remote-access allow|deny`. Nothing is decided on
 // timeout: the requester stays unknown and is refused.
-func (g *storeGate) approve(ctx context.Context, device AccountDevice, platform, fingerprint string) (bool, error) {
+func (g *storeGate) approve(ctx context.Context, device AccountDevice, key string) (bool, error) {
 	wait := g.wait()
 	if wait <= 0 {
 		return false, codeError(CodePeerNotAllowed)
@@ -164,11 +190,13 @@ func (g *storeGate) approve(ctx context.Context, device AccountDevice, platform,
 	ticker := time.NewTicker(g.poll)
 	defer ticker.Stop()
 	for {
-		switch g.decision(device.DeviceID) {
+		switch g.decision(device.DeviceID, key) {
 		case RequesterAllowed:
 			return true, nil
 		case RequesterDenied:
 			return false, nil
+		case decisionKeyChanged:
+			return false, codeError(CodePeerKeyChanged)
 		}
 		select {
 		case <-ctx.Done():

@@ -1,10 +1,12 @@
 package remoteaccess
 
 import (
+	"errors"
 	"math/big"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,14 +92,25 @@ func TestSetVerifyDisablePin(t *testing.T) {
 	if err := store.SetPin("12345"); err != ErrPinTooShort {
 		t.Fatalf("short: %v", err)
 	}
-	if err := store.SetPin("２４６８１０"); err != nil { // NFKC: fullwidth digits
+	for _, weak := range []string{"246810", "135792468", "abc123x"} {
+		if err := store.SetPin(weak); err != ErrPinWeakForHeadless {
+			t.Fatalf("%q must be too weak for the headless device: %v", weak, err)
+		}
+	}
+	if err := store.SetPin("e\u0301" + strings.Repeat("\u0301", 30)); err != ErrPinCombining {
+		t.Fatalf("31 combining marks: %v", err)
+	}
+	if _, err := ValidateTargetPIN("abcd123x"); err != nil {
+		t.Fatalf("8 characters with a non-digit: %v", err)
+	}
+	if err := store.SetPin("２４６８１０１３５７"); err != nil { // NFKC: fullwidth digits, 10 of them
 		t.Fatal(err)
 	}
-	ok, err := store.VerifyPin("246810", time.Now())
+	ok, err := store.VerifyPin("2468101357", time.Now())
 	if err != nil || !ok {
 		t.Fatalf("verify normalized PIN: %v %v", ok, err)
 	}
-	ok, _ = store.VerifyPin("246811", time.Now())
+	ok, _ = store.VerifyPin("2468101358", time.Now())
 	if ok {
 		t.Fatal("wrong PIN verified")
 	}
@@ -127,7 +140,7 @@ func TestSetVerifyDisablePin(t *testing.T) {
 		t.Fatalf("disabled: %+v", status)
 	}
 	data, _ := os.ReadFile(filepath.Join(store.Dir, "pin.json"))
-	if len(data) == 0 || containsAny(string(data), "246810", "verifier\": \"") {
+	if len(data) == 0 || containsAny(string(data), "2468101357", "verifier\": \"") {
 		t.Fatalf("pin.json after disable: %s", data)
 	}
 	_ = big.NewInt
@@ -186,5 +199,87 @@ func TestEgressFloor(t *testing.T) {
 		if _, rejection := parseEgressTarget(params); rejection == nil || rejection.Code != code {
 			t.Errorf("%s: got %v want %s", body, rejection, code)
 		}
+	}
+}
+
+func TestForeignOrDamagedPinRecordIsHardLocked(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "ra"), NewUUID(), NewUUID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []*pinRecord{
+		{V: 1, DeviceID: NewUUID(), Enabled: false, Generation: 4},
+		{V: 2, DeviceID: store.DeviceID},
+		{V: 1, DeviceID: store.DeviceID, Enabled: false, LockedUntil: "soon"},
+	} {
+		if err := store.writePin(record); err != nil {
+			t.Fatal(err)
+		}
+		status, err := store.PinStatus(time.Now())
+		if err != nil || status.State != PinHardLock {
+			t.Fatalf("%+v must read as hard-locked: %+v %v", record, status, err)
+		}
+	}
+	// Unreadable JSON: reset still works and moves the generation on.
+	if err := store.writeFile("pin.json", []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PinStatus(time.Now()); err == nil {
+		t.Fatal("broken pin.json must be an error")
+	}
+	if err := store.DisablePin(); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := store.PinStatus(time.Now()); err != nil || status.State != PinOff || status.Generation < 5 {
+		t.Fatalf("after reset: %+v %v", status, err)
+	}
+}
+
+func TestForeignSettingsFailClosed(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "ra"), NewUUID(), NewUUID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.writeJSON("settings.json", &Settings{V: 1, DeviceID: NewUUID(), RemoteAccess: false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ReadSettings(); !errors.Is(err, ErrForeignSettings) {
+		t.Fatalf("foreign settings: %v", err)
+	}
+	if _, err := store.UpdateSettings(func(*Settings) error { return nil }); err == nil {
+		t.Fatal("foreign settings must not be overwritten with defaults")
+	}
+	gate := &storeGate{store: store, now: time.Now}
+	if gate.decision(NewUUID(), "") != RequesterDenied {
+		t.Fatal("unreadable decisions allow nobody")
+	}
+}
+
+func TestAllowIsBoundToTheKey(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "ra"), NewUUID(), NewUUID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := NewUUID()
+	key, other := B64u(randomBytes(32)), B64u(randomBytes(32))
+	if _, err := store.Decide(device, true, "Laptop", "linux", "", time.Now()); err == nil {
+		t.Fatal("allow without a key")
+	}
+	if _, err := store.Decide(device, true, "Laptop", "linux", key, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	gate := &storeGate{store: store, now: time.Now}
+	if got := gate.decision(device, key); got != RequesterAllowed {
+		t.Fatalf("same key: %s", got)
+	}
+	if got := gate.decision(device, other); got != decisionKeyChanged {
+		t.Fatalf("another key: %s", got)
+	}
+	// A later handshake does not rewrite the decision's key.
+	gate.remember(AccountDevice{DeviceID: device, Name: "Laptop\x1b[2J"}, "linux", other)
+	settings, _ := store.ReadSettings()
+	record := settings.Requesters[device]
+	if record.Key != key || record.Name != "Laptop[2J" {
+		t.Fatalf("record after remember: %+v", record)
 	}
 }

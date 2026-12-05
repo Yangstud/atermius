@@ -48,13 +48,15 @@ type AccountDevice struct {
 
 // requesterGate is the target's local authorization (design §7.13).
 type requesterGate interface {
-	// decision is "allowed", "denied" or "known" (also for new devices).
-	decision(deviceID string) string
+	// decision is "allowed", "denied" or "known" (also for new devices)
+	// for a requester presenting key (b64u), or decisionKeyChanged when it
+	// was allowed for another key.
+	decision(deviceID, key string) string
 	// remember records a requester that reached the handshake.
-	remember(device AccountDevice, platform, fingerprint string)
+	remember(device AccountDevice, platform, key string)
 	// approve waits for a local decision: true (allowed), false (denied)
 	// or an error when nobody decided in time.
-	approve(ctx context.Context, device AccountDevice, platform, fingerprint string) (bool, error)
+	approve(ctx context.Context, device AccountDevice, key string) (bool, error)
 }
 
 type securedLink struct {
@@ -81,6 +83,8 @@ type targetHandshake struct {
 	gate       requesterGate
 	epoch      func() int64
 	logf       func(string, ...any)
+	// deadline ends the handshake (zero: handshakeTimeout from run).
+	deadline time.Time
 }
 
 // targetLinkState tracks one link across its client_hello attempts.
@@ -124,7 +128,12 @@ func rejectOutcome(e *Error) attemptOutcome {
 // the server named peerDeviceID. It returns the secured link or the
 // refusal; the caller closes the link on error.
 func (t *targetHandshake) run(ctx context.Context, io helloTransport, linkID, peerDeviceID string) (*securedLink, error) {
-	deadline := t.now().Add(handshakeTimeout)
+	// The whole handshake, the wait for the first hello included, ends
+	// handshakeTimeout after the link paired.
+	deadline := t.deadline
+	if deadline.IsZero() {
+		deadline = t.now().Add(handshakeTimeout)
+	}
 	state := &targetLinkState{}
 	defer func() {
 		if state.admitted {
@@ -213,7 +222,12 @@ func (t *targetHandshake) attempt(ctx context.Context, io helloTransport, helloB
 	if d := hello.time.Sub(t.now()); d > helloTimeSkew || d < -helloTimeSkew {
 		return rejectOutcome(codeError(CodeHelloReplayed)), nil
 	}
-	decision := t.gate.decision(requester)
+	decision := t.gate.decision(requester, pinned.Key)
+	if decision == decisionKeyChanged {
+		// Allowed for another key than the one pinned now (design §7.13).
+		t.logf("device %s presents another key than the one it was allowed with: refused", requester)
+		return rejectOutcome(codeError(CodePeerKeyChanged)), nil
+	}
 	rejection, recorded, err := t.store.admitHello(t.now(), t.instanceID, requester, B64u(hello.nonce), linkID,
 		state.linkRecorded, decision == RequesterDenied)
 	if err != nil {
@@ -234,7 +248,7 @@ func (t *targetHandshake) attempt(ctx context.Context, io helloTransport, helloB
 		platform = "web"
 	}
 	fingerprint := KeyFingerprint(key)
-	t.gate.remember(*entry, platform, fingerprint)
+	t.gate.remember(*entry, platform, pinned.Key)
 
 	epoch := t.epoch()
 	allowed := decision == RequesterAllowed
@@ -336,8 +350,12 @@ func (t *targetHandshake) attempt(ctx context.Context, io helloTransport, helloB
 		t.logf("device %s (%s, %s) asks to use this device; run `remote-access allow %s` to allow it",
 			entry.Name, platform, fingerprint, requester)
 		approveCtx, cancel := context.WithDeadline(ctx, deadline)
-		answer, err := t.gate.approve(approveCtx, *entry, platform, fingerprint)
+		answer, err := t.gate.approve(approveCtx, *entry, pinned.Key)
 		cancel()
+		var remote *Error
+		if errors.As(err, &remote) && remote.Code == CodePeerKeyChanged {
+			return rejectOutcome(remote), nil
+		}
 		if err != nil {
 			return rejectOutcome(codeError(CodePeerNotAllowed)), nil
 		}

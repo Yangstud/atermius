@@ -177,9 +177,9 @@ type fixedGate struct {
 	approved bool
 }
 
-func (g *fixedGate) decision(string) string                 { return g.state }
+func (g *fixedGate) decision(string, string) string         { return g.state }
 func (g *fixedGate) remember(AccountDevice, string, string) {}
-func (g *fixedGate) approve(context.Context, AccountDevice, string, string) (bool, error) {
+func (g *fixedGate) approve(context.Context, AccountDevice, string) (bool, error) {
 	return g.approved, nil
 }
 

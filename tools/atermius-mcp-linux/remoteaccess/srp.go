@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"math/big"
+	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -136,6 +137,7 @@ var (
 	ErrPinTooShort     = errors.New("the PIN must have at least 6 characters")
 	ErrPinTooLong      = errors.New("the PIN must have at most 32 characters")
 	ErrPinAllIdentical = errors.New("the PIN must not repeat one character")
+	ErrPinCombining    = errors.New("the PIN has too many combining marks in a row")
 )
 
 // ValidatePIN returns the normalized PIN or a validation error.
@@ -157,6 +159,37 @@ func ValidatePIN(pin string) (string, error) {
 	}
 	if same {
 		return "", ErrPinAllIdentical
+	}
+	if strings.ContainsRune(normalized, '\u034f') {
+		// Go's NFKC inserts U+034F after 30 non-starters (Stream-Safe
+		// Text Format) where Dart does not: such a PIN would not match
+		// across implementations.
+		return "", ErrPinCombining
+	}
+	return normalized, nil
+}
+
+// ErrPinWeakForHeadless is the stronger rule for this device's own PIN.
+var ErrPinWeakForHeadless = errors.New("on this device the PIN needs at least 8 characters including a " +
+	"non-digit, or at least 10 digits: its verifier and the key sealing it are on the same disk")
+
+// ValidateTargetPIN checks a PIN set for this headless device. The
+// verifier and pin.key share a directory (no system key store on a
+// headless Linux), so a copy of both allows an offline Argon2id search;
+// the minimum is raised from 10^6 six-digit PINs to at least 10^10 digit
+// PINs or 8 characters with a non-digit.
+func ValidateTargetPIN(pin string) (string, error) {
+	normalized, err := ValidatePIN(pin)
+	if err != nil {
+		return "", err
+	}
+	runes := []rune(normalized)
+	digits := true
+	for _, r := range runes {
+		digits = digits && r >= '0' && r <= '9'
+	}
+	if (digits && len(runes) < 10) || (!digits && len(runes) < 8) {
+		return "", ErrPinWeakForHeadless
 	}
 	return normalized, nil
 }
