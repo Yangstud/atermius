@@ -10,8 +10,8 @@
 #   bash tools/remote_access_e2e/android_vm_check.sh
 #
 # Environment:
-#   ATERMIUS_ANDROID_SERIAL       adb serial (default 172.19.100.4:5555, the
-#                                 shared LineageOS test VM)
+#   ATERMIUS_ANDROID_SERIAL       adb serial of the test device (required,
+#                                 e.g. 192.0.2.10:5555)
 #   ATERMIUS_ANDROID_APK          optional APK to install first. Installed with
 #                                 `adb install -r` only: never uninstalled,
 #                                 never downgraded (-d), data never cleared.
@@ -28,7 +28,11 @@
 # Exit code: 0 passed, 1 a step failed, 2 the check could not run.
 set -uo pipefail
 
-serial=${ATERMIUS_ANDROID_SERIAL:-172.19.100.4:5555}
+serial=${ATERMIUS_ANDROID_SERIAL:-}
+if [[ -z "$serial" ]]; then
+  echo "SKIP android_vm_check: set ATERMIUS_ANDROID_SERIAL to the test device's adb serial" >&2
+  exit 2
+fi
 package=com.atermius.aterm_client
 service=BackgroundAgentService
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }

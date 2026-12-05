@@ -121,7 +121,7 @@ security page changes, update the coordinates in `linux_packaged_check.py`
 bash tools/remote_access_e2e/android_vm_check.sh
 ```
 
-The default device is the shared LineageOS test VM `172.19.100.4:5555`.
+Set `ATERMIUS_ANDROID_SERIAL` to the adb serial of the test device (for example `192.0.2.10:5555`).
 
 **Steps.**
 

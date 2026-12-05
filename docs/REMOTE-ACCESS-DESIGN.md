@@ -2698,7 +2698,7 @@ The machine-readable plan is in the workflow output. In summary:
 **Packaged and device checks (T1 scripts, run by the release workflow, not by the user).**
 
 - Linux AppImage under Xvfb (`release-tools/linux-window-e2e`): auto start through XDG with `--background` and MCP off; the tray; reconnect after a server restart.
-- Android VM 172.19.100.4: the background agent foreground service survives Back; reboot through `adb reboot`; the device comes online within 60 s when auto start is on.
+- Android test device: the background agent foreground service survives Back; reboot through `adb reboot`; the device comes online within 60 s when auto start is on.
 - Windows `Run` key under the existing auto-update e2e.
 - macOS and iOS: compile probes only (`ios-compile-probe` branch); runtime unverified.
 
@@ -2707,7 +2707,7 @@ The machine-readable plan is in the workflow output. In summary:
 ## 24. Rollout
 
 1. Merge the slices behind the server flag, which defaults to off. Release a client: the UI stays hidden without the capability, so shipping is safe.
-2. Enable on the development instance (172.19.99.1) and the preview machine with `ATERMIUS_REMOTE_ACCESS_ENABLED=true`, plus `ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true` where guacd runs. Run T1 against it.
+2. Enable on the development instance and the preview machine with `ATERMIUS_REMOTE_ACCESS_ENABLED=true`, plus `ATERMIUS_REMOTE_ACCESS_SERVER_DESKTOP=true` where guacd runs. Run T1 against it.
 3. Add the `/remote/` WebSocket location to nginx and the service worker `NETWORK_ONLY` list (D1). Purge the Cloudflare cache after the web bundle changes.
 4. Enable on the production instance after it passes. Record the change in the release-tools instance manual.
 5. MH: threshold tuning, fuzzing of the frame parser and handshake JSON, external review, and evaluation of multi-node PostgreSQL (v2).
