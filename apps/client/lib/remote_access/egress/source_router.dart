@@ -222,6 +222,54 @@ abstract final class SourceRouter {
   }
 }
 
+/// Ends of a connection through a remote client that are no refusal: the
+/// destination or this device closed it, or the link went away without
+/// naming a reason (the transport reports that itself).
+const _ordinaryRemoteEgressEnds = {
+  'eof',
+  'closed',
+  'ended',
+  'detached',
+  'replaced',
+  RemoteErrorCode.linkClosed,
+};
+
+/// Whether an established connection through a remote client was ended by
+/// that client with a reason of its own (Remote Access turned off, this
+/// device revoked, its workspace locked …). The tab says so at once
+/// (design §7.3) instead of at the next attempt.
+bool remoteEgressEndIsRefusal(String? code) =>
+    code != null && !_ordinaryRemoteEgressEnds.contains(code);
+
+/// Refusals of a remote client that no automatic attempt can get past: this
+/// device is denied or unknown there, a key or account does not match, the
+/// user cancelled or used up the PIN prompt, or what was asked is not
+/// offered. Automatic reconnects stop after one of them (each would be
+/// another refused handshake); Reconnect and Retry still work. Temporary
+/// states (offline, locked, PIN lockout, rate limits, Remote Access off, a
+/// revoked grant that a PIN restores) keep the automatic attempts.
+const remoteSourceFinalCodes = {
+  RemoteErrorCode.disabled,
+  RemoteErrorCode.deviceNotFound,
+  RemoteErrorCode.loop,
+  RemoteErrorCode.featureUnavailable,
+  RemoteErrorCode.accountMismatch,
+  RemoteErrorCode.peerUnknown,
+  RemoteErrorCode.peerKeyChanged,
+  RemoteErrorCode.peerDenied,
+  RemoteErrorCode.peerNotAllowed,
+  RemoteErrorCode.badSignature,
+  RemoteErrorCode.unsupportedSuite,
+  RemoteErrorCode.pinHardLocked,
+  RemoteErrorCode.pinCancelled,
+  RemoteErrorCode.pinAttemptsExhausted,
+  RemoteErrorCode.targetUnverified,
+  RemoteErrorCode.unverifiedDeclined,
+  RemoteErrorCode.unsupportedKind,
+  RemoteErrorCode.featureOff,
+  RemoteErrorCode.targetForbidden,
+};
+
 /// Text for a failed [RemoteSourcePlan] code, or for a remote-access error
 /// ([RemoteAccessException] or code) of a connection through a device.
 String remoteSourceErrorText(

@@ -140,6 +140,13 @@ class RemoteEgressSocket implements SSHSocket {
   /// Whether the target closed its sending direction.
   bool get remoteEof => _remoteEof;
 
+  /// The code the channel ended with: `eof` or `closed` for an ordinary
+  /// end, the LINK_CLOSE or REJECT code when the target refused it further
+  /// (REMOTE_ACCESS_OFF, PEER_DENIED …). Null while the channel is open.
+  /// Set before [stream] ends, so whoever sees the end can read it.
+  String? get closeCode => _closeCode;
+  String? _closeCode;
+
   void _listen() {
     _dataSubscription = channel.data.listen(
       (chunk) {
@@ -190,6 +197,7 @@ class RemoteEgressSocket implements SSHSocket {
   }
 
   void _onChannelDone(String code) {
+    _closeCode ??= code;
     // Data already queued in _incoming is still delivered before done.
     _closeIncoming();
     if (!_peerEof.isCompleted) _peerEof.complete();

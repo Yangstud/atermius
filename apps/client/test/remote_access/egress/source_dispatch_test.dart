@@ -703,6 +703,98 @@ void main() {
       expect(rig.sshAttempts, hasLength(1));
     });
 
+    /// A Telnet tab connected through the office PC (end to end over the
+    /// egress), and the requester side of its link.
+    Future<(TerminalTabSession, MuxPair)> openConnectedTelnet() async {
+      final server = await LoopbackServer.start((client) {
+        client.add(utf8.encode('login: '));
+        client.listen((_) {}, onError: (Object _) {});
+      });
+      addTearDown(server.close);
+      rig = await _Rig.create();
+      rig.addOffice();
+      rig.requester.handler = EgressTcpHandler();
+      await rig.open(
+        _host(
+          'office-telnet',
+          protocol: HostProtocol.telnet,
+          address: '127.0.0.1',
+          port: server.port,
+          source: HostConnectionSource.device(_office),
+        ),
+      );
+      final tab = rig.tabs.single;
+      expect(tab.state, 'connected');
+      await waitFor(
+        () => tab.terminal.buffer.getText().contains('login:'),
+        reason: 'remote output',
+      );
+      return (tab, rig.requester.pairs.single);
+    }
+
+    String reason(String code) => remoteSourceErrorText(
+      RemoteAccessException(code, deviceId: _office),
+      deviceName: 'Office PC',
+    );
+
+    test('Remote Access turned off on the remote client: the connected tab '
+        'says so at once and keeps reconnecting (§7.3)', () async {
+      final (tab, link) = await openConnectedTelnet();
+      // A's LINK_CLOSE REMOTE_ACCESS_OFF ends every channel of the link.
+      link.requester.closeAll(RemoteErrorCode.remoteAccessOff);
+      await waitFor(() => tab.state == 'disconnected', reason: 'ended');
+      expect(tab.errorMessage, reason(RemoteErrorCode.remoteAccessOff));
+      expect(
+        tab.terminal.buffer.getText(),
+        contains(reason(RemoteErrorCode.remoteAccessOff)),
+      );
+      expect(
+        tab.recovery!.automaticEnabled,
+        isTrue,
+        reason: 'it may be turned on again',
+      );
+    });
+
+    test('this device revoked on the remote client: the tab says why and no '
+        'automatic reconnect follows', () async {
+      final (tab, link) = await openConnectedTelnet();
+      link.requester.closeAll(RemoteErrorCode.peerDenied);
+      await waitFor(() => tab.state == 'disconnected', reason: 'ended');
+      expect(tab.errorMessage, reason(RemoteErrorCode.peerDenied));
+      expect(
+        tab.terminal.buffer.getText(),
+        contains(reason(RemoteErrorCode.peerDenied)),
+      );
+      expect(tab.recovery!.automaticEnabled, isFalse);
+      expect(tab.recovery!.nextAttemptIn, isNull);
+    });
+
+    test('an ordinary end of the destination is no refusal', () async {
+      final (tab, link) = await openConnectedTelnet();
+      link.requester.closeAll(RemoteErrorCode.linkClosed);
+      await waitFor(() => tab.state == 'disconnected', reason: 'ended');
+      expect(tab.errorMessage, isNull);
+      expect(tab.recovery!.automaticEnabled, isTrue);
+    });
+
+    test('a reconnect refused for good stops the automatic attempts; a '
+        'temporary refusal does not', () async {
+      final (tab, link) = await openConnectedTelnet();
+      link.requester.closeAll(RemoteErrorCode.linkClosed);
+      await waitFor(() => tab.state == 'disconnected', reason: 'ended');
+      rig.requester.open = (_, _) async =>
+          throw const RemoteAccessException(RemoteErrorCode.targetTimeout);
+      await rig.app.reconnectTerminalTab(tab.id).catchError((Object _) {});
+      expect(tab.state, 'failed');
+      expect(tab.recovery!.automaticEnabled, isTrue);
+      rig.requester.open = (_, _) async =>
+          throw const RemoteAccessException(RemoteErrorCode.peerDenied);
+      await rig.app.reconnectTerminalTab(tab.id).catchError((Object _) {});
+      expect(tab.errorMessage, reason(RemoteErrorCode.peerDenied));
+      expect(tab.recovery!.automaticEnabled, isFalse);
+      expect(tab.recovery!.nextAttemptIn, isNull);
+    });
+
     test('an egress REJECT shows the remote client\'s reason', () async {
       rig = await _Rig.create();
       rig.addOffice();

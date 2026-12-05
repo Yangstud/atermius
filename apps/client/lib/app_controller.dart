@@ -417,6 +417,10 @@ class TerminalTabSession {
   /// Who dials for this tab's current attempt (null before the first).
   RemoteSourceRoute? sourceRoute;
 
+  /// The `egress.tcp` socket of the current attempt through [remoteDeviceId]:
+  /// its close code says why the connection ended.
+  RemoteEgressSocket? remoteEgress;
+
   /// Why the tab's Connection Source could not be used (a RemoteErrorCode
   /// or RemoteSourceError); nothing was dialled. Null otherwise.
   String? sourceErrorCode;
@@ -22486,6 +22490,7 @@ class AppController extends ChangeNotifier {
     if (reuseTab == null) tab.sourceOverride = sourceOverride;
     tab.remoteDeviceId = sourcePlan.deviceId;
     tab.sourceRoute = sourcePlan.route;
+    tab.remoteEgress = null;
     tab.sourceErrorCode = null;
     final connectionGeneration = ++tab.connectionGeneration;
     tab.resetOutputCoalescer(flushPending: false);
@@ -22665,6 +22670,7 @@ class AppController extends ChangeNotifier {
     if (error != null) tab.errorMessage = friendlyError(error);
     resetTerminalForNewSession(tab.terminal);
     tab.terminal.write(currentL10n.telnetConnectionClosedTerminal);
+    _noteRemoteEgressRefusal(tab);
     if (_terminalShareHosts.containsKey(tab.id)) {
       unawaited(stopTerminalShareFor(tab.id));
     }
@@ -23259,16 +23265,21 @@ class AppController extends ChangeNotifier {
     required String protocol,
     String? tabId,
     Future<void>? cancel,
-  }) async => RemoteEgressSocket(
-    await _openRemoteEgressChannel(
-      deviceId,
-      host,
-      port,
-      protocol: protocol,
-      tabId: tabId,
-      cancel: cancel,
-    ),
-  );
+  }) async {
+    final socket = RemoteEgressSocket(
+      await _openRemoteEgressChannel(
+        deviceId,
+        host,
+        port,
+        protocol: protocol,
+        tabId: tabId,
+        cancel: cancel,
+      ),
+    );
+    final tab = tabId == null ? null : _terminalTabs[tabId];
+    if (tab != null) tab.remoteEgress = socket;
+    return socket;
+  }
 
   Future<RemoteChannel> _openRemoteEgressChannel(
     String deviceId,
@@ -23289,6 +23300,10 @@ class AppController extends ChangeNotifier {
         cancel: cancel,
       );
     } on RemoteAccessException catch (error) {
+      if (tabId != null && remoteSourceFinalCodes.contains(error.code)) {
+        // Another automatic attempt would only be refused again.
+        _terminalTabs[tabId]?.recovery?.blockAutomatic();
+      }
       if (error.deviceId != null) rethrow;
       throw RemoteAccessException(
         error.code,
@@ -23676,6 +23691,7 @@ class AppController extends ChangeNotifier {
     if (reuseTab == null) tab.sourceOverride = sourceOverride;
     tab.remoteDeviceId = plan.deviceId;
     tab.sourceRoute = plan.route;
+    tab.remoteEgress = null;
     tab.sourceErrorCode = null;
     tab.connectionCancellation = SshConnectCancellation();
     tab.sshAuthenticationCancelled = Completer<void>();
@@ -24315,11 +24331,53 @@ class AppController extends ChangeNotifier {
     // Whatever was running can no longer restore the terminal modes it set
     // (alternate screen, mouse reporting, bracketed paste...).
     resetTerminalForNewSession(tab.terminal);
+    _noteRemoteEgressRefusal(tab);
     if (_terminalShareHosts.containsKey(tab.id)) {
       unawaited(stopTerminalShareFor(tab.id));
     }
     _notifyListenersIfAlive();
     unawaited(_cleanupEndedTerminalConnection(subscription, connection));
+  }
+
+  /// The connection of [tab] went through a remote client that ended it
+  /// with a reason of its own (Remote Access turned off, this device revoked
+  /// or denied, its workspace locked …): the tab says so now, not only after
+  /// the next attempt (design §7.3), and automatic reconnects stop after a
+  /// refusal that no attempt can get past.
+  void _noteRemoteEgressRefusal(TerminalTabSession tab) {
+    final egress = tab.remoteEgress;
+    if (egress == null) return;
+    tab.remoteEgress = null;
+    void note() {
+      final code = egress.closeCode;
+      if (!remoteEgressEndIsRefusal(code) ||
+          !_isTerminalTabOpen(tab) ||
+          tab.remoteEgress != null ||
+          tab.state == 'connecting' ||
+          tab.state == 'connected') {
+        return;
+      }
+      final message = friendlyError(
+        RemoteAccessException(code!, deviceId: tab.remoteDeviceId),
+      );
+      tab.errorMessage = message;
+      tab.noteReconnectFailure(message);
+      if (remoteSourceFinalCodes.contains(code)) {
+        tab.recovery?.blockAutomatic();
+      }
+      _notifyListenersIfAlive();
+    }
+
+    if (egress.closeCode != null) {
+      note();
+    } else {
+      // The transport noticed the end before the channel reported its code.
+      unawaited(
+        egress.done
+            .timeout(remoteEgressCloseGrace, onTimeout: () {})
+            .then((_) => note(), onError: (Object _) {}),
+      );
+    }
   }
 
   Future<void> _cleanupEndedTerminalConnection(
