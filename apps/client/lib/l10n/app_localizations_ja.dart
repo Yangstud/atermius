@@ -20605,4 +20605,15 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get sshServerEndedSignIn =>
       'ログインが完了する前に SSH サーバーがログインを終了しました。サーバーはログインにかけられる時間を制限しています。もう一度接続してください。';
+
+  @override
+  String get hostChooseWindow => 'ウィンドウを選択';
+
+  @override
+  String get hostNewConnection => '新しい接続';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return '$device 上';
+  }
 }

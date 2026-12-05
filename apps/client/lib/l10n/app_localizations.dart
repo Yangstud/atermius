@@ -34455,6 +34455,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.'**
   String get sshServerEndedSignIn;
+
+  /// No description provided for @hostChooseWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a window'**
+  String get hostChooseWindow;
+
+  /// No description provided for @hostNewConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'New connection'**
+  String get hostNewConnection;
+
+  /// No description provided for @hostWindowOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On {device}'**
+  String hostWindowOnDevice(String device);
 }
 
 class _AppLocalizationsDelegate

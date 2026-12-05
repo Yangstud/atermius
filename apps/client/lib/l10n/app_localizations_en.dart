@@ -21853,4 +21853,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sshServerEndedSignIn =>
       'The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.';
+
+  @override
+  String get hostChooseWindow => 'Choose a window';
+
+  @override
+  String get hostNewConnection => 'New connection';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return 'On $device';
+  }
 }

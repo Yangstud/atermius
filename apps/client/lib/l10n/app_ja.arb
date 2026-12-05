@@ -5793,5 +5793,8 @@
   "remoteSpawnReasonLimit": "そのデバイスがこのデバイスのために開けるホストの上限に達しています",
   "remoteSpawnFailedOn": "{device} での接続は成功しませんでした",
   "remoteSpawnOtherQuestion": "{device} での接続は、このデバイスでは表示できない回答を待っています。{device} で回答するか、ここで拒否してください。",
-  "sshServerEndedSignIn": "ログインが完了する前に SSH サーバーがログインを終了しました。サーバーはログインにかけられる時間を制限しています。もう一度接続してください。"
+  "sshServerEndedSignIn": "ログインが完了する前に SSH サーバーがログインを終了しました。サーバーはログインにかけられる時間を制限しています。もう一度接続してください。",
+  "hostChooseWindow": "ウィンドウを選択",
+  "hostNewConnection": "新しい接続",
+  "hostWindowOnDevice": "{device} 上"
 }

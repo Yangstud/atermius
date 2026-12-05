@@ -21945,4 +21945,15 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get sshServerEndedSignIn =>
       'SSH-сервер завершил вход до его окончания. Серверы ограничивают время на вход; подключитесь снова.';
+
+  @override
+  String get hostChooseWindow => 'Выберите окно';
+
+  @override
+  String get hostNewConnection => 'Новое подключение';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return 'На устройстве $device';
+  }
 }

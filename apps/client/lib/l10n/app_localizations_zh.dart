@@ -19639,4 +19639,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sshServerEndedSignIn => 'SSH 服务端在登录完成前结束了登录。服务端会限制登录可用的时间，请重新连接。';
+
+  @override
+  String get hostChooseWindow => '选择窗口';
+
+  @override
+  String get hostNewConnection => '新建连接';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return '在 $device 上';
+  }
 }

@@ -171,7 +171,7 @@ These decisions were made without asking, so each is recorded here.
   - Background Service adds a menu-bar status item and keeps the app alive with no windows.
 - **I24 — Live device list.**
   - "Dynamically update the client list" is met by `device.changed` push events on the control socket.
-  - Only clients showing a remote-device UI (editor dropdown, remote devices page, settings) subscribe. Other clients read `GET /api/v1/remote/devices` once, when needed.
+  - Only clients showing a remote-device UI (editor dropdown, remote devices page, settings, and the Home host list, which lists Hosts open on other devices first) subscribe. Other clients read `GET /api/v1/remote/devices` once, when needed.
 - **I25 — Frugality side effect.** While a control socket is connected, the 15 s `PUT /api/v1/devices/activity` loop is suppressed; the server records the same activity (platform, name) from the control `hello` (`device_activity` has no timestamp column, so nothing is lost). Folding the notification socket into the control socket is future work: it would bring back a per-socket database poll on the server and serve only clients with Remote Access on.
 - **I26 — CONSOLE in the Connection Source.** CONSOLE is not a host protocol, so it has no dropdown. Remote consoles start from "Remote devices → New console / Serial port" or from the Add menu's "Console on another device…". They always run on the device that owns the hardware.
 - **I27 — Saving a host with an offline remote client** is allowed, with an inline warning. Connecting while the device is unavailable shows an explicit error naming the device and the reason. The app never falls back to Local or Server.

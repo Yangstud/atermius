@@ -4,6 +4,7 @@
 
 import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/console/local_console.dart';
+import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/remote_access/attach/remote_pane_state.dart';
 import 'package:aterm_client/remote_access/attach/remote_tab_binding.dart';
 import 'package:aterm_client/remote_access/attach/serial_access.dart';
@@ -276,6 +277,63 @@ void main() {
     expect(a.app.terminalTabFor(local)?.state, 'connected');
     expect(console.closed, isFalse);
     expect(a.app.remoteTerminalAttachments.viewerCount(local), 0);
+  });
+
+  test('Home opens a shared Host tab once and selects it afterwards', () async {
+    final local = await localShellOnA();
+    const host = HostRecord(
+      id: 'host-build',
+      name: 'Build box',
+      address: 'build.example.test',
+    );
+    final info = RemoteSessionInfo(
+      sessionId: local,
+      protocol: RemoteSessionProtocol.ssh,
+      kind: RemoteSessionKind.host,
+      state: RemoteSessionState.connected,
+      attachable: true,
+      via: RemoteSessionVia.local,
+      startedAt: DateTime.utc(2026, 12, 5),
+      hostId: host.id,
+      label: 'root@build',
+    );
+    final first = (await c.app.openDeviceHostWindow(
+      'dev-a',
+      info,
+      host: host,
+      control: true,
+    ))!;
+    final view = c.app.terminalTabFor(first)!;
+    expect(view.remote?.mode, RemoteTabMode.control);
+    expect(view.host?.name, contains('Build box'));
+    expect(targets, hasLength(1));
+
+    // Another tab and page in front: opening the Host again selects the
+    // attached tab instead of attaching a second time.
+    await c.app.openLocalShellTab();
+    c.app.page = WorkspacePage.hosts;
+    final again = await c.app.openDeviceHostWindow(
+      'dev-a',
+      info,
+      host: host,
+      control: true,
+    );
+    expect(again, first);
+    expect(targets, hasLength(1));
+    expect(c.app.activeTerminalTabId, first);
+    expect(c.app.page, WorkspacePage.terminal);
+
+    // Detached, it attaches anew; view mode asks for no lease.
+    await c.app.detachRemote(first);
+    final viewOnly = (await c.app.openDeviceHostWindow(
+      'dev-a',
+      info,
+      host: host,
+      control: false,
+    ))!;
+    expect(viewOnly, isNot(first));
+    expect(c.app.terminalTabFor(viewOnly)!.remote?.mode, RemoteTabMode.view);
+    expect(targets, hasLength(2));
   });
 
   test('A ending the session tells the viewer', () async {

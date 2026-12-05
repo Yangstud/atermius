@@ -1,5 +1,6 @@
 import 'workspace_chrome_surface.dart';
 import 'cloud_ssh.dart';
+import 'device_host_windows.dart';
 import '../ssh/cloud_ssh.dart' show CloudSshSession;
 import '../domain/host_sort.dart';
 import 'app_notice.dart';
@@ -92,7 +93,7 @@ import '../remote_access/attach/remote_tab_binding.dart' show RemoteTabBinding;
 import '../remote_access/attach/terminal_attach_client.dart'
     show RemoteAttachedConsole;
 import '../remote_access/contracts.dart'
-    show RemoteAccessException, RemoteErrorCode;
+    show RemoteAccessException, RemoteDirectory, RemoteErrorCode;
 import '../remote_access/core/remote_access_l10n.dart';
 import 'connection_source_field.dart';
 import 'remote_devices_page.dart';
@@ -4722,8 +4723,15 @@ class _HostsPage extends StatefulWidget {
   State<_HostsPage> createState() => _HostsPageState();
 }
 
-class _HostsPageState extends State<_HostsPage> {
+class _HostsPageState extends State<_HostsPage>
+    with RemoteDirectoryListening<_HostsPage> {
   final Set<String> _connectingHosts = {};
+
+  /// The account's devices and the tabs they share, kept current while Home
+  /// is shown (design I24): their Hosts are listed first and tinted.
+  @override
+  RemoteDirectory? get listenedDirectory =>
+      widget.files ? null : widget.app.remoteDirectory;
   final _homeSearch = TextEditingController();
   @override
   void dispose() {
@@ -4768,6 +4776,21 @@ class _HostsPageState extends State<_HostsPage> {
         }
       }
     }
+    // The device badge of a Host connecting through another device (design
+    // §13.3); this device itself connects locally (I28).
+    final selfDevice = (app.session?.deviceId ?? app.identity?.deviceId)
+        ?.toLowerCase();
+    // Hosts open in a tab on another device that shares its sessions: first
+    // and tinted like running cloud windows, and opening one attaches there.
+    final deviceWindows = files
+        ? const <String, List<DeviceHostWindow>>{}
+        : deviceHostWindows(
+            app.remoteDirectory.devices,
+            vaultId: app.currentVaultId,
+            selfDeviceId: selfDevice,
+            desktopAttach: app.remoteDesktopAttachOpener != null,
+          );
+    final runningHosts = {...runningCloudHosts, ...deviceWindows.keys};
     final canWrite = app.activeVault?.canWrite == true;
     final jumpHostRouteIssues = app.jumpHostRouteIssues;
     final hostGroupReferenceIssues = app.hostGroupReferenceIssues;
@@ -4800,11 +4823,11 @@ class _HostsPageState extends State<_HostsPage> {
           .toList(),
       scope: app.hostSortScope,
     );
-    if (!files && runningCloudHosts.isNotEmpty) {
+    if (!files && runningHosts.isNotEmpty) {
       // Stable partition: keep the selected sort within each group.
       visible = [
-        ...visible.where((host) => runningCloudHosts.contains(host.id)),
-        ...visible.where((host) => !runningCloudHosts.contains(host.id)),
+        ...visible.where((host) => runningHosts.contains(host.id)),
+        ...visible.where((host) => !runningHosts.contains(host.id)),
       ];
     }
     // Looked up once per page build, not once per card: with hundreds of
@@ -4819,10 +4842,6 @@ class _HostsPageState extends State<_HostsPage> {
     for (final host in app.hosts) {
       hostNames.putIfAbsent(host.id, () => host.name);
     }
-    // The device badge of a Host connecting through another device (design
-    // §13.3); this device itself connects locally (I28).
-    final selfDevice = (app.session?.deviceId ?? app.identity?.deviceId)
-        ?.toLowerCase();
     String? sourceDevice(HostRecord host) {
       final source = host.connectionSource;
       final id = source?.deviceId;
@@ -4875,6 +4894,8 @@ class _HostsPageState extends State<_HostsPage> {
                         : () => _connect(
                             visible.first,
                             windows: cloudWindows[visible.first.id] ?? const [],
+                            deviceWindows:
+                                deviceWindows[visible.first.id] ?? const [],
                           ),
                   ),
                 ),
@@ -5100,6 +5121,7 @@ class _HostsPageState extends State<_HostsPage> {
               child: _HostCard(
                 host: host,
                 cloudRunning: !files && runningCloudHosts.contains(host.id),
+                liveDevice: deviceWindows[host.id]?.first.device.name,
                 cloudPreferred:
                     !files &&
                     host.connectionSource == HostConnectionSource.server &&
@@ -5119,7 +5141,16 @@ class _HostsPageState extends State<_HostsPage> {
                 onConnect: () => _connect(
                   host,
                   windows: cloudWindows[host.id] ?? const [],
+                  deviceWindows: deviceWindows[host.id] ?? const [],
                 ),
+                // Only where a tap re-enters a window instead of connecting.
+                onConnectNew:
+                    !files &&
+                        (deviceWindows.containsKey(host.id) ||
+                            (cloudWindows.containsKey(host.id) &&
+                                host.prefersCloudSsh != false))
+                    ? () => _connect(host, fresh: true)
+                    : null,
                 onConnectViaCloud: app.canStartCloudSsh(host)
                     ? () => _connect(host, viaCloud: true)
                     : null,
@@ -5215,10 +5246,16 @@ class _HostsPageState extends State<_HostsPage> {
     );
   }
 
+  /// Connects [host]. A running window of it is re-entered instead: a
+  /// Server Sync window ([windows], unless the Host connects locally) or a
+  /// tab another device shares ([deviceWindows]); several offer a chooser.
+  /// [fresh] always opens a new connection.
   Future<void> _connect(
     HostRecord host, {
     bool viaCloud = false,
+    bool fresh = false,
     List<CloudSshSession> windows = const [],
+    List<DeviceHostWindow> deviceWindows = const [],
   }) async {
     if (!_connectingHosts.add(host.id)) return;
     final vault = app.currentVaultId, account = app.session?.accountId;
@@ -5237,8 +5274,16 @@ class _HostsPageState extends State<_HostsPage> {
           return;
         }
         await app.openServerSyncTab(host);
-      } else if (windows.isNotEmpty && host.prefersCloudSsh != false) {
-        await openRunningCloudSshHost(context, app, host, windows);
+      } else if (!fresh &&
+          (deviceWindows.isNotEmpty ||
+              (windows.isNotEmpty && host.prefersCloudSsh != false))) {
+        await openRunningCloudSshHost(
+          context,
+          app,
+          host,
+          host.prefersCloudSsh != false ? windows : const [],
+          deviceWindows: deviceWindows,
+        );
       } else {
         await connectHostWithSource(context, app, host);
       }
@@ -7169,6 +7214,7 @@ class _HostCard extends StatelessWidget {
     this.cloudRunning = false,
     this.cloudPreferred = false,
     this.sourceDevice,
+    this.liveDevice,
     this.compact = false,
     required this.canWrite,
     required this.groupName,
@@ -7176,6 +7222,7 @@ class _HostCard extends StatelessWidget {
     required this.jumpHostName,
     required this.jumpHostRouteIssue,
     required this.onConnect,
+    this.onConnectNew,
     this.onConnectViaCloud,
     this.onTap,
     required this.onSftp,
@@ -7194,6 +7241,9 @@ class _HostCard extends StatelessWidget {
 
   /// The remote client the Host connects through (device badge).
   final String? sourceDevice;
+
+  /// Another device with a tab of this Host it shares (tint, device badge).
+  final String? liveDevice;
   final bool compact;
   final bool canWrite;
   final String? groupName;
@@ -7201,6 +7251,9 @@ class _HostCard extends StatelessWidget {
   final String? jumpHostName;
   final String? jumpHostRouteIssue;
   final VoidCallback onConnect;
+
+  /// A new connection although a window of the Host is running.
+  final VoidCallback? onConnectNew;
   final VoidCallback? onConnectViaCloud;
 
   /// What a tap on the card does; [onConnect] when null. The menus keep
@@ -7230,6 +7283,13 @@ class _HostCard extends StatelessWidget {
       hostSessionIcon(host.protocol),
       onConnect,
     ),
+    if (onConnectNew != null)
+      WorkspaceAction(
+        'host-connect-new-${host.id}',
+        context.l10n.hostNewConnection,
+        Icons.add_box_outlined,
+        onConnectNew!,
+      ),
     if (onConnectViaCloud != null)
       WorkspaceAction(
         'host-connect-cloud-${host.id}',
@@ -7319,7 +7379,8 @@ class _HostCard extends StatelessWidget {
       container: true,
       identifier: 'ssh-host-${host.id}',
       label:
-          context.l10n.hostNameUsernameEndpointValuevalue(host.name, host.username, host.endpoint, groupName == null ? '' : '; ${context.l10n.groupGroupname('$groupName')}'),
+          context.l10n.hostNameUsernameEndpointValuevalue(host.name, host.username, host.endpoint, groupName == null ? '' : '; ${context.l10n.groupGroupname('$groupName')}') +
+          (liveDevice == null ? '' : '; ${context.l10n.hostWindowOnDevice(liveDevice!)}'),
       child: GestureDetector(
         onSecondaryTapDown: (event) => unawaited(
           showWorkspaceContextMenu(context, event.globalPosition, _actions(context)),
@@ -7332,7 +7393,7 @@ class _HostCard extends StatelessWidget {
           ),
         ),
         child: Card(
-          color: cloudRunning
+          color: cloudRunning || liveDevice != null
               ? context.palette.tinted(
                   context.palette.hostBlue,
                   base: HostCardMetrics.cardFill(context),
@@ -7370,7 +7431,7 @@ class _HostCard extends StatelessWidget {
                           child: HostSystemIcon(
                             host: host,
                             cloud: cloudRunning || cloudPreferred,
-                            device: sourceDevice,
+                            device: sourceDevice ?? liveDevice,
                             size: metrics.glyphSize,
                           ),
                         ),

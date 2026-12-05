@@ -100,6 +100,10 @@ The target may reach its own loopback and link-local addresses, so `127.0.0.1` o
 - Not attachable: views attached from elsewhere, tabs moved from another window, Server Sync tabs (open those through the server as before) and desktops that run through guacd.
 - Sessions in another Atermius window of the target belong to that window, and attaching to them needs its own authorization (with the PIN prompt again when a PIN is set).
 
+### Hosts open on your other devices, on Home
+
+While Home is shown it follows the same session lists. A saved host of the current Vault that has a connected, attachable tab on another of your devices (online, unlocked, Remote session sync on) moves to the top of the host list with the same tinted background as a running Server Sync window and a device badge on its icon. Clicking it attaches to that tab and asks for control (a browser only views); if this window already shows the tab, it is selected instead. When the host has several such windows, on one device or several, or also Server Sync windows, a chooser lists them by device and offers **New connection**. **New connection** in the host's menu always connects anew through its Connection source. The host returns to its sorted place when the tab closes there or the device goes offline.
+
 ## When two devices meet
 
 Every connection starts with a handshake that the target checks with both devices' keys. What happens next depends on the target's PIN.
