@@ -22,26 +22,53 @@ func (cloudRecords) selfDevice() string {
 	return session.Access.Device["device_id"]
 }
 
-// hostSourceDevice returns the device a saved host connects through when
-// its Connection Source is another device of the account, else "". It
-// follows HostConnectionSource.ofHost (design §13.1): a legacy SSH value
-// written later by an older client wins, and "cloud" there means Server.
-func hostSourceDevice(host map[string]any, self string) string {
+const (
+	sourceLocal  = "local"
+	sourceServer = "server"
+	sourceDevice = "device"
+)
+
+// hostConnectionSource is HostConnectionSource.ofHost (design §13.1): the
+// stored connection_source, unless a legacy ssh_connection_mode written
+// later by an older client disagrees with its projection, in which case
+// the legacy value ("cloud" = Server, "device" = Local) wins. Unset means
+// Local here. A device source naming this device itself is Local.
+func hostConnectionSource(host map[string]any, self string) (kind, device string) {
 	manifest, _ := host["_manifest"].(map[string]any)
-	stored, _ := manifest["connection_source"].(string)
-	device, ok := strings.CutPrefix(stored, "device:")
-	if !ok {
-		return ""
-	}
-	device = strings.ToLower(strings.TrimSpace(device))
-	if !remoteaccess.IsUUID(device) || device == strings.ToLower(self) {
-		return ""
+	kind = ""
+	switch stored, _ := manifest["connection_source"].(string); {
+	case stored == "local":
+		kind = sourceLocal
+	case stored == "server":
+		kind = sourceServer
+	case strings.HasPrefix(stored, "device:"):
+		id := strings.ToLower(strings.TrimSpace(stored[len("device:"):]))
+		if remoteaccess.IsUUID(id) {
+			kind, device = sourceDevice, id
+		}
 	}
 	protocol := stringField(host, "protocol")
-	if (protocol == "" || protocol == "ssh") && manifest["ssh_connection_mode"] == "cloud" {
-		return ""
+	if legacy, present := manifest["ssh_connection_mode"]; (protocol == "" || protocol == "ssh") && present && legacy != nil {
+		var projection any
+		switch kind {
+		case sourceServer:
+			projection = "cloud"
+		case sourceLocal, sourceDevice:
+			projection = "device"
+		}
+		if legacy != projection {
+			switch legacy {
+			case "cloud":
+				kind, device = sourceServer, ""
+			case "device":
+				kind, device = sourceLocal, ""
+			}
+		}
 	}
-	return device
+	if kind == "" || (kind == sourceDevice && device == strings.ToLower(self)) {
+		return sourceLocal, ""
+	}
+	return kind, device
 }
 
 // streamConn adapts an egress stream for golang.org/x/crypto/ssh.

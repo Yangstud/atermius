@@ -322,7 +322,13 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		port = int(value)
 	}
 	target := sshcore.Target{Host: stringField(host, "address"), User: user, Port: port, ConnectTimeout: 10}
-	target.Via = hostSourceDevice(host, records.selfDevice())
+	source, via := hostConnectionSource(host, records.selfDevice())
+	if source == sourceServer {
+		// No silent fallback to a direct connection (design §13.3).
+		return settings{}, "", errors.New("this host's Connection Source is Server (Server Sync), which the " +
+			"headless tool does not offer; set it to Local or a device in Atermius to use it here")
+	}
+	target.Via = via
 	if _, err := target.Normalize(); err != nil {
 		return settings{}, "", err
 	}
@@ -428,8 +434,11 @@ func (records cloudRecords) hostDescriptions() []map[string]any {
 			"id": id, "name": host["name"], "address": host["address"],
 			"port": host["port"], "username": host["username"], "host_keys": pins,
 		}
-		if via := hostSourceDevice(host, records.selfDevice()); via != "" {
+		switch source, via := hostConnectionSource(host, records.selfDevice()); source {
+		case sourceDevice:
 			description["via_device"] = via
+		case sourceServer:
+			description["connection_source"] = "server (not available here)"
 		}
 		hosts = append(hosts, description)
 	}

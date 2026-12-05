@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"net"
 	"strings"
@@ -37,9 +38,36 @@ func TestHostSourceDevice(t *testing.T) {
 		{"not a uuid", host(map[string]any{"connection_source": "device:x; rm -rf /"}, ""), ""},
 	}
 	for _, c := range cases {
-		if got := hostSourceDevice(c.host, self); got != c.want {
+		if _, got := hostConnectionSource(c.host, self); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestServerSourceIsNotLocal(t *testing.T) {
+	other := "22222222-2222-4222-8222-222222222222"
+	for _, manifest := range []map[string]any{
+		{"connection_source": "server"},
+		{"connection_source": "server", "ssh_connection_mode": "cloud"},
+		{"ssh_connection_mode": "cloud"},
+		{"connection_source": "device:" + other, "ssh_connection_mode": "cloud"},
+	} {
+		if kind, _ := hostConnectionSource(map[string]any{"_manifest": manifest}, ""); kind != sourceServer {
+			t.Errorf("%v: got %s, want server", manifest, kind)
+		}
+	}
+	// An older client set Local later: the legacy "device" wins over Server.
+	if kind, _ := hostConnectionSource(map[string]any{"_manifest": map[string]any{
+		"connection_source": "server", "ssh_connection_mode": "device"}}, ""); kind != sourceLocal {
+		t.Errorf("legacy device over stored server: %s", kind)
+	}
+	records := cloudRecords{"v/h": {
+		"type": "host", "id": "h", "name": "srv", "address": "db.lan",
+		"_manifest": map[string]any{"connection_source": "server"},
+	}}
+	if _, _, err := records.target(context.Background(), "srv"); err == nil ||
+		!strings.Contains(err.Error(), "Server") {
+		t.Fatalf("a Server-source host must be refused, not connected directly: %v", err)
 	}
 }
 
