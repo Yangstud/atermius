@@ -116,6 +116,11 @@ String remoteAccessErrorText(
       strings.remoteAccessErrorSerialUnavailable(device),
     RemoteErrorCode.consoleUnsupported =>
       strings.remoteAccessErrorConsoleUnsupported(device),
+    RemoteErrorCode.hostNotFound => strings.remoteAccessErrorHostNotFound(
+      device,
+    ),
+    RemoteErrorCode.hostUnavailable =>
+      strings.remoteAccessErrorHostUnavailable(device),
     RemoteErrorCode.channelLimit ||
     RemoteErrorCode.limit => strings.remoteAccessErrorChannelLimit(device),
     RemoteErrorCode.controlBusy => strings.remoteAccessErrorControlBusy,

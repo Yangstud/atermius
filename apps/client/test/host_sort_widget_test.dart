@@ -35,6 +35,7 @@ class _SortApp extends AppController {
     bool userStarted = true,
     bool activate = true,
     HostConnectionSource? sourceOverride,
+    bool remoteSpawn = true,
   }) async {
     noteHostRequested(host);
     throw StateError('fixture connection failed');

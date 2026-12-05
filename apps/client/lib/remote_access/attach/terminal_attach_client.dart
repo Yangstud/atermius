@@ -90,6 +90,12 @@ class RemoteAttachedConsole implements LocalConsole, LocalConsoleRawBytes {
   /// The session title (CTRL `title`).
   final ValueNotifier<String?> title = ValueNotifier(null);
 
+  /// CTRL messages attach does not handle itself: the connect state and
+  /// prompts of a `spawn.session` (protocol §14.8).
+  Stream<Map<String, Object?>> get otherControl => _other.stream;
+  // Synchronous, so a CTRL message is handled before a CLOSE that follows it.
+  final _other = StreamController<Map<String, Object?>>.broadcast(sync: true);
+
   /// Set by the tab while it renders output: whatever the terminal answers
   /// on its own (device attribute queries and the like) is not typed into
   /// the remote session, which already answered on the target.
@@ -217,6 +223,8 @@ class RemoteAttachedConsole implements LocalConsole, LocalConsoleRawBytes {
               : null;
           answer.complete(next);
         }
+      default:
+        if (!_other.isClosed) _other.add(message);
     }
   }
 
@@ -238,10 +246,22 @@ class RemoteAttachedConsole implements LocalConsole, LocalConsoleRawBytes {
       );
     }
     unawaited(_control.cancel());
+    if (!_other.isClosed) unawaited(_other.close());
     if (!_exit.isCompleted) {
       _exit.complete(
         reason == RemoteAttachCloseCode.ended ? (_endedExitCode ?? 0) : -1,
       );
+    }
+  }
+
+  /// Sends a CTRL message on the channel (a prompt answer or retry of a
+  /// `spawn.session`). Does nothing once the channel is closed.
+  Future<void> sendControl(Map<String, Object?> message) async {
+    if (_closed || channel.isClosed) return;
+    try {
+      await channel.sendControl(message);
+    } on Object {
+      // Closed meanwhile.
     }
   }
 
@@ -368,6 +388,7 @@ class RemoteAttachedConsole implements LocalConsole, LocalConsoleRawBytes {
     }
     await _data.cancel();
     _finishOutput();
+    if (!_other.isClosed) unawaited(_other.close());
     if (!_exit.isCompleted) {
       _closed = true;
       _closeReason ??= RemoteAttachCloseCode.detached;

@@ -1114,6 +1114,7 @@ class _TestApp extends AppController {
     bool userStarted = true,
     bool activate = true,
     HostConnectionSource? sourceOverride,
+    bool remoteSpawn = true,
   }) {
     attempts.add(host.id);
     if (host.id == failedHost)

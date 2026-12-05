@@ -108,6 +108,7 @@ import 'remote_access/attach/serial_ports_handler.dart';
 import 'remote_access/attach/session_end_handler.dart';
 import 'remote_access/attach/session_reporter.dart';
 import 'remote_access/attach/spawn_console_handler.dart';
+import 'remote_access/attach/spawn_session.dart';
 import 'remote_access/attach/terminal_attach_client.dart';
 import 'remote_access/attach/terminal_attach_handler.dart';
 import 'remote_access/contracts.dart';
@@ -346,6 +347,32 @@ class TerminalTabSession {
   /// session is that device's, and [console] is a RemoteAttachedConsole.
   /// Such tabs are never reported or attachable themselves.
   RemoteTabBinding? remote;
+
+  /// A saved SSH/Telnet Host that runs on [remote]'s device (`spawn.session`,
+  /// design §7.7a): that device opened it as a tab of its own and this tab
+  /// is attached to it in control mode, answering the questions its
+  /// connection asks there. Closing this tab only detaches; retries and
+  /// reconnects attach to the same tab again while it is open there,
+  /// otherwise open the Host there again.
+  bool remoteSpawnedHost = false;
+
+  /// False for tabs that need this device's own SSH connection (MCP
+  /// `host_connect`/`ssh_run`, the Files page, forwarding): a Host whose
+  /// Connection Source is another device connects through its egress.
+  bool remoteSpawnAllowed = true;
+
+  /// Why this tab runs on this device through its remote client's egress
+  /// instead of on that device (design §7.7a fallback). Kept for the tab's
+  /// retries and reconnects, so the reason is written once.
+  String? remoteSpawnFallback;
+
+  /// The attachment of a [remoteSpawnedHost] tab to its session there.
+  _RemoteSpawnLink? _remoteSpawn;
+
+  /// Target side: the device this tab was opened for by `spawn.session`. The
+  /// tab is an ordinary tab of this device; this only shows the remote badge
+  /// while that device is attached and lets it attach again.
+  String? remoteOpenedFor;
 
   /// The saved Host a moved tab belongs to in the window it came from.
   String? movedHostId;
@@ -980,6 +1007,15 @@ class KnownHostApprovalRequest {
   String get endpoint => endpointKey(host: host, port: port);
 }
 
+/// A question a Host session opened on another device waits on that this
+/// build cannot show (`spawn.session` prompt kind `other`, design §7.7a): its
+/// pane only offers to reject it; that device's user can answer it there.
+class RemoteSpawnOtherQuestion {
+  const RemoteSpawnOtherQuestion({required this.deviceName});
+
+  final String deviceName;
+}
+
 void _validateMembershipOwnerChain({
   required String vaultId,
   required List<VerifiedMembership> chain,
@@ -1427,6 +1463,22 @@ class AppController extends ChangeNotifier {
       ..registerHandler(SpawnConsoleHandler(attachments))
       ..registerHandler(SerialPortsHandler(attachments))
       ..registerHandler(SessionEndHandler(attachments));
+    // Saved SSH/Telnet Hosts opened here for another device (design §7.7a);
+    // a browser is never a target.
+    if (!kIsWeb) {
+      remoteAccess.registerHandler(
+        remoteSessionSpawnHandler = SpawnSessionHandler(
+          attachments,
+          _AppRemoteSessionSpawnHost(this),
+        ),
+      );
+      // Their remote badge shows while that device is attached.
+      attachments.addListener(() {
+        if (_terminalTabs.values.any((tab) => tab.remoteOpenedFor != null)) {
+          _notifyListenersIfAlive();
+        }
+      });
+    }
     remoteAccess.sessionSource = remoteSessionReporter = SessionReporter(
       _AppSessionReporterHost(this),
       attachments: [attachments],
@@ -1596,6 +1648,147 @@ class AppController extends ChangeNotifier {
     return tab.id;
   }
 
+  /// The `spawn.session` handler registered with Remote Access (null on
+  /// Web, which is never a target). Tests route requester OPENs to it.
+  SpawnSessionHandler? remoteSessionSpawnHandler;
+
+  // ---------------------------------------------------------------------------
+  // spawn.session, target side (design §7.7a): saved Hosts this device opens
+  // for another device of the account, as ordinary tabs of its own.
+  // ---------------------------------------------------------------------------
+
+  /// The connect state and prompts of tabs opened for another device, by
+  /// tab id, while the tab is open.
+  final Map<String, _RemoteOpenedHostSession> _remoteOpenedHosts = {};
+
+  /// Shows that [deviceName] opened [hostName] here as tab [tabId] (AppShell:
+  /// a top-right notice with a Show action). The tab is not selected.
+  void Function(String tabId, String deviceName, String hostName)?
+  onRemoteHostOpened;
+
+  /// Asks a keyboard-interactive request inside tab [tabId]'s pane (AppShell).
+  /// Used for tabs opened for another device: the request is answered there
+  /// too, and it never covers what this device's user is working in.
+  Future<List<String>?> Function(
+    String tabId,
+    HostRecord host,
+    SSHUserInfoRequest request,
+    Future<void> cancelled,
+  )?
+  askSshUserInfoInTab;
+
+  /// The device a remote viewer of [tabId] is attached from, when the tab
+  /// was opened for that device (its remote badge).
+  String? remoteOpenedForAttached(String tabId) {
+    final device = _terminalTabs[tabId]?.remoteOpenedFor;
+    if (device == null) return null;
+    return remoteTerminalAttachments.viewerDevices(tabId).contains(device)
+        ? device
+        : null;
+  }
+
+  /// Target side of `spawn.session`: opens saved Host
+  /// [RemoteHostSpawnRequest.hostId] of the Vault this device has open, with
+  /// this device's copy of the Host and its credentials, exactly as this
+  /// device's user would (Connection Source Local: it never chains through
+  /// another device, I28), but WITHOUT activating the tab, so the active tab
+  /// and page never change (I17). Returns the tab id as soon as the tab
+  /// exists; the connection continues in the tab.
+  Future<String> openRemoteSpawnedHost(RemoteHostSpawnRequest request) async {
+    if (_controllerDisposed ||
+        workspaceLocked ||
+        stage != ClientStage.workspace) {
+      throw const RemoteAccessException(RemoteErrorCode.hostUnavailable);
+    }
+    final protocol = switch (request.protocol) {
+      RemoteSessionProtocol.ssh => HostProtocol.ssh,
+      RemoteSessionProtocol.telnet => HostProtocol.telnet,
+      _ => null,
+    };
+    if (protocol == null) {
+      throw const RemoteAccessException(RemoteErrorCode.hostNotFound);
+    }
+    bool sameVault() => activeVault?.id.toLowerCase() == request.vaultId;
+    HostRecord? lookup() => sameVault()
+        ? hosts.where((candidate) => candidate.id == request.hostId).firstOrNull
+        : null;
+    var host = lookup();
+    if (sameVault() && (host == null || host.protocol != protocol)) {
+      // Saved (or changed) on the requester a moment ago, as "Save and
+      // connect" does: pull once before refusing.
+      try {
+        await synchronize(
+          background: true,
+          suppressSuccessNotice: true,
+        ).timeout(const Duration(seconds: 5));
+      } on Object {
+        // Refused below as not found.
+      }
+      if (_controllerDisposed ||
+          workspaceLocked ||
+          stage != ClientStage.workspace) {
+        throw const RemoteAccessException(RemoteErrorCode.hostUnavailable);
+      }
+      host = lookup();
+    }
+    if (host == null || host.protocol != protocol) {
+      throw const RemoteAccessException(RemoteErrorCode.hostNotFound);
+    }
+    // Port forwards listen on the device that runs SSH: the requester's user
+    // expects them on the requester, which connects through egress instead.
+    if (host.portForwardProfiles.isNotEmpty) {
+      throw const RemoteAccessException(RemoteErrorCode.hostUnavailable);
+    }
+    final opened = Completer<String>();
+    final opening = _openHostBySource(
+      host,
+      onTabOpened: (id) {
+        final tab = _terminalTabs[id];
+        if (tab != null && !tab.closed && !opened.isCompleted) {
+          tab.remoteOpenedFor = request.spawnedBy;
+          _remoteOpenedHosts[id]?.dispose();
+          _remoteOpenedHosts[id] = _RemoteOpenedHostSession(this, tab);
+          opened.complete(id);
+        }
+      },
+      userStarted: false,
+      activate: false,
+      sourceOverride: HostConnectionSource.local,
+      remoteSpawn: false,
+    );
+    unawaited(
+      opening.then<void>(
+        (_) {
+          if (!opened.isCompleted) {
+            opened.completeError(
+              const RemoteAccessException(RemoteErrorCode.hostUnavailable),
+            );
+          }
+        },
+        onError: (Object _) {
+          // A failure after the tab exists is shown in the tab (and sent to
+          // the requester as its state).
+          if (!opened.isCompleted) {
+            opened.completeError(
+              const RemoteAccessException(RemoteErrorCode.hostUnavailable),
+            );
+          }
+        },
+      ),
+    );
+    final id = await opened.future;
+    final tab = _terminalTabs[id];
+    if (tab == null || tab.closed) {
+      throw const RemoteAccessException(RemoteErrorCode.hostUnavailable);
+    }
+    onRemoteHostOpened?.call(
+      id,
+      _remoteDeviceName(request.spawnedBy),
+      host.name,
+    );
+    return id;
+  }
+
   Future<String?> _askRemotePinFor(String? tabId, RemotePinRequest request) {
     final prompt = askRemotePin;
     if (prompt == null) return Future.value();
@@ -1672,11 +1865,14 @@ class AppController extends ChangeNotifier {
 
   void _attachRemoteConsole(
     TerminalTabSession tab,
-    RemoteAttachedConsole console,
-  ) {
+    RemoteAttachedConsole console, {
+    bool connected = true,
+  }) {
     tab.console = console;
-    tab.state = 'connected';
-    tab.errorMessage = null;
+    if (connected) {
+      tab.state = 'connected';
+      tab.errorMessage = null;
+    }
     tab.resetOutputCoalescer(flushPending: false);
     final coalescer = TerminalOutputCoalescer(
       onFlush: (batch) {
@@ -1752,6 +1948,7 @@ class AppController extends ChangeNotifier {
         !identical(tab.console, console)) {
       return;
     }
+    if (tab.remoteSpawnedHost) return _remoteSpawnedHostEnded(tab, console);
     tab.outputCoalescer?.flush();
     final binding = tab.remote;
     final device = binding == null ? '' : _remoteDeviceName(binding.deviceId);
@@ -1947,6 +2144,592 @@ class AppController extends ChangeNotifier {
       );
     }
     if (_terminalTabs[tabId] != null) await closeTerminalTab(tabId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // spawn.session, requester side (design §7.7a): a saved SSH/Telnet Host
+  // whose Connection Source is another device runs on that device, in a tab
+  // of its own, and this tab is attached to it.
+  // ---------------------------------------------------------------------------
+
+  /// The name of [deviceId] as Connection Sources show it.
+  String _spawnDeviceName(String deviceId) =>
+      _sourceDeviceName(deviceId) ?? _remoteDeviceName(deviceId);
+
+  /// Why [host] cannot be opened on [plan]'s device by `spawn.session`
+  /// (known before anything is sent), or null when it can.
+  String? _remoteSpawnStaticFallback(HostRecord host, RemoteSourcePlan plan) {
+    final l10n = currentL10n;
+    if (kIsWeb || serverHostedClient) return l10n.remoteSpawnReasonBrowser;
+    final vault = activeVault;
+    if (vault == null || !hosts.any((saved) => saved.id == host.id)) {
+      return l10n.remoteSpawnReasonNotSaved;
+    }
+    if (host.portForwardProfiles.isNotEmpty) {
+      return l10n.remoteSpawnReasonForwards;
+    }
+    final device = _sourceRequester.directory.device(plan.deviceId!);
+    if (device == null ||
+        !device.features.contains(RemoteFeature.spawnSession)) {
+      return l10n.remoteSpawnReasonOlder;
+    }
+    return null;
+  }
+
+  /// Why a refused `spawn.session` lets the connection run here through
+  /// egress instead (design §7.7a), or null for a refusal that applies to
+  /// egress as well.
+  String? _remoteSpawnRefusalFallback(String code) {
+    final l10n = currentL10n;
+    return switch (code) {
+      RemoteErrorCode.unsupportedKind ||
+      RemoteErrorCode.featureOff => l10n.remoteSpawnReasonOlder,
+      RemoteErrorCode.hostNotFound => l10n.remoteSpawnReasonNotFound,
+      RemoteErrorCode.hostUnavailable => l10n.remoteSpawnReasonUnavailable,
+      RemoteErrorCode.channelLimit => l10n.remoteSpawnReasonLimit,
+      _ => null,
+    };
+  }
+
+  /// The tab runs here through [deviceId]'s egress from now on: one line
+  /// in its terminal says so and why (the source stays that device).
+  void _noteRemoteSpawnFallback(
+    TerminalTabSession tab,
+    String deviceId,
+    String reason,
+  ) {
+    _dropRemoteSpawnLink(tab);
+    tab.remoteSpawnedHost = false;
+    tab.remote = null;
+    if (tab.remoteSpawnFallback != null) return;
+    tab.remoteSpawnFallback = reason;
+    final line = currentL10n.remoteSpawnFallbackLine(
+      _spawnDeviceName(deviceId),
+      reason,
+    );
+    tab.terminal.write('\x1b[2m[$line]\x1b[0m\r\n');
+  }
+
+  /// Ends this tab's attachment to the session on the other device, if any
+  /// (the session stays there).
+  void _dropRemoteSpawnLink(TerminalTabSession tab) {
+    final link = tab._remoteSpawn;
+    tab._remoteSpawn = null;
+    if (link != null) _closeRemoteSpawnPrompt(tab, link);
+    link?.settle();
+    unawaited(link?.control?.cancel());
+    final pending = _remoteOpenCancels.remove(tab.id);
+    if (pending != null && !pending.isCompleted) pending.complete();
+    final console = tab.console;
+    if (console is RemoteAttachedConsole) {
+      tab.console = null;
+      final output = tab.outputSubscription;
+      tab.outputSubscription = null;
+      tab.resetOutputCoalescer(flushPending: false);
+      RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
+      unawaited(output?.cancel());
+      unawaited(console.close().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> _openRemoteSpawnedHostTab(
+    HostRecord host, {
+    required RemoteSourcePlan plan,
+    String? expectedVaultId,
+    void Function(String tabId)? onTabOpened,
+    TerminalTabSession? reuseTab,
+    bool activate = true,
+    HostConnectionSource? sourceOverride,
+  }) async {
+    final deviceId = plan.deviceId!;
+    if (expectedVaultId != null && activeVault?.id != expectedVaultId) {
+      throw StateError(currentL10n.theVaultWasSwitchedWhilePreparing);
+    }
+    final vaultId = activeVault!.id;
+    final tab = reuseTab ?? _addDeviceTab(host, activate: activate);
+    if (reuseTab == null) tab.sourceOverride = sourceOverride;
+    tab.remoteDeviceId = deviceId;
+    tab.sourceRoute = plan.route;
+    tab.sourceErrorCode = null;
+    tab.remoteEgress = null;
+    tab.remoteSpawnedHost = true;
+    tab.host = host;
+    final previous = tab.remote;
+    final live = tab._remoteSpawn;
+    if (live != null &&
+        !live.console.isClosed &&
+        identical(tab.console, live.console) &&
+        previous != null &&
+        previous.deviceId == deviceId &&
+        previous.sessionId.isNotEmpty) {
+      // Still attached: the session there tries again (its first connection
+      // after a failure, or a reconnect after a drop).
+      tab.state = 'connecting';
+      tab.errorMessage = null;
+      if (tab.connectProgress.isVisible) {
+        live.attempt = tab.connectProgress.begin(ConnectStage.connecting);
+      }
+      _notifyListenersIfAlive();
+      await live.console.sendControl(const {'t': 'retry'});
+      return;
+    }
+    _dropRemoteSpawnLink(tab);
+    final reattach =
+        previous != null &&
+            previous.deviceId == deviceId &&
+            previous.sessionId.isNotEmpty
+        ? previous
+        : null;
+    final protocol = host.protocol == HostProtocol.telnet
+        ? RemoteSessionProtocol.telnet
+        : RemoteSessionProtocol.ssh;
+    tab.remote = RemoteTabBinding(
+      deviceId: deviceId,
+      instanceId:
+          reattach?.instanceId ??
+          _sourceRequester.directory.device(deviceId)?.primaryInstanceId ??
+          '',
+      sessionId: reattach?.sessionId ?? '',
+      protocol: protocol,
+      mode: RemoteTabMode.control,
+      spawned: false,
+    );
+    final generation = ++tab.connectionGeneration;
+    tab.state = 'connecting';
+    tab.errorMessage = null;
+    final attempt = reuseTab == null || reuseTab.connectProgress.isVisible
+        ? tab.connectProgress.begin(ConnectStage.connecting)
+        : null;
+    if (reuseTab == null) onTabOpened?.call(tab.id);
+    _notifyListenersIfAlive();
+    bool current() =>
+        !_controllerDisposed &&
+        _isTerminalTabOpen(tab) &&
+        tab.connectionGeneration == generation;
+    final cancel = Completer<void>();
+    _remoteOpenCancels[tab.id] = cancel;
+    if (reattach == null) {
+      // That device opens its own copy of the Host: an edit saved here a
+      // moment ago ("Save and connect") is uploaded first, so it can pull it.
+      try {
+        if (await refreshPendingCountForVault(vaultId) > 0) {
+          await synchronize(
+            background: true,
+            suppressSuccessNotice: true,
+          ).timeout(const Duration(seconds: 10));
+        }
+      } on Object {
+        // Asked anyway; that device answers HOST_NOT_FOUND if it lacks it.
+      }
+      if (!current()) {
+        if (identical(_remoteOpenCancels[tab.id], cancel)) {
+          _remoteOpenCancels.remove(tab.id);
+        }
+        return;
+      }
+    }
+    final RemoteChannel channel;
+    try {
+      channel = await _sourceRequester.openChannel(
+        reattach?.target ?? RemoteTargetRef(deviceId),
+        {
+          'kind': RemoteChannelKind.spawnSession,
+          'vault_id': vaultId,
+          'host_id': host.id,
+          'protocol': protocol.name,
+          'columns': tab.terminal.viewWidth.clamp(1, 500),
+          'rows': tab.terminal.viewHeight.clamp(1, 300),
+          if (reattach != null) 'session_id': reattach.sessionId,
+          'window': 262144,
+        },
+        pinPrompt: (request) => _remoteAccessHost.askRemotePin(tab.id, request),
+        cancel: cancel.future,
+      );
+    } on Object catch (error) {
+      if (identical(_remoteOpenCancels[tab.id], cancel)) {
+        _remoteOpenCancels.remove(tab.id);
+      }
+      if (!current()) return;
+      final code = error is RemoteAccessException
+          ? error.code
+          : RemoteErrorCode.internal;
+      final reason = _remoteSpawnRefusalFallback(code);
+      if (reason != null) {
+        _noteRemoteSpawnFallback(tab, deviceId, reason);
+        return _openTerminalTab(host, reuseTab: tab, sourcePlan: plan);
+      }
+      if (remoteSourceFinalCodes.contains(code)) tab.recovery?.blockAutomatic();
+      final message = error is RemoteAccessException
+          ? remoteAccessErrorText(
+              RemoteAccessException(
+                code,
+                retryAfter: error.retryAfter,
+                attemptsLeft: error.attemptsLeft,
+                deviceId: deviceId,
+              ),
+              deviceName: _spawnDeviceName(deviceId),
+            )
+          : _connectFailureMessage(error);
+      _failRemoteSpawnedHost(tab, attempt, message, remoteRefusal: true);
+      return;
+    }
+    if (identical(_remoteOpenCancels[tab.id], cancel)) {
+      _remoteOpenCancels.remove(tab.id);
+    }
+    final sessionId = channel.info['session_id'];
+    if (!current() ||
+        sessionId is! String ||
+        sessionId.isEmpty ||
+        sessionId.length > 64) {
+      // Only this attachment ends: the tab there is that device's own.
+      unawaited(
+        channel.close(RemoteAttachCloseCode.detached).catchError((Object _) {}),
+      );
+      if (current()) {
+        _failRemoteSpawnedHost(
+          tab,
+          attempt,
+          remoteAccessErrorText(
+            const RemoteAccessException(RemoteErrorCode.protocolError),
+            deviceName: _spawnDeviceName(deviceId),
+          ),
+          remoteRefusal: true,
+        );
+      }
+      return;
+    }
+    final reattached = channel.info['reattached'] == true;
+    tab.remote = tab.remote!.withSessionId(sessionId);
+    if (reattached) {
+      // The history that follows is the whole session again.
+      tab.terminal.write('\x1b[H\x1b[2J\x1b[3J');
+    } else if (tab.recovery?.everConnected == true) {
+      // A new session there: it starts below what the old one printed.
+      beginTerminalSession(tab.terminal);
+    }
+    final console = RemoteAttachedConsole(channel, raw: false);
+    final link = tab._remoteSpawn = _RemoteSpawnLink(console)..attempt = attempt;
+    link.control = console.otherControl.listen(
+      (message) => _onRemoteSpawnControl(tab, link, message),
+    );
+    _attachRemoteConsole(tab, console, connected: false);
+    final state = channel.info['state'];
+    _applyRemoteSpawnState(tab, link, state is String ? state : 'connecting');
+    if (reattached &&
+        (state == RemoteSpawnedState.failed.name ||
+            state == RemoteSpawnedState.disconnected.name)) {
+      // A retry or reconnect of this tab: the session there tries again.
+      tab.state = 'connecting';
+      if (tab.connectProgress.isVisible && !tab.connectProgress.isLoading) {
+        link.attempt = tab.connectProgress.begin(ConnectStage.connecting);
+      }
+      await console.sendControl(const {'t': 'retry'});
+    }
+    _notifyListenersIfAlive();
+    // Like a connection made here, the call returns once the session there
+    // connected, failed or this attachment ended.
+    if (tab.state == 'connecting') await link.settled.future;
+  }
+
+  void _failRemoteSpawnedHost(
+    TerminalTabSession tab,
+    int? attempt,
+    String message, {
+    bool remoteRefusal = false,
+  }) {
+    tab.state = 'failed';
+    tab.errorMessage = message;
+    tab.recovery?.update(connected: false);
+    if (attempt != null && tab.connectProgress.isCurrent(attempt)) {
+      tab.connectProgress.fail(attempt, message);
+    } else if (tab.recovery?.everConnected == true) {
+      _noteReconnectFailure(tab, message, remoteRefusal: remoteRefusal);
+    } else if (tab.connectProgress.isVisible &&
+        !tab.connectProgress.isLoading) {
+      tab.connectProgress.fail(tab.connectProgress.begin(), message);
+    }
+    _notifyListenersIfAlive();
+  }
+
+  void _onRemoteSpawnControl(
+    TerminalTabSession tab,
+    _RemoteSpawnLink link,
+    Map<String, Object?> message,
+  ) {
+    if (_controllerDisposed ||
+        !_isTerminalTabOpen(tab) ||
+        !identical(tab._remoteSpawn, link)) {
+      return;
+    }
+    switch (message['t']) {
+      case 'state':
+        final state = message['state'], error = message['error'];
+        final reason = message['reason'];
+        if (state is! String) return;
+        _applyRemoteSpawnState(
+          tab,
+          link,
+          state,
+          error: error is String && error.isNotEmpty
+              ? (error.length > RemoteSpawnLimits.maxErrorChars
+                    ? error.substring(0, RemoteSpawnLimits.maxErrorChars)
+                    : error)
+              : null,
+          reason: reason is String && RegExp(r'^[a-z_]{1,64}$').hasMatch(reason)
+              ? reason
+              : null,
+        );
+        _notifyListenersIfAlive();
+      case 'prompt':
+        final prompt = RemoteSpawnPrompt.parse(message);
+        if (prompt != null) _showRemoteSpawnPrompt(tab, link, prompt);
+      case 'prompt.closed':
+        if (message['id'] == link.promptId) {
+          _closeRemoteSpawnPrompt(tab, link);
+          _notifyListenersIfAlive();
+        }
+    }
+  }
+
+  void _applyRemoteSpawnState(
+    TerminalTabSession tab,
+    _RemoteSpawnLink link,
+    String state, {
+    String? error,
+    String? reason,
+  }) {
+    final attempt = link.attempt;
+    switch (state) {
+      case 'connected':
+        link.attempt = null;
+        tab.state = 'connected';
+        tab.errorMessage = null;
+        final progress = tab.connectProgress;
+        if (attempt != null && progress.isCurrent(attempt)) {
+          progress.succeed(attempt);
+        } else if (progress.isVisible) {
+          // Connected after a retry made there: the failure shown here ends.
+          progress.succeed(progress.begin(ConnectStage.connecting));
+        }
+        tab.recovery?.update(connected: true);
+        if (link.hostKeyReviewed) {
+          // That device stored the approval of a new host key: pull it now,
+          // so a connection of this device's own to the same Host (Files)
+          // finds it instead of asking for a second, conflicting approval.
+          link.hostKeyReviewed = false;
+          unawaited(_automaticSync.hintReceived());
+        }
+        link.settle();
+      case 'connecting':
+        tab.state = 'connecting';
+        tab.errorMessage = null;
+        final progress = tab.connectProgress;
+        if (progress.isVisible && !progress.isLoading) {
+          // A retry made there (or here): the failure shown here is loading
+          // again.
+          link.attempt = progress.begin(ConnectStage.connecting);
+        }
+      case 'failed':
+        link.attempt = null;
+        final device = _spawnDeviceName(tab.remote?.deviceId ?? '');
+        _failRemoteSpawnedHost(
+          tab,
+          attempt,
+          error ?? currentL10n.remoteSpawnFailedOn(device),
+        );
+        link.settle();
+      case 'disconnected':
+        link.attempt = null;
+        tab.state = 'disconnected';
+        tab.errorMessage = error;
+        if (attempt != null && tab.connectProgress.isCurrent(attempt)) {
+          final device = _spawnDeviceName(tab.remote?.deviceId ?? '');
+          tab.connectProgress.fail(
+            attempt,
+            error ?? currentL10n.remoteSpawnFailedOn(device),
+          );
+        }
+        // That device's terminal (shown here) says why; the Connection lost
+        // card and this device's reconnect policy apply as for any tab.
+        tab.recovery?.update(
+          connected: false,
+          disconnectReason: reason ?? 'remote_closed',
+        );
+        link.settle();
+    }
+  }
+
+  void _showRemoteSpawnPrompt(
+    TerminalTabSession tab,
+    _RemoteSpawnLink link,
+    RemoteSpawnPrompt prompt,
+  ) {
+    _closeRemoteSpawnPrompt(tab, link);
+    link.promptId = prompt.id;
+    void send(Map<String, Object?> answer) {
+      if (link.promptId != prompt.id) return;
+      link.promptId = null;
+      link.question = null;
+      link.promptCancel = null;
+      unawaited(link.console.sendControl(answer));
+      _notifyListenersIfAlive();
+    }
+
+    switch (prompt.kind) {
+      case RemoteSpawnPromptKind.sshHostKey:
+        link.hostKeyReviewed = true;
+        final answer = tab.connectProgress.ask(
+          KnownHostApprovalRequest(
+            host: prompt.host,
+            port: prompt.port,
+            algorithm: prompt.algorithm,
+            fingerprint: prompt.fingerprint,
+            previouslyRevoked: prompt.dangerous,
+            legacyAlgorithms: prompt.legacyAlgorithms,
+            offlineTransportUnavailable: prompt.offline,
+            tabId: tab.id,
+          ),
+        );
+        link.question = tab.connectProgress.question;
+        unawaited(
+          answer.then(
+            (approved) => send(
+              remoteSpawnAnswer(
+                prompt.id,
+                approve: approved,
+                // The review here showed that the key was revoked before:
+                // trusting it is the confirmation.
+                confirmDangerous: approved && prompt.dangerous,
+              ),
+            ),
+          ),
+        );
+      case RemoteSpawnPromptKind.sshUserInfo:
+        final ask = askSshUserInfoInTab;
+        final host = tab.host;
+        // Without a pane to ask in, that device's user answers it.
+        if (ask == null || host == null) return;
+        final cancel = link.promptCancel = Completer<void>();
+        final request = SSHUserInfoRequest(prompt.name, prompt.instruction, [
+          for (final item in prompt.prompts)
+            SSHUserInfoPrompt(item.text, item.echo),
+        ]);
+        unawaited(
+          ask(tab.id, host, request, cancel.future).then(
+            (responses) => send(
+              remoteSpawnAnswer(
+                prompt.id,
+                userInfo: true,
+                responses:
+                    responses != null &&
+                        responses.length == request.prompts.length &&
+                        remoteSpawnResponsesFit(responses)
+                    ? responses
+                    : null,
+              ),
+            ),
+            onError: (Object _) =>
+                send(remoteSpawnAnswer(prompt.id, userInfo: true)),
+          ),
+        );
+      default:
+        final answer = tab.connectProgress.ask(
+          RemoteSpawnOtherQuestion(
+            deviceName: _spawnDeviceName(tab.remote?.deviceId ?? ''),
+          ),
+        );
+        link.question = tab.connectProgress.question;
+        // Only a rejection can be given for a question not shown here.
+        unawaited(answer.then((_) => send(remoteSpawnAnswer(prompt.id))));
+    }
+    _notifyListenersIfAlive();
+  }
+
+  /// The other side answered (or withdrew) the open prompt: close it here
+  /// without answering.
+  void _closeRemoteSpawnPrompt(TerminalTabSession tab, _RemoteSpawnLink link) {
+    link.promptId = null;
+    final question = link.question;
+    link.question = null;
+    if (question != null) tab.connectProgress.answer(question, false);
+    final cancel = link.promptCancel;
+    link.promptCancel = null;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+  }
+
+  void _remoteSpawnedHostEnded(
+    TerminalTabSession tab,
+    RemoteAttachedConsole console,
+  ) {
+    tab.outputCoalescer?.flush();
+    final link = tab._remoteSpawn;
+    final attempt = link?.attempt;
+    if (link != null) {
+      tab._remoteSpawn = null;
+      _closeRemoteSpawnPrompt(tab, link);
+      unawaited(link.control?.cancel());
+      link.settle();
+    }
+    final binding = tab.remote;
+    final device = _spawnDeviceName(
+      binding?.deviceId ?? tab.remoteDeviceId ?? '',
+    );
+    final reason = console.closeReason ?? RemoteErrorCode.linkClosed;
+    final String message;
+    switch (reason) {
+      case RemoteAttachCloseCode.ended:
+        // The tab there was closed: the next attempt opens the Host there
+        // again. Nothing reopens it on its own.
+        if (binding != null) tab.remote = binding.withSessionId('');
+        message = currentL10n.remoteSessionEndedOn(device);
+        tab.recovery?.blockAutomatic();
+      case RemoteAttachCloseCode.replaced:
+        message = currentL10n.remoteSessionReplaced;
+        tab.recovery?.blockAutomatic();
+      default:
+        message = remoteAccessErrorText(
+          RemoteAccessException(reason, deviceId: binding?.deviceId),
+          deviceName: device,
+        );
+        if (remoteSourceFinalCodes.contains(reason)) {
+          tab.recovery?.blockAutomatic();
+        }
+    }
+    final wasConnected = tab.state == 'connected';
+    resetTerminalForNewSession(tab.terminal);
+    if (attempt != null && tab.connectProgress.isCurrent(attempt)) {
+      tab.state = 'failed';
+      tab.errorMessage = message;
+      tab.recovery?.update(connected: false);
+      tab.connectProgress.fail(attempt, message);
+    } else {
+      tab.state = 'disconnected';
+      tab.errorMessage = message;
+      tab.recovery?.update(
+        connected: false,
+        disconnectReason: reason == RemoteAttachCloseCode.ended
+            ? 'remote_closed'
+            : 'transport_error',
+      );
+      if (wasConnected || tab.recovery?.everConnected == true) {
+        _noteReconnectFailure(tab, message, remoteRefusal: true);
+      }
+    }
+    _notifyListenersIfAlive();
+  }
+
+  /// Disconnect, Stop loading and Detach of a tab attached to a Host session
+  /// of another device: only this attachment ends; the tab there stays that
+  /// device's (Retry attaches to it again).
+  Future<void> _detachRemoteSpawnedHost(TerminalTabSession tab) async {
+    tab.recovery?.blockAutomatic();
+    tab.connectProgress.cancel();
+    tab.connectionGeneration++;
+    _dropRemoteSpawnLink(tab);
+    tab.state = 'disconnected';
+    tab.errorMessage = null;
+    tab.recovery?.update(connected: false);
+    _notifyListenersIfAlive();
   }
 
   // ---------------------------------------------------------------------------
@@ -21596,6 +22379,7 @@ class AppController extends ChangeNotifier {
     final tab = _terminalTabs[id];
     if (tab == null || !_isTerminalTabOpen(tab)) return;
     if (!tab.connectProgress.cancel()) return;
+    if (tab.remoteSpawnedHost) return _detachRemoteSpawnedHost(tab);
     tab.recovery?.blockAutomatic();
     tab.connectionGeneration++;
     tab.cancelPendingSshAuthentication();
@@ -21695,6 +22479,8 @@ class AppController extends ChangeNotifier {
   /// host: an SSH tab whose retry is allowed.
   bool canUseTemporaryJumpHost(String id) =>
       _terminalTabs[id]?.host?.protocol == HostProtocol.ssh &&
+      // A Host that runs on another device uses that device's route.
+      _terminalTabs[id]?.remoteSpawnedHost != true &&
       _terminalTabs[id]?.cloudVaultId == null && canRetryTerminalConnect(id);
 
   /// Retries [id] through [jumpHostId] (null: the Host's saved route again).
@@ -21756,6 +22542,7 @@ class AppController extends ChangeNotifier {
       await output?.cancel();
       return;
     }
+    if (tab.remoteSpawnedHost) return _detachRemoteSpawnedHost(tab);
     if (tab.console != null) return closeTerminalTab(id);
     if (tab.desktop != null) return;
     tab.recovery?.blockAutomatic();
@@ -22938,18 +23725,26 @@ class AppController extends ChangeNotifier {
   /// Host the same way. [sourceOverride] replaces the Host's own source for
   /// this tab (and its retries). An unavailable source opens the tab in an
   /// error state and dials nothing; it never falls back to another source.
+  ///
+  /// A saved SSH or Telnet Host whose source is another device opens on that
+  /// device, as a tab of its own, and this tab is attached to it (design
+  /// §7.7a). [remoteSpawn] false keeps the connection on this device through
+  /// that device's egress, for callers that need this device's own SSH
+  /// connection (MCP, forwarding, files).
   Future<void> openTerminalTab(
     HostRecord host, {
     void Function(String tabId)? onTabOpened,
     bool userStarted = true,
     bool activate = true,
     HostConnectionSource? sourceOverride,
+    bool remoteSpawn = true,
   }) => _openHostBySource(
     _hostSavedNow(host),
     onTabOpened: onTabOpened,
     userStarted: userStarted,
     activate: activate,
     sourceOverride: sourceOverride,
+    remoteSpawn: remoteSpawn,
   );
 
   /// The Files page's connect: [openTerminalTab], except that SFTP and SCP
@@ -22967,6 +23762,7 @@ class AppController extends ChangeNotifier {
         host,
         onTabOpened: onTabOpened,
         sourceOverride: sourceOverride,
+        remoteSpawn: false,
       );
     }
     return _openHostBySource(
@@ -22974,6 +23770,7 @@ class AppController extends ChangeNotifier {
       onTabOpened: onTabOpened,
       allowServerSync: false,
       sourceOverride: sourceOverride,
+      remoteSpawn: false,
     );
   }
 
@@ -23039,6 +23836,7 @@ class AppController extends ChangeNotifier {
     HostConnectionSource? sourceOverride,
     bool allowServerSync = true,
     TerminalTabSession? reuseTab,
+    bool remoteSpawn = true,
   }) async {
     var plan = connectionSourcePlan(
       host,
@@ -23128,7 +23926,12 @@ class AppController extends ChangeNotifier {
     }
     if (reuseTab != null) {
       return host.protocol.isTerminal
-          ? _openTerminalTab(host, reuseTab: reuseTab, sourcePlan: plan)
+          ? _openTerminalTab(
+              host,
+              reuseTab: reuseTab,
+              sourcePlan: plan,
+              remoteSpawn: remoteSpawn,
+            )
           : _openDesktopTab(
               host,
               reuseTab: reuseTab,
@@ -23144,6 +23947,7 @@ class AppController extends ChangeNotifier {
       activate: activate,
       sourcePlan: plan,
       sourceOverride: sourceOverride,
+      remoteSpawn: remoteSpawn,
     );
   }
 
@@ -23474,6 +24278,7 @@ class AppController extends ChangeNotifier {
     bool activate = true,
     RemoteSourcePlan? sourcePlan,
     HostConnectionSource? sourceOverride,
+    bool remoteSpawn = true,
   }) async {
     if (reuseTab == null && userStarted &&
         (expectedVaultId == null || expectedVaultId == activeVault?.id)) {
@@ -23490,6 +24295,60 @@ class AppController extends ChangeNotifier {
           activate: activate,
         );
     if (plan == null) return;
+    if (reuseTab != null &&
+        reuseTab.remoteSpawnedHost &&
+        (plan.route != RemoteSourceRoute.device || !remoteSpawn)) {
+      // The Host's source changed while this tab was attached to a session
+      // there: it connects from here now, and the session there stays.
+      _dropRemoteSpawnLink(reuseTab);
+      reuseTab.remoteSpawnedHost = false;
+      reuseTab.remote = null;
+    }
+    // A Host whose source is another device runs on that device, in a tab
+    // of its own, unless it cannot (design §7.7a): then it runs here through
+    // that device's egress, and the tab says why once.
+    if (plan.route == RemoteSourceRoute.device &&
+        plan.deviceId != null &&
+        (host.protocol == HostProtocol.ssh ||
+            host.protocol == HostProtocol.telnet)) {
+      final deviceId = plan.deviceId!;
+      if (!remoteSpawn || reuseTab?.remoteSpawnAllowed == false) {
+        if (reuseTab == null) {
+          final opened = onTabOpened;
+          onTabOpened = (id) {
+            _terminalTabs[id]?.remoteSpawnAllowed = false;
+            opened?.call(id);
+          };
+        } else {
+          reuseTab.remoteSpawnAllowed = false;
+        }
+      } else {
+        final fallback =
+            reuseTab?.remoteSpawnFallback ??
+            _remoteSpawnStaticFallback(host, plan);
+        if (fallback == null) {
+          return _openRemoteSpawnedHostTab(
+            host,
+            plan: plan,
+            expectedVaultId: expectedVaultId,
+            onTabOpened: onTabOpened,
+            reuseTab: reuseTab,
+            activate: activate,
+            sourceOverride: sourceOverride,
+          );
+        }
+        if (reuseTab == null) {
+          final opened = onTabOpened;
+          onTabOpened = (id) {
+            final tab = _terminalTabs[id];
+            if (tab != null) _noteRemoteSpawnFallback(tab, deviceId, fallback);
+            opened?.call(id);
+          };
+        } else {
+          _noteRemoteSpawnFallback(reuseTab, deviceId, fallback);
+        }
+      }
+    }
     final reuseGeneration = reuseTab?.connectionGeneration;
     if (host.protocol == HostProtocol.telnet) {
       return _openTelnetTab(
@@ -24224,9 +25083,16 @@ class AppController extends ChangeNotifier {
             );
             final confirmDetailed = askTrustHostApproval;
             final confirmLegacy = askTrustHost;
+            // Without a window to ask in, a tab opened for another device
+            // still asks in its pane: that device answers it (§7.7a).
+            final openedFor = _remoteOpenedHosts.containsKey(reviewTabId)
+                ? _terminalTabs[reviewTabId]
+                : null;
             advance(ConnectStage.awaitingUser);
             final approved = confirmDetailed != null
                 ? await confirmDetailed(approvalRequest)
+                : openedFor != null
+                ? await openedFor.connectProgress.ask(approvalRequest)
                 : confirmLegacy != null
                 ? await confirmLegacy(
                     endpointKey(host: request.host, port: request.port),
@@ -24444,11 +25310,18 @@ class AppController extends ChangeNotifier {
     if (!_isTerminalTabOpen(tab)) {
       throw const SshKeyboardInteractiveCancelled();
     }
-    final ask = askSshUserInfo;
-    if (ask == null) throw const SshKeyboardInteractiveCancelled();
     final cancelled = tab.sshAuthenticationCancelled.future;
+    final opened = _remoteOpenedHosts[tab.id];
+    final ask = askSshUserInfo;
+    if (opened == null && ask == null) {
+      throw const SshKeyboardInteractiveCancelled();
+    }
     final responses = await Future.any<List<String>?>([
-      ask(host, request, cancelled),
+      // A tab opened for another device asks in its own pane and on that
+      // device at once (design §7.7a).
+      opened != null
+          ? opened.askUserInfo(host, request, cancelled)
+          : ask!(host, request, cancelled),
       cancelled.then<List<String>?>((_) => null),
     ]);
     if (!_isTerminalTabOpen(tab) ||
@@ -24758,6 +25631,10 @@ class AppController extends ChangeNotifier {
   Future<void> _closeTerminalTabResources(TerminalTabSession tab) async {
     // Closed tabs never show or restart an attempt again.
     tab.resetOutputCoalescer(flushPending: false);
+    _remoteOpenedHosts.remove(tab.id)?.dispose();
+    // Closing a tab attached to a Host session of another device detaches
+    // it; the tab there stays that device's.
+    if (tab.remoteSpawnedHost) _dropRemoteSpawnLink(tab);
     final remoteOpen = _remoteOpenCancels.remove(tab.id);
     if (remoteOpen != null && !remoteOpen.isCompleted) remoteOpen.complete();
     RemoteTerminalPanes.instance.setViewOnly(tab.id, null);
@@ -27579,4 +28456,272 @@ class _AppSessionReporterHost implements RemoteSessionReporterHost {
       );
     }
   }
+}
+
+/// Requester side of one `spawn.session` attachment (design §7.7a): the
+/// prompt of the session there shown in this tab, and the progress attempt
+/// its state settles.
+class _RemoteSpawnLink {
+  _RemoteSpawnLink(this.console);
+
+  final RemoteAttachedConsole console;
+  StreamSubscription<Map<String, Object?>>? control;
+
+  /// The progress attempt the next connected/failed state ends.
+  int? attempt;
+
+  /// The prompt of the session there shown here, until either side answers.
+  String? promptId;
+  ConnectQuestion? question;
+  Completer<void>? promptCancel;
+
+  /// A host key review was shown: that device may have stored a new
+  /// approval, which this device pulls once the session is connected.
+  bool hostKeyReviewed = false;
+
+  /// Completes once the session there connected, failed or dropped, or
+  /// this attachment ended.
+  final Completer<void> settled = Completer<void>();
+  void settle() {
+    if (!settled.isCompleted) settled.complete();
+  }
+}
+
+/// A keyboard-interactive request of a tab opened for another device: the
+/// first answer wins, from this device's pane or from that device.
+class _PendingRemoteUserInfo {
+  _PendingRemoteUserInfo(this.request);
+
+  final SSHUserInfoRequest request;
+  final Completer<List<String>?> _answer = Completer<List<String>?>();
+  Future<List<String>?> get future => _answer.future;
+  bool get answered => _answer.isCompleted;
+
+  void complete(List<String>? responses) {
+    if (!_answer.isCompleted) _answer.complete(responses);
+  }
+}
+
+/// Target side of `spawn.session` (design §7.7a): the connect state and the
+/// open question of a tab this device opened for another device. The tab is
+/// an ordinary tab of this device; this only describes it to that device.
+class _RemoteOpenedHostSession extends ChangeNotifier
+    implements RemoteSpawnedSession {
+  _RemoteOpenedHostSession(this._app, this._tab) {
+    _tab.connectProgress.addListener(_update);
+    _app.addListener(_update);
+    _update();
+  }
+
+  final AppController _app;
+  final TerminalTabSession _tab;
+  bool _disposed = false;
+  bool _everConnected = false;
+  RemoteSpawnedState _state = RemoteSpawnedState.connecting;
+  String? _error, _reason;
+  RemoteSpawnPrompt? _prompt;
+  Object? _promptSource;
+  int _promptSerial = 0;
+  _PendingRemoteUserInfo? _userInfo;
+
+  @override
+  RemoteSpawnedState get state => _state;
+
+  @override
+  String? get error => _error;
+
+  @override
+  String? get reason => _reason;
+
+  @override
+  RemoteSpawnPrompt? get prompt => _prompt;
+
+  void _update() {
+    if (_disposed || !_app._isTerminalTabOpen(_tab)) return;
+    final tab = _tab;
+    final progress = tab.connectProgress;
+    final RemoteSpawnedState state;
+    String? error, reason;
+    if (tab.state == 'connected') {
+      _everConnected = true;
+      state = RemoteSpawnedState.connected;
+    } else if (tab.state == 'connecting') {
+      state = RemoteSpawnedState.connecting;
+    } else if (!_everConnected && tab.recovery?.everConnected != true) {
+      state = progress.isLoading
+          ? RemoteSpawnedState.connecting
+          : RemoteSpawnedState.failed;
+      error = progress.error ?? tab.errorMessage;
+    } else {
+      state = RemoteSpawnedState.disconnected;
+      error = tab.errorMessage ?? tab.recovery?.lastDisconnectMessage;
+      reason = tab.recovery?.lastDisconnectReason;
+    }
+    final question = progress.question;
+    final pending = _userInfo;
+    Object? source;
+    RemoteSpawnPrompt? prompt;
+    if (question != null) {
+      source = question;
+      prompt = identical(_promptSource, question)
+          ? _prompt
+          : _describe(question.request);
+    } else if (pending != null && !pending.answered) {
+      source = pending;
+      prompt = identical(_promptSource, pending)
+          ? _prompt
+          : RemoteSpawnPrompt.userInfo(
+              id: 'p${++_promptSerial}',
+              name: pending.request.name,
+              instruction: pending.request.instruction,
+              prompts: [
+                for (final item in pending.request.prompts)
+                  (text: item.promptText, echo: item.echo),
+              ],
+            );
+    }
+    if (state == _state &&
+        error == _error &&
+        reason == _reason &&
+        identical(prompt, _prompt)) {
+      return;
+    }
+    _state = state;
+    _error = error;
+    _reason = reason;
+    _prompt = prompt;
+    _promptSource = source;
+    notifyListeners();
+  }
+
+  RemoteSpawnPrompt _describe(Object request) {
+    final id = 'p${++_promptSerial}';
+    if (request is KnownHostApprovalRequest) {
+      return RemoteSpawnPrompt.hostKey(
+        id: id,
+        host: request.host,
+        port: request.port,
+        algorithm: request.algorithm,
+        fingerprint: request.fingerprint,
+        revoked: request.previouslyRevoked,
+        legacyAlgorithms: request.legacyAlgorithms,
+        offline: request.offlineTransportUnavailable,
+      );
+    }
+    return RemoteSpawnPrompt.other(id: id);
+  }
+
+  @override
+  bool answer(
+    String id, {
+    bool approve = false,
+    bool confirmDangerous = false,
+    List<String>? responses,
+  }) {
+    final prompt = _prompt, source = _promptSource;
+    if (_disposed || prompt == null || prompt.id != id) return false;
+    if (source is ConnectQuestion) {
+      // A question this build cannot describe is only ever rejected.
+      final approved = prompt.kind != RemoteSpawnPromptKind.other && approve;
+      if (approved && prompt.dangerous && !confirmDangerous) return false;
+      _tab.connectProgress.answer(source, approved);
+      return true;
+    }
+    if (source is _PendingRemoteUserInfo) {
+      if (responses != null &&
+          responses.length != source.request.prompts.length) {
+        return false;
+      }
+      source.complete(responses);
+      _update();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void retry() {
+    if (_disposed || !_app._isTerminalTabOpen(_tab)) return;
+    if (_tab.state == 'connected' || _tab.state == 'connecting') return;
+    final progress = _tab.connectProgress;
+    final recovery = _tab.recovery;
+    if (progress.isVisible && !progress.isLoading) {
+      unawaited(_app.retryTerminalConnect(_tab.id));
+    } else if (recovery != null && recovery.interrupted) {
+      unawaited(recovery.retry());
+    }
+  }
+
+  /// A keyboard-interactive request of this tab: asked in its own pane here
+  /// (when a pane can ask) and on the device it was opened for at once.
+  Future<List<String>?> askUserInfo(
+    HostRecord host,
+    SSHUserInfoRequest request,
+    Future<void> cancelled,
+  ) async {
+    _userInfo?.complete(null);
+    final pending = _userInfo = _PendingRemoteUserInfo(request);
+    final localCancel = Completer<void>();
+    unawaited(cancelled.then((_) => pending.complete(null)));
+    final local = _app.askSshUserInfoInTab;
+    if (local != null) {
+      unawaited(
+        local(
+          _tab.id,
+          host,
+          request,
+          Future.any([cancelled, localCancel.future]),
+        ).then(pending.complete, onError: (Object _) => pending.complete(null)),
+      );
+    }
+    _update();
+    try {
+      return await pending.future;
+    } finally {
+      if (!localCancel.isCompleted) localCancel.complete();
+      if (identical(_userInfo, pending)) _userInfo = null;
+      _update();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _userInfo?.complete(null);
+    _userInfo = null;
+    _tab.connectProgress.removeListener(_update);
+    _app.removeListener(_update);
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// `spawn.session`'s view of this controller (target side).
+class _AppRemoteSessionSpawnHost implements RemoteSessionSpawnHost {
+  _AppRemoteSessionSpawnHost(this._app);
+
+  final AppController _app;
+
+  @override
+  Future<String> openSpawnedHost(RemoteHostSpawnRequest request) =>
+      _app.openRemoteSpawnedHost(request);
+
+  @override
+  RemoteSpawnedSession? spawnedSession(
+    String sessionId,
+    String requesterDeviceId,
+  ) {
+    final tab = _app._terminalTabs[sessionId];
+    if (tab == null ||
+        tab.closed ||
+        tab.remoteOpenedFor != requesterDeviceId) {
+      return null;
+    }
+    return _app._remoteOpenedHosts[sessionId];
+  }
+
+  @override
+  int openedCount(String requesterDeviceId) => _app._terminalTabs.values
+      .where((tab) => !tab.closed && tab.remoteOpenedFor == requesterDeviceId)
+      .length;
 }

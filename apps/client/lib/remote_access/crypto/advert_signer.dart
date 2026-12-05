@@ -36,6 +36,7 @@ class RemoteAdvert {
     RemoteFeature.egress,
     RemoteFeature.serial,
     RemoteFeature.serverDesktop,
+    RemoteFeature.spawnSession,
   };
   static const platforms = <String>{
     'windows',

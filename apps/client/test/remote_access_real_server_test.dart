@@ -8,8 +8,12 @@
 //
 //   A turns on Remote Access and a PIN → wrong-PIN lockout from B → idle
 //   window (no application frames, no links) → SSH from B through A to a
-//   temporary sshd, with SFTP and SCP on that connection → "Files" for A's
-//   own SSH session → Telnet → VNC through the route tunnel → the RDP route
+//   temporary sshd: A opens the Host as its own tab, B is attached to it
+//   (spawn.session) and answers A's host key review; SFTP and SCP through
+//   A's egress → B closes its tab and A's tab carries on → "Save and
+//   connect" opens on A; an unsaved Host runs on B through A's egress →
+//   "Files" for A's own SSH session →
+//   Telnet (spawned on A) → VNC through the route tunnel → the RDP route
 //   tunnel → console spawn → serial byte-exact → attach to A's SSH tab →
 //   PIN off, allow, revoke → lock and unlock → X sees nothing →
 //   Remote Access off → the server log and database hold no secret.
@@ -36,8 +40,10 @@ import 'package:aterm_client/app_controller.dart';
 import 'package:aterm_client/console/local_console.dart';
 import 'package:aterm_client/console/serial_console_io.dart' as serial;
 import 'package:aterm_client/domain/connection_source.dart';
+import 'package:aterm_client/domain/known_host.dart';
 import 'package:aterm_client/domain/models.dart';
 import 'package:aterm_client/remote_access/attach/remote_pane_state.dart';
+import 'package:aterm_client/remote_access/attach/remote_tab_binding.dart';
 import 'package:aterm_client/remote_access/attach/terminal_attach_client.dart';
 import 'package:aterm_client/remote_access/contracts.dart';
 import 'package:aterm_client/remote_access/core/remote_access_api.dart';
@@ -88,6 +94,9 @@ void main() {
   TemporarySshd? sshd;
   late HostRecord sshHost;
   String? aSshTabId;
+  // The tab A opened for B's SSH Host (spawn.session) and B's tab on it.
+  String? aOpenedTabId;
+  String? bSpawnedTabId;
   final linkIds = <String>{};
   var consoleRan = false;
   var serialRan = false;
@@ -413,8 +422,9 @@ void main() {
     }, timeout: const Duration(seconds: 40));
   }, timeout: _long);
 
-  test('SSH from B through A (source device:A) to a temporary sshd; SFTP '
-      'and SCP on that connection', () async {
+  test('SSH from B through A (source device:A): A opens the Host as its '
+      'own tab, not selected; B is attached and answers A\'s host key '
+      'review; SFTP and SCP through A\'s egress', () async {
     if (sshd == null) {
       markTestSkipped('sshd is not available');
       return;
@@ -446,16 +456,74 @@ void main() {
     );
     sshHost = b.app.hosts.firstWhere((h) => h.id == base.id);
     expect(HostConnectionSource.ofHost(sshHost)?.deviceId, aId());
+    await waitUntil(
+      'A receiving the source',
+      () => a.app.hosts.any(
+        (h) =>
+            h.id == sshHost.id &&
+            HostConnectionSource.ofHost(h)?.deviceId == aId(),
+      ),
+      timeout: const Duration(seconds: 20),
+    );
+    // A's user is somewhere else; the review of the new host key is asked
+    // in the tab A opens, so B can answer it.
+    a.app.showWorkspacePage(WorkspacePage.hosts);
+    final activeBefore = a.app.activeTerminalTabId;
+    final pageBefore = a.app.page;
+    final aTabsBefore = {for (final t in a.app.terminalTabs) t.id};
+    final notices = <(String, String, String)>[];
+    a.app.onRemoteHostOpened = (tabId, device, host) =>
+        notices.add((tabId, device, host));
+    final askBefore = a.app.askTrustHostApproval;
+    a.app.askTrustHostApproval = null;
+    addTearDown(() => a.app.askTrustHostApproval = askBefore);
     b.pinRequests.clear();
     String? tabId;
-    await b.app.openTerminalTab(sshHost, onTabOpened: (id) => tabId = id);
-    await waitUntil('B\'s SSH tab connected', () {
-      final tab = b.app.terminalTabFor(tabId);
-      return tab != null && (tab.state == 'connected' || tab.state == 'failed');
-    }, timeout: const Duration(seconds: 60));
+    unawaited(b.app.openTerminalTab(sshHost, onTabOpened: (id) => tabId = id));
+    await waitUntil(
+      'A\'s host key review reaches B',
+      () =>
+          b.app.terminalTabFor(tabId)?.connectProgress.question?.request
+              is KnownHostApprovalRequest,
+      timeout: const Duration(seconds: 60),
+    );
     final tab = b.app.terminalTabFor(tabId)!;
+    final question = tab.connectProgress.question!;
+    final review = question.request as KnownHostApprovalRequest;
+    expect(review.host, '127.0.0.1');
+    expect(review.port, server.port);
+    expect(review.tabId, tab.id, reason: 'asked in B\'s pane');
+    final aTab = a.app.terminalTabs
+        .where((t) => !aTabsBefore.contains(t.id))
+        .single;
+    expect(aTab.connectProgress.question, isNotNull, reason: 'and on A');
+    tab.connectProgress.answer(question, true);
+    await waitUntil('B\'s SSH tab connected', () {
+      return tab.state == 'connected' || tab.state == 'failed';
+    }, timeout: const Duration(seconds: 60));
     expect(tab.state, 'connected', reason: tab.errorMessage);
+    expect(aTab.connectProgress.question, isNull);
+    expect(aTab.state, 'connected');
+    // A's tab is an ordinary SSH tab of A's, opened in the background.
+    expect(aTab.host?.id, sshHost.id);
+    expect(aTab.host?.name, 'ra-sshd');
+    expect(aTab.connection, isNotNull, reason: 'A holds the SSH connection');
+    expect(aTab.remoteOpenedFor, b.deviceId);
+    expect(a.app.remoteOpenedForAttached(aTab.id), b.deviceId);
+    expect(a.app.remoteSpawnedBy(aTab.id), isNull);
+    expect(a.app.activeTerminalTabId, activeBefore, reason: 'I17');
+    expect(a.app.page, pageBefore, reason: 'I17');
+    expect(notices, hasLength(1));
+    expect(notices.single.$1, aTab.id);
+    expect(notices.single.$2, isNotEmpty, reason: 'B\'s name');
+    expect(notices.single.$3, 'ra-sshd');
+    // B is attached to it, in control, and dials nothing itself.
+    expect(tab.remoteSpawnedHost, isTrue);
     expect(tab.remoteDeviceId, aId());
+    expect(tab.connection, isNull);
+    expect(tab.remote?.sessionId, aTab.id);
+    expect(tab.remote?.mode, RemoteTabMode.control);
+    expect(tab.remote?.spawned, isFalse);
     expect(
       b.pinRequests
           .where((r) => r.$2.kind == RemotePromptKind.pin)
@@ -472,12 +540,46 @@ void main() {
     expect(linkIds, isNotEmpty);
     b.app.sendTerminalInputFor(tab.id, 'echo SSH-THROUGH-A-\$((6*7))\r');
     await waitUntil(
-      'shell output through A',
+      'shell output on B',
       () => text(tab).contains('SSH-THROUGH-A-42'),
     );
+    expect(text(aTab), contains('SSH-THROUGH-A-42'), reason: 'and on A');
+    // A's keyboard is never blocked, also while B holds control (I16).
+    final remote = tab.console! as RemoteAttachedConsole;
+    await waitUntil('B holding the lease', () => remote.control.value.holding);
+    a.app.sendTerminalInputFor(aTab.id, 'echo TYPED-ON-A-\$((8*8))\r');
+    await waitUntil(
+      'A\'s typing runs and shows on B',
+      () => text(tab).contains('TYPED-ON-A-64'),
+    );
+    aOpenedTabId = aTab.id;
+    bSpawnedTabId = tab.id;
 
-    // SFTP and SCP reuse this tab's SSH connection (I33).
-    final connection = tab.connection!;
+    // SFTP and SCP need an SSH connection of B's own: "Files" goes through
+    // A's egress (I33). B pulls the approval A stored for the new key once
+    // the session is connected, so Files finds it trusted.
+    await waitUntil(
+      'B receiving A\'s host key approval',
+      () => b.app.knownHosts.any(
+        (record) =>
+            record.endpoint ==
+                endpointKey(host: '127.0.0.1', port: server.port) &&
+            record.state == KnownHostState.trusted,
+      ),
+      timeout: const Duration(seconds: 20),
+    );
+    final before = {for (final t in b.app.terminalTabs) t.id};
+    await b.app.openTerminalTabForFiles(sshHost);
+    final files = b.app.terminalTabs.firstWhere((t) => !before.contains(t.id));
+    await waitUntil(
+      'B\'s Files connection through A',
+      () => files.state == 'connected' || files.state == 'failed',
+      timeout: const Duration(seconds: 60),
+    );
+    expect(files.state, 'connected', reason: files.errorMessage);
+    expect(files.remoteDeviceId, aId());
+    expect(files.remoteSpawnedHost, isFalse);
+    final connection = files.connection!;
     final target = Directory('${root.path}/scp-target')..createSync();
     final payload = Uint8List.fromList(
       List<int>.generate(70000, (i) => (i * 31) & 0xff),
@@ -496,6 +598,153 @@ void main() {
     ];
     sftp.close();
     expect(names, contains('upload.bin'));
+    await b.app.closeTerminalTab(files.id);
+  }, timeout: _long);
+
+  test('B disconnects and reconnects to the same tab on A; B closes its tab: '
+      'A\'s tab stays connected and A\'s user types into it', () async {
+    answerPin();
+    if (aOpenedTabId == null || bSpawnedTabId == null) {
+      markTestSkipped('no spawned SSH session (sshd unavailable)');
+      return;
+    }
+    final aTab = a.app.terminalTabFor(aOpenedTabId)!;
+    final tab = b.app.terminalTabFor(bSpawnedTabId)!;
+    final aTabCount = a.app.terminalTabs.length;
+    await b.app.disconnectTerminalTab(tab.id);
+    expect(tab.state, 'disconnected');
+    await waitUntil(
+      'B detached on A',
+      () => a.app.remoteTerminalAttachments.viewerCount(aTab.id) == 0,
+    );
+    expect(aTab.state, 'connected', reason: 'a detach never ends it');
+    await b.app.reconnectTerminalTab(tab.id);
+    await waitUntil('B attached again', () => tab.state == 'connected');
+    expect(tab.remote?.sessionId, aTab.id, reason: 'the same tab on A');
+    expect(a.app.terminalTabs, hasLength(aTabCount), reason: 'none opened');
+    b.app.sendTerminalInputFor(tab.id, 'echo REATTACHED-\$((3*3))\r');
+    await waitUntil(
+      'B\'s typing runs after the reattach',
+      () => text(aTab).contains('REATTACHED-9'),
+    );
+
+    await b.app.closeTerminalTab(tab.id);
+    await waitUntil(
+      'B gone from A\'s tab',
+      () => a.app.remoteTerminalAttachments.viewerCount(aTab.id) == 0,
+    );
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(a.app.terminalTabFor(aTab.id), same(aTab));
+    expect(aTab.state, 'connected', reason: 'B closing only detaches');
+    expect(a.app.remoteOpenedForAttached(aTab.id), isNull);
+    a.app.sendTerminalInputFor(aTab.id, 'echo STILL-ON-A-\$((4*5))\r');
+    await waitUntil(
+      'A\'s user types and it runs',
+      () => text(aTab).contains('STILL-ON-A-20'),
+    );
+    // A's user closes it as any tab.
+    await a.app.closeTerminalTab(aTab.id);
+    bSpawnedTabId = null;
+  }, timeout: _long);
+
+  test('"Save and connect" on B: A pulls the new Host and opens it; a Host '
+      'that is not saved runs on B through A\'s egress and says so', () async {
+    answerPin();
+    if (sshd == null) {
+      markTestSkipped('sshd is not available');
+      return;
+    }
+    final server = sshd!;
+    // Quick connect saves the Host and connects at once: A has not synced
+    // it yet when the OPEN arrives, so A pulls before it answers.
+    final saved = HostConnectionSource.write(
+      HostRecord(
+        id: _uuid.v4(),
+        name: 'ra-saved-now',
+        address: '127.0.0.1',
+        port: server.port,
+        username: server.user,
+        authKind: AuthKind.privateKey,
+        login: HostLogin(
+          kind: AuthKind.privateKey,
+          privateKey: server.userPrivateKey,
+        ),
+      ),
+      HostConnectionSource.device(aId()),
+    );
+    await b.app.saveHost(saved);
+    final aTabsBefore = {for (final t in a.app.terminalTabs) t.id};
+    String? savedTabId;
+    await b.app.openTerminalTab(
+      b.app.hosts.firstWhere((h) => h.id == saved.id),
+      onTabOpened: (id) => savedTabId = id,
+    );
+    final savedTab = b.app.terminalTabFor(savedTabId)!;
+    await waitUntil(
+      'the new Host connected on A',
+      () => savedTab.state == 'connected' || savedTab.state == 'failed',
+      timeout: const Duration(seconds: 60),
+    );
+    expect(savedTab.state, 'connected', reason: savedTab.errorMessage);
+    expect(savedTab.remoteSpawnedHost, isTrue, reason: text(savedTab));
+    expect(text(savedTab), isNot(contains('Runs on this device')));
+    final aSaved = a.app.terminalTabs
+        .where((t) => !aTabsBefore.contains(t.id))
+        .single;
+    expect(aSaved.host?.id, saved.id);
+    await b.app.closeTerminalTab(savedTab.id);
+    await a.app.closeTerminalTab(aSaved.id);
+
+    // Not saved in the Vault (its key is a saved credential): A cannot
+    // open it, so B runs it through A's egress.
+    final credential = CredentialRecord(
+      id: _uuid.v4(),
+      name: 'ra-key',
+      username: server.user,
+      kind: AuthKind.privateKey,
+      privateKey: server.userPrivateKey,
+    );
+    await b.app.saveCredential(credential);
+    final quick = HostConnectionSource.write(
+      HostRecord(
+        id: _uuid.v4(),
+        name: 'ra-quick',
+        address: '127.0.0.1',
+        port: server.port,
+        username: server.user,
+        authKind: AuthKind.privateKey,
+        credentialId: credential.id,
+      ),
+      HostConnectionSource.device(aId()),
+    );
+    final aTabsBeforeQuick = {for (final t in a.app.terminalTabs) t.id};
+    String? tabId;
+    await b.app.openTerminalTab(quick, onTabOpened: (id) => tabId = id);
+    final tab = b.app.terminalTabFor(tabId)!;
+    await waitUntil(
+      'the unsaved Host connected',
+      () => tab.state == 'connected' || tab.state == 'failed',
+      timeout: const Duration(seconds: 60),
+    );
+    expect(tab.state, 'connected', reason: tab.errorMessage);
+    expect(tab.remoteDeviceId, aId(), reason: 'the source stays A');
+    expect(tab.remoteSpawnedHost, isFalse);
+    expect(tab.connection, isNotNull, reason: 'B\'s own SSH connection');
+    expect(
+      text(tab),
+      contains(
+        'Runs on this device through $_aDeviceName: '
+        'this Host isn\'t saved in the Vault',
+      ),
+    );
+    expect(
+      {for (final t in a.app.terminalTabs) t.id},
+      aTabsBeforeQuick,
+      reason: 'nothing opened on A',
+    );
+    b.app.sendTerminalInputFor(tab.id, 'echo QUICK-\$((2*21))\r');
+    await waitUntil('quick output', () => text(tab).contains('QUICK-42'));
+    await b.app.closeTerminalTab(tab.id);
   }, timeout: _long);
 
   test('"Files" for A\'s own SSH session opens that Host through A', () async {
@@ -553,7 +802,8 @@ void main() {
     await b.app.closeTerminalTab(files.id);
   }, timeout: _long);
 
-  test('Telnet from B through A to an in-process Telnet server', () async {
+  test('Telnet from B through A to an in-process Telnet server: A opens it '
+      'as its own tab, B is attached', () async {
     answerPin();
     final received = StringBuffer();
     final telnet = await LoopbackTcpServer.telnet(
@@ -572,6 +822,12 @@ void main() {
       HostConnectionSource.device(aId()),
     );
     await b.app.saveHost(host);
+    await waitUntil(
+      'A receiving the Host',
+      () => a.app.hosts.any((h) => h.id == host.id),
+      timeout: const Duration(seconds: 20),
+    );
+    final aTabsBefore = {for (final t in a.app.terminalTabs) t.id};
     String? tabId;
     await b.app.openTerminalTab(host, onTabOpened: (id) => tabId = id);
     await waitUntil(
@@ -581,7 +837,14 @@ void main() {
     );
     final tab = b.app.terminalTabFor(tabId)!;
     expect(tab.remoteDeviceId, aId());
+    expect(tab.remoteSpawnedHost, isTrue);
     expect(telnet.accepted, 1);
+    final aTab = a.app.terminalTabs
+        .where((t) => !aTabsBefore.contains(t.id))
+        .single;
+    expect(aTab.host?.protocol, HostProtocol.telnet);
+    expect(aTab.remoteOpenedFor, b.deviceId);
+    expect(text(aTab), contains('login:'));
     b.app.sendTerminalInputFor(tab.id, 'operator\r');
     await waitUntil(
       'Telnet input reaches the server',
@@ -592,6 +855,12 @@ void main() {
       () => text(tab).contains('got: operator'),
     );
     await b.app.closeTerminalTab(tab.id);
+    await waitUntil(
+      'B gone from A\'s Telnet tab',
+      () => a.app.remoteTerminalAttachments.viewerCount(aTab.id) == 0,
+    );
+    expect(a.app.terminalTabFor(aTab.id), same(aTab));
+    await a.app.closeTerminalTab(aTab.id);
   }, timeout: _long);
 
   test(

@@ -539,6 +539,8 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
     app.askTrustHost = _askTrustHost;
     app.askTrustHostApproval = _askTrustHostApproval;
     app.askSshUserInfo = _askSshUserInfo;
+    app.askSshUserInfoInTab = _askSshUserInfoInTab;
+    app.onRemoteHostOpened = _remoteHostOpened;
     app.askRemotePin = _remotePrompts.askPin;
     app.askRemoteAllow = _remotePrompts.askAllow;
     app.askServerSourceConfirm = _askServerSourceConfirm;
@@ -568,6 +570,12 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
       app.askTrustHostApproval = null;
     }
     if (app.askSshUserInfo == _askSshUserInfo) app.askSshUserInfo = null;
+    if (app.askSshUserInfoInTab == _askSshUserInfoInTab) {
+      app.askSshUserInfoInTab = null;
+    }
+    if (app.onRemoteHostOpened == _remoteHostOpened) {
+      app.onRemoteHostOpened = null;
+    }
     if (app.askRemotePin == _remotePrompts.askPin) app.askRemotePin = null;
     if (app.askRemoteAllow == _remotePrompts.askAllow) {
       app.askRemoteAllow = null;
@@ -748,6 +756,40 @@ class _AppShellState extends State<AppShell> with DialogFrameOwner<AppShell> {
   ) async {
     if (!mounted) return null;
     return showSshUserInfo(context, host, request, cancelled);
+  }
+
+  /// A keyboard-interactive request inside tab [tabId]'s pane only: a tab
+  /// that another device opened here, or one attached to a Host session on
+  /// another device (design §7.7a). It waits there until the tab is shown.
+  Future<List<String>?> _askSshUserInfoInTab(
+    String tabId,
+    HostRecord host,
+    SSHUserInfoRequest request,
+    Future<void> cancelled,
+  ) async {
+    if (!mounted) return null;
+    return showSshUserInfo(context, host, request, cancelled, frameId: tabId);
+  }
+
+  /// Another device opened [hostName] here as tab [tabId], which is not
+  /// selected (I17): a notice says so and offers to show it.
+  void _remoteHostOpened(String tabId, String deviceName, String hostName) {
+    if (!mounted) return;
+    final l10n = context.l10n;
+    AppNotices.maybeOf(context)?.show(
+      l10n.remoteHostOpenedNotice(deviceName, hostName),
+      icon: Icons.devices_outlined,
+      key: ValueKey('remote-host-opened-$tabId'),
+      action: AppNoticeAction(
+        key: const ValueKey('remote-host-opened-show'),
+        label: l10n.remoteHostOpenedShow,
+        onPressed: () {
+          if (mounted && app.terminalTabFor(tabId) != null) {
+            _selectWorkspaceTab(tabId);
+          }
+        },
+      ),
+    );
   }
 
   /// `AppController.askServerSourceConfirm` (design I35): before a Host
@@ -1639,7 +1681,8 @@ throw FormatException(context.l10n.eachGroupLayoutCanConnectUp);
         var id = open
             .where(
               (tab) =>
-                  (tab.state == 'connected' && tab.connection != null) ||
+                  (tab.state == 'connected' &&
+                      (tab.connection != null || tab.remoteSpawnedHost)) ||
                   tab.connectProgress.isLoading,
             )
             .firstOrNull
@@ -1797,6 +1840,21 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
       moved.openFiles(protocol);
       return;
     }
+    final spawnedOn = tab?.remoteDeviceId;
+    if (tab != null &&
+        !tab.closed &&
+        tab.remoteSpawnedHost &&
+        spawnedOn != null &&
+        tab.host?.protocol == HostProtocol.ssh) {
+      // The session runs on another device: its files open through that
+      // device with this device's own SSH connection (I33).
+      return _openHostFiles(
+        tab.host!,
+        protocol,
+        initialPath: initialPath,
+        sourceOverride: HostConnectionSource.device(spawnedOn),
+      );
+    }
     if (tab == null ||
         tab.closed ||
         tab.state != 'connected' ||
@@ -1862,7 +1920,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
     // A view of another device's session (terminal, console or desktop)
     // has nothing here to copy: its console is the remote one and its Host
     // a placeholder, so a copy would be a local shell or a local dial.
-    if (tab.remote != null) return;
+    // A Host session on another device is copied like any Host tab.
+    if (tab.remote != null && !tab.remoteSpawnedHost) return;
     if (switchToCopy) setState(() => _selectedFileId = null);
     try {
       if (tab.isMoved) {
@@ -1871,7 +1930,7 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
         final host = app.movedTabHost(tab);
         if (host == null) return;
         await app.openTerminalTab(host, activate: switchToCopy);
-      } else if (tab.console != null) {
+      } else if (tab.console != null && !tab.remoteSpawnedHost) {
         // Serial stays serial; a shell keeps its kind and working directory.
         await app.duplicateConsoleTab(id, activate: switchToCopy);
       } else if (tab.cloudVaultId != null && tab.host != null) {
@@ -1930,7 +1989,10 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
   /// was started from: the tab's device badge (design §13.3, §9).
   String? _remoteTabDevice(TerminalTabSession tab) {
     final id =
-        tab.remote?.deviceId ?? tab.remoteDeviceId ?? app.remoteSpawnedBy(tab.id);
+        tab.remote?.deviceId ??
+        tab.remoteDeviceId ??
+        app.remoteSpawnedBy(tab.id) ??
+        app.remoteOpenedForAttached(tab.id);
     return id == null ? null : _remoteDeviceLabel(id);
   }
 
@@ -2176,11 +2238,16 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                 .firstOrNull;
       // A view of another device's session cannot start a second session
       // of its own: it only splits beside an existing tab.
-      if (source == null && tab.remote != null) return;
+      if (source == null && tab.remote != null && !tab.remoteSpawnedHost) {
+        return;
+      }
       // A moved tab's session is another window's: its new pane is a new
       // connection to its Host from here, where this Vault has that Host.
       final newHost = tab.isMoved ? app.movedTabHost(tab) : tab.host;
-      if (source == null && tab.console != null && !tab.isMoved) {
+      if (source == null &&
+          tab.console != null &&
+          !tab.isMoved &&
+          !tab.remoteSpawnedHost) {
         // A lone Console splits into a new independent PTY/serial session.
         final copyId = await app.duplicateConsoleTab(id);
         source = app.visibleTerminalTabs
@@ -2949,7 +3016,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         // during this very session.
                         host: tab.moved != null
                             ? app.movedTabHost(tab)
-                            : tab.console != null || tab.host == null
+                            : (tab.console != null && !tab.remoteSpawnedHost) ||
+                                  tab.host == null
                             ? null
                             : app.hosts
                                       .where((host) => host.id == tab.host!.id)
@@ -2957,7 +3025,8 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                                   tab.host,
                         isConnected: tab.state == 'connected',
                         needsAttention: tab.connectProgress.question != null,
-                        canDisconnect: tab.host?.protocol.isTerminal == true && tab.console == null &&
+                        canDisconnect: tab.host?.protocol.isTerminal == true &&
+                            (tab.console == null || tab.remoteSpawnedHost) &&
                             (tab.state == 'connected' || tab.state == 'connecting' || tab.recovery?.automaticEnabled == true),
                         canEndCloudSsh: tab.canEndCloudSsh,
                         isCloud: tab.cloudVaultId != null,
@@ -2966,7 +3035,9 @@ _snack(context, context.l10n.theCurrentWindowLayoutForThis);
                         canOpenFiles: tab.moved != null
                             ? tab.moved!.canOpenFiles
                             : tab.cloudVaultId == null && tab.host?.protocol == HostProtocol.ssh &&
-                                  (kIsWeb || tab.connection != null),
+                                  (kIsWeb ||
+                                      tab.connection != null ||
+                                      tab.remoteSpawnedHost),
                         status: tab.connectProgress.question != null
                             ? context.l10n.connectProgressStageAwaitingUser
                             : terminalStateLabel(context.l10n, tab.state),
@@ -13077,6 +13148,21 @@ class _TerminalPageState extends State<_TerminalPage> {
               previouslyRevoked: request.previouslyRevoked,
               offlineTransportUnavailable: request.offlineTransportUnavailable,
               answer: answer,
+            )
+          : request is RemoteSpawnOtherQuestion
+          ? AlertDialog(
+              key: const ValueKey('remote-spawn-other-question'),
+              icon: Icon(Icons.help_outline, color: context.palette.orange),
+              content: Text(
+                context.l10n.remoteSpawnOtherQuestion(request.deviceName),
+              ),
+              actions: [
+                TextButton(
+                  key: const ValueKey('remote-spawn-other-reject'),
+                  onPressed: () => answer(false),
+                  child: Text(context.l10n.reject2),
+                ),
+              ],
             )
           : const SizedBox.shrink(),
       child: child,

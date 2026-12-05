@@ -61,7 +61,10 @@ McpWorkspace appMcpWorkspace(
         ),
       )
       .toList(),
-  connect: (host) => app.openTerminalTab(host, userStarted: false),
+  // MCP runs commands over this device's own SSH connection: a Host whose
+  // source is another device connects through its egress (design §7.7a).
+  connect: (host) =>
+      app.openTerminalTab(host, userStarted: false, remoteSpawn: false),
   openConsole: app.openConsoleTab,
 );
 

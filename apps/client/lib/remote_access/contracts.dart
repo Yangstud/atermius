@@ -29,6 +29,9 @@ abstract final class RemoteChannelKind {
   /// Reserved; v1 targets reject it with UNSUPPORTED_KIND (I33).
   static const attachFilesReserved = 'attach.files';
   static const spawnConsole = 'spawn.console';
+
+  /// A saved SSH or Telnet Host opened as a tab on the target (design §7.7a).
+  static const spawnSession = 'spawn.session';
   static const listSerialPorts = 'list.serial_ports';
   static const sessionEnd = 'session.end';
 }
@@ -40,6 +43,9 @@ abstract final class RemoteFeature {
   static const attachTerminal = 'attach_terminal';
   static const attachDesktop = 'attach_desktop';
   static const serverDesktop = 'server_desktop';
+
+  /// The target opens saved SSH/Telnet Hosts itself (`spawn.session`).
+  static const spawnSession = 'spawn_session';
 }
 
 /// Stable codes shared by HTTP errors, handshake rejects, channel REJECT,
@@ -93,6 +99,12 @@ abstract final class RemoteErrorCode {
   static const serialBusy = 'SERIAL_BUSY';
   static const serialUnavailable = 'SERIAL_UNAVAILABLE';
   static const consoleUnsupported = 'CONSOLE_UNSUPPORTED';
+
+  /// `spawn.session`: the Host is not in the Vault the target has open.
+  static const hostNotFound = 'HOST_NOT_FOUND';
+
+  /// `spawn.session`: the target has the Host but cannot open it itself.
+  static const hostUnavailable = 'HOST_UNAVAILABLE';
   static const channelLimit = 'CHANNEL_LIMIT';
   static const limit = 'LIMIT';
   static const controlBusy = 'CONTROL_BUSY';

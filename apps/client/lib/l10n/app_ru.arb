@@ -5778,5 +5778,19 @@
   "remoteDevicesAuditServerDesktopOpened": "Открыт удалённый рабочий стол через сервер с помощью устройства",
   "remoteDesktopReducedFrameRate": "Трансляция с {device} с пониженной частотой кадров",
   "remoteDesktopViewOnlyInput": "Только просмотр: чтобы вводить или вставлять текст, возьмите управление",
-  "remoteDesktopPasteTooLarge": "Текст для другого устройства ограничен 32 КиБ"
+  "remoteDesktopPasteTooLarge": "Текст для другого устройства ограничен 32 КиБ",
+  "remoteAccessErrorHostNotFound": "В сейфе, открытом на устройстве {device}, нет этого хоста",
+  "remoteAccessErrorHostUnavailable": "Устройство {device} сейчас не может открыть этот хост",
+  "remoteHostOpenedNotice": "Устройство {device} открыло здесь {host}",
+  "remoteHostOpenedShow": "Показать",
+  "remoteSpawnFallbackLine": "Работает на этом устройстве через {device}: {reason}",
+  "remoteSpawnReasonBrowser": "браузер не может открывать хосты на других устройствах",
+  "remoteSpawnReasonNotSaved": "этот хост не сохранён в сейфе",
+  "remoteSpawnReasonForwards": "его перенаправления портов работают на этом устройстве",
+  "remoteSpawnReasonOlder": "то устройство не умеет само открывать хосты (старая версия)",
+  "remoteSpawnReasonNotFound": "в сейфе, открытом на том устройстве, нет этого хоста",
+  "remoteSpawnReasonUnavailable": "то устройство сейчас не может открыть этот хост",
+  "remoteSpawnReasonLimit": "то устройство уже открыло для этого устройства столько хостов, сколько разрешено",
+  "remoteSpawnFailedOn": "Подключение на устройстве {device} не удалось",
+  "remoteSpawnOtherQuestion": "Подключение на устройстве {device} ждёт ответа, который нельзя показать на этом устройстве. Ответьте на {device} или отклоните здесь."
 }

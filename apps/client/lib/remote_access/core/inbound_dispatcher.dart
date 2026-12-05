@@ -93,6 +93,7 @@ String? featureForOpen(String kind, Map<String, Object?> params) =>
         params.containsKey('serial')
             ? RemoteFeature.serial
             : RemoteFeature.console,
+      RemoteChannelKind.spawnSession => RemoteFeature.spawnSession,
       RemoteChannelKind.sessionEnd => null,
       _ => null,
     };
@@ -341,6 +342,7 @@ class RemoteInboundDispatcher {
         kind == RemoteChannelKind.attachDesktop;
     if (link.tier == RemoteRequesterTier.limited &&
         (kind == RemoteChannelKind.spawnConsole ||
+            kind == RemoteChannelKind.spawnSession ||
             kind == RemoteChannelKind.sessionEnd ||
             (attach && params['mode'] != 'view'))) {
       throw const RemoteAccessException(RemoteErrorCode.featureOff);

@@ -34365,6 +34365,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Text sent to another device is limited to 32 KiB'**
   String get remoteDesktopPasteTooLarge;
+
+  /// No description provided for @remoteAccessErrorHostNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} doesn\'t have this Host in the Vault it has open'**
+  String remoteAccessErrorHostNotFound(String device);
+
+  /// No description provided for @remoteAccessErrorHostUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} can\'t open this Host now'**
+  String remoteAccessErrorHostUnavailable(String device);
+
+  /// No description provided for @remoteHostOpenedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} opened {host} here'**
+  String remoteHostOpenedNotice(String device, String host);
+
+  /// No description provided for @remoteHostOpenedShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get remoteHostOpenedShow;
+
+  /// No description provided for @remoteSpawnFallbackLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs on this device through {device}: {reason}'**
+  String remoteSpawnFallbackLine(String device, String reason);
+
+  /// No description provided for @remoteSpawnReasonBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'a browser can\'t open Hosts on other devices'**
+  String get remoteSpawnReasonBrowser;
+
+  /// No description provided for @remoteSpawnReasonNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'this Host isn\'t saved in the Vault'**
+  String get remoteSpawnReasonNotSaved;
+
+  /// No description provided for @remoteSpawnReasonForwards.
+  ///
+  /// In en, this message translates to:
+  /// **'its port forwards run on this device'**
+  String get remoteSpawnReasonForwards;
+
+  /// No description provided for @remoteSpawnReasonOlder.
+  ///
+  /// In en, this message translates to:
+  /// **'that device can\'t open Hosts itself (older version)'**
+  String get remoteSpawnReasonOlder;
+
+  /// No description provided for @remoteSpawnReasonNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'that device doesn\'t have this Host in the Vault it has open'**
+  String get remoteSpawnReasonNotFound;
+
+  /// No description provided for @remoteSpawnReasonUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'that device can\'t open this Host now'**
+  String get remoteSpawnReasonUnavailable;
+
+  /// No description provided for @remoteSpawnReasonLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'that device has already opened as many Hosts for this device as it allows'**
+  String get remoteSpawnReasonLimit;
+
+  /// No description provided for @remoteSpawnFailedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection on {device} didn\'t succeed'**
+  String remoteSpawnFailedOn(String device);
+
+  /// No description provided for @remoteSpawnOtherQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection on {device} is waiting for an answer this device can\'t show. Answer it on {device}, or reject it here.'**
+  String remoteSpawnOtherQuestion(String device);
 }
 
 class _AppLocalizationsDelegate

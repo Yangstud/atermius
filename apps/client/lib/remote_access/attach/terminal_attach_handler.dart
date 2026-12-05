@@ -34,6 +34,22 @@ abstract final class RemoteAttachCloseCode {
   return (columns: columns, rows: rows);
 }
 
+/// More CTRL traffic on one attach channel than attach itself has: the
+/// connect state and prompts of a `spawn.session` (design §7.7a). The
+/// viewer starts it once its channel runs, hands it every CTRL message it
+/// does not handle itself, and stops it when the channel ends.
+abstract interface class RemoteAttachExtension {
+  /// The channel runs; [send] sends a CTRL message on it (dropped once the
+  /// channel is closed).
+  void start(void Function(Map<String, Object?> message) send);
+
+  /// A CTRL message from the requester that attach does not handle.
+  void onControl(Map<String, Object?> message);
+
+  /// The viewer is gone (closed, replaced, the link ended).
+  void stop();
+}
+
 /// Every terminal viewer of this target instance, the leases of their
 /// sessions and the sessions remote requesters spawned. Notifies when viewer
 /// counts, controllers or spawned sessions change (the session reporter
@@ -77,6 +93,12 @@ class RemoteTerminalAttachments extends ChangeNotifier
   @override
   int viewerCount(String sessionId) => _viewers[sessionId]?.length ?? 0;
 
+  /// The devices attached to [sessionId] now.
+  Set<String> viewerDevices(String sessionId) => {
+    for (final viewer in _viewers[sessionId] ?? const <_Viewer>[])
+      viewer.requesterDeviceId,
+  };
+
   @override
   bool remoteController(String sessionId) => _leases[sessionId]?.held ?? false;
 
@@ -106,6 +128,7 @@ class RemoteTerminalAttachments extends ChangeNotifier
     required bool raw,
     ({int columns, int rows})? size,
     Map<String, Object?> extraInfo = const {},
+    RemoteAttachExtension? extension,
   }) {
     if (_disposed) {
       throw const RemoteAccessException(RemoteErrorCode.remoteAccessOff);
@@ -126,6 +149,7 @@ class RemoteTerminalAttachments extends ChangeNotifier
       requesterDeviceId: open.requesterDeviceId,
       tier: open.tier,
       raw: raw,
+      extension: extension,
     );
     final lease = _lease(sessionId);
     var granted = false;
@@ -321,6 +345,7 @@ class _Viewer {
     required this.requesterDeviceId,
     required this.tier,
     required this.raw,
+    this.extension,
   }) : _backlog = TerminalOutputBacklog(maxBytes: owner.backlogBytes),
        _meter = TerminalInputMeter(owner.inputCaps, now: clock.now);
 
@@ -329,6 +354,8 @@ class _Viewer {
   final String requesterDeviceId;
   final RemoteRequesterTier tier;
   final bool raw;
+  final RemoteAttachExtension? extension;
+  bool _extensionStarted = false;
 
   final TerminalOutputBacklog _backlog;
   final TerminalInputMeter _meter;
@@ -406,6 +433,11 @@ class _Viewer {
     }
     _input = channel.data.listen(_onInput, onError: (Object _) {});
     _control = channel.control.listen(_onControl, onError: (Object _) {});
+    final extension = this.extension;
+    if (extension != null) {
+      _extensionStarted = true;
+      extension.start(_sendControl);
+    }
     if (_pendingBytes > owner.backlogBytes) {
       close(RemoteErrorCode.slowConsumer);
       return _finished.future;
@@ -588,6 +620,8 @@ class _Viewer {
               _sendHolder(state: 'none');
             }
         }
+      default:
+        extension?.onControl(message);
     }
   }
 
@@ -646,6 +680,14 @@ class _Viewer {
     _pending.clear();
     _pendingBytes = 0;
     _backlog.clear();
+    if (_extensionStarted) {
+      _extensionStarted = false;
+      try {
+        extension?.stop();
+      } on Object {
+        // The viewer goes anyway.
+      }
+    }
     owner._viewerGone(this);
     if (!_finished.isCompleted) _finished.complete();
   }

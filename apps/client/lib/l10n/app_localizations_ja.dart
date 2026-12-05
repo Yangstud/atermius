@@ -20547,4 +20547,58 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteDesktopPasteTooLarge => '他のデバイスに送るテキストは 32 KiB までです';
+
+  @override
+  String remoteAccessErrorHostNotFound(String device) {
+    return '$device が開いている保管庫にこのホストはありません';
+  }
+
+  @override
+  String remoteAccessErrorHostUnavailable(String device) {
+    return '$device は今このホストを開けません';
+  }
+
+  @override
+  String remoteHostOpenedNotice(String device, String host) {
+    return '$device がここで $host を開きました';
+  }
+
+  @override
+  String get remoteHostOpenedShow => '表示';
+
+  @override
+  String remoteSpawnFallbackLine(String device, String reason) {
+    return '$device を経由してこのデバイスで実行しています: $reason';
+  }
+
+  @override
+  String get remoteSpawnReasonBrowser => 'ブラウザーは他のデバイスでホストを開けません';
+
+  @override
+  String get remoteSpawnReasonNotSaved => 'このホストは保管庫に保存されていません';
+
+  @override
+  String get remoteSpawnReasonForwards => 'ポート転送はこのデバイスで実行されます';
+
+  @override
+  String get remoteSpawnReasonOlder => 'そのデバイスは自分でホストを開けません（古いバージョン）';
+
+  @override
+  String get remoteSpawnReasonNotFound => 'そのデバイスが開いている保管庫にこのホストはありません';
+
+  @override
+  String get remoteSpawnReasonUnavailable => 'そのデバイスは今このホストを開けません';
+
+  @override
+  String get remoteSpawnReasonLimit => 'そのデバイスがこのデバイスのために開けるホストの上限に達しています';
+
+  @override
+  String remoteSpawnFailedOn(String device) {
+    return '$device での接続は成功しませんでした';
+  }
+
+  @override
+  String remoteSpawnOtherQuestion(String device) {
+    return '$device での接続は、このデバイスでは表示できない回答を待っています。$device で回答するか、ここで拒否してください。';
+  }
 }

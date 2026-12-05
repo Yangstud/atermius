@@ -21789,4 +21789,64 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get remoteDesktopPasteTooLarge =>
       'Text sent to another device is limited to 32 KiB';
+
+  @override
+  String remoteAccessErrorHostNotFound(String device) {
+    return '$device doesn\'t have this Host in the Vault it has open';
+  }
+
+  @override
+  String remoteAccessErrorHostUnavailable(String device) {
+    return '$device can\'t open this Host now';
+  }
+
+  @override
+  String remoteHostOpenedNotice(String device, String host) {
+    return '$device opened $host here';
+  }
+
+  @override
+  String get remoteHostOpenedShow => 'Show';
+
+  @override
+  String remoteSpawnFallbackLine(String device, String reason) {
+    return 'Runs on this device through $device: $reason';
+  }
+
+  @override
+  String get remoteSpawnReasonBrowser =>
+      'a browser can\'t open Hosts on other devices';
+
+  @override
+  String get remoteSpawnReasonNotSaved => 'this Host isn\'t saved in the Vault';
+
+  @override
+  String get remoteSpawnReasonForwards =>
+      'its port forwards run on this device';
+
+  @override
+  String get remoteSpawnReasonOlder =>
+      'that device can\'t open Hosts itself (older version)';
+
+  @override
+  String get remoteSpawnReasonNotFound =>
+      'that device doesn\'t have this Host in the Vault it has open';
+
+  @override
+  String get remoteSpawnReasonUnavailable =>
+      'that device can\'t open this Host now';
+
+  @override
+  String get remoteSpawnReasonLimit =>
+      'that device has already opened as many Hosts for this device as it allows';
+
+  @override
+  String remoteSpawnFailedOn(String device) {
+    return 'The connection on $device didn\'t succeed';
+  }
+
+  @override
+  String remoteSpawnOtherQuestion(String device) {
+    return 'The connection on $device is waiting for an answer this device can\'t show. Answer it on $device, or reject it here.';
+  }
 }

@@ -1130,6 +1130,9 @@ class RemoteAccessController extends ChangeNotifier
     if (has(RemoteChannelKind.attachDesktop)) {
       features.add(RemoteFeature.attachDesktop);
     }
+    if (has(RemoteChannelKind.spawnSession) && platform != 'web') {
+      features.add(RemoteFeature.spawnSession);
+    }
     return features;
   }
 

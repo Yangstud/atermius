@@ -34,6 +34,15 @@ class RemoteTabBinding {
     spawned: spawned,
   );
 
+  RemoteTabBinding withSessionId(String value) => RemoteTabBinding(
+    deviceId: deviceId,
+    instanceId: instanceId,
+    sessionId: value,
+    protocol: protocol,
+    mode: mode,
+    spawned: spawned,
+  );
+
   /// The target instance for follow-up channels (`session.end`); null
   /// selects the primary.
   RemoteTargetRef get target => RemoteTargetRef(

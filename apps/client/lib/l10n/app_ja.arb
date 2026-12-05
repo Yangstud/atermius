@@ -5778,5 +5778,19 @@
   "remoteDevicesAuditServerDesktopOpened": "デバイス経由でサーバー上のリモートデスクトップを開きました",
   "remoteDesktopReducedFrameRate": "{device} からミラー表示中（フレームレートを下げています）",
   "remoteDesktopViewOnlyInput": "表示のみ: 入力や貼り付けには操作権を取得してください",
-  "remoteDesktopPasteTooLarge": "他のデバイスに送るテキストは 32 KiB までです"
+  "remoteDesktopPasteTooLarge": "他のデバイスに送るテキストは 32 KiB までです",
+  "remoteAccessErrorHostNotFound": "{device} が開いている保管庫にこのホストはありません",
+  "remoteAccessErrorHostUnavailable": "{device} は今このホストを開けません",
+  "remoteHostOpenedNotice": "{device} がここで {host} を開きました",
+  "remoteHostOpenedShow": "表示",
+  "remoteSpawnFallbackLine": "{device} を経由してこのデバイスで実行しています: {reason}",
+  "remoteSpawnReasonBrowser": "ブラウザーは他のデバイスでホストを開けません",
+  "remoteSpawnReasonNotSaved": "このホストは保管庫に保存されていません",
+  "remoteSpawnReasonForwards": "ポート転送はこのデバイスで実行されます",
+  "remoteSpawnReasonOlder": "そのデバイスは自分でホストを開けません（古いバージョン）",
+  "remoteSpawnReasonNotFound": "そのデバイスが開いている保管庫にこのホストはありません",
+  "remoteSpawnReasonUnavailable": "そのデバイスは今このホストを開けません",
+  "remoteSpawnReasonLimit": "そのデバイスがこのデバイスのために開けるホストの上限に達しています",
+  "remoteSpawnFailedOn": "{device} での接続は成功しませんでした",
+  "remoteSpawnOtherQuestion": "{device} での接続は、このデバイスでは表示できない回答を待っています。{device} で回答するか、ここで拒否してください。"
 }

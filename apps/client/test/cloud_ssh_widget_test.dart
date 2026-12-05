@@ -125,6 +125,7 @@ class _App extends Fake implements AppController {
     bool userStarted = true,
     bool activate = true,
     HostConnectionSource? sourceOverride,
+    bool remoteSpawn = true,
   }) async {
     actions.add('dispatch:${host.id}');
   }

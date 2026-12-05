@@ -26,6 +26,7 @@ class QuickController extends AppController {
     bool userStarted = true,
     bool activate = true,
     HostConnectionSource? sourceOverride,
+    bool remoteSpawn = true,
   }) async {
     connected = host;
   }

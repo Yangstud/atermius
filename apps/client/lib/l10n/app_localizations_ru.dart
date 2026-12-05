@@ -21881,4 +21881,64 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get remoteDesktopPasteTooLarge =>
       'Текст для другого устройства ограничен 32 КиБ';
+
+  @override
+  String remoteAccessErrorHostNotFound(String device) {
+    return 'В сейфе, открытом на устройстве $device, нет этого хоста';
+  }
+
+  @override
+  String remoteAccessErrorHostUnavailable(String device) {
+    return 'Устройство $device сейчас не может открыть этот хост';
+  }
+
+  @override
+  String remoteHostOpenedNotice(String device, String host) {
+    return 'Устройство $device открыло здесь $host';
+  }
+
+  @override
+  String get remoteHostOpenedShow => 'Показать';
+
+  @override
+  String remoteSpawnFallbackLine(String device, String reason) {
+    return 'Работает на этом устройстве через $device: $reason';
+  }
+
+  @override
+  String get remoteSpawnReasonBrowser =>
+      'браузер не может открывать хосты на других устройствах';
+
+  @override
+  String get remoteSpawnReasonNotSaved => 'этот хост не сохранён в сейфе';
+
+  @override
+  String get remoteSpawnReasonForwards =>
+      'его перенаправления портов работают на этом устройстве';
+
+  @override
+  String get remoteSpawnReasonOlder =>
+      'то устройство не умеет само открывать хосты (старая версия)';
+
+  @override
+  String get remoteSpawnReasonNotFound =>
+      'в сейфе, открытом на том устройстве, нет этого хоста';
+
+  @override
+  String get remoteSpawnReasonUnavailable =>
+      'то устройство сейчас не может открыть этот хост';
+
+  @override
+  String get remoteSpawnReasonLimit =>
+      'то устройство уже открыло для этого устройства столько хостов, сколько разрешено';
+
+  @override
+  String remoteSpawnFailedOn(String device) {
+    return 'Подключение на устройстве $device не удалось';
+  }
+
+  @override
+  String remoteSpawnOtherQuestion(String device) {
+    return 'Подключение на устройстве $device ждёт ответа, который нельзя показать на этом устройстве. Ответьте на $device или отклоните здесь.';
+  }
 }

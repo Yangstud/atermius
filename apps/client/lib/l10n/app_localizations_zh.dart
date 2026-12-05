@@ -19582,4 +19582,58 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDesktopPasteTooLarge => '发送到其他设备的文本最多 32 KiB';
+
+  @override
+  String remoteAccessErrorHostNotFound(String device) {
+    return '$device 当前打开的保险库中没有这台主机';
+  }
+
+  @override
+  String remoteAccessErrorHostUnavailable(String device) {
+    return '$device 现在无法打开这台主机';
+  }
+
+  @override
+  String remoteHostOpenedNotice(String device, String host) {
+    return '$device 在此设备上打开了 $host';
+  }
+
+  @override
+  String get remoteHostOpenedShow => '查看';
+
+  @override
+  String remoteSpawnFallbackLine(String device, String reason) {
+    return '经由 $device 在本设备上运行：$reason';
+  }
+
+  @override
+  String get remoteSpawnReasonBrowser => '浏览器无法在其他设备上打开主机';
+
+  @override
+  String get remoteSpawnReasonNotSaved => '这台主机没有保存在保险库中';
+
+  @override
+  String get remoteSpawnReasonForwards => '它的端口转发在本设备上运行';
+
+  @override
+  String get remoteSpawnReasonOlder => '那台设备无法自己打开主机（版本较旧）';
+
+  @override
+  String get remoteSpawnReasonNotFound => '那台设备当前打开的保险库中没有这台主机';
+
+  @override
+  String get remoteSpawnReasonUnavailable => '那台设备现在无法打开这台主机';
+
+  @override
+  String get remoteSpawnReasonLimit => '那台设备为本设备打开的主机已达上限';
+
+  @override
+  String remoteSpawnFailedOn(String device) {
+    return '$device 上的连接没有成功';
+  }
+
+  @override
+  String remoteSpawnOtherQuestion(String device) {
+    return '$device 上的连接正在等待一个本设备无法显示的回答。请在 $device 上回答，或在这里拒绝。';
+  }
 }
