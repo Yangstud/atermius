@@ -422,13 +422,13 @@ void main() {
 
     test('the saved Host of the endpoint names the channel', () {
       final hosts = [
-        host('Lab server', '172.19.0.150', port: 18922),
-        host('Router', '172.19.0.1'),
+        host('Lab server', '192.0.2.150', port: 18922),
+        host('Router', '192.0.2.1'),
       ];
       expect(
         remoteSavedHostLabel(
           hosts,
-          address: '172.19.0.150',
+          address: '192.0.2.150',
           port: 18922,
           protocol: 'ssh',
         ),
@@ -436,7 +436,7 @@ void main() {
       );
       // Another port of the same address is another endpoint.
       expect(
-        remoteSavedHostLabel(hosts, address: '172.19.0.150', port: 22),
+        remoteSavedHostLabel(hosts, address: '192.0.2.150', port: 22),
         isNull,
       );
       expect(
