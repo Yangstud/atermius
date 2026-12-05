@@ -398,7 +398,7 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		}
 		password = stringField(login, "passphrase")
 	}
-	return settings{target: target}, password, nil
+	return settings{target: target, vaultID: strings.TrimSuffix(scope, "/"), hostID: stringField(host, "id")}, password, nil
 }
 
 // Account-backed destinations inherit the account's host access directly.

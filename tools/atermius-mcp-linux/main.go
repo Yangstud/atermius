@@ -28,6 +28,8 @@ const usage = `atermius-mcp-linux                                  Start the aut
 atermius-mcp-linux start [--config path]             Start with an optional YAML file
 atermius-mcp-linux http-config [--output path]       Generate agent HTTP config with the Bearer token
 atermius-mcp-linux account [login|status|logout]    Manage the Atermius account on this terminal
+atermius-mcp-linux remote-access [run|status|pin|allow|...]
+                                                   Let the account's other devices connect through this one
 atermius-mcp-linux login [options] [user@]host       Open an interactive SSH login
 atermius-mcp-linux mcp-config [options] [user@]host  Generate the agent's MCP configuration
 atermius-mcp-linux serve [options] [user@]host       Serve MCP on stdin/stdout
@@ -47,6 +49,8 @@ type settings struct {
 	logSources           []string
 	transferRoot         string
 	name, format, output string
+	// vaultID and hostID name the account Host record (Session Sync).
+	vaultID, hostID string
 }
 
 func parse(action string, args []string) (settings, error) {
@@ -215,6 +219,8 @@ func run(args []string) error {
 		return nil
 	case "account":
 		return accountCommand(args[1:], os.Stdout)
+	case "remote-access":
+		return remoteAccessCommand(args[1:], os.Stdin, os.Stdout)
 	case "bridge":
 		return bridgeCommand(args[1:])
 	case "start", "http-config":

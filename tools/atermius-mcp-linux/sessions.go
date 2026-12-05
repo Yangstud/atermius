@@ -15,6 +15,9 @@ type activeSession struct {
 	ssh      *sshcore.Session
 	settings settings
 	lastUse  time.Time
+	// syncID and started describe the session to Session Sync.
+	syncID  string
+	started time.Time
 }
 type sessionPool struct {
 	mu      sync.Mutex
@@ -24,11 +27,14 @@ type sessionPool struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
+	// report publishes the open sessions for Session Sync (nil: off).
+	report   func([]syncedSession)
+	reportMu sync.Mutex
 }
 
 func newSessionPool() *sessionPool {
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &sessionPool{items: map[string]*activeSession{}, ctx: ctx, cancel: cancel}
+	p := &sessionPool{items: map[string]*activeSession{}, ctx: ctx, cancel: cancel, report: reportLocalSessions}
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
@@ -65,6 +71,9 @@ func (p *sessionPool) reap() {
 	for _, s := range stale {
 		s.Close()
 	}
+	if len(stale) > 0 {
+		p.publish()
+	}
 }
 
 func (p *sessionPool) login(ctx context.Context, s settings, password string) (string, error) {
@@ -97,8 +106,9 @@ func (p *sessionPool) login(ctx context.Context, s settings, password string) (s
 		return "", errors.New("server is stopping")
 	}
 	s.target = conn.Target
-	p.items[id] = &activeSession{conn, s, time.Now()}
+	p.items[id] = &activeSession{ssh: conn, settings: s, lastUse: time.Now(), syncID: newSyncID(), started: time.Now()}
 	p.mu.Unlock()
+	p.publish()
 	return id, nil
 }
 
@@ -126,6 +136,7 @@ func (p *sessionPool) logout(id string) error {
 		return errors.New("SSH session is closed or unknown")
 	}
 	s.ssh.Close()
+	p.publish()
 	return nil
 }
 
@@ -140,4 +151,33 @@ func (p *sessionPool) close() {
 		s.ssh.Close()
 	}
 	p.wg.Wait()
+	p.publish()
+}
+
+// syncedSession is what Session Sync may know about an MCP SSH session.
+type syncedSession struct {
+	id, vaultID, hostID string
+	started             time.Time
+}
+
+// publish reports the open sessions; writes are serialized so the last
+// state wins.
+func (p *sessionPool) publish() {
+	if p.report == nil {
+		return
+	}
+	p.reportMu.Lock()
+	defer p.reportMu.Unlock()
+	p.mu.Lock()
+	sessions := make([]syncedSession, 0, len(p.items))
+	for _, s := range p.items {
+		select {
+		case <-s.ssh.Done():
+			continue
+		default:
+		}
+		sessions = append(sessions, syncedSession{s.syncID, s.settings.vaultID, s.settings.hostID, s.started})
+	}
+	p.mu.Unlock()
+	p.report(sessions)
 }
