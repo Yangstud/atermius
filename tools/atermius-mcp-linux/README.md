@@ -79,6 +79,54 @@ atermius-mcp-linux account logout
 
 设备码默认有效 10 分钟，兑换一次后失效。实例管理员可在 **Admin → 安全** 中调整有效期或关闭设备码登录。CLI 会话有效期为 30 天，可以在 GUI 的 **终端登录会话** 中撤销，也可以从终端运行 `account logout`。CLI 凭据存放在配置目录 `atermius-mcp-linux/account/session.json` 的仅限当前用户访问的文件内。批准时会通过终端的公钥加密交接新设备身份和 Vault 密钥。登录后，独立 MCP 的 `hosts_list` 会列出账户主机，`ssh_login` 会使用已保存的凭据和主机公钥。`ssh_exec` 和 SFTP 工具直接提供读写操作。可运行 `account hosts` 查看已同步的主机名称。旧版身份会话需要通过新版 `account login` 升级一次。
 
+## 作为远程访问设备（无界面）
+
+登录账户后，这台 Linux 机器可以作为同一账户其他设备的**连接来源**（Remote Client）：其他设备在主机编辑器里把连接来源选成这台机器，SSH、Telnet、RDP、VNC 的 TCP 连接就从这台机器所在的网络发出（`egress.tcp`）。协议引擎和凭据都留在发起连接的设备上，这台机器只转发字节，服务器看不到 PIN 和链路密钥。[设备间远程访问](../../docs/REMOTE-ACCESS.zh-CN.md)
+
+```sh
+atermius-mcp-linux account login --server https://atermius.example.com
+atermius-mcp-linux remote-access pin set          # 或用 allow 列表，见下文
+atermius-mcp-linux remote-access run --name build-01
+```
+
+`remote-access run` 常驻前台：连接控制通道、发布签名公告（平台 `linux`，功能只有 `egress`）、按协议心跳和断线重连，其他设备的 **远程设备** 页会显示它在线。用 Ctrl-C 或 SIGTERM 结束。随包附带的 `atermius-remote-access.service` 是 systemd 用户单元示例，文件开头写了安装命令；账户退出、设备被吊销或服务器没开远程访问时进程以状态 3 退出，单元不会反复重启。
+
+没有界面弹出「允许/拒绝」，授权全部在终端完成。陌生设备不会被自动放行：
+
+- **PIN**：`pin set`、`pin change`、`pin disable`、`pin reset`、`pin status`。这台机器的 PIN 至少 8 个字符且含非数字字符，或至少 10 位数字（图形客户端最少 6 个字符），最多 32 个字符，不能全是同一字符，按 NFKC 规范化。原因：没有系统密钥库，SRP 验证值（Argon2id ops 3、64 MiB）和加密它的 `pin.key` 存在同一目录，拿到两者的副本（例如备份）就能离线逐个尝试 PIN，所以 PIN 要更长；请把这个目录排除在备份之外，或只做加密备份。输错的计数和锁定与图形客户端一致：前 4 次提示剩余次数，第 5 次起锁定 30 秒并逐次加倍、最长 60 分钟，连续 20 次或 24 小时内 50 次后硬锁定，只能 `pin reset`。改 PIN、关 PIN 都会吊销已有授权。`pin.json` 损坏或来自别的设备时按硬锁定处理。
+- **本机账户即所有权**：能以这个 Unix 用户登录 shell 的人可以 `pin reset`（不需要旧 PIN）、改允许列表、读写这些文件，等同于完全控制。`pin change` 和 `pin disable` 询问当前 PIN 只是防止误操作，不是安全边界。请像保护 SSH 私钥一样保护这个账户。
+- **允许列表**：PIN 关闭时只有列表里的设备可以连接。`devices` 列出账户里的设备，`requesters` 列出来请求过或已决定的设备，`allow DEVICE_ID`、`deny DEVICE_ID`、`forget DEVICE_ID` 修改列表。`allow` 会钉住服务器此刻给出的该设备公钥并显示指纹，请与那台设备 **设置 › 远程访问** 中的指纹核对；之后该设备换了公钥（例如服务器被篡改）一律拒绝。`deny` 立即断开该设备的链路。`revoke-all` 吊销所有授权并拒绝所有已知设备。
+- **等待批准**：PIN 关闭时，不在列表里的设备会等待 `approval-wait` 秒（默认 60，0 表示直接拒绝）。等待期间 `run` 的日志会给出要执行的 `remote-access allow …` 命令；超时未允许即被拒绝，不记录任何决定。
+
+`status` 显示设置、PIN、常驻进程、当前链路和服务器看到的状态；`enable`、`disable` 开关远程访问（关闭时立即断开所有链路），`name` 改设备名称。连接目标的底线与图形客户端相同：拒绝未指定地址、组播、广播和云元数据地址（`169.254.169.254`、`100.100.100.200`、`fd00:ec2::254`，含 IPv4 映射形式）以及端口 0；与图形客户端一样，本机回环和链路本地地址是允许的，需要隔离时请用防火墙限制运行该进程的用户。
+
+**会话同步**：`session-sync on` 后，本机所有 MCP 进程（`start`、`serve`、HTTP 服务）打开的 SSH 会话会出现在其他设备的会话列表里，标为不可附加（`attachable: false`），只上报协议、类型、状态、开始时间和账户主机的记录 ID，不上报主机名、地址和用户名。这台机器不提供终端附加、远程开会话、Console 和串口，也不会在公告里声明这些功能。
+
+状态保存在配置目录 `atermius-mcp-linux/account/remote-access/<设备 ID>/`，目录 `0700`、文件 `0600`：设置与允许列表、PIN 记录和 `pin.key`、已知设备的公钥、防重放记录、作为请求方得到的授权（`resume.json`）、常驻进程状态和各 MCP 进程的会话文件。同一时间只能有一个 `remote-access run`。`settings.json` 损坏或来自别的设备时不会被默认值覆盖：常驻进程停止接受连接（启动时以状态 3 退出），把该文件移走后才会从头开始。`account logout` 会删除整个 `remote-access` 目录和从 Vault 复制的 SSH 文件，正在运行的 `remote-access run` 随之停止。
+
+### 经其他设备连接主机
+
+反过来，这台机器也可以作为请求方：账户主机的连接来源设为另一台设备（`device:<设备 ID>`）时，独立 MCP 的 `ssh_login` 不再直接连接，而是让那台设备从它的网络发起 TCP 连接，主机公钥扫描和 SSH 连接都经过它，OpenSSH 仍与主机端到端加密。`account hosts --json` 中这类主机带有 `via_device` 字段。连接来源为本机（或未设置）的主机保持直连；连接来源为服务器（Server Sync）的主机这里不提供，`ssh_login` 会报错而不是悄悄直连；经设备连接的主机不支持跳板机。Vault 中把某个主机公钥标为吊销时，即使 `~/.ssh/known_hosts` 里有它也不接受。
+
+MCP 发起的连接从不询问 PIN，也不确认未验证的设备。对方设备开启了 PIN 时，先在终端里配对一次：
+
+```sh
+atermius-mcp-linux remote-access devices            # 查看设备 ID
+atermius-mcp-linux remote-access pair DEVICE_ID     # 在终端输入对方的 PIN
+```
+
+配对成功后，对方发放的授权最长 8 小时、闲置 30 分钟后失效（有连接在用时不计闲置），期间 MCP 连接直接续用，不再询问。授权密钥保存在 `resume.json`（`0600`），本机也按对方给出的期限检查，`account logout` 时删除；PIN 本身不保存。对方关闭 PIN 时，把这台机器加入对方的允许列表，或在对方弹出询问时允许即可；第一次连接未验证的设备同样要先 `pair` 并核对指纹。输错 PIN 的次数在对方设备上计数，这台机器 15 分钟内失败 5 次后停止尝试。
+
+`remote-access proxy DEVICE_ID HOST PORT` 把标准输入输出接到经该设备的连接上，可写进自己的 OpenSSH 配置：
+
+```
+Host db-via-office
+    HostName 10.0.0.5
+    ProxyCommand atermius-mcp-linux remote-access proxy DEVICE_ID %h %p
+```
+
+在终端中使用时需要 PIN 会直接询问；加 `--batch` 时从不询问。
+
 ## 交互式 CLI 和 stdio 接入
 
 

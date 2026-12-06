@@ -100,6 +100,10 @@ PIN 不会离开目标设备，设备上只保存由它推导出的校验值，�
 - 不能接入的会话：从别处接入的视图、从其他窗口移过来的标签、Server Sync 标签（照旧经服务器打开）以及经 guacd 运行的远程桌面。
 - 目标设备上其他 Atermius 窗口里的会话属于那个窗口，接入它需要单独授权（设了 PIN 就会再问一次）。
 
+### 首页：其他设备上打开着的主机
+
+首页显示期间也跟随这些会话列表。当前 Vault 里的已保存主机，如果在你的另一台设备（在线、未锁定、开着远程会话同步）上有已连接且可接入的标签，就会排到主机列表最前面，底色与运行中的 Server Sync 窗口相同，图标上带设备标记。点击它会接入那个标签并请求控制权（浏览器只能查看）；本窗口已经打开着这个标签时直接切换过去。同一台主机有多个这样的窗口（在一台或几台设备上，或者还有 Server Sync 窗口）时，会弹出按设备列出的选择框，并提供「新建连接」。主机菜单里的「新建连接」总是按连接来源重新连接。那边关闭标签或设备离线后，主机回到原来的排序位置。
+
 ## 两台设备第一次打交道
 
 每次连接都从一次握手开始，目标设备用双方的设备密钥检查它。接下来怎样取决于目标设备有没有 PIN。
@@ -189,6 +193,17 @@ PIN 不会离开目标设备，设备上只保存由它推导出的校验值，�
 - **Android 后台**：开启后台服务时，远程访问会让后台代理保持运行；不开后台服务，远程访问只在 Atermius 打开时可用。
 - **iOS**：Atermius 进入后台后系统会断开连接，这时设备显示为离线。
 - macOS 和 iOS 特有的部分（登录项、菜单栏图标、备份排除）尚未在真机上测试；Android 开机自启还需要在 Android 14、15 上验证。
+
+### 无界面 Linux（atermius-mcp-linux）
+
+没有桌面的 Linux 机器也可以当目标设备：用无界面工具 [`atermius-mcp-linux`](../tools/atermius-mcp-linux/README.md) 执行 `account login` 登录（作为账户的一台 CLI 设备）后，前台运行 `atermius-mcp-linux remote-access run`，或作为 systemd 用户服务运行（随包附带 `atermius-remote-access.service`）。它和其他设备一样出现在 **远程设备** 页，平台为 Linux，可以被选作连接来源。
+
+- **提供什么**：只提供连接（`egress.tcp`），地址底线与应用相同。不提供 Shell、Console、串口、接入，也不在它上面开会话。
+- **谁能连**：没有「允许/拒绝」窗口，全部在命令行决定：PIN（`remote-access pin set`，锁定规则与应用相同），或允许列表（`remote-access allow DEVICE_ID`、`deny`、`revoke-all`）。`allow` 会钉住账户列出的该设备公钥并显示指纹，请与那台设备的设置核对；之后换了公钥一律拒绝。PIN 关闭时，陌生设备最多等待 60 秒（`approval-wait`），日志里给出要执行的 `allow` 命令和同一个指纹；任何情况下都不会自动放行。
+- **无界面设备的 PIN 存储不同**：没有系统密钥库，PIN 验证值和加密它的密钥（`pin.key`）在同一目录，拿到两者副本（例如备份）的人可以离线尝试 PIN。所以工具要求至少 8 个字符且含非数字字符，或至少 10 位数字；请不要把该目录放进未加密的备份。能使用这个 Unix 账户的人本来就能控制远程访问：`remote-access pin reset` 不需要 PIN，`pin change` 和 `pin disable` 询问 PIN 只是防误操作。
+- **会话同步**：开启后（`remote-access session-sync on`），它的 MCP 进程打开的 SSH 会话会列在这台设备下，标为不可接入。
+- **作为请求方**：工具的 MCP `ssh_login` 遵循主机的连接来源；连接来源为服务器的主机会被拒绝（工具不提供 Server Sync），不会改为直连。连接来源是另一台设备的主机，主机公钥扫描和 SSH 连接都经过那台设备转发。MCP 从不输入 PIN，也不回答「未验证的设备」询问：先在终端运行一次 `atermius-mcp-linux remote-access pair DEVICE_ID`，之后的连接续用对方发放的授权（最长 8 小时，闲置 30 分钟失效），授权保存在 `resume.json`（0600，本机按授权期限和闲置时间检查，`account logout` 时随整个目录删除）。`remote-access proxy DEVICE_ID HOST PORT` 可用作 OpenSSH 的 `ProxyCommand`。
+- **数据**：全部保存在工具的配置目录（`~/.config/atermius-mcp-linux/account/remote-access/<设备 ID>/`），仅当前用户可读。
 
 ## 后台运行与开机启动
 

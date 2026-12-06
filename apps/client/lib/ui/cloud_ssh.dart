@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
 import '../domain/models.dart';
 import '../l10n/l10n.dart';
+import '../mcp/mcp_ui.dart';
 import '../ssh/cloud_ssh.dart';
 import 'app_motion.dart';
 import 'app_notice.dart';
+import 'app_theme.dart';
+import 'device_host_windows.dart';
 
 /// Connects [host] by its Connection Source through the single dispatch
 /// (`AppController.openTerminalTab`, design §13.3), which shows an
@@ -191,54 +195,103 @@ class _CloudSshHostListState extends State<CloudSshHostList> {
   Widget build(BuildContext context) => widget.builder(context, _sessions);
 }
 
-/// Re-enters the window behind an ordinary Host card. Multiple windows keep
-/// their existing chooser, including the action to create another window.
+/// Re-enters a window behind an ordinary Host card: a Server Sync window
+/// ([windows]) or a tab another device shares ([deviceWindows]). One window
+/// opens at once; several show a chooser that also offers a new connection.
 Future<void> openRunningCloudSshHost(
   BuildContext context,
   AppController app,
   HostRecord host,
-  List<CloudSshSession> windows,
-) async {
-  if (windows.isEmpty) return;
-  if (windows.length == 1) {
+  List<CloudSshSession> windows, {
+  List<DeviceHostWindow> deviceWindows = const [],
+}) async {
+  if (windows.isEmpty && deviceWindows.isEmpty) return;
+  if (windows.length == 1 && deviceWindows.isEmpty) {
     await app.joinCloudSshSession(windows.single);
+    return;
+  }
+  if (windows.isEmpty && deviceWindows.length == 1) {
+    await _openDeviceWindow(app, host, deviceWindows.single);
     return;
   }
   final vault = app.currentVaultId;
   final account = app.session?.accountId;
   final generation = app.vaultSelectionGeneration;
   final api = app.api;
+  // Only Server Sync windows: the chooser and its new window stay as they
+  // were. With another device's tabs the new connection follows the Host's
+  // Connection Source.
+  final cloudOnly = deviceWindows.isEmpty;
+  final newCloudWindow = windows.isNotEmpty && app.canStartCloudSsh(host);
   final selection = await showAppDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(context.l10n.cloudSshChooseWindow),
-      content: SizedBox(
-        width: 420,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final window in windows)
-              ListTile(
-                key: ValueKey('cloud-ssh-window-${window.id}'),
-                leading: const Icon(Icons.terminal),
-                title: Text(window.windowName),
-                onTap: () => Navigator.pop(context, window.id),
-              ),
-          ],
+    builder: (context) {
+      final l10n = context.l10n;
+      final muted = Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: context.palette.muted);
+      return AlertDialog(
+        title: Text(
+          cloudOnly ? l10n.cloudSshChooseWindow : l10n.hostChooseWindow,
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.cancel),
-        ),
-        if (app.canStartCloudSsh(host))
-          FilledButton(
-            onPressed: () => Navigator.pop(context, 'new'),
-            child: Text(context.l10n.cloudSshNewWindow),
+        content: SizedBox(
+          width: 420,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final window in windows)
+                ListTile(
+                  key: ValueKey('cloud-ssh-window-${window.id}'),
+                  leading: Icon(
+                    cloudOnly ? Icons.terminal : Icons.cloud_outlined,
+                  ),
+                  title: Text(window.windowName),
+                  subtitle: cloudOnly
+                      ? null
+                      : Text(l10n.cloudSshStart, style: muted),
+                  onTap: () => Navigator.pop(context, 'cloud:${window.id}'),
+                ),
+              for (final (index, window) in deviceWindows.indexed)
+                ListTile(
+                  key: ValueKey(
+                    'device-host-window-${window.device.deviceId}-'
+                    '${window.session.sessionId}',
+                  ),
+                  leading: Icon(_deviceIcon(window.device.platform)),
+                  title: Text(
+                    window.session.label ?? host.name,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      l10n.hostWindowOnDevice(window.device.name),
+                      if (window.session.remoteController)
+                        l10n.remoteDevicesControlled,
+                    ].join(' · '),
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                  onTap: () => Navigator.pop(context, 'device:$index'),
+                ),
+            ],
           ),
-      ],
-    ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.cancel),
+          ),
+          if (!cloudOnly || newCloudWindow)
+            FilledButton(
+              key: const ValueKey('host-window-new'),
+              onPressed: () => Navigator.pop(context, 'new'),
+              child: Text(
+                cloudOnly ? l10n.cloudSshNewWindow : l10n.hostNewConnection,
+              ),
+            ),
+        ],
+      );
+    },
   );
   if (!context.mounted ||
       selection == null ||
@@ -250,9 +303,37 @@ Future<void> openRunningCloudSshHost(
     return;
   }
   if (selection == 'new') {
-    await app.openCloudSshTab(host);
+    if (newCloudWindow) {
+      await app.openCloudSshTab(host);
+    } else {
+      await connectHostWithSource(context, app, host);
+    }
+  } else if (selection.startsWith('device:')) {
+    final index = int.parse(selection.substring('device:'.length));
+    await _openDeviceWindow(app, host, deviceWindows[index]);
   } else {
-    final session = windows.where((s) => s.id == selection).firstOrNull;
+    final id = selection.substring('cloud:'.length);
+    final session = windows.where((s) => s.id == id).firstOrNull;
     if (session != null) await app.joinCloudSshSession(session);
   }
 }
+
+/// Attaches to another device's tab, asking for control: the user opened
+/// the Host to work in it. Web requesters (view-only grants, design §7.13)
+/// and AI-driven actions (I29) only view.
+Future<String?> _openDeviceWindow(
+  AppController app,
+  HostRecord host,
+  DeviceHostWindow window,
+) => app.openDeviceHostWindow(
+  window.device.deviceId,
+  window.session,
+  host: host,
+  control: !kIsWeb && !McpUiGuard.active,
+);
+
+IconData _deviceIcon(String platform) => switch (platform) {
+  'android' || 'ios' => Icons.smartphone_outlined,
+  'web' => Icons.language_rounded,
+  _ => Icons.computer_outlined,
+};

@@ -5822,5 +5822,8 @@
   "icloudImportFromLocal": "从「仅本地」配置导入",
   "icloudImportFromLocalDone": "已将 {count} 项记录导入 iCloud 工作区",
   "icloudImportFromLocalEmpty": "未找到可导入的「仅本地」记录。",
-  "icloudSyncSummaryCounts": "已管理 {records} 条记录 · {knownHosts} 条 SSH 主机指纹"
+  "icloudSyncSummaryCounts": "已管理 {records} 条记录 · {knownHosts} 条 SSH 主机指纹",
+  "hostChooseWindow": "选择窗口",
+  "hostNewConnection": "新建连接",
+  "hostWindowOnDevice": "在 {device} 上"
 }

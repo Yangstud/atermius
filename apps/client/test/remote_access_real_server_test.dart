@@ -49,6 +49,7 @@ import 'package:aterm_client/remote_access/contracts.dart';
 import 'package:aterm_client/remote_access/core/remote_access_api.dart';
 import 'package:aterm_client/remote_access/egress/route_tunnel.dart';
 import 'package:aterm_client/ssh/scp_transfer_service.dart';
+import 'package:aterm_client/ui/device_host_windows.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1161,6 +1162,61 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
     expect(aTab.state, 'connected', reason: 'detach never ends A\'s session');
     expect(a.app.terminalTabFor(aSshTabId), isNotNull);
+  }, timeout: _long);
+
+  test('Home on B lists the Host of A\'s SSH tab and opens that tab; '
+      'opening it again selects it', () async {
+    answerPin();
+    if (aSshTabId == null) {
+      markTestSkipped('A has no SSH tab (sshd unavailable)');
+      return;
+    }
+    await b.app.remoteAccess.directory.refresh();
+    final aTab = a.app.terminalTabFor(aSshTabId)!;
+    final windows = deviceHostWindows(
+      b.app.remoteDirectory.devices,
+      vaultId: b.app.currentVaultId,
+      selfDeviceId: b.app.session?.deviceId,
+      desktopAttach: b.app.remoteDesktopAttachOpener != null,
+    );
+    final found = windows[aTab.host!.id];
+    final diag = [
+      'vault=${b.app.currentVaultId} host=${aTab.host!.id} self=${b.app.session?.deviceId}',
+      for (final d in b.app.remoteDirectory.devices)
+        '${d.deviceId} self=${d.isSelf} avail=${d.availability} sync=${d.sessionSync} '
+            'features=${d.features} sessions=${[for (final s in d.sessions) '${s.sessionId}/${s.kind}/${s.state}/${s.attachable}/${s.via}/${s.hostId}/${s.vaultId}']}',
+    ].join('\n');
+    expect(found, isNotNull, reason: 'A\'s Host is listed as open on A\n$diag');
+    expect(found!.single.device.deviceId, aId());
+    expect(found.single.session.sessionId, aSshTabId);
+    final host = b.app.hosts.firstWhere((h) => h.id == aTab.host!.id);
+    final tabId = (await b.app.openDeviceHostWindow(
+      aId(),
+      found.single.session,
+      host: host,
+      control: true,
+    ))!;
+    final tab = b.app.terminalTabFor(tabId)!;
+    expect(tab.host?.name, contains(host.name));
+    await waitUntil('attached', () => tab.state == 'connected');
+    final remote = tab.console! as RemoteAttachedConsole;
+    await waitUntil('holding the lease', () => remote.control.value.holding);
+    b.app.sendTerminalInputFor(tab.id, 'echo FROM-HOME-\$((6*7))\r');
+    await waitUntil(
+      'B\'s typing reaches A\'s session',
+      () => text(aTab).contains('FROM-HOME-42'),
+    );
+    final again = await b.app.openDeviceHostWindow(
+      aId(),
+      found.single.session,
+      host: host,
+      control: true,
+    );
+    expect(again, tabId, reason: 'the attached tab is selected, not doubled');
+    noteLinks();
+    await b.app.detachRemote(tab.id);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(aTab.state, 'connected');
   }, timeout: _long);
 
   test('PIN off: B is allowed on A, connects with no PIN, is revoked and '

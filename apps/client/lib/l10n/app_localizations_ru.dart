@@ -22053,4 +22053,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String icloudSyncSummaryCounts(int records, int knownHosts) {
     return 'Записей: $records · SSH-ключей хостов: $knownHosts';
   }
+
+  @override
+  String get hostChooseWindow => 'Выберите окно';
+
+  @override
+  String get hostNewConnection => 'Новое подключение';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return 'На устройстве $device';
+  }
 }

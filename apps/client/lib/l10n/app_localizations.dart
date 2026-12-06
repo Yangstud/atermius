@@ -34629,6 +34629,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{records} records · {knownHosts} SSH host keys'**
   String icloudSyncSummaryCounts(int records, int knownHosts);
+
+  /// No description provided for @hostChooseWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a window'**
+  String get hostChooseWindow;
+
+  /// No description provided for @hostNewConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'New connection'**
+  String get hostNewConnection;
+
+  /// No description provided for @hostWindowOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On {device}'**
+  String hostWindowOnDevice(String device);
 }
 
 class _AppLocalizationsDelegate

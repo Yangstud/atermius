@@ -5822,5 +5822,8 @@
   "icloudImportFromLocal": "「ローカルのみ」から読み込む",
   "icloudImportFromLocalDone": "{count} 件の項目を iCloud ワークスペースに読み込みました",
   "icloudImportFromLocalEmpty": "読み込める「ローカルのみ」のレコードが見つかりませんでした。",
-  "icloudSyncSummaryCounts": "{records} 件のレコード · {knownHosts} 件の SSH ホスト鍵"
+  "icloudSyncSummaryCounts": "{records} 件のレコード · {knownHosts} 件の SSH ホスト鍵",
+  "hostChooseWindow": "ウィンドウを選択",
+  "hostNewConnection": "新しい接続",
+  "hostWindowOnDevice": "{device} 上"
 }

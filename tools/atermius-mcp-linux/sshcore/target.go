@@ -24,11 +24,15 @@ type Target struct {
 	socket                                         string // private to authenticated MCP sessions
 	Host, User, Identity, KnownHosts, Config, Jump string
 	Port, ConnectTimeout                           int
+	// Via names another device of the signed-in account: OpenSSH reaches
+	// the host through that device's egress (its Connection Source).
+	Via string
 }
 
 var hostPattern = regexp.MustCompile(`^[A-Za-z0-9_:][A-Za-z0-9_.:%-]*$`)
 var userPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._@\\$-]*$`)
 var jumpPattern = regexp.MustCompile(`^[A-Za-z0-9_\[][A-Za-z0-9_.@:%\[\]-]*$`)
+var devicePattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Normalize resolves paths before they enter a configuration launched from a different directory.
 // Zero port and an empty user defer to the user's OpenSSH configuration.
@@ -50,6 +54,9 @@ func (t Target) Normalize() (Target, error) {
 	}
 	if t.Port < 0 || t.Port > 65535 || t.ConnectTimeout < 1 || t.ConnectTimeout > 120 {
 		return t, errors.New("port must be 1..65535 when set and connect-timeout must be 1..120 seconds")
+	}
+	if t.Via != "" && (!devicePattern.MatchString(t.Via) || t.Jump != "") {
+		return t, errors.New("a connection through another device needs its device id and no jump host")
 	}
 	if t.Jump != "" {
 		for _, hop := range strings.Split(t.Jump, ",") {
@@ -123,6 +130,13 @@ func (t Target) sshArgs(options ...string) ([]string, error) {
 	}
 	if t.Jump != "" {
 		args = append(args, "-J", t.Jump)
+	}
+	if t.Via != "" {
+		proxy, err := viaProxyCommand(t.Via)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-o", "ProxyCommand="+proxy)
 	}
 	if t.KnownHosts != "" {
 		path := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(t.KnownHosts)
@@ -229,4 +243,18 @@ func (t Target) Execute(ctx context.Context, timeout int, command string) (strin
 		return "", false, errors.New("command must contain 1..65536 bytes and no NUL")
 	}
 	return t.run(ctx, timeout, command)
+}
+
+// viaProxyCommand runs this executable as OpenSSH's ProxyCommand, in batch
+// mode: it never asks at a terminal, so PINs stay with a person.
+func viaProxyCommand(device string) (string, error) {
+	binary, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsFunc(binary, unicode.IsControl) {
+		return "", errors.New("invalid executable path")
+	}
+	quoted := "'" + strings.ReplaceAll(strings.ReplaceAll(binary, "%", "%%"), "'", `'\''`) + "'"
+	return quoted + " remote-access proxy --batch --protocol ssh " + device + " %h %p", nil
 }

@@ -10,7 +10,7 @@ name=atermius-mcp-linux
 version=$(go run . version)
 bundle="$stage/$name"
 mkdir -p "$bundle/licenses"
-cp README.md "$bundle/"
+cp README.md atermius-remote-access.service "$bundle/"
 cp "$(go env GOROOT)/LICENSE" "$bundle/licenses/Go-LICENSE"
 while IFS=$'\t' read -r module directory; do
     label=${module//\//_}

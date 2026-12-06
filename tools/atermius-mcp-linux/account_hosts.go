@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/sshcore"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -321,6 +322,13 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		port = int(value)
 	}
 	target := sshcore.Target{Host: stringField(host, "address"), User: user, Port: port, ConnectTimeout: 10}
+	source, via := hostConnectionSource(host, records.selfDevice())
+	if source == sourceServer {
+		// No silent fallback to a direct connection (design §13.3).
+		return settings{}, "", errors.New("this host's Connection Source is Server (Server Sync), which the " +
+			"headless tool does not offer; set it to Local or a device in Atermius to use it here")
+	}
+	target.Via = via
 	if _, err := target.Normalize(); err != nil {
 		return settings{}, "", err
 	}
@@ -336,18 +344,27 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		return settings{}, "", err
 	}
 	target.KnownHosts = filepath.Join(dir, "known_hosts")
-	scanCtx, cancel := context.WithTimeout(ctx, 10*1e9)
-	defer cancel()
-	scanned, err := exec.CommandContext(scanCtx, "ssh-keyscan", "-T", "8", "-p", strconv.Itoa(port), "--", target.Host).Output()
-	if err != nil {
-		return settings{}, "", errors.New("could not obtain the saved host public key")
+	var scanned []byte
+	if target.Via != "" {
+		// The host is reached from the source device's network.
+		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		scanned, err = scanHostKeysVia(scanCtx, target.Via, target.Host, port)
+		if err != nil {
+			return settings{}, "", fmt.Errorf("could not obtain the saved host public key through device %s: %w", target.Via, err)
+		}
+	} else {
+		scanCtx, cancel := context.WithTimeout(ctx, 10*1e9)
+		defer cancel()
+		scanned, err = exec.CommandContext(scanCtx, "ssh-keyscan", "-T", "8", "-p", strconv.Itoa(port), "--", target.Host).Output()
+		if err != nil {
+			return settings{}, "", errors.New("could not obtain the saved host public key")
+		}
 	}
 	var localTrust ssh.HostKeyCallback
 	if userHome, err := os.UserHomeDir(); err == nil {
 		localTrust, _ = knownhosts.New(filepath.Join(userHome, ".ssh", "known_hosts"))
 	}
-	hostPort := net.JoinHostPort(target.Host, strconv.Itoa(port))
-	remote := &net.TCPAddr{IP: net.ParseIP(target.Host), Port: port}
 	var trusted []string
 	for _, line := range strings.Split(string(scanned), "\n") {
 		fields := strings.Fields(line)
@@ -358,24 +375,7 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		if err != nil {
 			continue
 		}
-		fingerprint := ssh.FingerprintSHA256(public)
-		approved := false
-		hasVaultDecision := false
-		for key, known := range records {
-			if !strings.HasPrefix(key, scope) || stringField(known, "type") != "knownHost" ||
-				stringField(known, "host") != target.Host || fmt.Sprint(known["port"]) != strconv.Itoa(port) ||
-				stringField(known, "fingerprint") != fingerprint {
-				continue
-			}
-			if stringField(known, "state") == "revoked" {
-				approved = false
-				break
-			}
-			approved = stringField(known, "state") == "trusted"
-		}
-		if !approved && !hasVaultDecision && localTrust != nil {
-			approved = localTrust(hostPort, remote, public) == nil
-		}
+		approved := records.hostKeyTrusted(scope, target.Host, port, public, localTrust)
 		if approved {
 			trusted = append(trusted, line)
 		}
@@ -398,7 +398,7 @@ func (records cloudRecords) target(ctx context.Context, hostName string) (settin
 		}
 		password = stringField(login, "passphrase")
 	}
-	return settings{target: target}, password, nil
+	return settings{target: target, vaultID: strings.TrimSuffix(scope, "/"), hostID: stringField(host, "id")}, password, nil
 }
 
 // Account-backed destinations inherit the account's host access directly.
@@ -430,10 +430,45 @@ func (records cloudRecords) hostDescriptions() []map[string]any {
 				pins = append(pins, stringField(known, "state")+" "+stringField(known, "fingerprint"))
 			}
 		}
-		hosts = append(hosts, map[string]any{
+		description := map[string]any{
 			"id": id, "name": host["name"], "address": host["address"],
 			"port": host["port"], "username": host["username"], "host_keys": pins,
-		})
+		}
+		switch source, via := hostConnectionSource(host, records.selfDevice()); source {
+		case sourceDevice:
+			description["via_device"] = via
+		case sourceServer:
+			description["connection_source"] = "server (not available here)"
+		}
+		hosts = append(hosts, description)
 	}
 	return hosts
+}
+
+// hostKeyTrusted decides one scanned host key. Vault knownHost records for
+// this host, port and fingerprint decide when there are any (a revoked one
+// wins); only without a Vault decision does ~/.ssh/known_hosts count.
+func (records cloudRecords) hostKeyTrusted(scope, host string, port int, public ssh.PublicKey,
+	localTrust ssh.HostKeyCallback) bool {
+	fingerprint := ssh.FingerprintSHA256(public)
+	approved, decided := false, false
+	for key, known := range records {
+		if !strings.HasPrefix(key, scope) || stringField(known, "type") != "knownHost" ||
+			stringField(known, "host") != host || fmt.Sprint(known["port"]) != strconv.Itoa(port) ||
+			stringField(known, "fingerprint") != fingerprint {
+			continue
+		}
+		decided = true
+		switch stringField(known, "state") {
+		case "revoked":
+			return false
+		case "trusted":
+			approved = true
+		}
+	}
+	if decided || localTrust == nil {
+		return approved
+	}
+	remote := &net.TCPAddr{IP: net.ParseIP(host), Port: port}
+	return localTrust(net.JoinHostPort(host, strconv.Itoa(port)), remote, public) == nil
 }

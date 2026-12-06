@@ -18,16 +18,19 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/remoteaccess"
 	"github.com/aterm-project/atermius/tools/atermius-mcp-linux/sshcore"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const version = "0.4.1"
+const version = "0.5.0"
 const name = "atermius-mcp-linux"
 const usage = `atermius-mcp-linux                                  Start the authenticated HTTP MCP service
 atermius-mcp-linux start [--config path]             Start with an optional YAML file
 atermius-mcp-linux http-config [--output path]       Generate agent HTTP config with the Bearer token
 atermius-mcp-linux account [login|status|logout]    Manage the Atermius account on this terminal
+atermius-mcp-linux remote-access [run|status|pin|allow|...]
+                                                   Let the account's other devices connect through this one
 atermius-mcp-linux login [options] [user@]host       Open an interactive SSH login
 atermius-mcp-linux mcp-config [options] [user@]host  Generate the agent's MCP configuration
 atermius-mcp-linux serve [options] [user@]host       Serve MCP on stdin/stdout
@@ -47,6 +50,8 @@ type settings struct {
 	logSources           []string
 	transferRoot         string
 	name, format, output string
+	// vaultID and hostID name the account Host record (Session Sync).
+	vaultID, hostID string
 }
 
 func parse(action string, args []string) (settings, error) {
@@ -215,6 +220,8 @@ func run(args []string) error {
 		return nil
 	case "account":
 		return accountCommand(args[1:], os.Stdout)
+	case "remote-access":
+		return remoteAccessCommand(args[1:], os.Stdin, os.Stdout)
 	case "bridge":
 		return bridgeCommand(args[1:])
 	case "start", "http-config":
@@ -249,7 +256,10 @@ func run(args []string) error {
 }
 
 func main() {
-	if sshcore.IsPasswordHelper() {
+	// OpenSSH runs this binary with one argument as SSH_ASKPASS; the
+	// ProxyCommand of a connection through another device inherits that
+	// environment but runs remote-access proxy.
+	if sshcore.IsPasswordHelper() && !(len(os.Args) > 2 && os.Args[1] == "remote-access" && os.Args[2] == "proxy") {
 		if len(os.Args) != 2 || sshcore.AnswerPasswordPrompt(os.Args[1]) != nil {
 			os.Exit(1)
 		}
@@ -257,6 +267,10 @@ func main() {
 	}
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
+		var stopped *remoteaccess.StopError
+		if errors.As(err, &stopped) {
+			os.Exit(3)
+		}
 		var status *exec.ExitError
 		if errors.As(err, &status) && status.ExitCode() > 0 {
 			os.Exit(status.ExitCode())

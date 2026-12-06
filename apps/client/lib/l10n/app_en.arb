@@ -17808,5 +17808,11 @@
   "icloudImportFromLocalEmpty": "No Local-only records found to import.",
   "@icloudImportFromLocalEmpty": {},
   "icloudSyncSummaryCounts": "{records} records · {knownHosts} SSH host keys",
-  "@icloudSyncSummaryCounts": {"placeholders": {"records": {"type": "int"}, "knownHosts": {"type": "int"}}}
+  "@icloudSyncSummaryCounts": {"placeholders": {"records": {"type": "int"}, "knownHosts": {"type": "int"}}},
+  "hostChooseWindow": "Choose a window",
+  "@hostChooseWindow": {},
+  "hostNewConnection": "New connection",
+  "@hostNewConnection": {},
+  "hostWindowOnDevice": "On {device}",
+  "@hostWindowOnDevice": {"placeholders": {"device": {"type": "String"}}}
 }

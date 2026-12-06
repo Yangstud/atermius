@@ -1,0 +1,31 @@
+# systemd user unit: keep this Linux device online as a Remote Access target.
+# Install:
+#   install -Dm644 atermius-remote-access.service ~/.config/systemd/user/atermius-remote-access.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now atermius-remote-access.service
+#   loginctl enable-linger "$USER"   # keep it running without a login session
+# Sign in first (atermius-mcp-linux account login) and set a PIN or allow
+# devices (atermius-mcp-linux remote-access pin set / allow DEVICE_ID).
+[Unit]
+Description=Atermius Remote Access (headless device)
+# (network-online.target has no effect in user units: the agent retries
+# the server itself.) At most 5 starts in 5 minutes, then the unit fails
+# instead of restarting every 10 seconds on a startup error.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/atermius-mcp-linux remote-access run
+Restart=on-failure
+RestartSec=10
+# Exit status 3 means retrying cannot help: not signed in or signed out,
+# the device revoked, Remote Access missing on the server, or a damaged
+# settings file. Fix it, then `systemctl --user restart` the unit.
+RestartPreventExitStatus=3
+NoNewPrivileges=yes
+PrivateTmp=no
+UMask=0077
+
+[Install]
+WantedBy=default.target

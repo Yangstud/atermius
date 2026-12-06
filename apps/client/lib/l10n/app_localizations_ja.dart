@@ -20707,4 +20707,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String icloudSyncSummaryCounts(int records, int knownHosts) {
     return '$records 件のレコード · $knownHosts 件の SSH ホスト鍵';
   }
+
+  @override
+  String get hostChooseWindow => 'ウィンドウを選択';
+
+  @override
+  String get hostNewConnection => '新しい接続';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return '$device 上';
+  }
 }

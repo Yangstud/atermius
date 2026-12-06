@@ -19741,4 +19741,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String icloudSyncSummaryCounts(int records, int knownHosts) {
     return '已管理 $records 条记录 · $knownHosts 条 SSH 主机指纹';
   }
+
+  @override
+  String get hostChooseWindow => '选择窗口';
+
+  @override
+  String get hostNewConnection => '新建连接';
+
+  @override
+  String hostWindowOnDevice(String device) {
+    return '在 $device 上';
+  }
 }

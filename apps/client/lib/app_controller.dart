@@ -2050,6 +2050,35 @@ class AppController extends ChangeNotifier {
     }, raw: raw);
   }
 
+  /// Opens [session], a tab of [host] that device [deviceId] shares, from
+  /// the Home list: selects the tab of this window already showing it, else
+  /// attaches a new one titled with [host]'s name. [control] asks for the
+  /// controller lease, granted only while nobody else holds it (it is never
+  /// taken over from here).
+  Future<String?> openDeviceHostWindow(
+    String deviceId,
+    RemoteSessionInfo session, {
+    required HostRecord host,
+    required bool control,
+  }) async {
+    for (final tab in terminalTabs) {
+      final binding = tab.remote;
+      if (binding != null &&
+          !tab.closed &&
+          binding.deviceId == deviceId &&
+          binding.sessionId == session.sessionId) {
+        activateTerminalTab(tab.id);
+        showWorkspacePage(WorkspacePage.terminal);
+        return tab.id;
+      }
+    }
+    return openRemoteSession(
+      RemoteTargetRef(deviceId, instanceId: session.instanceId),
+      session.withLabel(host.name),
+      control: control,
+    );
+  }
+
   /// Requester side: starts a shell ([serialPort] null) or opens a serial
   /// port on another device (`spawn.console`) in a new tab of this window.
   Future<String?> openRemoteConsole(

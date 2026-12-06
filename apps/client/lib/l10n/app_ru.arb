@@ -5822,5 +5822,8 @@
   "icloudImportFromLocal": "Импорт из локального профиля",
   "icloudImportFromLocalDone": "Импортировано объектов в iCloud: {count}",
   "icloudImportFromLocalEmpty": "Нет записей локального профиля для импорта.",
-  "icloudSyncSummaryCounts": "Записей: {records} · SSH-ключей хостов: {knownHosts}"
+  "icloudSyncSummaryCounts": "Записей: {records} · SSH-ключей хостов: {knownHosts}",
+  "hostChooseWindow": "Выберите окно",
+  "hostNewConnection": "Новое подключение",
+  "hostWindowOnDevice": "На устройстве {device}"
 }
