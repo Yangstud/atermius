@@ -1091,6 +1091,421 @@ class LocalHostRepository {
     await _database.flushCommittedWrites();
   });
 
+  /// Merges an authenticated batch of remote iCloud Workspace records and SSH
+  /// host-key trust entries into this LocalVault using deterministic state
+  /// convergence, re-encrypting applied rows under this profile's keys.
+  ///
+  /// Returns the number of local rows inserted or updated.
+  Future<int> applyICloudRemoteBatch({
+    required List<LocalProfileArchiveRecord> records,
+    List<KnownHostRecord> knownHosts = const [],
+  }) => knownHostDecisionLock.run(
+    knownHostDecisionScope,
+    () => _withProfileLease((identity, vaultKey) async {
+      await _verifyContext();
+      if (records.isEmpty && knownHosts.isEmpty) return 0;
+      if (records.length > 50000 ||
+          knownHosts.length > _maxLocalKnownHostRecords) {
+        throw const FormatException('iCloud sync batch exceeds record limit.');
+      }
+
+      final currentById = <String, LocalProfileArchiveRecord>{};
+      for (final row in await _listRows()) {
+        final authenticated = await _decryptRowPayload(row, identity, vaultKey);
+        currentById[row.recordId] = LocalProfileArchiveRecord(
+          recordId: row.recordId,
+          sourceRevisionId: row.revisionId,
+          baseRevisionId: authenticated.header['base_revision_id'] as String?,
+          updatedAtMs: row.updatedAtMs,
+          isDeleted: row.isDeleted,
+          plaintext: _immutableMigrationJson(
+            Map<String, Object?>.from(authenticated.plaintext),
+          ),
+        );
+      }
+
+      final mergedById = Map<String, LocalProfileArchiveRecord>.of(currentById);
+      final dirtyIds = <String>{};
+
+      for (final source in records) {
+        _requireUuid(source.recordId, 'record_id');
+        _requireUuid(source.sourceRevisionId, 'source_revision_id');
+        if (source.updatedAtMs <= 0 ||
+            source.plaintext['id'] != source.recordId) {
+          throw const FormatException('iCloud sync record metadata is invalid.');
+        }
+        late final LocalProfileArchiveRecord candidate;
+        if (source.isDeleted) {
+          final rawTombstone = <String, dynamic>{
+            'id': source.recordId,
+            'type':
+                source.plaintext['type'] ??
+                mergedById[source.recordId]?.plaintext['type'],
+            'deleted': true,
+          };
+          if (!const {
+            'host',
+            'credential',
+            'group',
+            'snippet',
+            'preference',
+          }.contains(rawTombstone['type'])) {
+            continue;
+          }
+          _validateTombstone(rawTombstone, source.recordId);
+          candidate = LocalProfileArchiveRecord(
+            recordId: source.recordId,
+            sourceRevisionId: source.sourceRevisionId,
+            baseRevisionId: source.baseRevisionId,
+            updatedAtMs: source.updatedAtMs,
+            isDeleted: true,
+            plaintext: _immutableMigrationJson(
+              Map<String, Object?>.from(rawTombstone),
+            ),
+          );
+        } else {
+          late final Map<String, Object?> validatedPlaintext;
+          switch (source.plaintext['type']) {
+            case 'host':
+              validatedPlaintext = _validatedHostJson(
+                source.plaintext,
+                id: source.recordId,
+              );
+              break;
+            case 'credential':
+              validatedPlaintext = _validatedCredentialJson(
+                source.plaintext,
+                id: source.recordId,
+              );
+              break;
+            case 'group':
+              validatedPlaintext = _validatedGroupJson(
+                source.plaintext,
+                id: source.recordId,
+              );
+              break;
+            case 'snippet':
+              validatedPlaintext = _validatedSnippetJson(
+                source.plaintext,
+                id: source.recordId,
+              );
+              break;
+            case 'preference':
+              validatedPlaintext = _validatedPreferenceJson(
+                source.plaintext,
+                id: source.recordId,
+              );
+              if ((validatedPlaintext['scope'] == 'terminal-history' &&
+                      validatedPlaintext['platform_family'] == 'all' &&
+                      (validatedPlaintext['key'] as String).startsWith(
+                        'host-',
+                      )) ||
+                  (validatedPlaintext['scope'] ==
+                          localSessionLogPreferenceScope &&
+                      validatedPlaintext['platform_family'] == 'all')) {
+                continue;
+              }
+              break;
+            default:
+              throw const FormatException(
+                'iCloud sync record type is unsupported.',
+              );
+          }
+          if (_hasUnsupportedObjectReference(validatedPlaintext)) {
+            throw const FormatException(
+              'iCloud sync cannot include unsupported object references.',
+            );
+          }
+          candidate = LocalProfileArchiveRecord(
+            recordId: source.recordId,
+            sourceRevisionId: source.sourceRevisionId,
+            baseRevisionId: source.baseRevisionId,
+            updatedAtMs: source.updatedAtMs,
+            isDeleted: false,
+            plaintext: _immutableMigrationJson(validatedPlaintext),
+          );
+        }
+
+        final existing = mergedById[candidate.recordId];
+        if (_shouldApplyICloudRecord(existing: existing, incoming: candidate)) {
+          mergedById[candidate.recordId] = candidate;
+          dirtyIds.add(candidate.recordId);
+        }
+      }
+
+      if (dirtyIds.isNotEmpty) {
+        _sanitizeMergedICloudRecords(mergedById, dirtyIds);
+      }
+
+      final destination = _profile.record;
+      final stagedRecords = <_LocalArchiveImportRow>[];
+      for (final recordId in dirtyIds.toList()..sort()) {
+        final record = mergedById[recordId]!;
+        final prior = currentById[recordId];
+        final String operation;
+        final String? baseRevisionId;
+        if (record.isDeleted) {
+          operation = 'delete';
+          baseRevisionId =
+              prior?.sourceRevisionId ??
+              record.baseRevisionId ??
+              const Uuid().v4();
+        } else if (prior != null) {
+          operation = 'update';
+          baseRevisionId = prior.sourceRevisionId;
+        } else {
+          operation = 'create';
+          baseRevisionId = null;
+        }
+        final envelope = await _encrypt(
+          identity: identity,
+          vaultKey: vaultKey,
+          recordId: record.recordId,
+          baseRevisionId: baseRevisionId,
+          operation: operation,
+          plaintext: record.plaintext,
+        );
+        final revisionId = _envelopeRevision(envelope);
+        final envelopeJson = _encodeEnvelope(
+          envelope,
+          profileId: destination.profileId,
+          localDataDomainId: destination.localDataDomainId,
+          localVaultId: localVaultId,
+          recordId: record.recordId,
+          revisionId: revisionId,
+          baseRevisionId: baseRevisionId,
+          operation: operation,
+        );
+        stagedRecords.add(
+          _LocalArchiveImportRow(
+            recordId: record.recordId,
+            revisionId: revisionId,
+            envelopeJson: envelopeJson,
+            isDeleted: record.isDeleted,
+            updatedAtMs: record.updatedAtMs,
+          ),
+        );
+      }
+
+      final currentKnownHosts = await _loadLocalKnownHosts(identity, vaultKey);
+      final currentKnownById = <String, KnownHostRecord>{
+        for (final item in currentKnownHosts) item.id: item,
+      };
+      final localKnownRevisionById = <String, String>{
+        for (final item in currentKnownHosts)
+          if (item.revisionId != null) item.id: item.revisionId!,
+      };
+      final stagedKnownHosts =
+          <({
+            String recordId,
+            String revisionId,
+            String envelopeJson,
+            int updatedAtMs,
+          })>[];
+      final supersededKnownHostIds = <String>{};
+
+      final incomingKnownHosts = <KnownHostRecord>[];
+      final seenIncomingKnownIds = <String>{};
+      for (final source in knownHosts) {
+        if (!seenIncomingKnownIds.add(source.id)) continue;
+        _requireUuid(source.id, 'known_host.record_id');
+        incomingKnownHosts.add(source);
+      }
+
+      // Apply revocations first so re-approvals can bind to local revisions.
+      final incomingRevoked = incomingKnownHosts
+          .where((item) => item.state == KnownHostState.revoked)
+          .toList()
+        ..sort((a, b) => a.id.compareTo(b.id));
+      for (final source in incomingRevoked) {
+        final existing = currentKnownById[source.id];
+        if (existing != null && existing.state == KnownHostState.revoked) {
+          continue;
+        }
+        final plaintext = source.toJson();
+        if (source.observedRevocations.isNotEmpty) {
+          plaintext['observed_revocations'] = source.observedRevocations
+              .map(
+                (ref) => {
+                  'record_id': ref.recordId,
+                  'revision_id':
+                      localKnownRevisionById[ref.recordId] ?? ref.revisionId,
+                },
+              )
+              .toList(growable: false);
+        }
+        final operation = existing == null ? 'create' : 'update';
+        final baseRevisionId = existing?.revisionId;
+        final envelope = await _encrypt(
+          identity: identity,
+          vaultKey: vaultKey,
+          recordId: source.id,
+          baseRevisionId: baseRevisionId,
+          operation: operation,
+          plaintext: plaintext,
+        );
+        final revisionId = _envelopeRevision(envelope);
+        final envelopeJson = _encodeEnvelope(
+          envelope,
+          profileId: destination.profileId,
+          localDataDomainId: destination.localDataDomainId,
+          localVaultId: localVaultId,
+          recordId: source.id,
+          revisionId: revisionId,
+          baseRevisionId: baseRevisionId,
+          operation: operation,
+        );
+        final updatedAtMs =
+            (source.revokedAt ?? source.approvedAt).millisecondsSinceEpoch;
+        stagedKnownHosts.add((
+          recordId: source.id,
+          revisionId: revisionId,
+          envelopeJson: envelopeJson,
+          updatedAtMs: updatedAtMs > 0 ? updatedAtMs : 1,
+        ));
+        localKnownRevisionById[source.id] = revisionId;
+        currentKnownById[source.id] = KnownHostRecord.fromJson({
+          ...plaintext,
+          '_record_id': source.id,
+          '_revision_id': revisionId,
+        });
+      }
+
+      final incomingTrusted = incomingKnownHosts
+          .where((item) => item.state == KnownHostState.trusted)
+          .toList()
+        ..sort((a, b) => a.id.compareTo(b.id));
+      for (final source in incomingTrusted) {
+        if (currentKnownById.containsKey(source.id)) continue;
+        final sameKeyActive = currentKnownById.values
+            .where(
+              (item) =>
+                  !supersededKnownHostIds.contains(item.id) &&
+                  item.state == KnownHostState.trusted &&
+                  item.endpoint == source.endpoint &&
+                  item.matchesKey(
+                    algorithm: source.algorithm,
+                    fingerprint: source.fingerprint,
+                  ),
+            )
+            .toList(growable: false);
+        if (sameKeyActive.isNotEmpty) {
+          final winner = sameKeyActive.first;
+          final incomingWins =
+              source.approvedAt.isAfter(winner.approvedAt) ||
+              (source.approvedAt.isAtSameMomentAs(winner.approvedAt) &&
+                  source.id.compareTo(winner.id) > 0);
+          if (!incomingWins) continue;
+          for (final old in sameKeyActive) {
+            supersededKnownHostIds.add(old.id);
+            currentKnownById.remove(old.id);
+          }
+        }
+        final plaintext = source.toJson();
+        if (source.observedRevocations.isNotEmpty) {
+          plaintext['observed_revocations'] = source.observedRevocations
+              .map(
+                (ref) => {
+                  'record_id': ref.recordId,
+                  'revision_id':
+                      localKnownRevisionById[ref.recordId] ?? ref.revisionId,
+                },
+              )
+              .toList(growable: false);
+        }
+        final envelope = await _encrypt(
+          identity: identity,
+          vaultKey: vaultKey,
+          recordId: source.id,
+          baseRevisionId: null,
+          operation: 'create',
+          plaintext: plaintext,
+        );
+        final revisionId = _envelopeRevision(envelope);
+        final envelopeJson = _encodeEnvelope(
+          envelope,
+          profileId: destination.profileId,
+          localDataDomainId: destination.localDataDomainId,
+          localVaultId: localVaultId,
+          recordId: source.id,
+          revisionId: revisionId,
+          baseRevisionId: null,
+          operation: 'create',
+        );
+        final updatedAtMs = source.approvedAt.millisecondsSinceEpoch;
+        stagedKnownHosts.add((
+          recordId: source.id,
+          revisionId: revisionId,
+          envelopeJson: envelopeJson,
+          updatedAtMs: updatedAtMs > 0 ? updatedAtMs : 1,
+        ));
+        localKnownRevisionById[source.id] = revisionId;
+        currentKnownById[source.id] = KnownHostRecord.fromJson({
+          ...plaintext,
+          '_record_id': source.id,
+          '_revision_id': revisionId,
+        });
+      }
+
+      if (stagedRecords.isEmpty &&
+          stagedKnownHosts.isEmpty &&
+          supersededKnownHostIds.isEmpty) {
+        return 0;
+      }
+
+      await _database.transaction(() async {
+        await _verifyContext();
+        for (final row in stagedRecords) {
+          await _database.customStatement(
+            '''
+            INSERT OR REPLACE INTO local_vault_records (
+              local_vault_id, record_id, revision_id, envelope_json,
+              is_deleted, updated_at_ms
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ''',
+            [
+              localVaultId,
+              row.recordId,
+              row.revisionId,
+              row.envelopeJson,
+              row.isDeleted ? 1 : 0,
+              row.updatedAtMs,
+            ],
+          );
+        }
+        for (final oldId in supersededKnownHostIds) {
+          await _database.customStatement(
+            '''
+            DELETE FROM local_vault_known_hosts
+            WHERE local_vault_id = ? AND record_id = ?
+            ''',
+            [localVaultId, oldId],
+          );
+        }
+        for (final row in stagedKnownHosts) {
+          await _database.customStatement(
+            '''
+            INSERT OR REPLACE INTO local_vault_known_hosts (
+              local_vault_id, record_id, revision_id, envelope_json,
+              updated_at_ms
+            ) VALUES (?, ?, ?, ?, ?)
+            ''',
+            [
+              localVaultId,
+              row.recordId,
+              row.revisionId,
+              row.envelopeJson,
+              row.updatedAtMs,
+            ],
+          );
+        }
+      });
+      await _database.flushCommittedWrites();
+      return stagedRecords.length + stagedKnownHosts.length;
+    }),
+    mode: KnownHostDecisionLockMode.exclusive,
+  );
+
   /// Authenticates and freezes every current source head in one SQLite
   /// transaction. A failed preflight rolls back both the temporary journal
   /// row and the database trigger gate.
@@ -6014,5 +6429,267 @@ bool _isCanonicalUuidValue(Object? value) =>
 void _requireUuid(Object? value, String field) {
   if (!_isCanonicalUuidValue(value)) {
     throw FormatException('Local $field is invalid.');
+  }
+}
+
+bool _shouldApplyICloudRecord({
+  required LocalProfileArchiveRecord? existing,
+  required LocalProfileArchiveRecord incoming,
+}) {
+  if (existing == null) return true;
+  if (incoming.updatedAtMs != existing.updatedAtMs) {
+    return incoming.updatedAtMs > existing.updatedAtMs;
+  }
+  if (incoming.isDeleted != existing.isDeleted) {
+    return incoming.isDeleted;
+  }
+  final existingCanonical = canonicalJson(existing.plaintext);
+  final incomingCanonical = canonicalJson(incoming.plaintext);
+  if (existingCanonical == incomingCanonical) return false;
+  return incomingCanonical.compareTo(existingCanonical) > 0;
+}
+
+void _sanitizeMergedICloudRecords(
+  Map<String, LocalProfileArchiveRecord> mergedById,
+  Set<String> dirtyIds,
+) {
+  final activeCredentials = <String, LocalProfileArchiveRecord>{};
+  final activeGroups = <String, Map<String, Object?>>{};
+  final activeHosts = <String, Map<String, Object?>>{};
+  final activePreferencesByTuple = <String, LocalProfileArchiveRecord>{};
+
+  for (final record in mergedById.values.toList()
+    ..sort((a, b) => a.recordId.compareTo(b.recordId))) {
+    if (record.isDeleted) continue;
+    switch (record.plaintext['type']) {
+      case 'credential':
+        activeCredentials[record.recordId] = record;
+        break;
+      case 'group':
+        activeGroups[record.recordId] = Map<String, Object?>.from(
+          record.plaintext,
+        );
+        break;
+      case 'host':
+        activeHosts[record.recordId] = Map<String, Object?>.from(
+          record.plaintext,
+        );
+        break;
+      case 'preference':
+        final tuple = canonicalJson([
+          record.plaintext['scope'],
+          record.plaintext['key'],
+          record.plaintext['platform_family'],
+        ]);
+        final currentWinner = activePreferencesByTuple[tuple];
+        if (currentWinner == null) {
+          activePreferencesByTuple[tuple] = record;
+        } else {
+          final incomingWins =
+              record.updatedAtMs > currentWinner.updatedAtMs ||
+              (record.updatedAtMs == currentWinner.updatedAtMs &&
+                  record.recordId.compareTo(currentWinner.recordId) > 0);
+          final loser = incomingWins ? currentWinner : record;
+          if (incomingWins) activePreferencesByTuple[tuple] = record;
+          mergedById[loser.recordId] = LocalProfileArchiveRecord(
+            recordId: loser.recordId,
+            sourceRevisionId: loser.sourceRevisionId,
+            baseRevisionId: loser.baseRevisionId ?? loser.sourceRevisionId,
+            updatedAtMs: loser.updatedAtMs,
+            isDeleted: true,
+            plaintext: _immutableMigrationJson({
+              'id': loser.recordId,
+              'type': 'preference',
+              'deleted': true,
+            }),
+          );
+          dirtyIds.add(loser.recordId);
+        }
+        break;
+    }
+  }
+
+  for (final entry in activeGroups.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key))) {
+    final id = entry.key;
+    final json = entry.value;
+    var modified = false;
+
+    final defaultCredentialId = json['default_credential_id'];
+    if (defaultCredentialId is String &&
+        !activeCredentials.containsKey(defaultCredentialId)) {
+      json.remove('default_credential_id');
+      modified = true;
+    }
+
+    final parentId = json['parent_id'];
+    if (parentId is String) {
+      if (!activeGroups.containsKey(parentId)) {
+        json['parent_id'] = null;
+        modified = true;
+      } else {
+        final seen = <String>{id};
+        Object? cursor = parentId;
+        var hasCycle = false;
+        while (cursor is String) {
+          if (!seen.add(cursor) || !activeGroups.containsKey(cursor)) {
+            hasCycle = true;
+            break;
+          }
+          cursor = activeGroups[cursor]!['parent_id'];
+        }
+        if (hasCycle) {
+          json['parent_id'] = null;
+          modified = true;
+        }
+      }
+    }
+
+    if (modified) {
+      final original = mergedById[id]!;
+      final validated = _validatedGroupJson(json, id: id);
+      activeGroups[id] = validated;
+      mergedById[id] = LocalProfileArchiveRecord(
+        recordId: id,
+        sourceRevisionId: original.sourceRevisionId,
+        baseRevisionId: original.baseRevisionId,
+        updatedAtMs: original.updatedAtMs,
+        isDeleted: false,
+        plaintext: _immutableMigrationJson(validated),
+      );
+      dirtyIds.add(id);
+    }
+  }
+
+  // Ensure sibling group names under the same parent remain distinct.
+  final seenSiblingGroupKeys = <String>{};
+  for (final id in activeGroups.keys.toList()..sort()) {
+    final json = Map<String, Object?>.from(activeGroups[id]!);
+    final rawName = (json['name'] as String).trim();
+    final key = canonicalJson([json['parent_id'], rawName.toLowerCase()]);
+    if (!seenSiblingGroupKeys.add(key)) {
+      final suffix = ' (${id.substring(0, 4)})';
+      const maxPrefix = 200;
+      final base = rawName.length > maxPrefix
+          ? rawName.substring(0, maxPrefix)
+          : rawName;
+      json['name'] = '$base$suffix';
+      seenSiblingGroupKeys.add(
+        canonicalJson([
+          json['parent_id'],
+          (json['name'] as String).toLowerCase(),
+        ]),
+      );
+      final original = mergedById[id]!;
+      final validated = _validatedGroupJson(json, id: id);
+      activeGroups[id] = validated;
+      mergedById[id] = LocalProfileArchiveRecord(
+        recordId: id,
+        sourceRevisionId: original.sourceRevisionId,
+        baseRevisionId: original.baseRevisionId,
+        updatedAtMs: original.updatedAtMs,
+        isDeleted: false,
+        plaintext: _immutableMigrationJson(validated),
+      );
+      dirtyIds.add(id);
+    }
+  }
+
+  for (final id in activeHosts.keys.toList()..sort()) {
+    final json = activeHosts[id]!;
+    var modified = false;
+
+    final groupId = json['group_id'];
+    if (groupId is String && !activeGroups.containsKey(groupId)) {
+      json['group_id'] = null;
+      modified = true;
+    }
+    final credentialId = json['credential_id'];
+    if (credentialId is String &&
+        !activeCredentials.containsKey(credentialId)) {
+      json['credential_id'] = null;
+      modified = true;
+    }
+    final jumpHostId = json['jump_host_id'];
+    if (jumpHostId is String) {
+      final target = activeHosts[jumpHostId];
+      final targetIsSsh =
+          target != null &&
+          HostProtocol.parse(target['protocol']) == HostProtocol.ssh;
+      var badJump = !targetIsSsh || jumpHostId == id;
+      if (!badJump) {
+        final seen = <String>{id};
+        var hops = 0;
+        Object? cursor = jumpHostId;
+        while (cursor is String) {
+          hops++;
+          if (hops > maxJumpHostHops || !seen.add(cursor)) {
+            badJump = true;
+            break;
+          }
+          final hopHost = activeHosts[cursor];
+          if (hopHost == null ||
+              HostProtocol.parse(hopHost['protocol']) != HostProtocol.ssh) {
+            badJump = true;
+            break;
+          }
+          cursor = hopHost['jump_host_id'];
+        }
+      }
+      if (badJump) {
+        json.remove('jump_host_id');
+        modified = true;
+      }
+    }
+
+    if (modified) {
+      final original = mergedById[id]!;
+      final validated = _validatedHostJson(json, id: id);
+      activeHosts[id] = validated;
+      mergedById[id] = LocalProfileArchiveRecord(
+        recordId: id,
+        sourceRevisionId: original.sourceRevisionId,
+        baseRevisionId: original.baseRevisionId,
+        updatedAtMs: original.updatedAtMs,
+        isDeleted: false,
+        plaintext: _immutableMigrationJson(validated),
+      );
+      dirtyIds.add(id);
+    }
+  }
+
+  for (final record in mergedById.values.toList()) {
+    if (record.isDeleted || record.plaintext['type'] != 'snippet') continue;
+    final parameters = record.plaintext['parameters'];
+    if (parameters is! List) continue;
+    var modified = false;
+    final nextParams = <Map<String, Object?>>[];
+    for (final rawParam in parameters) {
+      if (rawParam is Map && rawParam['type'] == 'credentialSecret') {
+        final credId = rawParam['credential_id'];
+        if (credId is! String || !activeCredentials.containsKey(credId)) {
+          nextParams.add({'name': rawParam['name'], 'type': 'text'});
+          modified = true;
+          continue;
+        }
+      }
+      nextParams.add(
+        Map<String, Object?>.from((rawParam as Map).cast<String, Object?>()),
+      );
+    }
+    if (modified) {
+      final nextJson = Map<String, Object?>.from(record.plaintext)
+        ..['parameters'] = nextParams;
+      final validated = _validatedSnippetJson(nextJson, id: record.recordId);
+      mergedById[record.recordId] = LocalProfileArchiveRecord(
+        recordId: record.recordId,
+        sourceRevisionId: record.sourceRevisionId,
+        baseRevisionId: record.baseRevisionId,
+        updatedAtMs: record.updatedAtMs,
+        isDeleted: false,
+        plaintext: _immutableMigrationJson(validated),
+      );
+      dirtyIds.add(record.recordId);
+    }
   }
 }

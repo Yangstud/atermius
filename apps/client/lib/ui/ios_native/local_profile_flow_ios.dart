@@ -864,6 +864,9 @@ extension _LocalProfileFlowIos on _LocalProfileFlowState {
       children: [
         const SettingsCard(child: AppLanguageSettings()),
         ScopedWorkspaceModeSettings(onSwitch: _exit),
+        if (widget.workspaceMode == WorkspaceMode.icloud &&
+            widget.icloudSync != null)
+          ICloudSyncSettingsCard(controller: widget.icloudSync!),
         const SettingsCard(child: TabDuplicateSetting()),
         IosListSection(
           margin: EdgeInsets.zero,

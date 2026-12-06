@@ -32,6 +32,7 @@ RUN_DEVICE_SIGNED=0
 REBUILD_ENGINE=0
 TEAM_ID="${ATERMIUS_IOS_TEAM_ID:-2QJ8K75QL2}"
 BUNDLE_ID="${ATERMIUS_IOS_BUNDLE_ID:-}"
+ENABLE_ICLOUD="${ATERMIUS_ENABLE_ICLOUD:-0}"
 
 if [ $# -eq 0 ]; then
   RUN_SIMULATOR=1
@@ -43,6 +44,7 @@ while [ $# -gt 0 ]; do
     --simulator) RUN_SIMULATOR=1; shift ;;
     --unsigned-ipa) RUN_UNSIGNED_IPA=1; shift ;;
     --device) RUN_DEVICE_SIGNED=1; shift ;;
+    --icloud) ENABLE_ICLOUD=1; shift ;;
     --all)
       RUN_SIMULATOR=1
       RUN_UNSIGNED_IPA=1
@@ -63,6 +65,7 @@ Usage: ./scripts/build_ios.sh [options]
   --simulator            Build iOS Simulator app bundle (arm64)
   --unsigned-ipa         Build Release iOS app (--no-codesign) and package .unsigned.ipa
   --device               Build signed iOS device app & .ipa with Apple Development team
+  --icloud               Enable CloudKit + Synchronizable Keychain entitlements on --device
   --all                  Build both --simulator and --unsigned-ipa (default)
   --team-id <TEAM_ID>    Override DEVELOPMENT_TEAM (default: 2QJ8K75QL2)
   --bundle-id <ID>       Override PRODUCT_BUNDLE_IDENTIFIER for device signing
@@ -142,8 +145,15 @@ if [ "$RUN_DEVICE_SIGNED" -eq 1 ]; then
   if [ -n "$BUNDLE_ID" ]; then
     XCODE_ARGS+=("PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID")
   fi
+  if [ "$ENABLE_ICLOUD" -eq 1 ]; then
+    XCODE_ARGS+=("CODE_SIGN_ENTITLEMENTS=Runner/ICloud.entitlements")
+  fi
   xcodebuild "${XCODE_ARGS[@]}" build
   SIGNED_APP="$CLIENT_DIR/build/ios_signed_derived/Build/Products/Release-iphoneos/Runner.app"
+  if [ "$ENABLE_ICLOUD" -eq 1 ]; then
+    /usr/libexec/PlistBuddy -c "Delete :AtermiusICloudEntitled" "$SIGNED_APP/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :AtermiusICloudEntitled bool true" "$SIGNED_APP/Info.plist"
+  fi
   /usr/bin/codesign --verify --deep --strict --verbose=2 "$SIGNED_APP"
   STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/atermius-signed-ipa.XXXXXX")"
   mkdir -p "$STAGE_DIR/Payload"

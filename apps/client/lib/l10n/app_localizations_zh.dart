@@ -19639,4 +19639,106 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sshServerEndedSignIn => 'SSH 服务端在登录完成前结束了登录。服务端会限制登录可用的时间，请重新连接。';
+
+  @override
+  String get icloudMode => 'iCloud 工作区';
+
+  @override
+  String get icloudBadge => 'iCloud';
+
+  @override
+  String get icloudWorkspaceDescription =>
+      '无需自建服务器，通过你的私有 iCloud 数据库在 iPhone、iPad 与 Mac 之间端到端加密同步主机、凭据、片段与主机指纹。';
+
+  @override
+  String get openInICloud => '打开 iCloud 工作区';
+
+  @override
+  String get switchToICloudMode => '切换到 iCloud 工作区';
+
+  @override
+  String get icloudSyncTitle => 'iCloud 同步';
+
+  @override
+  String get icloudSyncStatusConnected => '已连接 iCloud · 端到端加密';
+
+  @override
+  String get icloudSyncStatusSyncing => '正在与 iCloud 同步…';
+
+  @override
+  String get icloudSyncStatusNoAccount =>
+      '请在系统设置中登录 iCloud 账号以跨 Apple 设备同步；在此期间所有更改仍加密保存在本机。';
+
+  @override
+  String icloudSyncStatusEntitlementMissing(String container) {
+    return '当前构建未包含 iCloud CloudKit 签名权限（$container）。数据已在本机加密保存；使用开启 CloudKit 的 Apple 开发者描述文件签名后即可激活云端实时同步。';
+  }
+
+  @override
+  String get icloudSyncStatusRestricted => '此设备上的 iCloud 访问受限。';
+
+  @override
+  String get icloudSyncStatusTemporarilyUnavailable =>
+      'iCloud 暂时不可用，更改已在本地排队并将自动重试同步。';
+
+  @override
+  String get icloudSyncNow => '立即同步';
+
+  @override
+  String icloudSyncLastSynced(String time) {
+    return '上次同步 · $time';
+  }
+
+  @override
+  String get icloudSyncNeverSynced => '尚未完成首次 iCloud 同步';
+
+  @override
+  String icloudSyncKeyFingerprint(String fingerprint) {
+    return '端到端密钥指纹 · $fingerprint';
+  }
+
+  @override
+  String get icloudSyncKeychainSynced => '已通过 iCloud 钥匙串跨端同步密钥';
+
+  @override
+  String get icloudSyncKeychainLocalOnly =>
+      '保存在本机钥匙串（未开启 iCloud 钥匙串时可导出同步密钥配对其他设备）';
+
+  @override
+  String get icloudSyncCopyKey => '复制同步密钥';
+
+  @override
+  String get icloudSyncKeyCopied => 'iCloud 同步密钥已复制到剪贴板';
+
+  @override
+  String get icloudSyncImportKey => '导入同步密钥';
+
+  @override
+  String get icloudSyncImportKeyDescription =>
+      '粘贴从另一台 Apple 设备导出的 iCloud 同步密钥，以解密云端已有的 iCloud 工作区记录。';
+
+  @override
+  String get icloudSyncImportKeyHint => 'atermius-icloud-key-v1:...';
+
+  @override
+  String get icloudSyncKeyImported => '同步密钥已更新，正在与 iCloud 同步';
+
+  @override
+  String get icloudSyncKeyInvalid => 'iCloud 同步密钥格式无效。';
+
+  @override
+  String get icloudImportFromLocal => '从「仅本地」配置导入';
+
+  @override
+  String icloudImportFromLocalDone(int count) {
+    return '已将 $count 项记录导入 iCloud 工作区';
+  }
+
+  @override
+  String get icloudImportFromLocalEmpty => '未找到可导入的「仅本地」记录。';
+
+  @override
+  String icloudSyncSummaryCounts(int records, int knownHosts) {
+    return '已管理 $records 条记录 · $knownHosts 条 SSH 主机指纹';
+  }
 }

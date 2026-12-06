@@ -98,7 +98,11 @@ import 'ui/app_language_settings.dart';
 import 'ui/tab_duplicate_setting.dart';
 import 'cloud/cloud_access_api.dart';
 import 'cloud/cloud_access_crypto.dart';
+import 'cloud/icloud_sync.dart';
 import 'cloud/pending_cloud_link.dart';
+import 'storage/local_host_repository.dart';
+import 'storage/local_profile_resume_store.dart';
+import 'storage/local_vault_database.dart';
 import 'ui/cloud_access/guest_app.dart';
 import 'web/page_address.dart';
 import 'web/splash_bridge.dart';
@@ -436,6 +440,9 @@ Future<Widget> _initializeAtermius({
   final crypto = VaultCrypto(sodium);
   return AtermiusApp(
     localProfileCatalogInitializer: LocalProfileCatalog.open,
+    icloudProfileCatalogInitializer: () => LocalProfileCatalog.open(
+      databaseName: icloudProfileCatalogDatabaseName,
+    ),
     crypto: crypto,
     enableProfileModeSelection: true,
     modeStore: createWorkspaceModeStore(),
@@ -688,6 +695,10 @@ class AtermiusApp extends StatefulWidget {
     this.localProfileCatalog,
     this.localProfileService,
     this.localProfileCatalogInitializer,
+    this.icloudProfileCatalog,
+    this.icloudProfileService,
+    this.icloudProfileCatalogInitializer,
+    this.icloudSyncController,
     this.crypto,
     this.enableProfileModeSelection = false,
     this.modeStore,
@@ -706,6 +717,10 @@ class AtermiusApp extends StatefulWidget {
   final LocalProfileCatalog? localProfileCatalog;
   final LocalProfileService? localProfileService;
   final Future<LocalProfileCatalog> Function()? localProfileCatalogInitializer;
+  final LocalProfileCatalog? icloudProfileCatalog;
+  final LocalProfileService? icloudProfileService;
+  final Future<LocalProfileCatalog> Function()? icloudProfileCatalogInitializer;
+  final ICloudSyncController? icloudSyncController;
   final VaultCrypto? crypto;
   final bool enableProfileModeSelection;
   final WorkspaceModeStore? modeStore;
@@ -722,14 +737,21 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
   AppController? _controller;
   LocalProfileCatalog? _localCatalog;
   LocalProfileService? _localService;
+  LocalProfileCatalog? _icloudCatalog;
+  LocalProfileService? _icloudService;
+  ICloudSyncController? _icloudSync;
+  bool _ownsICloudSync = false;
   bool _usingServer = false;
   bool _usingLocal = false;
+  bool _usingICloud = false;
   bool _serverBusy = false;
   bool _localBusy = false;
+  bool _icloudBusy = false;
   bool _localReloadRequired = false;
   bool _serverRestoreStarted = false;
   String? _serverError;
   String? _localError;
+  String? _icloudError;
   bool _restoringMode = false;
   bool _switchingMode = false;
   bool _modeReadFailed = false;
@@ -744,6 +766,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     final controller = _controller;
     if (controller != null) await controller.closeWorkspace();
     await _localCatalog?.close();
+    await _icloudCatalog?.close();
   }
 
   @override
@@ -756,6 +779,9 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     _controller = widget.controller;
     _localCatalog = widget.localProfileCatalog;
     _localService = widget.localProfileService;
+    _icloudCatalog = widget.icloudProfileCatalog;
+    _icloudService = widget.icloudProfileService;
+    _icloudSync = widget.icloudSyncController;
     WidgetsBinding.instance.addObserver(this);
     if (widget.filesLaunch != null ||
         widget.movedTab?.workspace != null ||
@@ -787,6 +813,9 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     }
     final catalog = _localCatalog;
     if (catalog != null) unawaited(catalog.close());
+    final icloudCatalog = _icloudCatalog;
+    if (icloudCatalog != null) unawaited(icloudCatalog.close());
+    if (_ownsICloudSync) _icloudSync?.dispose();
     super.dispose();
   }
 
@@ -841,6 +870,14 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
       }
       final mode = await widget.modeStore?.read();
       if (!mounted) return;
+      if (mode == WorkspaceMode.icloud) {
+        if (icloudWorkspaceAvailable) {
+          await _enterICloudMode(remember: false);
+        } else {
+          await _enterLocalMode(remember: false);
+        }
+        return;
+      }
       if (mode == WorkspaceMode.local || (mode == null && !kIsWeb)) {
         await _enterLocalMode(remember: mode == null);
       }
@@ -853,7 +890,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
   }
 
   Future<void> _enterServerMode({bool remember = true}) async {
-    if (_serverBusy || _localBusy) return;
+    if (_serverBusy || _localBusy || _icloudBusy) return;
     setState(() {
       _serverBusy = true;
       _serverError = null;
@@ -871,6 +908,7 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
         _controller = controller;
         _usingServer = true;
         _usingLocal = false;
+        _usingICloud = false;
       });
       // Account wallpaper sync runs only in the main window, for the
       // controller this app created (never for injected ones): a files
@@ -899,23 +937,39 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _switchWorkspace() async {
+  WorkspaceMode get _activeWorkspaceMode => _usingICloud
+      ? WorkspaceMode.icloud
+      : (_usingLocal ? WorkspaceMode.local : WorkspaceMode.server);
+
+  Future<void> _switchToMode(WorkspaceMode target) async {
     if (_switchingMode || serverHostedClient) return;
-    final wasLocal = _usingLocal;
+    if (target == _activeWorkspaceMode) return;
     setState(() => _switchingMode = true);
     try {
-      if (wasLocal) {
-        await _enterServerMode();
-      } else {
-        await _enterLocalMode();
+      switch (target) {
+        case WorkspaceMode.local:
+          await _enterLocalMode();
+          break;
+        case WorkspaceMode.icloud:
+          await _enterICloudMode();
+          break;
+        case WorkspaceMode.server:
+          await _enterServerMode();
+          break;
       }
     } finally {
       if (mounted) setState(() => _switchingMode = false);
     }
-    if (mounted && wasLocal == _usingLocal) {
+    if (mounted && _activeWorkspaceMode != target) {
       throw StateError(context.l10n.workspaceSwitchCouldNotBeCompleted);
     }
   }
+
+  Future<void> _switchWorkspace() => _switchToMode(
+    _activeWorkspaceMode == WorkspaceMode.server
+        ? WorkspaceMode.local
+        : WorkspaceMode.server,
+  );
 
   Future<bool> _ensureLocalProfileStorage() async {
     if (_localCatalog != null && _localService != null) return true;
@@ -981,9 +1035,11 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
           : null;
       setState(() {
         _usingLocal = true;
+        _usingICloud = false;
         _usingServer = false;
         _serverError = null;
         _localError = null;
+        _icloudError = null;
         if (retiring != null) {
           _controller = null;
           _serverRestoreStarted = false;
@@ -1000,6 +1056,153 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
         );
       }
     }
+  }
+
+  Future<bool> _ensureICloudProfileStorage() async {
+    final crypto = widget.crypto;
+    if (crypto == null) return false;
+    if (_icloudSync == null) {
+      _icloudSync = ICloudSyncController(
+        vaultCrypto: crypto,
+        onLoadLocalSnapshot: _loadLocalSnapshotForICloudImport,
+      );
+      _ownsICloudSync = true;
+    }
+    if (_icloudCatalog != null && _icloudService != null) return true;
+    if (_icloudBusy) return false;
+    final initialize =
+        widget.icloudProfileCatalogInitializer ??
+        (widget.localProfileCatalogInitializer == null
+            ? null
+            : () => LocalProfileCatalog.open(
+                databaseName: icloudProfileCatalogDatabaseName,
+              ));
+    if (initialize == null) return false;
+    setState(() {
+      _icloudBusy = true;
+      _icloudError = null;
+    });
+    LocalProfileCatalog? catalog;
+    try {
+      catalog = await initialize();
+      final service = LocalProfileService(
+        catalog: catalog,
+        crypto: crypto,
+        resumeStore: NativeLocalProfileResumeStore(
+          keyPrefix: 'atermius.icloud-resume',
+        ),
+        deviceKeyStore: NativeLocalProfileResumeStore(
+          keyPrefix: 'atermius.icloud-device-key',
+        ),
+      );
+      if (!mounted) {
+        await catalog.close();
+        return false;
+      }
+      setState(() {
+        _icloudCatalog = catalog;
+        _icloudService = service;
+        _icloudBusy = false;
+      });
+      return true;
+    } on Object {
+      if (catalog != null) {
+        try {
+          await catalog.close();
+        } on Object {
+          // Allow retry.
+        }
+      }
+      if (!mounted) return false;
+      setState(() {
+        _icloudBusy = false;
+        _icloudError = context.l10n.couldntOpenLocalProfileStorageAllow;
+      });
+      return false;
+    }
+  }
+
+  Future<void> _enterICloudMode({bool remember = true}) async {
+    if (!await _ensureICloudProfileStorage() || !mounted) return;
+    try {
+      if (remember) await widget.modeStore?.write(WorkspaceMode.icloud);
+      if (!mounted) return;
+      await _retireLocalImport();
+      if (!mounted) return;
+      final retiring = _usingServer && widget.serverInitializer != null
+          ? _controller
+          : null;
+      setState(() {
+        _usingICloud = true;
+        _usingLocal = false;
+        _usingServer = false;
+        _serverError = null;
+        _localError = null;
+        _icloudError = null;
+        if (retiring != null) {
+          _controller = null;
+          _serverRestoreStarted = false;
+        }
+      });
+      if (retiring != null) {
+        WallpaperSyncCoordinator.unbind(retiring);
+        await retiring.closeWorkspace();
+      }
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _icloudError = context.l10n.couldntSaveOrSwitchTheWorkspace,
+        );
+      }
+    }
+  }
+
+  Future<LocalVaultArchiveSnapshot?> _loadLocalSnapshotForICloudImport() async {
+    final crypto = widget.crypto;
+    if (crypto == null || !await _ensureLocalProfileStorage() || !mounted) {
+      return null;
+    }
+    final catalog = _localCatalog;
+    final service = _localService;
+    if (catalog == null || service == null) return null;
+    final profiles = await catalog.list();
+    if (profiles.isEmpty) return null;
+    for (final profile in profiles) {
+      UnlockedLocalProfile? unlocked;
+      LocalVaultDatabase? database;
+      try {
+        unlocked = await service.tryUnlockForMigration(profile.profileId);
+        if (unlocked == null) continue;
+        database = await LocalVaultDatabase.open(
+          unlocked,
+          mode: LocalVaultOpenMode.openExisting,
+        );
+        final repository = LocalHostRepository(
+          database: database,
+          profile: unlocked,
+          crypto: crypto,
+        );
+        return await repository.exportPortableArchiveSnapshot();
+      } on Object {
+        continue;
+      } finally {
+        if (unlocked != null) {
+          try {
+            await unlocked.lock();
+          } on Object {
+            // Best-effort lock cleanup.
+          }
+        }
+        if (database != null) {
+          try {
+            await database.close();
+          } on Object {
+            // Best-effort database close.
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /// The background LocalVault import of [controller]'s account workspace
@@ -1071,13 +1274,15 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
             !_restoringMode &&
             !_modeReadFailed &&
             (_usingLocal ||
+                _usingICloud ||
                 (_usingServer &&
                     _controller?.stage == ClientStage.workspace &&
                     _controller?.restoringStoredSession == false &&
                     _controller?.workspaceLocked == false)),
         child: WorkspaceModeScope(
-          mode: _usingLocal ? WorkspaceMode.local : WorkspaceMode.server,
+          mode: _activeWorkspaceMode,
           onSwitch: _switchWorkspace,
+          onSelectMode: _switchToMode,
           busy: _switchingMode,
           child: WorkspaceWindowShortcuts(
             // The window's own surface, for pages without a workspace bar
@@ -1098,9 +1303,11 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
           )
         : _usingLocal
         ? LocalProfileFlow(
+            key: const ValueKey('workspace_flow_local'),
             catalog: _localCatalog!,
             service: _localService!,
             crypto: widget.crypto!,
+            workspaceMode: WorkspaceMode.local,
             persistentMode: widget.modeStore != null,
             autoCreateOnFirstLaunch: !kIsWeb && widget.modeStore != null,
             filesLaunch: widget.filesLaunch,
@@ -1114,6 +1321,33 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
               }
             },
           )
+        : _usingICloud
+        ? LocalProfileFlow(
+            key: const ValueKey('workspace_flow_icloud'),
+            catalog: _icloudCatalog!,
+            service: _icloudService!,
+            crypto: widget.crypto!,
+            workspaceMode: WorkspaceMode.icloud,
+            icloudSync: _icloudSync,
+            databaseFactory: (profile, {required mode}) =>
+                LocalVaultDatabase.open(
+                  profile,
+                  mode: mode,
+                  databaseNamePrefix: icloudVaultDatabaseNamePrefix,
+                ),
+            persistentMode: widget.modeStore != null,
+            autoCreateOnFirstLaunch: !kIsWeb && widget.modeStore != null,
+            filesLaunch: widget.filesLaunch,
+            movedTab: widget.movedTab,
+            onExit: () async {
+              if (!mounted) return;
+              if (widget.modeStore != null) {
+                await _switchWorkspace();
+              } else {
+                setState(() => _usingICloud = false);
+              }
+            },
+          )
         : _usingServer
         ? _serverWorkspace()
         : _ProfileModeChooser(
@@ -1124,13 +1358,23 @@ class _AtermiusAppState extends State<AtermiusApp> with WidgetsBindingObserver {
                 widget.crypto != null &&
                 ((_localCatalog != null && _localService != null) ||
                     widget.localProfileCatalogInitializer != null),
+            icloudAvailable:
+                !serverHostedClient &&
+                icloudWorkspaceAvailable &&
+                widget.crypto != null &&
+                ((_icloudCatalog != null && _icloudService != null) ||
+                    widget.icloudProfileCatalogInitializer != null ||
+                    widget.localProfileCatalogInitializer != null),
             localBusy: _localBusy,
+            icloudBusy: _icloudBusy,
             localReloadRequired: _localReloadRequired,
             localError: _localError,
+            icloudError: _icloudError,
             serverBusy: _serverBusy,
             serverError: _serverError,
             onServer: _enterServerMode,
             onLocal: _enterLocalMode,
+            onICloud: _enterICloudMode,
             onReloadLocal: reloadApplication,
           ),
   );
@@ -1294,25 +1538,33 @@ class _ProfileModeChooser extends StatelessWidget {
   const _ProfileModeChooser({
     required this.serverAvailable,
     required this.localAvailable,
+    required this.icloudAvailable,
     required this.serverBusy,
     required this.localBusy,
+    required this.icloudBusy,
     required this.localReloadRequired,
     required this.serverError,
     required this.localError,
+    required this.icloudError,
     required this.onServer,
     required this.onLocal,
+    required this.onICloud,
     required this.onReloadLocal,
   });
 
   final bool serverAvailable;
   final bool localAvailable;
+  final bool icloudAvailable;
   final bool serverBusy;
   final bool localBusy;
+  final bool icloudBusy;
   final bool localReloadRequired;
   final String? serverError;
   final String? localError;
+  final String? icloudError;
   final VoidCallback onServer;
   final VoidCallback onLocal;
+  final VoidCallback onICloud;
   final VoidCallback onReloadLocal;
 
   @override
@@ -1381,6 +1633,20 @@ class _ProfileModeChooser extends StatelessWidget {
                     enabled: serverAvailable && !serverBusy,
                     onPressed: onServer,
                   ),
+                  if (icloudAvailable)
+                    _WorkspaceModeCard(
+                      icon: Icons.cloud_done_outlined,
+                      iconColor: context.palette.teal,
+                      title: context.l10n.icloudMode,
+                      description: context.l10n.icloudWorkspaceDescription,
+                      buttonLabel: icloudBusy
+                          ? context.l10n.opening
+                          : context.l10n.openInICloud,
+                      buttonKey: const ValueKey('icloud_mode_start'),
+                      primary: false,
+                      enabled: !icloudBusy && !localBusy && !serverBusy,
+                      onPressed: onICloud,
+                    ),
                   _WorkspaceModeCard(
                     icon: Icons.lock_outline,
                     iconColor: context.palette.lime,
@@ -1424,6 +1690,17 @@ class _ProfileModeChooser extends StatelessWidget {
                       child: Text(context.l10n.reloadPage),
                     ),
                   ],
+                  if (icloudError != null) ...[
+                    const SizedBox(height: 12),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        icloudError!,
+                        key: const ValueKey('icloud_catalog_open_error'),
+                        style: TextStyle(color: context.palette.orange),
+                      ),
+                    ),
+                  ],
                   if (serverError != null) ...[
                     const SizedBox(height: 12),
                     Semantics(
@@ -1434,7 +1711,7 @@ class _ProfileModeChooser extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (serverBusy || localBusy) ...[
+                  if (serverBusy || localBusy || icloudBusy) ...[
                     const SizedBox(height: 16),
                     const LinearProgressIndicator(),
                   ],

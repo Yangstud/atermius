@@ -12,6 +12,9 @@ import 'local_profile_namespace.dart';
 /// only persisted secret-bearing fields are validated ciphertext envelopes.
 const localProfileCatalogDatabaseName = 'atermius_profile_catalog';
 
+/// Physically separate catalog for the Apple-native iCloud Workspace mode.
+const icloudProfileCatalogDatabaseName = 'atermius_icloud_profile_catalog';
+
 const _profileFormatVersion = 1;
 const _umkFormat = 'atermius-local-umk-envelope';
 const _vaultKeyFormat = 'atermius-local-vault-key-envelope';
@@ -192,10 +195,10 @@ class LocalProfileCatalog extends GeneratedDatabase {
   factory LocalProfileCatalog.forTesting(QueryExecutor executor) =>
       LocalProfileCatalog._(executor);
 
-  static Future<LocalProfileCatalog> open() async {
-    final connection = await openClientDatabaseConnection(
-      name: localProfileCatalogDatabaseName,
-    );
+  static Future<LocalProfileCatalog> open({
+    String databaseName = localProfileCatalogDatabaseName,
+  }) async {
+    final connection = await openClientDatabaseConnection(name: databaseName);
     final database = LocalProfileCatalog._(connection);
     try {
       await database.ensureReady();

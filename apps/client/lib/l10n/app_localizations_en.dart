@@ -21853,4 +21853,110 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sshServerEndedSignIn =>
       'The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.';
+
+  @override
+  String get icloudMode => 'iCloud Workspace';
+
+  @override
+  String get icloudBadge => 'iCloud';
+
+  @override
+  String get icloudWorkspaceDescription =>
+      'End-to-end encrypted sync across your iPhone, iPad, and Mac via your private iCloud database — no server required.';
+
+  @override
+  String get openInICloud => 'Open iCloud Workspace';
+
+  @override
+  String get switchToICloudMode => 'Switch to iCloud Workspace';
+
+  @override
+  String get icloudSyncTitle => 'iCloud Sync';
+
+  @override
+  String get icloudSyncStatusConnected =>
+      'Connected to iCloud · End-to-end encrypted';
+
+  @override
+  String get icloudSyncStatusSyncing => 'Syncing with iCloud…';
+
+  @override
+  String get icloudSyncStatusNoAccount =>
+      'Sign in to iCloud in System Settings to sync across your Apple devices. Changes stay encrypted on this device meanwhile.';
+
+  @override
+  String icloudSyncStatusEntitlementMissing(String container) {
+    return 'This build is signed without the iCloud CloudKit entitlement ($container). Data is stored encrypted on this device; sign with an Apple Developer profile enabling CloudKit to activate live cloud sync.';
+  }
+
+  @override
+  String get icloudSyncStatusRestricted =>
+      'iCloud access is restricted on this device.';
+
+  @override
+  String get icloudSyncStatusTemporarilyUnavailable =>
+      'iCloud is temporarily unavailable. Changes are queued locally and will sync automatically.';
+
+  @override
+  String get icloudSyncNow => 'Sync now';
+
+  @override
+  String icloudSyncLastSynced(String time) {
+    return 'Last synced · $time';
+  }
+
+  @override
+  String get icloudSyncNeverSynced => 'Not synced with iCloud yet';
+
+  @override
+  String icloudSyncKeyFingerprint(String fingerprint) {
+    return 'Encryption key · $fingerprint';
+  }
+
+  @override
+  String get icloudSyncKeychainSynced => 'Synced via iCloud Keychain';
+
+  @override
+  String get icloudSyncKeychainLocalOnly =>
+      'Stored in local Keychain (export key to pair another device without iCloud Keychain)';
+
+  @override
+  String get icloudSyncCopyKey => 'Copy sync key';
+
+  @override
+  String get icloudSyncKeyCopied => 'iCloud sync key copied to clipboard';
+
+  @override
+  String get icloudSyncImportKey => 'Import sync key';
+
+  @override
+  String get icloudSyncImportKeyDescription =>
+      'Paste the iCloud sync key exported from another Apple device to decrypt existing iCloud Workspace records.';
+
+  @override
+  String get icloudSyncImportKeyHint => 'atermius-icloud-key-v1:...';
+
+  @override
+  String get icloudSyncKeyImported =>
+      'Sync key updated and syncing with iCloud';
+
+  @override
+  String get icloudSyncKeyInvalid => 'The iCloud sync key format is invalid.';
+
+  @override
+  String get icloudImportFromLocal => 'Import from Local-only profile';
+
+  @override
+  String icloudImportFromLocalDone(int count) {
+    return 'Imported $count item(s) into iCloud Workspace';
+  }
+
+  @override
+  String get icloudImportFromLocalEmpty =>
+      'No Local-only records found to import.';
+
+  @override
+  String icloudSyncSummaryCounts(int records, int knownHosts) {
+    return '$records records · $knownHosts SSH host keys';
+  }
 }

@@ -16,16 +16,23 @@ class WorkspaceModeScope extends InheritedWidget {
     required this.onSwitch,
     required this.busy,
     required super.child,
+    this.onSelectMode,
     super.key,
   });
+
   final WorkspaceMode mode;
   final Future<void> Function() onSwitch;
+  final Future<void> Function(WorkspaceMode target)? onSelectMode;
   final bool busy;
+
   static WorkspaceModeScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<WorkspaceModeScope>();
+
   @override
   bool updateShouldNotify(WorkspaceModeScope oldWidget) =>
-      mode != oldWidget.mode || busy != oldWidget.busy;
+      mode != oldWidget.mode ||
+      busy != oldWidget.busy ||
+      (onSelectMode == null) != (oldWidget.onSelectMode == null);
 }
 
 class ScopedWorkspaceModeSettings extends StatefulWidget {
@@ -41,12 +48,13 @@ class _ScopedWorkspaceModeSettingsState
     extends State<ScopedWorkspaceModeSettings> {
   bool _switching = false;
 
-  Future<void> _switch(WorkspaceModeScope scope) async {
-    if (_switching || scope.busy) return;
+  Future<void> _runSwitch(FutureOr<void> Function() action) async {
+    final scope = WorkspaceModeScope.of(context);
+    if (_switching || (scope?.busy ?? false)) return;
     final route = ModalRoute.of(context);
     setState(() => _switching = true);
     try {
-      await (widget.onSwitch ?? scope.onSwitch)();
+      await action();
       if (mounted && route is DialogRoute && route.isCurrent) {
         Navigator.of(context).pop();
       }
@@ -69,9 +77,13 @@ class _ScopedWorkspaceModeSettingsState
     final scope = WorkspaceModeScope.of(context);
     // The browser build has one mode only (see [serverHostedClient]).
     if (scope == null || serverHostedClient) return const SizedBox.shrink();
+    final selectMode = scope.onSelectMode;
     return WorkspaceModeSettings(
       mode: scope.mode,
-      onSwitch: () => _switch(scope),
+      onSwitch: () => _runSwitch(widget.onSwitch ?? scope.onSwitch),
+      onSelectMode: selectMode == null
+          ? null
+          : (target) => _runSwitch(() => selectMode(target)),
       busy: scope.busy || _switching,
     );
   }
@@ -81,26 +93,46 @@ class WorkspaceModeSettings extends StatelessWidget {
   const WorkspaceModeSettings({
     required this.mode,
     required this.onSwitch,
+    this.onSelectMode,
     this.busy = false,
     super.key,
   });
 
   final WorkspaceMode mode;
   final FutureOr<void> Function() onSwitch;
+  final FutureOr<void> Function(WorkspaceMode target)? onSelectMode;
   final bool busy;
+
+  String _currentModeLabel(BuildContext context) {
+    final l10n = context.l10n;
+    return switch (mode) {
+      WorkspaceMode.local => l10n.localMode,
+      WorkspaceMode.icloud => l10n.icloudMode,
+      WorkspaceMode.server => l10n.cloudSyncMode,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final showICloudOption =
+        onSelectMode != null &&
+        (icloudWorkspaceAvailable || mode == WorkspaceMode.icloud);
+
+    final primarySwitchLabel = mode == WorkspaceMode.server
+        ? l10n.switchToLocalMode
+        : l10n.switchToCloudMode;
+
+    FutureOr<void> triggerPrimarySwitch() {
+      if (mode == WorkspaceMode.icloud && onSelectMode != null) {
+        return onSelectMode!(WorkspaceMode.server);
+      }
+      return onSwitch();
+    }
+
     if (isIosPhone(context)) {
-      final l10n = context.l10n;
       final colors = IosColors.of(context);
       final hairline = IosMetrics.hairline(context);
-      final currentLabel = mode == WorkspaceMode.local
-          ? l10n.localMode
-          : l10n.cloudSyncMode;
-      final switchLabel = mode == WorkspaceMode.local
-          ? l10n.switchToCloudMode
-          : l10n.switchToLocalMode;
       return SettingsCard(
         iosPadding: EdgeInsets.zero,
         child: Column(
@@ -109,12 +141,14 @@ class WorkspaceModeSettings extends StatelessWidget {
           children: [
             IosListRow(
               leading: IosIconTile(
-                icon: Icons.layers_rounded,
+                icon: mode == WorkspaceMode.icloud
+                    ? Icons.cloud_done_rounded
+                    : Icons.layers_rounded,
                 color: colors.indigo,
                 size: 28,
               ),
               title: Text(l10n.workspaceMode),
-              value: currentLabel,
+              value: _currentModeLabel(context),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -124,10 +158,58 @@ class WorkspaceModeSettings extends StatelessWidget {
                 12,
               ),
               child: Text(
-                l10n.theAppOpensInTheCurrent,
+                mode == WorkspaceMode.icloud
+                    ? l10n.icloudWorkspaceDescription
+                    : l10n.theAppOpensInTheCurrent,
                 style: IosType.footnote.copyWith(color: colors.secondaryLabel),
               ),
             ),
+            if (showICloudOption && mode != WorkspaceMode.icloud) ...[
+              SizedBox(
+                height: hairline,
+                child: ColoredBox(color: colors.separator),
+              ),
+              IosListRow(
+                key: const ValueKey('workspace_mode_switch_icloud'),
+                tinted: true,
+                enabled: !busy,
+                leading: Icon(
+                  Icons.cloud_outlined,
+                  size: 22,
+                  color: colors.tint,
+                ),
+                title: Text(l10n.switchToICloudMode),
+                trailing: busy
+                    ? const CupertinoActivityIndicator(radius: 9)
+                    : null,
+                onTap: busy
+                    ? null
+                    : () => onSelectMode!(WorkspaceMode.icloud),
+              ),
+            ],
+            if (showICloudOption && mode == WorkspaceMode.icloud) ...[
+              SizedBox(
+                height: hairline,
+                child: ColoredBox(color: colors.separator),
+              ),
+              IosListRow(
+                key: const ValueKey('workspace_mode_switch_local'),
+                tinted: true,
+                enabled: !busy,
+                leading: Icon(
+                  Icons.lock_outline,
+                  size: 22,
+                  color: colors.tint,
+                ),
+                title: Text(l10n.switchToLocalMode),
+                trailing: busy
+                    ? const CupertinoActivityIndicator(radius: 9)
+                    : null,
+                onTap: busy
+                    ? null
+                    : () => onSelectMode!(WorkspaceMode.local),
+              ),
+            ],
             SizedBox(
               height: hairline,
               child: ColoredBox(color: colors.separator),
@@ -141,9 +223,11 @@ class WorkspaceModeSettings extends StatelessWidget {
                 size: 22,
                 color: colors.tint,
               ),
-              title: Text(switchLabel),
-              trailing: busy ? const CupertinoActivityIndicator(radius: 9) : null,
-              onTap: busy ? null : () => onSwitch(),
+              title: Text(primarySwitchLabel),
+              trailing: busy
+                  ? const CupertinoActivityIndicator(radius: 9)
+                  : null,
+              onTap: busy ? null : triggerPrimarySwitch,
             ),
           ],
         ),
@@ -157,27 +241,47 @@ class WorkspaceModeSettings extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              context.l10n.workspaceMode,
+              l10n.workspaceMode,
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            Text(
-              mode == WorkspaceMode.local
-                  ? context.l10n.localMode
-                  : context.l10n.cloudSyncMode,
-            ),
+            Text(_currentModeLabel(context)),
             const SizedBox(height: 4),
-            Text(context.l10n.theAppOpensInTheCurrent),
+            Text(
+              mode == WorkspaceMode.icloud
+                  ? l10n.icloudWorkspaceDescription
+                  : l10n.theAppOpensInTheCurrent,
+            ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              key: const ValueKey('workspace_mode_switch'),
-              onPressed: busy ? null : onSwitch,
-              icon: const Icon(Icons.swap_horiz),
-              label: Text(
-                mode == WorkspaceMode.local
-                    ? context.l10n.switchToCloudMode
-                    : context.l10n.switchToLocalMode,
-              ),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                if (showICloudOption && mode != WorkspaceMode.icloud)
+                  OutlinedButton.icon(
+                    key: const ValueKey('workspace_mode_switch_icloud'),
+                    onPressed: busy
+                        ? null
+                        : () => onSelectMode!(WorkspaceMode.icloud),
+                    icon: const Icon(Icons.cloud_outlined),
+                    label: Text(l10n.switchToICloudMode),
+                  ),
+                if (showICloudOption && mode == WorkspaceMode.icloud)
+                  OutlinedButton.icon(
+                    key: const ValueKey('workspace_mode_switch_local'),
+                    onPressed: busy
+                        ? null
+                        : () => onSelectMode!(WorkspaceMode.local),
+                    icon: const Icon(Icons.lock_outline),
+                    label: Text(l10n.switchToLocalMode),
+                  ),
+                OutlinedButton.icon(
+                  key: const ValueKey('workspace_mode_switch'),
+                  onPressed: busy ? null : triggerPrimarySwitch,
+                  icon: const Icon(Icons.swap_horiz),
+                  label: Text(primarySwitchLabel),
+                ),
+              ],
             ),
           ],
         ),

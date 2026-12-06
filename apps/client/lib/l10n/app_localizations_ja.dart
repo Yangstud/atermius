@@ -20605,4 +20605,106 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get sshServerEndedSignIn =>
       'ログインが完了する前に SSH サーバーがログインを終了しました。サーバーはログインにかけられる時間を制限しています。もう一度接続してください。';
+
+  @override
+  String get icloudMode => 'iCloud ワークスペース';
+
+  @override
+  String get icloudBadge => 'iCloud';
+
+  @override
+  String get icloudWorkspaceDescription =>
+      'サーバー不要で、プライベート iCloud データベースを通じて iPhone・iPad・Mac 間でホスト・認証情報・スニペット・既知ホストをエンドツーエンド暗号化同期します。';
+
+  @override
+  String get openInICloud => 'iCloud ワークスペースを開く';
+
+  @override
+  String get switchToICloudMode => 'iCloud ワークスペースに切り替え';
+
+  @override
+  String get icloudSyncTitle => 'iCloud 同期';
+
+  @override
+  String get icloudSyncStatusConnected => 'iCloud 接続済み · エンドツーエンド暗号化';
+
+  @override
+  String get icloudSyncStatusSyncing => 'iCloud と同期中…';
+
+  @override
+  String get icloudSyncStatusNoAccount =>
+      'Apple デバイス間で同期するには「システム設定」で iCloud にサインインしてください。それまでの変更はこのデバイスに暗号化保存されます。';
+
+  @override
+  String icloudSyncStatusEntitlementMissing(String container) {
+    return 'このビルドには iCloud CloudKit エンタイトルメント（$container）が含まれていません。データはこのデバイスに暗号化保存されています。CloudKit を有効にした Apple Developer プロファイルで署名するとクラウド同期が有効になります。';
+  }
+
+  @override
+  String get icloudSyncStatusRestricted => 'このデバイスでは iCloud アクセスが制限されています。';
+
+  @override
+  String get icloudSyncStatusTemporarilyUnavailable =>
+      'iCloud は一時的に利用できません。変更はローカルに保持され、自動的に再試行されます。';
+
+  @override
+  String get icloudSyncNow => '今すぐ同期';
+
+  @override
+  String icloudSyncLastSynced(String time) {
+    return '最終同期 · $time';
+  }
+
+  @override
+  String get icloudSyncNeverSynced => 'まだ iCloud と同期されていません';
+
+  @override
+  String icloudSyncKeyFingerprint(String fingerprint) {
+    return '暗号化キー指紋 · $fingerprint';
+  }
+
+  @override
+  String get icloudSyncKeychainSynced => 'iCloud キーチェーンで同期済み';
+
+  @override
+  String get icloudSyncKeychainLocalOnly =>
+      'ローカルキーチェーンに保存（iCloud キーチェーン未使用時は同期キーを書き出して別デバイスと連携可能）';
+
+  @override
+  String get icloudSyncCopyKey => '同期キーをコピー';
+
+  @override
+  String get icloudSyncKeyCopied => 'iCloud 同期キーをクリップボードにコピーしました';
+
+  @override
+  String get icloudSyncImportKey => '同期キーを読み込む';
+
+  @override
+  String get icloudSyncImportKeyDescription =>
+      '別の Apple デバイスから書き出した iCloud 同期キーを貼り付けて、既存の iCloud ワークスペースレコードを復号します。';
+
+  @override
+  String get icloudSyncImportKeyHint => 'atermius-icloud-key-v1:...';
+
+  @override
+  String get icloudSyncKeyImported => '同期キーを更新し、iCloud と同期しています';
+
+  @override
+  String get icloudSyncKeyInvalid => 'iCloud 同期キーの形式が無効です。';
+
+  @override
+  String get icloudImportFromLocal => '「ローカルのみ」から読み込む';
+
+  @override
+  String icloudImportFromLocalDone(int count) {
+    return '$count 件の項目を iCloud ワークスペースに読み込みました';
+  }
+
+  @override
+  String get icloudImportFromLocalEmpty => '読み込める「ローカルのみ」のレコードが見つかりませんでした。';
+
+  @override
+  String icloudSyncSummaryCounts(int records, int knownHosts) {
+    return '$records 件のレコード · $knownHosts 件の SSH ホスト鍵';
+  }
 }

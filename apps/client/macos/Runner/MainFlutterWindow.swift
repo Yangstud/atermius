@@ -167,6 +167,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var fileDragOut: FileDragOutChannel?
   private var loginItemChannel: LoginItemChannel?
   private var backupExclusionChannel: BackupExclusionChannel?
+  private var icloudSyncChannel: ICloudSyncChannel?
   private var windowObservers: [NSObjectProtocol] = []
   private var pendingFullscreen: FlutterResult?
   private var fullscreenEpoch = 0
@@ -289,6 +290,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     fileDragOut = FileDragOutChannel(messenger: messenger, window: self, viewController: flutterViewController)
     loginItemChannel = LoginItemChannel(messenger: messenger)
     backupExclusionChannel = BackupExclusionChannel(messenger: messenger)
+    icloudSyncChannel = ICloudSyncChannel(messenger: messenger)
     setupKeyboardCaptureChannel(messenger: messenger)
     registerWindowObservers()
     registerKeyboardCaptureObservers()

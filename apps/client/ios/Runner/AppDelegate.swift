@@ -10,6 +10,7 @@ import UIKit
   private var rdpStorageChannel: FlutterMethodChannel?
   private var keyboardCaptureChannel: FlutterMethodChannel?
   private var fileDragOut: FileDragOutChannel?
+  private var icloudSyncChannel: ICloudSyncChannel?
 
   private var keyboardCaptureArmed = false
   /// Set between UIScene.willDeactivate and didActivate (activationState still reads
@@ -57,6 +58,7 @@ import UIKit
     setupKeyboardCaptureChannel(messenger: messenger)
     setupBackupExclusionChannel(messenger: messenger)
     fileDragOut = FileDragOutChannel(messenger: messenger)
+    icloudSyncChannel = ICloudSyncChannel(messenger: messenger)
   }
 
   // MARK: - Backup exclusion (`atermius/backup_exclusion`)

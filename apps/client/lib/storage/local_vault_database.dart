@@ -8,11 +8,17 @@ import 'local_profile_namespace.dart';
 /// This is intentionally distinct from the legacy ClientDatabase prefix.
 const localVaultDatabaseNamePrefix = 'atermius_local_vault_';
 
-String localVaultDatabaseName(String profileId) {
+/// Database name prefix reserved for the isolated iCloud Workspace Vault.
+const icloudVaultDatabaseNamePrefix = 'atermius_icloud_vault_';
+
+String localVaultDatabaseName(
+  String profileId, {
+  String prefix = localVaultDatabaseNamePrefix,
+}) {
   if (!isCanonicalLocalProfileId(profileId)) {
     throw const FormatException('Local profile ID is invalid.');
   }
-  return '$localVaultDatabaseNamePrefix$profileId';
+  return '$prefix$profileId';
 }
 
 /// Controls whether opening a LocalVault may initialize its one-time profile
@@ -48,11 +54,15 @@ class LocalVaultDatabase extends GeneratedDatabase {
   static Future<LocalVaultDatabase> open(
     UnlockedLocalProfile profile, {
     required LocalVaultOpenMode mode,
+    String databaseNamePrefix = localVaultDatabaseNamePrefix,
   }) async {
     final record = profile.record;
     final database = LocalVaultDatabase._(
       await openClientDatabaseConnection(
-        name: localVaultDatabaseName(record.profileId),
+        name: localVaultDatabaseName(
+          record.profileId,
+          prefix: databaseNamePrefix,
+        ),
       ),
       profileId: record.profileId,
       localDataDomainId: record.localDataDomainId,

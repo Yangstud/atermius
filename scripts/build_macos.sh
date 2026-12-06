@@ -29,6 +29,7 @@ FORCE_ADHOC=0
 SKIP_DMG=0
 REBUILD_ENGINE=0
 SIGN_IDENTITY="${ATERMIUS_MACOS_SIGN_IDENTITY:-}"
+ENABLE_ICLOUD="${ATERMIUS_ENABLE_ICLOUD:-0}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
     --profile) BUILD_MODE="profile"; shift ;;
     --release) BUILD_MODE="release"; shift ;;
     --adhoc) FORCE_ADHOC=1; shift ;;
+    --icloud) ENABLE_ICLOUD=1; shift ;;
     --skip-dmg) SKIP_DMG=1; shift ;;
     --rebuild-engine) REBUILD_ENGINE=1; shift ;;
     --sign-identity)
@@ -49,6 +51,7 @@ Usage: ./scripts/build_macos.sh [options]
   --profile              Build Profile app
   --debug                Build Debug app
   --adhoc                Sign bundle with ad-hoc identity (-)
+  --icloud               Sign with CloudKit entitlements (requires Provisioning Profile)
   --sign-identity <id>   Sign bundle with explicit certificate name or SHA-1
   --skip-dmg             Skip .dmg creation in Release mode
   --rebuild-engine       Force rebuild of OpenSSL + FreeRDP native dylib
@@ -129,7 +132,9 @@ elif [ -z "$SIGN_IDENTITY" ]; then
   fi
 fi
 
-if [ "$BUILD_MODE" = "release" ]; then
+if [ "$ENABLE_ICLOUD" -eq 1 ] && [ "$SIGN_IDENTITY" != "-" ]; then
+  ENTITLEMENTS="$CLIENT_DIR/macos/Runner/ICloud.entitlements"
+elif [ "$BUILD_MODE" = "release" ]; then
   ENTITLEMENTS="$CLIENT_DIR/macos/Runner/Release.entitlements"
 else
   ENTITLEMENTS="$CLIENT_DIR/macos/Runner/DebugProfile.entitlements"

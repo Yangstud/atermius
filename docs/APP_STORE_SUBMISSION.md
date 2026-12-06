@@ -39,7 +39,10 @@
 - **默认首发配置（强烈推荐）**：
   - **无需额外勾选任何特殊受限 Capability / Entitlement**（保留系统默认的 `In-App Purchase` / `Game Center` 默认状态即可，无需在工程中添加 Entitlement）。
   - **切勿多余勾选**以下未使用的受限项：`iCloud`、`App Groups`、`Associated Domains`、`Access WiFi Information`、`Multipath`、`Network Extensions`、`HealthKit`、`HomeKit`，防止 Provisioning Profile 与 `Runner.entitlements` 不一致或引发审核额外质询。
-- **可选扩展配置（仅当启用自托管后台同步提示 Push Hints 时勾选）**：
+- **可选扩展配置 A（启用 Apple 设备间 iCloud 端到端加密工作区同步）**：
+  - 在 Apple Developer 后台为 iOS 与 macOS 的 App ID 同时勾选 **iCloud -> CloudKit**，创建并绑定共享容器 **`iCloud.com.atermius.sync`**，并在工程需要同步钥匙串主密钥时启用 Keychain Sharing（`$(AppIdentifierPrefix)com.atermius.shared`）。
+  - 构建签名包时传入 `--icloud`（或环境变量 `ATERMIUS_ENABLE_ICLOUD=1`），构建脚本会自动切换至 `apps/client/ios/Runner/ICloud.entitlements` 与 `apps/client/macos/Runner/ICloud.entitlements`；未传 `--icloud` 的模拟器/Ad-hoc 开发包保持默认非受限权限并自动以本地加密暂存模式运行。
+- **可选扩展配置 B（仅当启用自托管后台同步提示 Push Hints 时勾选）**：
   - 勾选 **Push Notifications**，并为该 App ID 创建 APNs 密钥（`.p8`）配置至自托管服务端；同时在客户端打包时启用 `RunnerPush.entitlements`（配置 `ATERMIUS_APS_ENVIRONMENT=production` 及对应 FCM/APNs 构建宏，详见 `ios/docs/MOBILE-PUSH.md`）。若首发版不部署推送网关，**请保持不勾选 Push Notifications**。
 
 点击右上角 **Continue** -> **Register** 完成 App ID 注册。

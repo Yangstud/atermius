@@ -34455,6 +34455,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The SSH server ended the sign-in before it finished. Servers limit how long signing in may take; connect again.'**
   String get sshServerEndedSignIn;
+
+  /// No description provided for @icloudMode.
+  ///
+  /// In en, this message translates to:
+  /// **'iCloud Workspace'**
+  String get icloudMode;
+
+  /// No description provided for @icloudBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'iCloud'**
+  String get icloudBadge;
+
+  /// No description provided for @icloudWorkspaceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-end encrypted sync across your iPhone, iPad, and Mac via your private iCloud database — no server required.'**
+  String get icloudWorkspaceDescription;
+
+  /// No description provided for @openInICloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Open iCloud Workspace'**
+  String get openInICloud;
+
+  /// No description provided for @switchToICloudMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to iCloud Workspace'**
+  String get switchToICloudMode;
+
+  /// No description provided for @icloudSyncTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'iCloud Sync'**
+  String get icloudSyncTitle;
+
+  /// No description provided for @icloudSyncStatusConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to iCloud · End-to-end encrypted'**
+  String get icloudSyncStatusConnected;
+
+  /// No description provided for @icloudSyncStatusSyncing.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing with iCloud…'**
+  String get icloudSyncStatusSyncing;
+
+  /// No description provided for @icloudSyncStatusNoAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to iCloud in System Settings to sync across your Apple devices. Changes stay encrypted on this device meanwhile.'**
+  String get icloudSyncStatusNoAccount;
+
+  /// No description provided for @icloudSyncStatusEntitlementMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This build is signed without the iCloud CloudKit entitlement ({container}). Data is stored encrypted on this device; sign with an Apple Developer profile enabling CloudKit to activate live cloud sync.'**
+  String icloudSyncStatusEntitlementMissing(String container);
+
+  /// No description provided for @icloudSyncStatusRestricted.
+  ///
+  /// In en, this message translates to:
+  /// **'iCloud access is restricted on this device.'**
+  String get icloudSyncStatusRestricted;
+
+  /// No description provided for @icloudSyncStatusTemporarilyUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'iCloud is temporarily unavailable. Changes are queued locally and will sync automatically.'**
+  String get icloudSyncStatusTemporarilyUnavailable;
+
+  /// No description provided for @icloudSyncNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync now'**
+  String get icloudSyncNow;
+
+  /// No description provided for @icloudSyncLastSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Last synced · {time}'**
+  String icloudSyncLastSynced(String time);
+
+  /// No description provided for @icloudSyncNeverSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Not synced with iCloud yet'**
+  String get icloudSyncNeverSynced;
+
+  /// No description provided for @icloudSyncKeyFingerprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Encryption key · {fingerprint}'**
+  String icloudSyncKeyFingerprint(String fingerprint);
+
+  /// No description provided for @icloudSyncKeychainSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced via iCloud Keychain'**
+  String get icloudSyncKeychainSynced;
+
+  /// No description provided for @icloudSyncKeychainLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Stored in local Keychain (export key to pair another device without iCloud Keychain)'**
+  String get icloudSyncKeychainLocalOnly;
+
+  /// No description provided for @icloudSyncCopyKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy sync key'**
+  String get icloudSyncCopyKey;
+
+  /// No description provided for @icloudSyncKeyCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'iCloud sync key copied to clipboard'**
+  String get icloudSyncKeyCopied;
+
+  /// No description provided for @icloudSyncImportKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Import sync key'**
+  String get icloudSyncImportKey;
+
+  /// No description provided for @icloudSyncImportKeyDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste the iCloud sync key exported from another Apple device to decrypt existing iCloud Workspace records.'**
+  String get icloudSyncImportKeyDescription;
+
+  /// No description provided for @icloudSyncImportKeyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'atermius-icloud-key-v1:...'**
+  String get icloudSyncImportKeyHint;
+
+  /// No description provided for @icloudSyncKeyImported.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync key updated and syncing with iCloud'**
+  String get icloudSyncKeyImported;
+
+  /// No description provided for @icloudSyncKeyInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The iCloud sync key format is invalid.'**
+  String get icloudSyncKeyInvalid;
+
+  /// No description provided for @icloudImportFromLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Import from Local-only profile'**
+  String get icloudImportFromLocal;
+
+  /// No description provided for @icloudImportFromLocalDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {count} item(s) into iCloud Workspace'**
+  String icloudImportFromLocalDone(int count);
+
+  /// No description provided for @icloudImportFromLocalEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No Local-only records found to import.'**
+  String get icloudImportFromLocalEmpty;
+
+  /// No description provided for @icloudSyncSummaryCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'{records} records · {knownHosts} SSH host keys'**
+  String icloudSyncSummaryCounts(int records, int knownHosts);
 }
 
 class _AppLocalizationsDelegate

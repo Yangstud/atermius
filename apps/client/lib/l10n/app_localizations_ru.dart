@@ -21945,4 +21945,112 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get sshServerEndedSignIn =>
       'SSH-сервер завершил вход до его окончания. Серверы ограничивают время на вход; подключитесь снова.';
+
+  @override
+  String get icloudMode => 'Рабочее пространство iCloud';
+
+  @override
+  String get icloudBadge => 'iCloud';
+
+  @override
+  String get icloudWorkspaceDescription =>
+      'Сквозное шифрование и синхронизация хостов, учётных данных, сниппетов и ключей хостов между iPhone, iPad и Mac через личную базу iCloud без собственного сервера.';
+
+  @override
+  String get openInICloud => 'Открыть iCloud';
+
+  @override
+  String get switchToICloudMode => 'Переключиться на iCloud';
+
+  @override
+  String get icloudSyncTitle => 'Синхронизация iCloud';
+
+  @override
+  String get icloudSyncStatusConnected =>
+      'Подключено к iCloud · Сквозное шифрование';
+
+  @override
+  String get icloudSyncStatusSyncing => 'Синхронизация с iCloud…';
+
+  @override
+  String get icloudSyncStatusNoAccount =>
+      'Войдите в iCloud в системных настройках для синхронизации между устройствами Apple. Пока изменения хранятся локально в зашифрованном виде.';
+
+  @override
+  String icloudSyncStatusEntitlementMissing(String container) {
+    return 'Эта сборка подписана без разрешения iCloud CloudKit ($container). Данные зашифрованы локально; подпишите сборку профилем Apple Developer с CloudKit для облачной синхронизации.';
+  }
+
+  @override
+  String get icloudSyncStatusRestricted =>
+      'Доступ к iCloud на этом устройстве ограничен.';
+
+  @override
+  String get icloudSyncStatusTemporarilyUnavailable =>
+      'iCloud временно недоступен. Изменения сохранены локально и синхронизируются позже.';
+
+  @override
+  String get icloudSyncNow => 'Синхронизировать';
+
+  @override
+  String icloudSyncLastSynced(String time) {
+    return 'Последняя синхронизация · $time';
+  }
+
+  @override
+  String get icloudSyncNeverSynced => 'Ещё не синхронизировано с iCloud';
+
+  @override
+  String icloudSyncKeyFingerprint(String fingerprint) {
+    return 'Отпечаток ключа · $fingerprint';
+  }
+
+  @override
+  String get icloudSyncKeychainSynced =>
+      'Ключ синхронизирован через Связку ключей iCloud';
+
+  @override
+  String get icloudSyncKeychainLocalOnly =>
+      'Хранится в локальной Связке ключей (экспортируйте ключ для другого устройства без iCloud Keychain)';
+
+  @override
+  String get icloudSyncCopyKey => 'Скопировать ключ';
+
+  @override
+  String get icloudSyncKeyCopied => 'Ключ синхронизации iCloud скопирован';
+
+  @override
+  String get icloudSyncImportKey => 'Импортировать ключ';
+
+  @override
+  String get icloudSyncImportKeyDescription =>
+      'Вставьте ключ синхронизации iCloud с другого устройства Apple для расшифровки записей.';
+
+  @override
+  String get icloudSyncImportKeyHint => 'atermius-icloud-key-v1:...';
+
+  @override
+  String get icloudSyncKeyImported =>
+      'Ключ обновлён, выполняется синхронизация с iCloud';
+
+  @override
+  String get icloudSyncKeyInvalid =>
+      'Неверный формат ключа синхронизации iCloud.';
+
+  @override
+  String get icloudImportFromLocal => 'Импорт из локального профиля';
+
+  @override
+  String icloudImportFromLocalDone(int count) {
+    return 'Импортировано объектов в iCloud: $count';
+  }
+
+  @override
+  String get icloudImportFromLocalEmpty =>
+      'Нет записей локального профиля для импорта.';
+
+  @override
+  String icloudSyncSummaryCounts(int records, int knownHosts) {
+    return 'Записей: $records · SSH-ключей хостов: $knownHosts';
+  }
 }

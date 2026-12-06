@@ -138,6 +138,9 @@ import 'terminal_scrollback_setting.dart';
 import 'tab_duplicate_setting.dart';
 import 'terminal_shortcut_editor.dart';
 import 'terminal_keybar.dart';
+import '../cloud/icloud_sync.dart';
+import '../storage/workspace_mode.dart';
+import 'icloud_sync_settings_card.dart';
 import 'workspace_mode_settings.dart';
 import 'workspace_tab_bar.dart';
 import 'workspace_tab_preview.dart';
@@ -231,6 +234,8 @@ class LocalProfileFlow extends StatefulWidget {
     this.sshControllerFactory,
     this.persistentMode = false,
     this.autoCreateOnFirstLaunch = false,
+    this.workspaceMode = WorkspaceMode.local,
+    this.icloudSync,
     this.filesLaunch,
     this.movedTab,
     super.key,
@@ -242,6 +247,8 @@ class LocalProfileFlow extends StatefulWidget {
   final FutureOr<void> Function() onExit;
   final bool persistentMode;
   final bool autoCreateOnFirstLaunch;
+  final WorkspaceMode workspaceMode;
+  final ICloudSyncController? icloudSync;
   final FilesWindowLaunch? filesLaunch;
 
   /// The tab of another window this window was started to show.
@@ -300,10 +307,10 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     ),
     scope: () =>
         !_disposing && !_storageRecoveryRequired && _activeProfile != null
-        ? 'local:${_activeProfile!.record.profileId}'
+        ? '${widget.workspaceMode.name}:${_activeProfile!.record.profileId}'
         : null,
     describe: () => {
-      'mode': 'local',
+      'mode': widget.workspaceMode.name,
       'hosts': _hosts.length,
       'sessions': _sessions.length,
     },
@@ -586,10 +593,31 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
   }
 
   @override
+  void didUpdateWidget(covariant LocalProfileFlow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.icloudSync, widget.icloudSync)) {
+      unawaited(oldWidget.icloudSync?.attachRepository(null));
+      final repo = _repository;
+      if (repo != null && widget.icloudSync != null) {
+        unawaited(
+          widget.icloudSync!.attachRepository(
+            repo,
+            onRemoteApplied: _reloadAllFromRemoteSync,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        SshKeepaliveController.instance.policy.probeOnResume) {
-      unawaited(_probeLocalSshSessions());
+    if (state == AppLifecycleState.resumed) {
+      if (SshKeepaliveController.instance.policy.probeOnResume) {
+        unawaited(_probeLocalSshSessions());
+      }
+      if (widget.icloudSync != null && _repository != null) {
+        unawaited(widget.icloudSync!.synchronize());
+      }
     }
   }
 
@@ -641,6 +669,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
     _activeProfile = null;
     _database = null;
     _repository = null;
+    unawaited(widget.icloudSync?.attachRepository(null));
     if (profile != null) {
       unawaited(_disposeSession(profile, database).catchError((Object _) {}));
     } else if (database != null) {
@@ -659,13 +688,19 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
 
   bool get _hasRelevantDatabaseQuarantine {
     final names = _databaseQuarantineRegistry.quarantinedDatabaseNames;
-    if (names.contains(localProfileCatalogDatabaseName)) return true;
+    final catalogName = widget.workspaceMode == WorkspaceMode.icloud
+        ? icloudProfileCatalogDatabaseName
+        : localProfileCatalogDatabaseName;
+    if (names.contains(catalogName)) return true;
     final profileId =
         _pendingVaultProfileId ??
         _activeProfile?.record.profileId ??
         _database?.profileId;
+    final vaultPrefix = widget.workspaceMode == WorkspaceMode.icloud
+        ? icloudVaultDatabaseNamePrefix
+        : localVaultDatabaseNamePrefix;
     return profileId != null &&
-        names.contains(localVaultDatabaseName(profileId));
+        names.contains(localVaultDatabaseName(profileId, prefix: vaultPrefix));
   }
 
   void _onDatabaseQuarantineChanged() {
@@ -1101,6 +1136,14 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
           repository: repository,
         ),
       );
+      if (widget.icloudSync != null) {
+        unawaited(
+          widget.icloudSync!.attachRepository(
+            repository,
+            onRemoteApplied: _reloadAllFromRemoteSync,
+          ),
+        );
+      }
     } on Object {
       await _disposeSession(profile, database);
       rethrow;
@@ -1164,6 +1207,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       _activeProfile = null;
       _database = null;
       _repository = null;
+      unawaited(widget.icloudSync?.attachRepository(null));
       _notifyForwardingScopeChanged();
       _hosts = const [];
       _hostListError = null;
@@ -1272,6 +1316,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
       _activeProfile = null;
       _database = null;
       _repository = null;
+      unawaited(widget.icloudSync?.attachRepository(null));
       _notifyForwardingScopeChanged();
       _hosts = const [];
       _hostListError = null;
@@ -3240,6 +3285,8 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
                                             await repository.revokeKnownHost(
                                               recordId: record.id,
                                             );
+                                            widget.icloudSync
+                                                ?.notifyLocalMutation();
                                             final updated = await repository
                                                 .listKnownHosts();
                                             if (dialogContext.mounted) {
@@ -4071,6 +4118,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         _hostListError = null;
       });
       _portForwardChanges.fire();
+      widget.icloudSync?.notifyLocalMutation();
       return true;
     } on Object {
       if (!_isCurrentOperation(generation)) return false;
@@ -4101,6 +4149,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         _credentials = credentials;
         _credentialListError = null;
       });
+      widget.icloudSync?.notifyLocalMutation();
       return true;
     } on Object {
       if (!_isCurrentOperation(generation)) return false;
@@ -4132,6 +4181,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         _groups = groups;
         _groupListError = null;
       });
+      widget.icloudSync?.notifyLocalMutation();
       return true;
     } on Object {
       if (!_isCurrentOperation(generation)) return false;
@@ -4178,6 +4228,7 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         _snippets = _snippetSummaries(snippets);
         _snippetListError = null;
       });
+      widget.icloudSync?.notifyLocalMutation();
       return true;
     } on Object {
       if (!_isCurrentOperation(generation)) return false;
@@ -4186,6 +4237,31 @@ class _LocalProfileFlowState extends State<LocalProfileFlow>
         _snippetListError = context.l10n.couldntRefreshTheLocalSnippetList;
       });
       return false;
+    }
+  }
+
+  Future<void> _reloadAllFromRemoteSync() async {
+    final repository = _repository;
+    if (repository == null || !mounted || _disposing) return;
+    try {
+      final hosts = await repository.listHosts();
+      final credentials = await repository.listCredentialSummaries();
+      final groups = await repository.listGroups();
+      final snippets = await repository.listSnippets();
+      if (!mounted || _disposing || !identical(_repository, repository)) return;
+      setState(() {
+        _hosts = hosts;
+        _hostListError = null;
+        _credentials = credentials;
+        _credentialListError = null;
+        _groups = groups;
+        _groupListError = null;
+        _snippets = _snippetSummaries(snippets);
+        _snippetListError = null;
+      });
+      _portForwardChanges.fire();
+    } on Object {
+      // Next user operation or sync pass will refresh state.
     }
   }
 
@@ -6318,6 +6394,8 @@ _showMessage(
                     return WorkspaceStatusBar(
                       status: active == null
                           ? context.l10n.localLocked
+                          : widget.workspaceMode == WorkspaceMode.icloud
+                          ? context.l10n.icloudMode
                           : context.l10n.localUnlocked,
                       detail: session == null
                           ? context.l10n.hostsAndSignInDetailsAre
@@ -7414,6 +7492,9 @@ _showMessage(
           children: [
             const SettingsCard(child: AppLanguageSettings()),
             ScopedWorkspaceModeSettings(onSwitch: _exit),
+            if (widget.workspaceMode == WorkspaceMode.icloud &&
+                widget.icloudSync != null)
+              ICloudSyncSettingsCard(controller: widget.icloudSync!),
             const SettingsCard(child: TabDuplicateSetting()),
             SettingsCard(
               child: Column(
